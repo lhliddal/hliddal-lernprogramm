@@ -112,18 +112,16 @@ function AbortedBadge({ kind }: { kind: string }) {
  * the badge marks delivery, the collapsed details carries the full text
  * + consulted pages. */
 function PdfCompleteBadge({ result }: { result: PdfResult }) {
-	// The honest count is READ pages (extract/render — sources v1 split);
-	// the ?? is runtime tolerance for pre-split persisted steers.
-	const readPages = result.pagesRead ?? result.pagesConsulted;
+	const file = result.path?.split(/[\\/]/).pop();
+	const readPages = result.pagesRead;
+	const pages = readPages?.length
+		? readPages.length > 4 ? `${readPages.length} Seiten` : `S. ${readPages.join(", ")}`
+		: readPages ? "Suchtreffer" : "Quellenbericht";
 	return (
 		<WorkerResultDetails testId="pdf-complete-badge" heading={<>
 				<span className="font-medium uppercase tracking-wide">PDF</span>
-				<span>reading complete</span>
-				{readPages.length > 0 && (
-					<span>
-						· read {readPages.length} page{readPages.length === 1 ? "" : "s"}
-					</span>
-				)}
+				{file && <span className="min-w-0 truncate" title={file}>{file}</span>}
+				<span className="shrink-0">· {pages}</span>
 			</>}>
 			<PdfBriefCard output={result} />
 		</WorkerResultDetails>

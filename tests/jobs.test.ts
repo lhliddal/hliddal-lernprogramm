@@ -447,9 +447,11 @@ describe("steer helpers (contracts.ts)", () => {
 	});
 
 	it("pdf steers (sources v0): brief + page citations on success, PDF failed: shape on failure, abort wording per kind", () => {
-		const pdf: PdfResult = { path: "/tmp/doc.pdf", question: "q?", brief: "The formula is on p. 2.", pagesRead: [2], pagesConsulted: [1, 2] };
+		const pdf: PdfResult = { path: "/tmp/doc.pdf", question: "q?", brief: "The formula is on p. 2.", sourceLabel: "Wassertabelle", pagesRead: [2], pagesConsulted: [1, 2] };
 		const ok = buildSubagentSteer({ id: "jp", kind: "pdf", toolCallId: "cp" }, pdf);
 		assert.ok(ok.content.includes("page citations"), "the teacher is told to cite pages");
+		assert.match(ok.content, /Cite this document as "Wassertabelle"/);
+		assert.match(ok.content, /PDF pages read: 2\. Search snippets only: 1\./);
 		assert.ok(ok.content.includes("The formula is on p. 2."));
 		assert.equal((ok.details as { kind: string }).kind, "pdf");
 		assert.deepEqual((ok.details as { result: unknown }).result, pdf);

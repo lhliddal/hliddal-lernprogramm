@@ -1,5 +1,5 @@
 import { digest, registeredSource } from "../subjects.ts";
-import { buildIndex, indexedSections, readCopy } from "./pdf-index.ts";
+import { buildIndex, indexedSections, readCopy, tableExcerpt } from "./pdf-index.ts";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { PATHS } from "../../../config.ts";
@@ -10,18 +10,30 @@ import { pdfInfo, type PdfInfo, type PdfTextCache } from "./pdf-ops.ts";
 interface Edition extends PdfTextCache { info?: PdfInfo }
 const recent = new Map<string, Edition>();
 
-export async function pdfSource(file: string, count: number, isolated: boolean) {
+export async function pdfSource(file: string, count: number, isolated: boolean, question = "") {
 	const key = digest(await readFile(file));
 	// Do not mutate a shared edition until the final content check succeeds.
 	const cached = isolated ? undefined : recent.get(key);
-	const kind = isolated ? undefined : await registeredSource(file);
+	const registration = isolated ? undefined : await registeredSource(file);
+	const kind = registration?.kind;
 	const index = kind === "typst" ? await buildIndex(file, key) : undefined;
-	const copy = kind === "pdf" || kind === "tables" ? await readCopy(key, count) : undefined;
+	const copy = kind === "pdf" || kind === "tables" ? await readCopy(key, count, question) : undefined;
+	// A decimal in a calculation is not a chapter request.
+	const requested = new Set([...question.matchAll(/(?:\b(?:Kapitel|Abschnitt|Kap\.|section|chapter)|§)\s*(\d+\.\d+)\b/gi)].map(m => m[1]));
+	const matched = index?.sections.filter(s => requested.has(s.number));
+	const sections = matched?.length ? matched : index?.sections;
 	const edition: Edition = { count, text: new Map(copy?.text ?? cached?.text), info: copy?.info ?? cached?.info };
 	let manifest: Promise<Record<string, string> | null> | undefined;
 	return {
-		edition, stamp: key.slice(0, 12), forceVisual: !!kind,
-		directory: index?.sections.map(s => `${s.number} ${s.title} p${s.page} (${s.x}, ${s.y})`).join("\n") ?? copy?.tables.join("\n"),
+		edition, stamp: key.slice(0, 12), kind, label: registration?.label,
+		directory: sections?.map(s => `p${s.page} ${s.number} ${s.title}`).join("\n") ?? copy?.directory,
+		// Filter only the model-facing view. Full pages stay available for search and follow-up reads.
+		forExtraction(keys?: string[]) {
+			if (!keys?.length || !copy?.tables.length) return edition;
+			const text = new Map(edition.text);
+			for (const table of copy.tables) text.set(table.page, tableExcerpt(table, keys));
+			return { count, text };
+		},
 		async info() {
 			edition.info ??= await pdfInfo(file);
 			return { ...edition.info, path: file };

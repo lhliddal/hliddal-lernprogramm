@@ -15,6 +15,21 @@ import { tinyPdf } from "./helpers/tiny-pdf.ts";
 const FIXTURE = path.join(import.meta.dirname, "fixtures", "sample-3page.pdf");
 
 describe("pdf-ops — the pdfjs text layer", () => {
+	it("detects layout-sensitive equations and preserves the printed spelling on a literal lookup", async t => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pdf-formula-"));
+		t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+		const file = path.join(dir, "formula.pdf");
+		fs.writeFileSync(file, tinyPdf([{ runs: [
+			{ text: "Coulomb’sches Gesetz", x: 30, y: 720 },
+			{ text: "F = k Q q / r", x: 30, y: 690 },
+			{ text: "2", x: 89, y: 694, size: 6 },
+		] }]));
+		const info = await pdfInfo(file);
+		assert.ok(info.pages[0]?.layout_sensitive);
+		const { hits } = await pdfSearch(file, "Coulomb'sches", { literal: true });
+		assert.match(hits[0]!.context, /Coulomb’sches/);
+	});
+
 	it("does not credit pages beyond the extraction budget", async () => {
 		const first = await pdfExtract(FIXTURE, "1");
 		const result = await pdfExtractWithPages(FIXTURE, "all", first.length);

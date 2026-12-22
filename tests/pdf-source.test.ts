@@ -43,3 +43,15 @@ it("reuses text by edition, checks chapter hashes and honours isolation", async 
 	await assert.rejects(second.remember(), /changed/);
 	assert.equal((await pdfSource(file, 1, false)).edition.text.size, 0);
 });
+
+it("selects whole pressure blocks with exact keys and flags missing values", async () => {
+	const { tableExcerpt } = await import("../src/agent/subagents/pdf-index.ts");
+	const table = {
+		page: 1, name: "Test", columns: ["p [bar]", "T [°C]"],
+		rows: [["1.50", "120"], ["1.50", "160"], ["15", "300"]],
+	};
+	const excerpt = tableExcerpt(table, ["1,5", "3"]);
+	assert.match(excerpt, /p \[bar\] \| T \[°C\]\n1\.50 \| 120\n1\.50 \| 160/);
+	assert.doesNotMatch(excerpt, /300/);
+	assert.match(excerpt, /No exact first-column match on this page for 3/);
+});

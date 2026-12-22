@@ -128,6 +128,36 @@ describe("pdf-reader source paths", () => {
 });
 
 describe("pdf-reader loop (faux engine)", () => {
+	it("reuses repeated full pages while preserving crops and higher-resolution requests", async () => {
+		const headless = fakeHeadless();
+		const crop = { x: 0, y: 0, width: 0.4, height: 0.3 };
+		const engine = fauxEngine([
+			fauxAssistantMessage([
+				fauxToolCall("pdf_render", { pages: "1", crop }, { id: "detail" }),
+				fauxToolCall("pdf_render", { pages: "1", dpi: 200 }, { id: "full" }),
+				fauxToolCall("pdf_render", { pages: "1-2", dpi: 150 }, { id: "both" }),
+				fauxToolCall("pdf_render", { pages: "1", dpi: 300 }, { id: "fine" }),
+			], { stopReason: "toolUse" }),
+			fauxAssistantMessage("Checked (p. 1) and (p. 2)"),
+		]);
+		const result = await runPdfReaderAgent({ path: FIXTURE, question: "Compare" }, { engine, headless });
+		assert.deepEqual(headless.calls, ["render:1", "render:1", "render:2", "render:1"]);
+		assert.deepEqual(result.coverage?.visual, [1, 2]);
+	});
+
+	it("asks once for a corrected reference and withholds an unsupported page if it persists", async () => {
+		for (const corrected of [true, false]) {
+			const engine = fauxEngine([
+				fauxAssistantMessage([fauxToolCall("pdf_extract", { pages: "2" }, { id: "read" })], { stopReason: "toolUse" }),
+				fauxAssistantMessage("Force (p. 3)"),
+				fauxAssistantMessage(corrected ? "Force (p. 2)" : "Force (PDF-Seite 3)"),
+			]);
+			const result = await runPdfReaderAgent({ path: FIXTURE, question: "Force?" }, { engine });
+			assert.deepEqual(result.pagesRead, [2]);
+			assert.match(result.brief, corrected ? /^Force \(p\. 2\)$/ : /^PDF failed:/);
+		}
+	});
+
 	for (const pages of ["all", "1-5"]) {
 		it(`counts only the three delivered pages for ${pages} without another request`, async () => {
 			const engine = fauxEngine([

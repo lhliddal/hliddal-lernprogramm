@@ -14,10 +14,7 @@ import { documentToMarkdown, type PdfPage } from "./pdf-markdown.ts";
  * - RENDER: subagents/headless.ts uses the same pdfjs engine with
  *   @napi-rs/canvas (Skia), in-process — no browser needed.
  *
- * Doctrine (the skill's reading strategy, mirrored in the sub-agent's system
- * prompt): triage with pdf_info FIRST, then size-based strategy — short PDFs
- * render all pages, medium render flagged (math/image-heavy) pages, long
- * ones search for targeted lookups before reading anything at length.
+ * The reader selects pages using a prepared page guide, metadata or search.
  *
  * These are pure library functions — no model in sight. The pdf-reader
  * agent (pdf-reader.ts) drives them through its own tool loop.
@@ -28,6 +25,8 @@ export interface PdfPageInfo {
 	text_length: number;
 	image_count: number;
 	vector_graphics?: boolean;
+	/** Plain ASCII equations and numeric tables can have zero Unicode math density. */
+	layout_sensitive?: boolean;
 	/** Fraction of math-flavored chars — the render-this-page signal (port
 	 *  of the skill's unicode-range density heuristic). */
 	math_density: number;
@@ -154,7 +153,7 @@ export async function pdfProbe(filePath: string): Promise<number> {
 	return count;
 }
 
-/** pdf_info: page count + per-page triage signals. ALWAYS run first. */
+/** pdf_info: page count + per-page triage signals. */
 export async function pdfInfo(filePath: string): Promise<PdfInfo> {
 	const pdfjs = await loadPdfjs(); // OPS constant for the operator-list scan
 	const { doc, task } = await openDocument(filePath);
@@ -179,6 +178,8 @@ export async function pdfInfo(filePath: string): Promise<PdfInfo> {
 				text_length: text.length,
 				image_count: imageCount,
 				vector_graphics: paths >= 8,
+				layout_sensitive: text.includes("=") || content.items.filter(item =>
+					"str" in item && /^[-−+]?\d*[.,]?\d+$/.test(item.str.trim())).length >= 12,
 				math_density: Math.round(mathDensity(text) * 10000) / 10000,
 			});
 		}
@@ -342,15 +343,14 @@ export async function pdfSearch(
 	cache?: PdfTextCache,
 ): Promise<{ hits: PdfSearchHit[]; pageTexts: Map<number, string> }> {
 	const contextLines = opts?.contextLines ?? 3;
-	let pattern: RegExp;
-	if (opts?.literal) {
-		pattern = new RegExp(escapeRegex(query), "i");
-	} else {
-		try {
-			pattern = new RegExp(query, "i");
-		} catch (err) {
-			throw new Error(`Invalid regex: ${(err as Error).message}`);
-		}
+	// Match typography variants only for literal lookups. Keep original symbols in the returned evidence.
+	const literalKey = (s: string) => s.normalize("NFC").replace(/[’‘]/g, "'").replace(/[‐‑–]/g, "-").toLowerCase();
+	const needle = literalKey(query);
+	let pattern: RegExp | undefined;
+	try {
+		if (!opts?.literal) pattern = new RegExp(query, "i");
+	} catch (err) {
+		throw new Error(`Invalid regex: ${(err as Error).message}`);
 	}
 	const hits: PdfSearchHit[] = [];
 	const pageTexts = await pageTextsFor(filePath, cache && parsePageSpec("all", cache.count), cache?.text);
@@ -358,7 +358,8 @@ export async function pdfSearch(
 		const text = pageTexts.get(i)!;
 		const lines = text.split("\n");
 		for (let ln = 0; ln < lines.length; ln++) {
-			if (!pattern.test(lines[ln]!)) continue;
+			const match = pattern ? pattern.test(lines[ln]!) : literalKey(lines[ln]!).includes(needle);
+			if (!match) continue;
 			const start = Math.max(0, ln - contextLines);
 			const end = Math.min(lines.length, ln + contextLines + 1);
 			const context = lines
@@ -369,10 +370,6 @@ export async function pdfSearch(
 		}
 	}
 	return { hits, pageTexts };
-}
-
-function escapeRegex(s: string): string {
-	return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /** Where rendered pages land (mirrors the skill's /tmp convention). */

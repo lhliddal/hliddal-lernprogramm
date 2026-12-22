@@ -76,7 +76,7 @@ it("native Research and PDF completion callers keep their captions and share a c
 			marker: buildSubagentSteer({ id: "pdf-fixture", kind: "pdf", toolCallId: "pdf-call" }, {
 				path: "/fixture/example.pdf", question: "Fixture question", brief: "Synthetic PDF brief.", pagesRead: [1], pagesConsulted: [1],
 			}),
-			testId: "pdf-complete-badge", caption: "PDFreading complete· read 1 page",
+			testId: "pdf-complete-badge", caption: "PDFexample.pdf· S. 1",
 		},
 	];
 	for (const { marker, testId, caption } of cases) {

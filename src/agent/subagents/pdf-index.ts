@@ -7,8 +7,13 @@ import type { PdfInfo } from "./pdf-ops.ts";
 
 interface Section { number: string; tag: string; title: string; file: string; page: number; x: string; y: string; keywords: string[] }
 interface ZsfIndex { version: number; pdf: string; hashes: Record<string, string>; sections: Section[] }
-interface Table { page: number; name: string; columns: string[]; rows: string[][] }
-interface Copy { version: number; pdf: string; info: PdfInfo; pages: Record<string,string>; tables: Table[] }
+export interface PdfTable {
+	page: number;
+	name: string;
+	columns: string[];
+	rows: string[][];
+}
+interface Copy { version: number; pdf: string; info: PdfInfo; pages: Record<string,string>; tables: PdfTable[] }
 
 // Only explicitly registered builds. The PDF remains usable if its index is missing/stale.
 export async function buildIndex(file: string, key: string): Promise<ZsfIndex | undefined> {
@@ -41,22 +46,71 @@ export async function indexedSections(file: string, index: ZsfIndex, page: numbe
 	return results;
 }
 
-export async function readCopy(key: string, count: number) {
+/** Use the first column as printed (including its unit). A pressure can select a whole block. */
+export function tableExcerpt(table: PdfTable, keys: string[]) {
+	const normalize = (value: string) => {
+		const token = value.trim().replace("−", "-").replace(",", ".");
+		return /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(token) ? String(Number(token)) : token.toLowerCase();
+	};
+	const wanted = new Set(keys.map(normalize));
+	const rows = table.rows.filter(row => wanted.has(normalize(row[0]!)));
+	for (const row of rows) wanted.delete(normalize(row[0]!));
+	return [
+		`Selected rows only — ${table.name}`,
+		table.columns.join(" | "),
+		...rows.map(row => row.join(" | ")),
+		...(wanted.size ? [`No exact first-column match on this page for ${[...wanted].join(", ")}. Check the image or extract without keys.`] : []),
+	].join("\n");
+}
+
+/** Navigation hints, never evidence. Strip repeated headers and avoid presenting flattened equations as titles. */
+function pageGuide(text: Map<number, string>, tables: PdfTable[], question: string) {
+	const terms = question.toLowerCase().match(/\p{L}{5,}/gu) ?? [];
+	const seen = new Set<string>();
+	const lines: string[] = [];
+	for (const [page, content] of text) {
+		const table = tables.find(t => t.page === page);
+		if (table) {
+			const keys = [...new Set(table.rows.map(row => row[0]!))];
+			const range = keys.length <= 10 ? keys.join(", ") : `${keys[0]}…${keys.at(-1)}`;
+			lines.push(`p${page} ${table.name}; key ${table.columns[0]}: ${range}`);
+			continue;
+		}
+		const hints: { cue: string; score: number }[] = [];
+		for (const line of content.split("\n")) {
+			const cue = line.replace(/^#{1,3} |^- /, "").split(/[=:]/, 1)[0]!.trim();
+			if (cue.length > 65 || !/\p{L}{5}/u.test(cue) || seen.has(cue)) continue;
+			const match = terms.some(term => cue.toLowerCase().includes(term));
+			const score = (match ? 4 : 0) + (line.startsWith("#") ? 2 : 0) + (/^\d+\s/.test(cue) ? 1 : 0);
+			hints.push({ cue, score });
+		}
+		const ordered = hints.sort((a, b) => b.score - a.score).map(h => h.cue);
+		const selected = [...new Set(ordered)].slice(0, text.size <= 5 ? 10 : 4);
+		for (const cue of selected) seen.add(cue);
+		if (selected.length) lines.push(`p${page} ${selected.join(" / ")}`);
+	}
+	return lines.join("\n");
+}
+
+export async function readCopy(key: string, count: number, question = "") {
 	try {
 		const data: Copy = JSON.parse(await readFile(join(PATHS.data, "subject-copies", key + ".json"), "utf8"));
-		if (data.version !== 1 || data.pdf !== key || data.info.page_count !== count || data.info.pages.length !== count) return;
+		if (![1, 2].includes(data.version) || data.pdf !== key || data.info.page_count !== count || data.info.pages.length !== count) return;
 		const text = new Map(Object.entries(data.pages).map(([n, page]) => [Number(n), page]));
 		if (!data.info.pages.every(p => typeof text.get(p.page) === "string")) return;
-		for (const table of data.tables) {
-			const lines = text.get(table.page)!.split("\n");
-			const rows = table.rows.map(row => row.join(" | "));
-			const numeric = new Set(table.rows.map(row => [...row, row[0]].join(" ")));
-			const first = lines.findIndex(line => numeric.has(line.trim()));
-			if (first < 0) continue;
-			const other = lines.filter(line => !numeric.has(line.trim()));
-			other.splice(first, 0, table.name, table.columns.join(" | "), ...rows);
-			text.set(table.page, other.join("\n"));
+		// Old copies stored the original text separately from the verified rows.
+		if (data.version === 1) {
+			for (const table of data.tables) {
+				const lines = text.get(table.page)!.split("\n");
+				const rows = table.rows.map(row => row.join(" | "));
+				const numeric = new Set(table.rows.map(row => [...row, row[0]].join(" ")));
+				const first = lines.findIndex(line => numeric.has(line.trim()));
+				if (first < 0) continue;
+				const other = lines.filter(line => !numeric.has(line.trim()));
+				other.splice(first, 0, table.name, table.columns.join(" | "), ...rows);
+				text.set(table.page, other.join("\n"));
+			}
 		}
-		return { text, info: data.info, tables: data.tables.map(t => `p${t.page} ${t.name}: ${t.columns[0]} ${t.rows[0]?.[0]}…${t.rows.at(-1)?.[0]}`) };
+		return { text, info: data.info, tables: data.tables, directory: pageGuide(text, data.tables, question) };
 	} catch { /* Missing or unusable copy: read the PDF directly. */ }
 }
