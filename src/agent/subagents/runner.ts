@@ -571,6 +571,7 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 			const result = await runPdfReaderAgent(
 				{ path, question },
 			{
+				isolated: chatStore.getChat(job.chatId)?.learningIsolated,
 				engine: model,
 				abortSignal: loop.abortSignal,
 				chatId: loop.chatId,

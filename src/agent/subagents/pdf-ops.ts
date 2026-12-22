@@ -27,6 +27,7 @@ export interface PdfPageInfo {
 	page: number;
 	text_length: number;
 	image_count: number;
+	vector_graphics?: boolean;
 	/** Fraction of math-flavored chars — the render-this-page signal (port
 	 *  of the skill's unicode-range density heuristic). */
 	math_density: number;
@@ -146,41 +147,50 @@ function mathDensity(text: string): number {
 /** Cheap validity probe: getDocument resolves only for parseable PDFs —
  *  no page walk, no text extraction (unlike pdfInfo). The reader's upfront
  *  unreadable-source gate; garbage files throw pdfjs's precise error. */
-export async function pdfProbe(filePath: string): Promise<void> {
-	const { task } = await openDocument(filePath);
+export async function pdfProbe(filePath: string): Promise<number> {
+	const { task, doc } = await openDocument(filePath);
+	const count = doc.numPages;
 	await task.destroy();
+	return count;
 }
 
 /** pdf_info: page count + per-page triage signals. ALWAYS run first. */
 export async function pdfInfo(filePath: string): Promise<PdfInfo> {
 	const pdfjs = await loadPdfjs(); // OPS constant for the operator-list scan
-	const { doc } = await openDocument(filePath);
-	const pages: PdfPageInfo[] = [];
-	let totalText = 0;
-	for (let i = 1; i <= doc.numPages; i++) {
-		const page = await doc.getPage(i);
-		const content = await page.getTextContent();
-		const text = itemsToText(content.items as unknown[]);
-		// count page images: paintImageXObject ops in the operator list
-		const ops = await page.getOperatorList();
-		let imageCount = 0;
-		for (const fn of ops.fnArray) {
-			if (fn === pdfjs.OPS.paintImageXObject) imageCount++;
+	const { doc, task } = await openDocument(filePath);
+	try {
+		const pages: PdfPageInfo[] = [];
+		let totalText = 0;
+		for (let i = 1; i <= doc.numPages; i++) {
+			const page = await doc.getPage(i);
+			const content = await page.getTextContent();
+			const text = itemsToText(content.items as unknown[]);
+			// count page images: paintImageXObject ops in the operator list
+			const ops = await page.getOperatorList();
+			let imageCount = 0;
+			let paths = 0;
+			for (const fn of ops.fnArray) {
+				if (fn === pdfjs.OPS.paintImageXObject || fn === pdfjs.OPS.paintInlineImageXObject) imageCount++;
+				if (fn === pdfjs.OPS.constructPath) paths++;
+			}
+			totalText += text.length;
+			pages.push({
+				page: i,
+				text_length: text.length,
+				image_count: imageCount,
+				vector_graphics: paths >= 8,
+				math_density: Math.round(mathDensity(text) * 10000) / 10000,
+			});
 		}
-		totalText += text.length;
-		pages.push({
-			page: i,
-			text_length: text.length,
-			image_count: imageCount,
-			math_density: Math.round(mathDensity(text) * 10000) / 10000,
-		});
+		return {
+			path: filePath,
+			page_count: doc.numPages,
+			mean_text_length: Math.round(totalText / Math.max(doc.numPages, 1)),
+			pages,
+		};
+	} finally {
+		await task.destroy();
 	}
-	return {
-		path: filePath,
-		page_count: doc.numPages,
-		mean_text_length: Math.round(totalText / Math.max(doc.numPages, 1)),
-		pages,
-	};
 }
 
 /** Parse 'all' | '1-5' | '1,3,7' | '3' into a sorted 1-indexed page list. */
@@ -262,11 +272,57 @@ function pageMarkdown(page: PdfPage): string {
 
 /** pdf_extract: Markdown of the requested pages, `--- Page N ---` headed. */
 export async function pdfExtract(filePath: string, pageSpec: string): Promise<string> {
-	const { doc } = await openDocument(filePath);
-	const pages = parsePageSpec(pageSpec, doc.numPages);
-	if (pages.length === 0) return "No pages selected — page spec matched nothing.";
-	const converted = await documentToMarkdown(doc, pages);
-	return converted.map((page) => `--- Page ${page.number} ---\n${pageMarkdown(page)}`).join("\n");
+	return (await pdfExtractWithPages(filePath, pageSpec)).text;
+}
+
+/** Record pages from the actual output, including only text that fits the reader's budget. */
+/** Session-independent cached Markdown. Only parse pages missing from this edition. */
+async function pageTextsFor(file: string, requested?: number[], cache = new Map<number, string>()) {
+	if (requested?.every(n => cache.has(n))) return cache;
+	const { doc, task } = await openDocument(file);
+	try {
+		const missing = (requested ?? parsePageSpec("all", doc.numPages)).filter(n => !cache.has(n));
+		for (const page of await documentToMarkdown(doc, missing)) cache.set(page.number, pageMarkdown(page));
+		return cache;
+	} finally {
+		await task.destroy();
+	}
+}
+
+export interface PdfTextCache {
+	count: number;
+	text: Map<number, string>;
+}
+
+export async function pdfExtractWithPages(filePath: string, pageSpec: string, limit = Infinity, cache?: PdfTextCache) {
+	const pages = parsePageSpec(pageSpec, cache?.count ?? await pdfProbe(filePath));
+	const pagesRead: number[] = [];
+	const pagesShown: number[] = []; // Includes image-only pages whose heading fit the budget.
+	if (!pages.length) return { text: "No pages selected — page spec matched nothing.", pagesRead, pagesShown };
+	let text = "";
+	let partial: number | undefined;
+	// Avoid parsing an entire textbook when only the first few pages will fit.
+	for (let start = 0; start < pages.length; start += 8) {
+		const batch = pages.slice(start, start + 8);
+		const values = await pageTextsFor(filePath, batch, cache?.text);
+		for (const n of batch) {
+			const heading = `${text ? "\n" : ""}--- Page ${n} ---\n`;
+			const markdown = values.get(n) ?? "";
+			const available = Math.max(0, limit - text.length - heading.length);
+			const visible = markdown.slice(0, available);
+			if (available) {
+				text += heading + visible;
+				pagesShown.push(n);
+			}
+			if (visible.trim()) pagesRead.push(n);
+			if (markdown.length > available || !available) {
+				if (visible.trim()) partial = n;
+				text += `\n\n[Output truncated at ${limit} chars — narrow the page spec and extract in smaller batches.]`;
+				return { text, pagesRead, pagesShown, partial };
+			}
+		}
+	}
+	return { text, pagesRead, pagesShown };
 }
 
 export interface PdfSearchHit {
@@ -283,9 +339,9 @@ export async function pdfSearch(
 	filePath: string,
 	query: string,
 	opts?: { contextLines?: number; literal?: boolean },
+	cache?: PdfTextCache,
 ): Promise<{ hits: PdfSearchHit[]; pageTexts: Map<number, string> }> {
 	const contextLines = opts?.contextLines ?? 3;
-	const { doc } = await openDocument(filePath);
 	let pattern: RegExp;
 	if (opts?.literal) {
 		pattern = new RegExp(escapeRegex(query), "i");
@@ -297,11 +353,9 @@ export async function pdfSearch(
 		}
 	}
 	const hits: PdfSearchHit[] = [];
-	const pageTexts = new Map<number, string>();
-	for (const page of await documentToMarkdown(doc)) {
-		const i = page.number;
-		const text = pageMarkdown(page);
-		pageTexts.set(i, text);
+	const pageTexts = await pageTextsFor(filePath, cache && parsePageSpec("all", cache.count), cache?.text);
+	for (const i of [...pageTexts.keys()].sort((a,b) => a-b)) {
+		const text = pageTexts.get(i)!;
 		const lines = text.split("\n");
 		for (let ln = 0; ln < lines.length; ln++) {
 			if (!pattern.test(lines[ln]!)) continue;

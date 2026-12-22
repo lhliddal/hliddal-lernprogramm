@@ -9,12 +9,23 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { parsePageSpec, pdfExtract, pdfInfo, pdfProbe, pdfSearch } from "../src/agent/subagents/pdf-ops.ts";
+import { parsePageSpec, pdfExtract, pdfExtractWithPages, pdfInfo, pdfProbe, pdfSearch } from "../src/agent/subagents/pdf-ops.ts";
 import { tinyPdf } from "./helpers/tiny-pdf.ts";
 
 const FIXTURE = path.join(import.meta.dirname, "fixtures", "sample-3page.pdf");
 
 describe("pdf-ops — the pdfjs text layer", () => {
+	it("does not credit pages beyond the extraction budget", async () => {
+		const first = await pdfExtract(FIXTURE, "1");
+		const result = await pdfExtractWithPages(FIXTURE, "all", first.length);
+		assert.deepEqual(result.pagesRead, [1]);
+		assert.deepEqual(result.pagesShown, [1]);
+		const next = await pdfExtractWithPages(FIXTURE, "all", first.length + 26);
+		assert.equal(next.partial, 2);
+		assert.deepEqual(next.pagesShown, [1, 2]);
+		assert.match(result.text, /Output truncated/);
+	});
+
 	it("pdfInfo triages every page (count, text lengths, image counts, math density)", async () => {
 		const info = await pdfInfo(FIXTURE);
 		assert.equal(info.page_count, 3);

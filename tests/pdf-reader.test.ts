@@ -128,6 +128,21 @@ describe("pdf-reader source paths", () => {
 });
 
 describe("pdf-reader loop (faux engine)", () => {
+	for (const pages of ["all", "1-5"]) {
+		it(`counts only the three delivered pages for ${pages} without another request`, async () => {
+			const engine = fauxEngine([
+				fauxAssistantMessage([fauxToolCall("pdf_extract", { pages }, { id: "read" })], { stopReason: "toolUse" }),
+				fauxAssistantMessage("Done"),
+			]);
+			let calls = 0;
+			const result = await runPdfReaderAgent({ path: FIXTURE, question: "Read" }, { engine, onUsage: () => calls++ });
+			assert.deepEqual(result.pagesRead, [1, 2, 3]);
+			assert.deepEqual(result.pagesConsulted, [1, 2, 3]);
+			assert.equal(calls, 2);
+			assert.equal(result.brief, "Done");
+		});
+	}
+
 	it("continues past fourteen tool turns to the natural final brief", async () => {
 		const engine = fauxEngine([
 			fauxAssistantMessage([fauxToolCall("pdf_extract", { pages: "1" }, { id: "read" })], { stopReason: "toolUse" }),
@@ -278,4 +293,22 @@ describe("pdf-reader loop (faux engine)", () => {
 		assert.deepEqual(result.pagesRead, []);
 		assert.deepEqual(result.pagesConsulted, []);
 	});
+});
+it("automatically supplies a scan as an image and never credits failed renders", async () => {
+	const file = path.join(import.meta.dirname, "fixtures", "scanned-ccitt.pdf");
+	for (const fail of [false, true]) {
+		const engine = fauxEngine([
+			fauxAssistantMessage([fauxToolCall("pdf_extract", { pages: "1" }, { id: "scan" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage("Scan"),
+			fauxAssistantMessage("No page available"),
+		]);
+		const headless = fakeHeadless();
+		if (fail) headless.renderPdfPages = async () => { throw Error("Render failed"); };
+		const result = await runPdfReaderAgent({ path: file, question: "Read this scan" }, { engine, headless });
+		assert.deepEqual(result.coverage?.visual, fail ? [] : [1]);
+		assert.deepEqual(result.coverage?.missingVisual, fail ? [1] : []);
+		assert.deepEqual(result.coverage?.text, []);
+		assert.deepEqual(result.pagesRead, fail ? [] : [1]);
+		assert.equal(result.brief.startsWith("PDF failed:"), fail);
+	}
 });
