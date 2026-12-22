@@ -275,7 +275,7 @@ export function SessionRow({
 	onContextMenu?: (e: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
 	return (
-		<button
+		<button title={`Open ${chat.title} · Right-click to rename, export or delete`}
 			type="button"
 			onClick={onOpen}
 			onContextMenu={onContextMenu}
@@ -789,7 +789,7 @@ function SessionsSidebar() {
 			className="sidebar-motion flex w-[var(--lh-sidebar-width)] shrink-0 flex-col overflow-x-hidden overflow-y-auto border-r bg-background motion-safe:duration-200"
 		>
 			<div className="lh-sidebar-band lh-drag shrink-0 px-2 pb-2 pt-3">
-				<Hint label="Knowledge graph" action="jump-graph" side="right">
+				<Hint label="Explore connections between concepts in your knowledge graph" action="jump-graph" side="right">
 					<Link href="/" aria-label="Home" aria-description="Knowledge graph" aria-current={pathname === "/" ? "page" : undefined}
 						className="flex h-9 w-fit items-center gap-2 whitespace-nowrap rounded-lg px-1 text-sm font-medium hover:bg-accent">
 						{/* eslint-disable-next-line @next/next/no-img-element -- Local asset is pre-sized. */}
@@ -809,13 +809,13 @@ function SessionsSidebar() {
 			</div>
 
 			<PluginSidebarActions collapsed={!open}>
-				<Hint label="Teaching" action="new-session" side="right">
+				<Hint label="Start a guided lesson or ask a question" action="new-session" side="right">
 					<button type="button" data-testid="new-session" aria-label="New teaching session" onClick={newSession} className={sidebarAction}>
 						<PlusIcon className="size-4 shrink-0" />
 						{open && <span className="truncate">Teaching</span>}
 					</button>
 				</Hint>
-				<Hint label="Practice" side="right">
+				<Hint label="Start a practice session with exercises and feedback" side="right">
 					<button type="button" data-testid="new-session-practice" aria-label="New practice session"
 						onClick={() => router.push("/chat/new?mode=practice")} className={sidebarAction}>
 						<DumbbellIcon className="size-4 shrink-0" />
@@ -825,7 +825,7 @@ function SessionsSidebar() {
 			</PluginSidebarActions>
 
 			{!open && (
-				<Hint label="Search sessions" action="sessions-search" side="right">
+				<Hint label="Find a session in the current filter" action="sessions-search" side="right">
 					<Button type="button" variant="ghost" size="icon" aria-label="Search sessions" onClick={focusSearch}
 						className="ml-2 rounded-lg text-muted-foreground">
 						<SearchIcon />
@@ -835,7 +835,7 @@ function SessionsSidebar() {
 			{/* Preserve search, scroll position and activity state without focusable offscreen rows. */}
 			<div id="sidebar-sessions" hidden={!open} className="flex min-h-40 w-72 flex-1 flex-col pr-px">
 				<div className="mx-2 mb-2 flex shrink-0 items-center gap-2">
-					<Hint label="Search sessions" action="sessions-search" side="bottom">
+					<Hint label="Find a session in the current filter" action="sessions-search" side="bottom">
 					<span className="relative flex-1">
 						<Input
 							ref={searchRef}
@@ -895,7 +895,7 @@ function SessionsSidebar() {
 					</span>
 					</Hint>
 					{organization && (
-						<Hint label="Add folder" side="bottom">
+						<Hint label="Create a folder for sessions" side="bottom">
 							<button
 								type="button"
 								aria-label="Add folder"
@@ -913,7 +913,7 @@ function SessionsSidebar() {
 				<div data-testid="session-kind-filter-band" className="pb-2">
 				<div className="mx-3 flex items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5" data-testid="session-kind-filter">
 					{(Object.keys(SESSION_FILTER_LABELS) as SessionKindFilter[]).map((f) => (
-						<button
+						<button title={f === "all" ? "Show sessions in all modes" : `Show sessions currently in ${SESSION_FILTER_LABELS[f]} mode`}
 							key={f}
 							type="button"
 							data-testid={`kind-filter-${f}`}
@@ -935,7 +935,7 @@ function SessionsSidebar() {
 				{folderFailure && (
 					<div role="alert" data-testid="sidebar-folder-error" className="mx-3 mt-2 flex items-start gap-2 text-xs text-error">
 						<span className="min-w-0 flex-1">{folderFailure}</span>
-						<button type="button" onClick={clearFolderFailure} className="shrink-0 text-muted-foreground hover:text-foreground">Dismiss</button>
+						<button title="Hide the folder error" type="button" onClick={clearFolderFailure} className="shrink-0 text-muted-foreground hover:text-foreground">Dismiss</button>
 					</div>
 				)}
 
@@ -973,7 +973,7 @@ function SessionsSidebar() {
 			</div>
 
 			<div className="mt-auto shrink-0 px-2 pb-3 pt-1">
-				<Hint label="Settings" action="open-settings" side="right">
+				<Hint label="Configure models, shortcuts and appearance" action="open-settings" side="right">
 					<button type="button" aria-label="Settings" onClick={() => openSettings()} data-testid="settings-entry"
 						className={sidebarAction}>
 						<SettingsIcon className="size-4 shrink-0" />
@@ -999,7 +999,7 @@ function SessionsSidebar() {
 						    hairline — the block is info + a stateful affordance, the
 						    actions above it. Fetched on menu open (the block mounts WITH
 						    the menu); 409 = benign. Renders nothing on a failed read. */}
-						<button
+						<button title="Change the session title"
 							type="button"
 							data-testid="ctx-rename"
 							onClick={() => {
@@ -1015,7 +1015,7 @@ function SessionsSidebar() {
 						    anchor download; the route's Content-Disposition names the
 						    file. Sits with the management actions, above Delete (the
 						    destructive action stays last — the danger-fence law). */}
-						<button
+						<button title="Save this conversation as a Markdown file"
 							type="button"
 							data-testid="ctx-export-md"
 							onClick={() => {
@@ -1032,7 +1032,7 @@ function SessionsSidebar() {
 						>
 							Export as Markdown…
 						</button>
-						<button
+						<button title="Review this session before deleting it"
 							type="button"
 							data-testid="ctx-delete"
 							onClick={() => {
@@ -1063,7 +1063,7 @@ function SessionsSidebar() {
 						preferredSide="down"
 						menuClass="flex w-52 flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs shadow-xl"
 					>
-						<button
+						<button title="Change the folder name"
 							type="button"
 							data-testid="folder-ctx-rename"
 							onClick={() => { setRenamingFolderId(ctxFolderId); setCtxFolderId(null); }}
@@ -1071,7 +1071,7 @@ function SessionsSidebar() {
 						>
 							Rename
 						</button>
-						<button
+						<button title="Create a folder inside this folder"
 							type="button"
 							data-testid="folder-ctx-new-subfolder"
 							onClick={() => {
@@ -1085,7 +1085,7 @@ function SessionsSidebar() {
 						>
 							New subfolder
 						</button>
-						<button
+						<button title="Delete this folder"
 							type="button"
 							data-testid="folder-ctx-delete"
 							onClick={() => deleteFolder(ctxFolderId)}

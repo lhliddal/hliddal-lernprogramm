@@ -15,7 +15,7 @@ import { Composer } from "../components/composer.tsx";
 import { attachmentPopupPlacement, pathsForFiles } from "../components/attach-files-button.tsx";
 import { restorePathSelection } from "../components/path-input-dom.ts";
 import { quoteFilePath } from "../src/core/file-paths.ts";
-import { InteractionLayersProvider, useInteractionLayers, type InteractionLayersController } from "../components/interaction-layers.tsx";
+import { InteractionLayersProvider } from "../components/interaction-layers.tsx";
 
 let cleanup: (() => Promise<void>) | undefined;
 afterEach(async () => { await cleanup?.(); cleanup = undefined; });
@@ -57,9 +57,7 @@ async function fixture({ desktop = true } = {}) {
 	});
 	const { createRoot } = await import("react-dom/client");
 	const root = createRoot(doc.getElementById("root")!);
-	let controller!: InteractionLayersController;
 	function Harness() {
-		controller = useInteractionLayers();
 		return <div data-testid="clipping-dock" data-attachment-composer="" style={{ overflow: "hidden" }}><Composer busy={false} value={value} onChange={(next) => { value = next; draw(); }} onSend={() => { sends++; }} onStop={() => {}} canSend /></div>;
 	}
 	function draw() { root.render(<InteractionLayersProvider><Harness /></InteractionLayersProvider>); }
@@ -78,20 +76,15 @@ async function fixture({ desktop = true } = {}) {
 		button: doc.querySelector<HTMLButtonElement>('[data-testid="attach-files"]')!,
 		get value() { return value; },
 		doc,
-		controller,
 		get pickerClicks() { return pickerClicks; },
 		get folderCalls() { return folderCalls; },
 		get sends() { return sends; },
 		setFolderResult(result: typeof folderResult) { folderResult = result; },
-		async choice(label: string) {
-			await act(async () => { Array.from(doc.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find((button) => button.textContent === label)!.click(); });
+		async shiftClick() {
+			const event = Object.assign(new win.Event("click", { bubbles: true }), { shiftKey: true });
+			await act(async () => { this.button.dispatchEvent(event); });
 		},
 		async resize() { await act(async () => { win.dispatchEvent(new win.Event("resize")); }); },
-		async key(key: string) {
-			const event = Object.assign(new win.Event("keydown", { bubbles: true, cancelable: true }), { key });
-			await act(async () => { controller.captureKeyDown(event as KeyboardEvent); doc.activeElement!.dispatchEvent(event); });
-			return event;
-		},
 		get byteReads() { return byteReads; },
 		file(name: string, path?: string) {
 			const result = new File(["synthetic bytes must never be read"], name, { type: "application/pdf" });
@@ -114,7 +107,7 @@ async function fixture({ desktop = true } = {}) {
 }
 
 describe("attachment popup placement", () => {
-	it("centers content-sized choices over the paperclip and leaves 4px above the entire short/multiline composer", () => {
+	it("centers notices over the paperclip and leaves 4px above the entire short/multiline composer", () => {
 		for (const top of [540, 420]) {
 			const placed = attachmentPopupPlacement({ left: 680, right: 720 }, { top }, 58, { width: 1000, height: 800 });
 			assert.equal(placed.left + 58 / 2, 700);
@@ -138,29 +131,6 @@ describe("attachment popup placement", () => {
 });
 
 describe("composer attach button", () => {
-	it("the choice menu owns one Escape; a newer modal covers it without dismissing it or submitting the composer", async () => {
-		const f = await fixture();
-		await act(async () => f.button.click());
-		assert.equal(f.controller.getTopLayer()?.kind, "popup");
-		const menu = f.doc.querySelector<HTMLElement>('[role="menu"]')!;
-		const modal = f.doc.createElement("div"); f.doc.body.append(modal);
-		let closed = 0;
-		let retire!: () => void;
-		await act(async () => { retire = f.controller.register({ id: "newer-modal", kind: "modal", ownerId: null, rootRef: { current: modal }, onClose: () => { closed++; retire(); return "closed"; } }); });
-		assert.equal(f.controller.isElementEligible(menu), false);
-		await act(async () => modal.dispatchEvent(new window.Event("pointerdown", { bubbles: true })));
-		assert.equal(f.doc.querySelector('[role="menu"]') !== null, true, "outside events belonging to a covering modal leave the lower popup intact");
-		await f.key("Escape");
-		assert.equal(closed, 1);
-		assert.equal(f.doc.querySelector('[role="menu"]') !== null, true, "the same Escape cannot close both owners");
-		const escape = await f.key("Escape");
-		assert.equal(escape.defaultPrevented, true);
-		assert.equal(f.doc.querySelector('[role="menu"]'), null);
-		assert.equal(f.doc.activeElement === f.button, true);
-		assert.equal(f.sends, 0);
-		modal.remove();
-	});
-
 	it("pathsForFiles keeps rooted paths and skips files the bridge can't place", () => {
 		const a = new File([""], "a.pdf");
 		const b = new File([""], "b.png");
@@ -184,14 +154,13 @@ describe("composer attach button", () => {
 		assert.ok(html.includes('type="file"') && !html.includes("accept="), "any file type");
 	});
 
-	it("desktop: the button offers Files/Folder, and Files keeps multi-file any-type chips at the caret", async () => {
+	it("desktop: one click opens Files directly and keeps multi-file any-type chips at the caret", async () => {
 		const f = await fixture();
 		assert.equal(f.button.getAttribute("aria-disabled"), "false");
 		f.caret(4);
 		await act(async () => { f.button.click(); });
-		assert.equal(f.pickerClicks, 0);
-		assert.deepEqual(Array.from(f.doc.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent), ["Files", "Folder"]);
-		await f.choice("Files");
+		assert.equal(f.doc.querySelector('[role="menu"]'), null);
+		assert.equal(f.folderCalls, 0);
 		assert.equal(f.pickerClicks, 1);
 		const paths = ["/course/week 3.pdf", "/photos/board.jpg"];
 		await f.pick([f.file("week 3.pdf", paths[0]), f.file("board.jpg", paths[1]), f.file("virtual.pdf")]);
@@ -203,8 +172,7 @@ describe("composer attach button", () => {
 		const f = await fixture();
 		f.caret(4);
 		f.setFolderResult("/course/empty folder");
-		await act(async () => { f.button.click(); });
-		await f.choice("Folder");
+		await f.shiftClick();
 		assert.equal(f.value, "read `/course/empty folder/` this");
 		assert.ok(f.doc.querySelector(".lucide-folder"));
 		assert.equal(f.folderCalls, 1);
@@ -219,68 +187,37 @@ describe("composer attach button", () => {
 		const f = await fixture();
 		f.caret(4);
 		f.setFolderResult(result);
-		await act(async () => { f.button.click(); });
-		await f.choice("Folder");
+		await f.shiftClick();
 		assert.equal(f.value, "readthis");
 		assert.equal(f.sends, 0);
 		assert.equal(f.pickerClicks, 0);
 		assert.equal(f.doc.querySelector('[role="status"]') !== null, result !== null);
 	});
 
-	it("choices and errors portal outside the dock's clipping boundary, without removing dock clipping", async () => {
+	it("folder errors portal outside the dock's clipping boundary, without removing dock clipping", async () => {
 		const f = await fixture();
 		const dock = f.doc.querySelector('[data-testid="clipping-dock"]')!;
-		await act(async () => { f.button.click(); });
-		const menu = f.doc.querySelector<HTMLElement>('[role="menu"]')!;
-		assert.equal(menu.parentElement, f.doc.body);
-		assert.equal(dock.contains(menu), false);
-		assert.equal(menu.style.position, "fixed");
-		assert.equal(menu.style.bottom, "204px");
-		assert.notEqual(menu.style.visibility, "hidden");
 		f.setFolderResult(new Error("fixture failure"));
-		await f.choice("Folder");
+		await f.shiftClick();
 		const notice = f.doc.querySelector<HTMLElement>('[role="status"]')!;
 		assert.equal(notice.parentElement, f.doc.body);
 		assert.equal(dock.contains(notice), false);
 		assert.equal(notice.style.position, "fixed");
 		assert.equal((dock as HTMLElement).style.overflow, "hidden");
 		assert.equal(f.value, "readthis");
-	});
-
-	it("reanchors above the marked composer when its multiline boundary moves, not above the button", async () => {
-		const f = await fixture();
-		await act(async () => { f.button.click(); });
-		const dock = f.doc.querySelector<HTMLElement>('[data-testid="clipping-dock"]')!;
+		assert.equal(notice.style.bottom, "204px");
+		assert.notEqual(notice.style.visibility, "hidden");
 		dock.getBoundingClientRect = () => ({ x: 100, y: 450, left: 100, right: 800, top: 450, bottom: 650, width: 700, height: 200, toJSON() {} });
 		await f.resize();
-		assert.equal(f.doc.querySelector<HTMLElement>('[role="menu"]')!.style.bottom, "354px");
-	});
-
-	it("paperclip menu focuses choices, supports arrows/Escape, and never submits a draft", async () => {
-		const f = await fixture();
-		f.caret(4);
+		assert.equal(notice.style.bottom, "354px");
 		await act(async () => { f.button.click(); });
-		assert.equal(f.doc.activeElement!.textContent, "Files");
-		assert.equal((await f.key("ArrowDown")).defaultPrevented, true);
-		assert.equal(f.doc.activeElement!.textContent, "Folder");
-		await f.key("ArrowDown");
-		assert.equal(f.doc.activeElement!.textContent, "Files");
-		await f.key("End");
-		assert.equal(f.doc.activeElement!.textContent, "Folder");
-		await f.key("Home");
-		assert.equal(f.doc.activeElement!.textContent, "Files");
-		assert.equal((await f.key("Escape")).defaultPrevented, true);
-		assert.equal(f.doc.activeElement, f.button);
-		assert.equal(f.doc.querySelector('[role="menu"]'), null);
-		assert.equal(f.button.getAttribute("aria-expanded"), "false");
-		assert.equal(f.value, "readthis");
-		assert.equal(f.sends, 0);
+		assert.equal(f.pickerClicks, 1);
+		assert.equal(f.doc.querySelector('[role="status"]'), null);
 	});
 
 	it("cancelled Files selection preserves draft and opens no folder chooser", async () => {
 		const f = await fixture();
 		await act(async () => { f.button.click(); });
-		await f.choice("Files");
 		await f.pick([]);
 		assert.equal(f.value, "readthis");
 		assert.equal(f.folderCalls, 0);

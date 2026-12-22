@@ -5,6 +5,7 @@ export function mountDisclosure(container: HTMLElement, kind: "test-output" | "m
   root.className = `lh-coding-disclosure lh-coding-${kind}`;
   const button = document.createElement("button");
   button.type = "button";
+  button.title = kind === "test-output" ? "Show or hide the output of the code tests" : "Show or hide the reference solution";
   button.textContent = label;
   button.setAttribute("aria-expanded", "false");
   const body = document.createElement("div");

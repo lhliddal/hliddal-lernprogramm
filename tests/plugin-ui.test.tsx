@@ -193,7 +193,7 @@ describe("controlled plugin UI", () => {
 			const button = target.querySelector("button")!, held = store.getSnapshot()[0]!.props as PluginButtonProps;
 			await act(async () => { handle.update({ label: "Settings", iconOnly: true, size: "icon-sm", disabled: true, onClick() { latest++; } }); });
 			assert.equal(target.querySelector("button"), button); assert.equal(button.getAttribute("aria-label"), "Settings");
-			assert.equal(button.hasAttribute("disabled"), true); assert.equal(button.hasAttribute("title"), false, "no implicit tooltip change");
+			assert.equal(button.hasAttribute("disabled"), true); assert.equal(button.getAttribute("title"), "Settings", "the default hint follows the action label");
 			await act(async () => { button.dispatchEvent(new dom.window.Event("click", { bubbles: true })); });
 			assert.equal(latest, 0);
 			await act(async () => { handle.update({ icon: icon.replace("first", "second"), disabled: false }); });

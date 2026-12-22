@@ -147,7 +147,7 @@ export function PracticeDock({ draft, viewReader, problemCallId, input, expanded
 
 	/* ── the collapsed bar ── */
 	const bar = (
-			<button
+			<button title="Review the problem statement"
 				ref={element => { if (!customInput) rootRef.current = element; }}
 				type="button"
 				data-testid="practice-dock-bar"
@@ -228,7 +228,7 @@ export function PracticeDock({ draft, viewReader, problemCallId, input, expanded
 					<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
 						{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
 					</span>
-					<Button
+					<Button title="Send your work for feedback"
 						type="button"
 						data-testid="practice-send"
 						disabled={(customInput ? !customInput.ready : (!thinking.trim() && !hasPendingInput && !clipboard.images.length)) || compactionRunning || preparing}

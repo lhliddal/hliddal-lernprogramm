@@ -152,7 +152,7 @@ export function ThinkingMenuList({
 				<div className="px-2 py-3 text-center text-muted-foreground">{empty ?? "No thinking levels."}</div>
 			) : (
 				levels.map((level) => (
-					<button
+					<button title={`Set reasoning effort to ${level}`}
 						key={level}
 						type="button"
 						data-testid={`thinking-option-${level}`}
@@ -243,7 +243,7 @@ export function ProviderMenuList({
 			<ul ref={listRef} data-testid="provider-list" className="flex max-h-72 flex-col overflow-y-auto px-1">
 				{results.map((p, i) => (
 					<li key={p.id}>
-						<button
+						<button title={`Use ${p.label} as the provider`}
 							type="button"
 							data-testid={`provider-option-${p.id.replace(/[^a-z0-9-]/gi, "_")}`}
 							data-idx={i}
@@ -375,7 +375,7 @@ export function FontMenuList({
 						const effective = isDefault ? effectiveFamily === null : family === effectiveFamily;
 						return (
 							<li key={family ?? "__default"}>
-								<button
+								<button title={`Use ${family ?? "Source Sans 3"} as the font`}
 									type="button"
 									data-testid={isDefault ? "font-option-default" : `font-option-${family.replace(/[^a-z0-9-]/gi, "_")}`}
 									data-idx={i}
@@ -392,7 +392,7 @@ export function FontMenuList({
 					})}
 				{families && customFamily !== null && (
 					<li>
-						<button
+						<button title={`Apply the custom font ${customFamily}`}
 							type="button"
 							data-testid="font-option-custom"
 							data-idx={0}

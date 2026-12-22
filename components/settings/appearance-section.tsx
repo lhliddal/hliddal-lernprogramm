@@ -361,7 +361,7 @@ export function AppearanceSection({
 							· overrides on top of the theme, kept when you switch
 						</span>
 					</p>
-					<button
+					<button title="Reset all colour overrides"
 						type="button"
 						data-testid="colors-reset"
 						onClick={() => onSectionChange(clearColorOverrides(appearance))}

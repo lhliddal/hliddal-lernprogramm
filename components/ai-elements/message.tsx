@@ -101,7 +101,7 @@ export const MessageAction = ({
   ...props
 }: MessageActionProps) => {
   const button = (
-    <Button size={size} type="button" variant={variant} {...props}>
+    <Button title={tooltip ? undefined : label} size={size} type="button" variant={variant} {...props}>
       {children}
       <span className="sr-only">{label || tooltip}</span>
     </Button>
@@ -271,7 +271,7 @@ export const MessageBranchPrevious = ({
   const { goToPrevious, totalBranches } = useMessageBranch();
 
   return (
-    <Button
+    <Button title="Show the previous version of this message"
       aria-label="Previous branch"
       disabled={totalBranches <= 1}
       onClick={goToPrevious}
@@ -294,7 +294,7 @@ export const MessageBranchNext = ({
   const { goToNext, totalBranches } = useMessageBranch();
 
   return (
-    <Button
+    <Button title="Show the next version of this message"
       aria-label="Next branch"
       disabled={totalBranches <= 1}
       onClick={goToNext}

@@ -124,7 +124,7 @@ export function SidebarFolderRow({ folder, depth, open, dropActive, renaming, on
 						onSave={async (name) => { if (name !== folder.name) await onRename(name); onRenameDone(); }} />
 				</div>
 			) : (
-				<button type="button" data-testid={`sidebar-folder-${folder.id}`} aria-expanded={open}
+				<button title={`${open ? "Collapse" : "Expand"} ${folder.name} · Right-click for folder actions`} type="button" data-testid={`sidebar-folder-${folder.id}`} aria-expanded={open}
 					aria-label={`${open ? "Collapse" : "Expand"} folder ${folder.name}`}
 					onClick={onToggle} onContextMenu={onContextMenu}
 					className={cn("flex w-full items-center gap-1 pr-3 text-left hover:bg-accent", compact ? SIDEBAR_COMPACT_ROW : "py-1.5")}

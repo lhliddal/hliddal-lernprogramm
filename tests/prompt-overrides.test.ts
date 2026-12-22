@@ -308,6 +308,32 @@ describe("composeInstructions: override honoring + the byte-identical source pat
 		}
 	});
 
+	it("ILM uses native visual guidance only for available tools and respects overrides", async () => {
+		const { chatStore } = await import("../src/store/chats.ts");
+		const { jobStore } = await import("../src/store/jobs.ts");
+		const ctx = { chatId: "ilm-visual", chatStore, jobStore, spawn: () => {} };
+		const options = { chatId: ctx.chatId, engine: fauxEngine() };
+		const prompt = teacherAgent.createIlmAgent(ctx, options).state.systemPrompt;
+		assert.match(prompt, /## Interactive demos and precise figures/);
+		assert.match(prompt, /## The learner's own images and PDF figures/);
+		assert.match(prompt, /Bei TWF oder einem Tipp/);
+		for (const disabled of ["visual", "demo"]) {
+			const partial = teacherAgent.createIlmAgent(ctx, { ...options, toolToggles: { [disabled]: false } }).state.systemPrompt;
+			assert.ok(!partial.includes("`" + disabled + "`"));
+			assert.ok(partial.includes(disabled === "visual" ? "`demo`" : "`visual`"));
+		}
+		const isolated = teacherAgent.createIlmAgent(ctx, { ...options, isolated: true, isolatedSourceStore: chatStore }).state;
+		assert.doesNotMatch(isolated.systemPrompt, /`demo`|`visual`/);
+		assert.match(isolated.systemPrompt, /`show_image`/);
+		const path = "teacher/50-demos.md";
+		promptOverrides.writeOverride(path, "CUSTOM DEMO GUIDANCE");
+		try {
+			const custom = teacherAgent.createIlmAgent(ctx, { ...options, promptSwitches: { [path]: true } }).state;
+			assert.match(custom.systemPrompt, /CUSTOM DEMO GUIDANCE/);
+			assert.doesNotMatch(custom.systemPrompt, /## Interactive demos and precise figures/);
+		} finally { promptOverrides.deleteOverride(path); }
+	});
+
 	it("a saved-session doctrine override is only composed with the memory tools", async () => {
 		const segment = "shared/18-saved-session-evidence.md";
 		const text = "SYNTHETIC SAVED-SESSION DOCTRINE";

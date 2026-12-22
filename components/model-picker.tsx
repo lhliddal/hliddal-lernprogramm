@@ -322,7 +322,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 		<div ref={containerRef} className="lh-composer-model relative flex items-center gap-1.5" data-testid="model-control"
 			style={{ "--lh-thinking-label-width": `${modelLabelCells(thinkingLabel)}ch` } as CSSProperties}>
 			<Hint
-				label={displayId ? `${displayProvider ? `${displayProvider}:` : ""}${displayId}` : "Model selector"}
+				label={displayId ? `Choose the model for this session · ${displayProvider ? `${displayProvider}:` : ""}${displayId}` : "Choose the model for this session"}
 				action="open-model-picker"
 				side="bottom"
 			>
@@ -333,10 +333,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 				>{displayLabel}</ModelPickerPill>
 			</Hint>
 			<Hint
-				// "Thinking" + its real shortcut via the registry (owner interlude
-				// 2026-09-25): ⇧⇥ cycles the level, so "Thinking (⇧⇥)" —
-				// rebind-live like every Hint suffix.
-				label="Thinking"
+				label={entry ? "Choose reasoning effort · Higher levels may take longer" : "Choose a model to adjust reasoning effort"}
 				action="cycle-thinking"
 				side="bottom"
 			>

@@ -14,7 +14,7 @@ const lineClass = "flex w-full items-center gap-2 font-ui text-xs";
 export const transcriptDisclosureTriggerClass = `${lineClass} cursor-pointer text-left text-(--lh-transcript-heading) transition-colors hover:text-foreground focus-visible:text-foreground`;
 
 export function TranscriptSummary({ className, onClick, ...props }: ComponentProps<"summary">) {
-	return <summary
+	return <summary title="Show or hide details for this step"
 		{...props}
 		data-transcript-summary=""
 		className={cn(transcriptDisclosureTriggerClass, "list-none [&::-webkit-details-marker]:hidden", className)}

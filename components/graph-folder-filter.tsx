@@ -145,7 +145,7 @@ export function GraphFolderFilterControl({ organization, listed, selected, onCha
 					<div className="mb-1 flex items-center justify-between gap-2 px-2">
 						<span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Show folders</span>
 						{activeCount > 0 && (
-							<button type="button" data-testid="graph-folder-filter-clear" data-folder-filter-control onClick={() => {
+							<button title="Clear the folder filter and show the whole graph" type="button" data-testid="graph-folder-filter-clear" data-folder-filter-control onClick={() => {
 								// This button disappears once cleared; keep focus inside the popup.
 								(panelRef.current?.querySelector<HTMLElement>("input[data-folder-filter-control]") ?? panelRef.current)?.focus();
 								onChange(new Set());

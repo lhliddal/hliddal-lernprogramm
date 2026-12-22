@@ -59,7 +59,7 @@ it("shared native brief disclosure uses a check and chevron without view/hide wo
 	assert.equal(summary.textContent, "Native brief");
 	assert.ok(summary.querySelector(".lucide-check"));
 	assert.ok(summary.querySelector(".lucide-chevron-right"));
-	assert.equal(summary.getAttribute("title"), null);
+	assert.equal(summary.getAttribute("title"), "Show or hide details for this step");
 	assert.equal(summary.getAttribute("data-slot"), null, "native brief defaults do not opt into a Hint");
 	assert.equal(document.querySelector("details")!.hasAttribute("open"), false);
 });

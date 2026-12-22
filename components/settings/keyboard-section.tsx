@@ -141,7 +141,7 @@ export function KeyboardSection() {
 												{rebinding === def.id ? "Press keys…" : effective ? formatBinding(effective) : "Unbound"}
 											</kbd>
 											{def.displayOnly ? null : rebinding === def.id ? (
-												<button
+												<button title="Stop recording a new shortcut"
 													type="button"
 													onClick={() => setRebinding(null)}
 													className="text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
@@ -150,7 +150,7 @@ export function KeyboardSection() {
 												</button>
 											) : (
 												<>
-													<button
+													<button title="Press a new key combination for this action"
 														type="button"
 														onClick={() => beginRebind(def.id)}
 														data-testid={`kbd-rebind-${def.id}`}
@@ -159,7 +159,7 @@ export function KeyboardSection() {
 														Rebind
 													</button>
 													{overridden(def.id) && (
-														<button
+														<button title="Restore the default shortcut for this action"
 															type="button"
 															onClick={() => resetOne(def.id)}
 															data-testid={`kbd-reset-${def.id}`}
@@ -184,17 +184,17 @@ export function KeyboardSection() {
 					hint={`${pluginShortcutScopeLabel(row)}${row.reason ? ` · Inactive: ${row.reason}` : ""}`} testid={`kbd-row-${row.id}`}>
 					<span className="flex items-center gap-2">
 						<kbd className="rounded-sm border border-border bg-muted px-1.5 py-0.5 font-ui text-xs">{rebinding === row.id ? "Press keys…" : row.binding ? formatBinding(row.binding) : "Unbound"}</kbd>
-						{rebinding === row.id ? <button type="button" onClick={() => { setRebinding(null); setRebindError(null); }} className="text-xs text-muted-foreground">Cancel</button> : <>
-							<button type="button" data-testid={`kbd-rebind-${row.id}`} onClick={() => beginRebind(row.id)} className="text-xs text-muted-foreground hover:underline">Rebind</button>
-							{row.binding && <button type="button" data-testid={`kbd-clear-${row.id}`} onClick={() => { saveOverrides(nextOverrides(loadOverrides(), row.id, "")); setNonce(n => n + 1); }} className="text-xs text-muted-foreground hover:underline">Clear</button>}
-							{overrides[row.id] !== undefined && <button type="button" data-testid={`kbd-reset-${row.id}`} onClick={() => { saveOverrides(nextOverrides(loadOverrides(), row.id, null)); setNonce(n => n + 1); }} className="text-xs text-muted-foreground hover:underline">Reset</button>}
+						{rebinding === row.id ? <button title="Stop recording a new shortcut" type="button" onClick={() => { setRebinding(null); setRebindError(null); }} className="text-xs text-muted-foreground">Cancel</button> : <>
+							<button title="Press a new key combination for this plugin action" type="button" data-testid={`kbd-rebind-${row.id}`} onClick={() => beginRebind(row.id)} className="text-xs text-muted-foreground hover:underline">Rebind</button>
+							{row.binding && <button title="Remove this shortcut" type="button" data-testid={`kbd-clear-${row.id}`} onClick={() => { saveOverrides(nextOverrides(loadOverrides(), row.id, "")); setNonce(n => n + 1); }} className="text-xs text-muted-foreground hover:underline">Clear</button>}
+							{overrides[row.id] !== undefined && <button title="Restore the default plugin shortcut" type="button" data-testid={`kbd-reset-${row.id}`} onClick={() => { saveOverrides(nextOverrides(loadOverrides(), row.id, null)); setNonce(n => n + 1); }} className="text-xs text-muted-foreground hover:underline">Reset</button>}
 						</>}
 					</span>
 				</SettingsRow>)}</div>
 			</div>)}
 			<div className="mt-1 flex items-center justify-between">
 				<span className="text-xs text-muted-foreground/70">Stored on this device (lh:keymap) — overrides only.</span>
-				<button
+				<button title="Restore all default keyboard shortcuts"
 					type="button"
 					onClick={resetAll}
 					data-testid="kbd-reset-all"

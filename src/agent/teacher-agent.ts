@@ -103,14 +103,22 @@ function promptSegmentText(segment: PromptSegmentInfo): string {
 	return (segment.enabled ? segment.overrideText! : segment.sourceText).trim();
 }
 
-/** Use shared evidence guidance for the capabilities present in this ILM turn. */
+/** Reuse native guidance only for capabilities available in this ILM turn. */
 function composeIlmPrompt(tools: AgentTool<any>[], switches?: Record<string, boolean>): string {
 	const names = new Set(tools.map(tool => tool.name));
-	const evidence = effectivePromptSegments("teacher", switches ?? {}).filter(segment =>
+	const visual = names.has("visual");
+	const demo = names.has("demo");
+	const guidance = effectivePromptSegments("teacher", switches ?? {}).filter(segment =>
+		(segment.path === "teacher/50-demos.md" && demo && visual) ||
+		(segment.path === "teacher/55-images.md" && names.has("show_image") && visual) ||
 		(segment.path === "shared/17-learning-evidence.md" && names.has("list_sessions") && names.has("list_propositions")) ||
 		(segment.path === SAVED_SESSION_EVIDENCE_SEGMENT && names.has(QUERY_SESSIONS_TOOL) && names.has(GREP_SESSIONS_TOOL)),
-	);
-	return [composeIlmInstructions(), ...evidence.map(promptSegmentText)].filter(Boolean).join("\n\n---\n\n");
+	).map(promptSegmentText);
+	// The native demo segment describes both tools, which can be switched off independently.
+	if (demo && !visual) guidance.push("Nutze `demo` für interaktive Simulationen und veränderliche Parameter.");
+	if (visual && !demo) guidance.push("Nutze `visual` für präzise Funktionsgraphen, Vektoren und technische Skizzen.");
+	if (!visual && names.has("show_image")) guidance.push("Zeige relevante eigene Bilder mit `show_image`, sofern sie noch nicht sichtbar sind.");
+	return [composeIlmInstructions(), ...guidance].filter(Boolean).join("\n\n---\n\n");
 }
 
 // Cache bare source composition per kind. Live turns re-read override files;

@@ -449,7 +449,7 @@ function ActivityBlobRow({
 			className="rounded-lg px-2 py-1.5 text-xs transition-colors hover:bg-accent"
 		>
 			<div className="relative">
-				<button
+				<button title={detailOpen ? "Hide background task details" : "Show background task details"}
 					type="button"
 					onClick={onToggleDetail}
 					aria-expanded={detailOpen}

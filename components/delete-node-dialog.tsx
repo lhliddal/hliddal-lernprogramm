@@ -99,7 +99,7 @@ export function DeleteNodeBody({
 					<span className="text-foreground">
 						{failure.code === "extraction_running" ? EXTRACTION_RETRY_LINE : failure.error}
 					</span>
-					<button
+					<button title="Retry the failed request"
 						type="button"
 						data-testid="node-delete-retry"
 						onClick={onRun}
@@ -111,7 +111,7 @@ export function DeleteNodeBody({
 				</div>
 			)}
 			<div className="mt-4 flex justify-end gap-2">
-				<button
+				<button title="Keep the graph node"
 					type="button"
 					data-testid="node-delete-cancel"
 					onClick={onClose}
@@ -120,7 +120,7 @@ export function DeleteNodeBody({
 				>
 					Cancel
 				</button>
-				<button
+				<button title="Delete this node from the knowledge graph"
 					type="button"
 					data-testid="node-delete-confirm"
 					onClick={onRun}

@@ -71,7 +71,7 @@ function DispatchRefusedCard({ label, line, button }: { label: string; line: str
 			<span className="font-medium uppercase tracking-wide">{label}</span>
 			<span>{line}</span>
 			{ctx && (
-				<button
+				<button title="Open model setup for this task"
 					type="button"
 					data-testid="dispatch-setup-link"
 					onClick={ctx.openSetup}

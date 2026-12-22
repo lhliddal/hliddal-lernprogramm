@@ -101,7 +101,7 @@ export function CopyCorner({
 	useEffect(() => () => window.clearTimeout(timerRef.current), []);
 	return (
 		<span className={cn("relative inline-flex", className)}>
-			<button
+			<button title={label}
 				type="button"
 				aria-label={label}
 				data-testid="md-copy"

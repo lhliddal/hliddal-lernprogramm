@@ -31,8 +31,8 @@ export function PromptSegmentRow({ path, usageHint, hasOverride, enabled, busy, 
 				{usageHint && <p className="mt-0.5 text-xs text-muted-foreground">{usageHint}</p>}
 			</div>
 			<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-				<Button type="button" size="xs" variant="ghost" disabled={busy} onClick={() => { if (row.current) onView(row.current); }}>View default</Button>
-				<Button type="button" size="xs" variant="outline" className={cn("w-[17ch]", switching && !busy && "disabled:opacity-100")} disabled={busy || switching} onClick={() => { if (row.current) onEdit(row.current); }}>
+				<Button title="Read the original prompt text" type="button" size="xs" variant="ghost" disabled={busy} onClick={() => { if (row.current) onView(row.current); }}>View default</Button>
+				<Button title={hasOverride ? "Edit your custom prompt" : "Create a custom version of this prompt"} type="button" size="xs" variant="outline" className={cn("w-[17ch]", switching && !busy && "disabled:opacity-100")} disabled={busy || switching} onClick={() => { if (row.current) onEdit(row.current); }}>
 					{hasOverride ? "Edit override" : "+ Add override"}
 				</Button>
 				<div className="flex items-center gap-2 sm:ml-2">

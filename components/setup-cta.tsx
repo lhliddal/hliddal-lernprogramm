@@ -81,7 +81,7 @@ export function useZeroKeys(): boolean {
  *  "setup-cta"; probes can tell them apart). */
 export function ZeroKeysPill({ onOpen, inline = false }: { onOpen: () => void; inline?: boolean }) {
 	const button = (
-		<button
+		<button title="Configure an API key for a provider"
 			type="button"
 			data-testid="setup-cta-keys"
 			onClick={onOpen}

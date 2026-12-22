@@ -33,7 +33,7 @@ export function CitationQuoteCard({ citation, onOpenSource }: { citation: TutorC
 		<div className="flex flex-col gap-2">
 			<blockquote className="max-h-64 overflow-y-auto whitespace-pre-wrap border-l-2 border-muted-foreground/30 pl-2 text-sm">{citation.text}</blockquote>
 			{citation.comment ? <p className="whitespace-pre-wrap text-sm">{citation.comment}</p> : null}
-			<button type="button" className="inline-flex items-center gap-1 self-start text-xs font-medium text-muted-foreground hover:text-foreground" onClick={onOpenSource}>
+			<button title="Jump to the cited passage" type="button" className="inline-flex items-center gap-1 self-start text-xs font-medium text-muted-foreground hover:text-foreground" onClick={onOpenSource}>
 				<ArrowUpRight aria-hidden="true" className="size-3.5" />Go to source
 			</button>
 		</div>
@@ -79,7 +79,7 @@ export function CitationChip({ citation, variant, contentEditable, source }: Cit
 				<span className="min-w-0 truncate">{label}</span>
 			</button>
 			{variant === "composer" ? (
-				<button
+				<button title={citation.comment ? "Edit your note on this passage" : "Add a note to this passage"}
 					type="button"
 					aria-label={citation.comment ? "Edit citation comment" : "Add comment to citation"}
 					className="shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground"

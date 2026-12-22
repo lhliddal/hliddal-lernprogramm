@@ -318,7 +318,7 @@ export function ChainTableBody({
 				<span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
 					{chains.length} {chains.length === 1 ? "chain" : "chains"} · {nodes.length} {nodes.length === 1 ? "node" : "nodes"}
 				</span>
-				{onOrganizationChange && <button type="button" aria-label="Add folder" data-testid="add-source-folder"
+				{onOrganizationChange && <button title="Create a folder to organise sources" type="button" aria-label="Add folder" data-testid="add-source-folder"
 					onClick={() => setCreatingFolder(true)} className="lh-no-drag rounded-lg p-2 text-muted-foreground hover:bg-accent"><FolderPlusIcon className="size-4" /></button>}
 				<div className="relative shrink-0">
 					<SearchIcon className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -346,7 +346,7 @@ export function ChainTableBody({
 				{/* The TOP rule (owner round 5: the table is framed — a line under
 			    the header, a line under the last group, lines between groups). */}
 				<TreeHeader sticky>
-					<button
+					<button title="Sort by name · Click again to reverse"
 						type="button"
 						data-testid="sort-name"
 						onClick={() => onSort("name")}
@@ -355,7 +355,7 @@ export function ChainTableBody({
 					>
 						Name {dirIcon("name")}
 					</button>
-					<button
+					<button title="Sort by number of propositions · Click again to reverse"
 						type="button"
 						data-testid="sort-props"
 						onClick={() => onSort("props")}
@@ -364,7 +364,7 @@ export function ChainTableBody({
 					>
 						Props {dirIcon("props")}
 					</button>
-					<button
+					<button title="Sort by creation date · Click again to reverse"
 						type="button"
 						data-testid="sort-created"
 						onClick={() => onSort("created")}
@@ -433,7 +433,7 @@ export function ChainTableBody({
 									label={selectMode ? `Select everything born in ${group.label ?? "unlabeled"}` : `Select source ${group.label ?? "unlabeled"}`}
 								/>
 								<Expander open={open} onClick={() => toggleCluster(group.key)} testid={`cluster-toggle-${group.key}`} label={`Expand cluster ${group.label ?? "unlabeled"}`} />
-								<button type="button" data-source-icon data-testid={`source-icon-${group.key}`} aria-expanded={open} aria-label={`Expand source ${group.label ?? "unlabeled"}`}
+								<button title={open ? "Hide reasoning chains" : "Show reasoning chains for this source"} type="button" data-source-icon data-testid={`source-icon-${group.key}`} aria-expanded={open} aria-label={`Expand source ${group.label ?? "unlabeled"}`}
 									onClick={() => toggleCluster(group.key)} className={`flex h-5 w-3.5 shrink-0 items-center justify-center rounded ${empty ? "text-muted-foreground/60" : "text-muted-foreground"} transition-colors hover:bg-accent hover:text-foreground`}>
 									{open ? <BookOpenIcon className="size-3.5 shrink-0" /> : <BookIcon className="size-3.5 shrink-0" />}
 								</button>
@@ -583,7 +583,7 @@ export function ChainTableBody({
 							{selectMode ? <>{selection.size} {selection.size === 1 ? "node" : "nodes"} → {derived.length} {derived.length === 1 ? "chain" : "chains"}</>
 								: <>{selectedSources.size} {selectedSources.size === 1 ? "source" : "sources"}{fullySelectedFolders.size > 0 && ` · ${fullySelectedFolders.size} ${fullySelectedFolders.size === 1 ? "folder" : "folders"}`}</>}
 						</span>
-						<button
+						<button title="Clear the current selection"
 							type="button"
 							data-testid="chain-clear"
 							onClick={onClear}
@@ -592,7 +592,7 @@ export function ChainTableBody({
 							Clear
 						</button>
 						{selectMode ? (
-							<button
+							<button title="Use the selected knowledge in this session"
 								type="button"
 								data-testid="chain-practice-done"
 								onClick={onSelect}
@@ -608,7 +608,7 @@ export function ChainTableBody({
 								    safe actions and the kill switch never blend. The
 								    full-death confirm dialog catches the misclick. */}
 							<span data-testid="chain-danger-divider" aria-hidden="true" className="h-4 w-px bg-border/70" />
-							<button
+							<button title="Review selected sources and folders before deleting"
 								type="button"
 								data-testid="chain-delete"
 								onClick={onDelete}

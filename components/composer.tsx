@@ -4,6 +4,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { ArrowRightIcon, CornerDownLeftIcon, SquareIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PathInput } from "@/components/path-input";
+import { Hint } from "./ui/hint";
 import { AttachFilesButton } from "@/components/attach-files-button";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
@@ -229,8 +230,7 @@ export function Composer({
 				 (click = steer — steering must be clickable, not Enter-only);
 				 only an empty composer morphs it to Stop. ESC keeps its
 				 confirm-popup abort in every state, so stop is never
-				 unreachable. No tooltip — the ↵ glyph is the affordance
-				 (owner, subtlety round 2026-09-25).
+				 unreachable.
 
 				 THE NEXT MORPH (owner round 16 refinement, 2026-10-06): an
 				 empty composer in the practice pause morphs the button into
@@ -239,29 +239,33 @@ export function Composer({
 				 returns the regular send. The green is the app's correct-
 				 answer register (answered-card's success token). */}
 				{nextProblem && !busy && !canSend ? (
-					<button
-						type="submit"
-						data-testid="next-problem-button"
-						aria-label="Next problem"
-						className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[10px] bg-success px-4 font-ui text-xs font-medium uppercase tracking-wide text-background transition-colors hover:bg-success/85"
-					>
-						Next problem
-						<ArrowRightIcon className="size-4" />
-					</button>
+					<Hint label="Start the next practice problem" binding="enter">
+						<button
+							type="submit"
+							data-testid="next-problem-button"
+							aria-label="Next problem"
+							className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[10px] bg-success px-4 font-ui text-xs font-medium uppercase tracking-wide text-background transition-colors hover:bg-success/85"
+						>
+							Next problem
+							<ArrowRightIcon className="size-4" />
+						</button>
+					</Hint>
 				) : (
-					<button
-						type="submit"
-						aria-label={busy && !canSend ? "Stop" : sendLabel}
-						disabled={starting || (!busy && !canSend)}
-						className={cn(
-							"flex size-10 shrink-0 items-center justify-center rounded-[10px] transition-colors",
-							busy && !canSend
-								? "bg-secondary text-foreground hover:bg-accent"
-								: "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40",
-						)}
-					>
-						{busy && !canSend ? <SquareIcon className="size-4" /> : <CornerDownLeftIcon className="size-5" />}
-					</button>
+					<Hint label={starting ? "Starting the session…" : busy ? (canSend ? "Send instructions while the answer is running" : "Stop the current response") : `${sendLabel} with Enter · Shift+Enter for a new line`}>
+						<button
+							type="submit"
+							aria-label={busy && !canSend ? "Stop" : sendLabel}
+							disabled={starting || (!busy && !canSend)}
+							className={cn(
+								"flex size-10 shrink-0 items-center justify-center rounded-[10px] transition-colors",
+								busy && !canSend
+									? "bg-secondary text-foreground hover:bg-accent"
+									: "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40",
+							)}
+						>
+							{busy && !canSend ? <SquareIcon className="size-4" /> : <CornerDownLeftIcon className="size-5" />}
+						</button>
+					</Hint>
 				)}
 			</div>
 		</form>

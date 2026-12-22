@@ -29,7 +29,7 @@ export function NodePickerControl({ count, onOpen, onClear, disabled, triggerRef
 }) {
 	return (
 		<div className="flex items-center gap-1.5">
-			<button
+			<button title="Choose knowledge graph nodes for this session"
 				type="button"
 				data-testid="practice-props-chip"
 				ref={triggerRef}
@@ -46,7 +46,7 @@ export function NodePickerControl({ count, onOpen, onClear, disabled, triggerRef
 				{count > 0 ? `${count} ${count === 1 ? "node" : "nodes"} selected` : "Pick nodes"}
 			</button>
 			{count > 0 && (
-				<button
+				<button title="Remove the selected nodes from this draft"
 					type="button"
 					data-testid="practice-props-clear"
 					disabled={disabled}

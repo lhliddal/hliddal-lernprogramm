@@ -103,7 +103,7 @@ export function ThinkingBlock({
 			data-commit={dataCommit === undefined ? undefined : dataCommit ? "true" : "false"}
 			className={cn("lh-card-enter", inCard ? "my-2" : "bg-card", className)}
 		>
-			<button
+			<button title={open ? "Hide reasoning details" : "Show reasoning details"}
 				type="button"
 				data-testid={testId ? `${testId}-trigger` : undefined}
 				onClick={(e) => {

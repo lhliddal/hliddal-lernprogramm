@@ -30,7 +30,7 @@ export function PluginsSection({ onOpenSettings, origin = "community" }: { onOpe
 					<PluginSettingsAction
 						label={<span className="flex items-center gap-2">{!allowed && <Shield aria-hidden="true" className="size-4 text-muted-foreground" />}Restricted mode</span>}
 						hint={allowed ? "Turn off community plugins without changing your saved choices." : "Community plugins are off."}>
-						<Button variant={allowed ? "outline" : "default"} type="button" disabled={!manager || modeBusy} onClick={() => void manager?.setCommunityEnabled(!allowed)}>
+						<Button title={allowed ? "Restrict plugin access" : "Allow plugins to run again"} variant={allowed ? "outline" : "default"} type="button" disabled={!manager || modeBusy} onClick={() => void manager?.setCommunityEnabled(!allowed)}>
 							{allowed ? "Turn on restricted mode" : "Exit restricted mode"}
 						</Button>
 					</PluginSettingsAction>
@@ -39,17 +39,17 @@ export function PluginsSection({ onOpenSettings, origin = "community" }: { onOpe
 						<p>Exiting restricted mode resumes any plugins you previously enabled.</p>
 					</div>}
 				</div>
-				{snapshot.communityModeError && <div role="alert" className="mt-2 space-y-2 text-xs text-destructive"><p>{snapshot.communityModeError}</p><Button variant="outline" size="sm" disabled={!manager || snapshot.communityChanging} onClick={() => void manager?.setCommunityEnabled(false)}>Retry saving Restricted mode</Button></div>}
+				{snapshot.communityModeError && <div role="alert" className="mt-2 space-y-2 text-xs text-destructive"><p>{snapshot.communityModeError}</p><Button title="Save the restricted mode setting again" variant="outline" size="sm" disabled={!manager || snapshot.communityChanging} onClick={() => void manager?.setCommunityEnabled(false)}>Retry saving Restricted mode</Button></div>}
 				{(!allowed || snapshot.communityChanging) && snapshot.catalogOperation?.phase !== "success" && <CatalogOperationStatus operation={snapshot.catalogOperation} />}
 			</div>
 			{allowed && !snapshot.communityChanging && <BrowseControl onOpenSettings={onOpenSettings} />}
 			<div className="space-y-3" data-testid="plugin-authoring-help">
 				<h3 className="text-xs uppercase tracking-widest text-muted-foreground">Build a plugin</h3>
 				<PluginSettingsAction label="Authoring skill" hint="Download the authoring skill for your coding agent.">
-					<Button variant="outline" size="sm" asChild><a href="/plugin-authoring/learnharness-plugins.zip" download={`learnharness-plugins-${process.env.LH_VERSION ?? "authoring"}.zip`} data-testid="download-plugin-authoring">Download authoring skill</a></Button>
+					<Button title="Download instructions for creating plugins" variant="outline" size="sm" asChild><a href="/plugin-authoring/learnharness-plugins.zip" download={`learnharness-plugins-${process.env.LH_VERSION ?? "authoring"}.zip`} data-testid="download-plugin-authoring">Download authoring skill</a></Button>
 				</PluginSettingsAction>
 				{allowed && <details data-testid="plugin-install-help" className="group font-prose text-sm text-muted-foreground">
-					<summary className="flex w-fit cursor-pointer list-none items-center gap-1 hover:text-foreground [&::-webkit-details-marker]:hidden"><ChevronRight aria-hidden="true" className="size-3 transition-transform group-open:rotate-90" /> Manual installation</summary>
+					<summary title="Show or hide instructions for installing plugins manually" className="flex w-fit cursor-pointer list-none items-center gap-1 hover:text-foreground [&::-webkit-details-marker]:hidden"><ChevronRight aria-hidden="true" className="size-3 transition-transform group-open:rotate-90" /> Manual installation</summary>
 					<ol className="mt-2 list-decimal space-y-2 pl-5">
 						<li>Use the folder button next to Installed plugins on desktop, or find <code>plugins/</code> inside your LearnHarness data folder.</li>
 						<li>Copy or clone the plugin into a folder named for its plugin ID. A prebuilt plugin contains <code>dist/manifest.json</code>; follow the project’s build instructions if it doesn’t.</li>
@@ -104,7 +104,7 @@ function BrowseControl({ onOpenSettings }: { onOpenSettings?: (pluginId: string)
 	const [open, setOpen] = useState(false);
 	return <div className="space-y-3">
 		<PluginSettingsAction label="Community catalog" hint="Find and install plugins made by the community.">
-			<Button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>Browse</Button>
+			<Button title="Explore the community plugin catalog" type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>Browse</Button>
 		</PluginSettingsAction>
 		{open ? <CommunityPluginBrowser onClose={() => setOpen(false)} operation={snapshot.catalogOperation} onInstall={offer => void manager?.installFromCatalog(offer)} onUninstall={plugin => void manager?.uninstallFromCatalog(plugin.info)} onOpenSettings={id => { setOpen(false); onOpenSettings?.(id); }} />
 			: <CatalogOperationStatus operation={snapshot.catalogOperation} />}

@@ -359,7 +359,7 @@ export function createPluginUiStore() {
 					};
 				},
 				mountButton: (target, props, options) => mount(target, props, options, (props, runtime) => <Button type="button"
-					variant={props.variant} colors={props.colors} size={props.size} disabled={props.disabled} title={props.title}
+					variant={props.variant} colors={props.colors} size={props.size} disabled={props.disabled} title={props.title ?? props.label}
 					aria-label={props.iconOnly ? props.label : undefined} onClick={() => invoke(props.onClick, runtime.report)}>
 					{props.icon && <span data-slot="button-icon" aria-hidden="true" className="inline-flex shrink-0 items-center justify-center" dangerouslySetInnerHTML={{ __html: props.icon }} />}
 					{!props.iconOnly && props.label}
@@ -522,7 +522,7 @@ function PluginMenu({ anchor, items, label, preferredSide = "down", closeMenu, r
 		return () => document.removeEventListener("pointerdown", pointer);
 	});
 	return <MenuShell anchorRef={anchorRef} testid="plugin-menu" onClose={close} preferredSide={preferredSide} menuClass="flex w-56 flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs shadow-xl">
-		<div ref={root} role="menu" aria-label={label}>{items.map((item) => <button type="button" role="menuitem" key={item.key} disabled={item.disabled}
+		<div ref={root} role="menu" aria-label={label}>{items.map((item) => <button title={item.label} type="button" role="menuitem" key={item.key} disabled={item.disabled}
 			className="flex w-full rounded-lg px-2 py-1.5 text-left text-card-foreground transition-colors hover:bg-muted disabled:opacity-40"
 			onClick={() => {
 				try { void Promise.resolve(item.onSelect()).then(() => close()).catch(runtime.report); } catch (error) { runtime.report(error); }

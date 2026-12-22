@@ -401,7 +401,7 @@ export function NewSession({ initialConfigured, mode = "teach", isolated = false
 						<ZeroKeysPill inline onOpen={() => setSetupOpen(true)} />
 					) : (
 						!configured && (
-							<button
+							<button title="Choose a provider and configure your models"
 								type="button"
 								data-testid="setup-cta"
 								onClick={() => setSetupOpen(true)}

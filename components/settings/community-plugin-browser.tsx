@@ -119,7 +119,7 @@ export function CommunityPluginBrowser({ onClose, onInstall, onUninstall, onOpen
 				{selected ? <Button type="button" variant="ghost" size="icon-xs" aria-label="Back to catalog" title="Back to catalog" className="size-7 shrink-0 rounded-sm text-muted-foreground hover:text-foreground" onClick={back}><PanelRightClose aria-hidden="true" className="size-4" /></Button> : <CloseBrowse onClose={onClose} />}
 			</div>
 			<div ref={listRef} style={scrollPadding} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4" data-testid="community-plugin-list">
-				{problem && <div role="alert" className="space-y-2 text-sm text-destructive"><p>{problem}</p><Button type="button" variant="outline" size="sm" onClick={() => { setProblem(null); setCatalog(null); retry(n => n + 1); }}>Refresh Browse</Button></div>}
+				{problem && <div role="alert" className="space-y-2 text-sm text-destructive"><p>{problem}</p><Button title="Reload the community plugin catalog" type="button" variant="outline" size="sm" onClick={() => { setProblem(null); setCatalog(null); retry(n => n + 1); }}>Refresh Browse</Button></div>}
 				{!selected && <CatalogOperationStatus operation={operation} />}
 				{!catalog && !problem && <p role="status" className="text-sm text-muted-foreground">Loading community plugins…</p>}
 				{visible?.length === 0 && <p role="status" className="text-sm text-muted-foreground">No plugins match.</p>}
@@ -127,7 +127,7 @@ export function CommunityPluginBrowser({ onClose, onInstall, onUninstall, onOpen
 					{visible?.map(({ listing, release }) => {
 						const active = selected?.listing.id === listing.id;
 						const countId = listing.downloadCount === undefined ? undefined : `${title}-downloads-${listing.id}`;
-						return <button key={listing.id} type="button" ref={active ? selectedCardRef : undefined} aria-label={`Open ${listing.name}`} aria-describedby={countId} aria-current={active ? "true" : undefined} aria-controls={active ? detailId : undefined}
+						return <button title={`View details for ${listing.name}`} key={listing.id} type="button" ref={active ? selectedCardRef : undefined} aria-label={`Open ${listing.name}`} aria-describedby={countId} aria-current={active ? "true" : undefined} aria-controls={active ? detailId : undefined}
 							className={cn("flex min-w-0 cursor-pointer flex-col gap-2 rounded-md border p-3 text-left text-sm transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring", active ? "border-ring bg-accent/50" : "border-border")}
 							onClick={() => { setSelectedId(listing.id); if (detailRef.current) detailRef.current.scrollTop = 0; }}>
 							<span className="min-w-0">
@@ -178,7 +178,7 @@ function PluginDetails({ offer, plugin, operation, actionCurrent, onInstall, onU
 			</div>
 			<p className="break-words font-prose text-base text-muted-foreground">{listing.description}</p>
 			<div className="flex flex-wrap items-center gap-3">
-				{action && actionCurrent && <Button type="button" aria-label={`${action} ${listing.name}`} disabled={busy || plugin?.busy} onClick={() => onInstall(offer)}>{busy && operation.id === listing.id ? `${action === "Update" ? "Updating" : "Installing"}…` : action}</Button>}
+				{action && actionCurrent && <Button title={`${action} ${listing.name}`} type="button" aria-label={`${action} ${listing.name}`} disabled={busy || plugin?.busy} onClick={() => onInstall(offer)}>{busy && operation.id === listing.id ? `${action === "Update" ? "Updating" : "Installing"}…` : action}</Button>}
 				{plugin?.info.repository === listing.repository && <Button type="button" variant="outline" aria-label={`Uninstall ${listing.name}`}
 					title={plugin.info.enabled ? "Disable the plugin before uninstalling" : !uninstallable ? "This build cannot be uninstalled from the catalog" : "Uninstall the build and keep its saved data"}
 					disabled={!actionCurrent || !uninstallable || !snapshot.catalogUninstallableIds?.includes(listing.id) || busy || plugin.busy || plugin.info.enabled || plugin.info.status !== "disabled"}
@@ -215,7 +215,7 @@ function PluginReadme({ id, sha256 }: { id: string; sha256: string }) {
 		}).catch(error => { if (!load.signal.aborted) setProblem(error.message); });
 		return () => load.abort();
 	}, [id, sha256, attempt]);
-	if (problem) return <div className="space-y-2"><p role="alert" className="text-sm text-muted-foreground">{problem}</p><Button variant="outline" size="sm" onClick={() => { setProblem(null); retry(n => n + 1); }}>Retry README</Button></div>;
+	if (problem) return <div className="space-y-2"><p role="alert" className="text-sm text-muted-foreground">{problem}</p><Button title="Reload the plugin documentation" variant="outline" size="sm" onClick={() => { setProblem(null); retry(n => n + 1); }}>Retry README</Button></div>;
 	if (!snapshot) return <p role="status" className="text-sm text-muted-foreground">Loading README…</p>;
 	if (snapshot.markdown === null) return <p className="text-sm text-muted-foreground">No README snapshot available. See the plugin source.</p>;
 	const source = { commit: snapshot.commit, path: snapshot.path };

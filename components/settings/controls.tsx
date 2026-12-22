@@ -93,7 +93,7 @@ export function SettingsMenuTrigger({
 	value: string;
 	unavailable?: boolean;
 }) {
-	return <button
+	return <button title={props["aria-label"] ? `Choose ${props["aria-label"]} · Current selection: ${value}` : `Change selection · ${value}`}
 		type="button"
 		{...props}
 		disabled={disabled}
@@ -117,7 +117,7 @@ export function SettingsSegmentedControl<T extends string>({ label, options, val
 	onChange: (value: T) => void;
 }) {
 	return <div role="radiogroup" aria-label={label} className="flex rounded-lg border border-border/60 bg-muted/30 p-0.5">
-		{options.map(option => <button key={option.value} type="button" role="radio" aria-checked={option.value === value}
+		{options.map(option => <button title={`Set ${label} to ${option.label}`} key={option.value} type="button" role="radio" aria-checked={option.value === value}
 			data-testid={testidPrefix ? `${testidPrefix}-${option.value}` : undefined} data-option-value={option.value}
 			disabled={disabled || option.disabled} onClick={() => onChange(option.value)}
 			className={cn("h-8 rounded-md px-3 text-sm font-medium transition-colors",
@@ -154,7 +154,7 @@ export function Toggle({
 			role="switch"
 			aria-checked={checked}
 			aria-label={label}
-			{...(title ? { title } : {})}
+			title={title ?? `Turn ${checked ? "off" : "on"} ${label}`}
 			disabled={disabled}
 			data-testid={`toggle-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
 			onClick={() => onChange(!checked)}
@@ -256,7 +256,7 @@ export function ThinSelect<T extends string>({ value, options, onChange, ariaLab
 			menuClass="flex w-64 max-w-[calc(100vw-1rem)] flex-col gap-0.5 rounded-xl border border-border bg-card p-2 text-xs shadow-xl"
 			onTab={closeForTab}
 			onClose={reason => { setOpen(false); if (reason === "escape") triggerRef.current?.focus(); return "closed"; }}>
-			{options.map(option => <button type="button" key={option.value} value={option.value} role="menuitemradio" aria-checked={option === current} disabled={option.disabled}
+			{options.map(option => <button title={`Set ${ariaLabel} to ${option.label}`} type="button" key={option.value} value={option.value} role="menuitemradio" aria-checked={option === current} disabled={option.disabled}
 				className={cn("flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-card-foreground disabled:cursor-not-allowed disabled:opacity-40", option === current && "bg-muted/60")}
 				onClick={event => {
 					if (option.disabled || !controller?.isElementEligible(event.currentTarget)) return;

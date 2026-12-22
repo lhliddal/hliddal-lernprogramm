@@ -77,7 +77,7 @@ export function AbortTurnBody({
 					{busy && mode !== "turn" ? " The working turn stops too." : ""}
 				</p>
 				<div className="mt-4 flex justify-end gap-2">
-					<button
+					<button title="Cancel and return to the session (Esc)"
 						type="button"
 						data-testid="abort-turn-cancel"
 						onClick={onClose}
@@ -85,7 +85,7 @@ export function AbortTurnBody({
 					>
 						Cancel
 					</button>
-					<button
+					<button title={copy.line}
 						type="button"
 						data-testid="abort-turn-confirm"
 						onClick={onConfirm}

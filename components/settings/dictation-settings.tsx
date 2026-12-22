@@ -43,7 +43,7 @@ function DictationChoiceMenu({ label, selected, choices, placeholder, testid, di
 		{open && !disabled && <MenuShell anchorRef={triggerRef} testid={`${testid}-menu`} preferredSide="down"
 			menuClass="flex w-64 max-w-[calc(100vw-1rem)] flex-col gap-0.5 rounded-xl border border-border bg-card p-2 text-xs shadow-xl"
 			onClose={reason => { setOpen(false); if (reason === "escape") triggerRef.current?.focus(); return "closed"; }}>
-			{choices.map(choice => <button type="button" key={choice.id} data-testid={`${testid}-${choice.id}`}
+			{choices.map(choice => <button title={`Select ${choice.label} for dictation`} type="button" key={choice.id} data-testid={`${testid}-${choice.id}`}
 				className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-card-foreground ${selected === choice.id ? "bg-muted/60" : ""}`}
 				onClick={() => { setOpen(false); triggerRef.current?.focus(); onPick(choice.id); }}>
 				<span>{choice.label}</span>{selected === choice.id && <span aria-hidden>✓</span>}
@@ -133,7 +133,7 @@ export function ParakeetDictationSettings() {
 	const model = status?.model;
 	return <>
 		<SettingsRow label="Parakeet TDT 0.6B v3" hint={model?.state === "downloading" ? `Downloading ${mb(model.receivedBytes)} of ${mb(model.totalBytes)}…` : model?.state === "ready" ? `Ready · ${mb(model.totalBytes)}` : model ? `Download · ${mb(model.totalBytes)}` : "Checking model…"}>
-			{model && <button type="button" disabled={active || busy} className={actionClass} onClick={() => void action(model.state === "missing" ? "POST" : "DELETE")}>
+			{model && <button title={model.state === "missing" ? "Download this dictation model" : model.state === "downloading" ? "Cancel the download" : "Remove the downloaded dictation model"} type="button" disabled={active || busy} className={actionClass} onClick={() => void action(model.state === "missing" ? "POST" : "DELETE")}>
 				{model.state === "missing" ? "Download" : model.state === "downloading" ? "Cancel" : "Remove"}
 			</button>}
 		</SettingsRow>
@@ -227,7 +227,7 @@ export function CustomDictationSettings({ shown, expanded, onToggle, onFold }: {
 	// drafts without leaving hidden credential fields or interaction targets.
 	if (!shown) return null;
 	return <div>
-		<button ref={triggerRef} type="button" data-testid="dictation-custom-editor-toggle" aria-expanded={editing} onClick={onToggle}
+		<button title="Configure the transcription server and its API key" ref={triggerRef} type="button" data-testid="dictation-custom-editor-toggle" aria-expanded={editing} onClick={onToggle}
 			className="flex w-full items-center justify-between gap-3 rounded-sm px-1 py-1.5 text-left text-xs transition-colors hover:bg-accent/50">
 			<span className="font-ui text-foreground">Transcription server</span>
 			<span className="max-w-[60%] truncate font-mono text-[11px] text-muted-foreground">{savedUrl || "Not configured"}</span>
@@ -239,17 +239,17 @@ export function CustomDictationSettings({ shown, expanded, onToggle, onFold }: {
 			<SettingsRow label="Model">
 				<input type="text" className={inputClass} aria-label="Transcription server model" value={model} maxLength={256} disabled={locked} onChange={e => setModel(e.target.value)} onKeyDown={e => fieldKey(e, () => void saveEndpoint())} />
 			</SettingsRow>
-			{dirty && <div className="flex justify-end gap-2"><button type="button" className={actionClass} disabled={locked} onClick={() => void saveEndpoint()}>Save</button></div>}
+			{dirty && <div className="flex justify-end gap-2"><button title="Save the transcription server address" type="button" className={actionClass} disabled={locked} onClick={() => void saveEndpoint()}>Save</button></div>}
 			{savedUrl && <>
 				<SettingsRow label="API key" hint="Optional; bound to this server">
 					<input className={inputClass} aria-label="Transcription server key" type="password" value={key} disabled={locked || dirty || present === null} onChange={e => setKey(e.target.value)} onKeyDown={e => fieldKey(e, () => void changeKey("PUT"))} placeholder={present ? "Configured" : "Not set"} autoComplete="off" />
 				</SettingsRow>
 				<div className="flex justify-end gap-2">
-					{present && <button type="button" className={actionClass} disabled={locked || dirty} onClick={() => void changeKey("DELETE")}>Delete key</button>}
-					<button type="button" className={actionClass} disabled={!canSaveKey} onClick={() => void changeKey("PUT")}>Save key</button>
+					{present && <button title="Remove the saved transcription key" type="button" className={actionClass} disabled={locked || dirty} onClick={() => void changeKey("DELETE")}>Delete key</button>}
+					<button title="Save the transcription key" type="button" className={actionClass} disabled={!canSaveKey} onClick={() => void changeKey("PUT")}>Save key</button>
 				</div>
 			</>}
-			<div className="flex justify-end"><button type="button" className={actionClass} disabled={locked} onClick={cancel}>Cancel</button></div>
+			<div className="flex justify-end"><button title="Discard unsaved changes" type="button" className={actionClass} disabled={locked} onClick={cancel}>Cancel</button></div>
 			<p className="text-[11px] text-muted-foreground/70">Audio is sent to this server. Localhost refers to the machine running LearnHarness.</p>
 			{error && <p role="alert" className="text-xs text-destructive">{error}</p>}
 		</div>}

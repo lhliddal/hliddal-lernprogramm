@@ -23,7 +23,7 @@ export function QuestionOptionMark({ multiple, selected, letter }: { multiple: b
 export function QuestionOptionRow({ multiple, selected, highlighted, letter, children, className, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & {
 	multiple: boolean; selected: boolean; highlighted?: boolean; letter?: string; children: ReactNode;
 }) {
-	return <button type="button" role={multiple ? "checkbox" : "radio"} aria-checked={selected} {...props}
+	return <button title={multiple && selected ? "Remove this answer from your selection" : "Select this answer"} type="button" role={multiple ? "checkbox" : "radio"} aria-checked={selected} {...props}
 		className={cn(QC_OPTION_ROW, selected ? "border-primary bg-accent" : "hover:bg-accent/50",
 			highlighted && !selected && "ring-1 ring-border bg-accent/40", className)}>
 		<QuestionOptionMark multiple={multiple} selected={selected} letter={letter} />

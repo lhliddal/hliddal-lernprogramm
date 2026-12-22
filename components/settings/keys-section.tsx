@@ -245,7 +245,7 @@ function KeyTableRow({
 						autoFocus
 						className="h-7 min-w-0 flex-1 rounded-sm border border-border bg-background px-1.5 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50"
 					/>
-					<button
+					<button title="Save this provider key"
 						type="button"
 						onClick={() => void save()}
 						disabled={busy || !value.trim()}
@@ -254,7 +254,7 @@ function KeyTableRow({
 					>
 						Save
 					</button>
-					<button
+					<button title="Discard your changes to the key"
 						type="button"
 						onClick={onCancel}
 						disabled={busy}
@@ -264,7 +264,7 @@ function KeyTableRow({
 						Cancel
 					</button>
 					{status.present && status.source === "file" && onDelete && (
-						<button
+						<button title="Remove the saved provider key"
 							type="button"
 							onClick={() => void remove()}
 							disabled={busy}
@@ -287,7 +287,7 @@ function KeyTableRow({
 
 	return (
 		<div data-testid={testid} className={envOwned ? "opacity-40" : undefined}>
-			<button
+			<button title={`Configure ${label} credentials`}
 				type="button"
 				aria-expanded={expanded}
 				data-testid={`${testid}-row`}
@@ -351,7 +351,7 @@ function AddProviderRow({
 
 	return (
 		<div ref={anchorRef} className="relative">
-			<button
+			<button title="Choose another provider to configure"
 				type="button"
 				aria-expanded={open}
 				data-testid="add-provider"
@@ -727,7 +727,7 @@ function AddProviderEditor({
 				autoFocus={active}
 				className="h-7 min-w-0 flex-1 rounded-sm border border-border bg-background px-1.5 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50"
 			/>
-			<button
+			<button title="Save this provider key"
 				type="button"
 				onClick={() => value.trim() && onSave(value)}
 				disabled={!value.trim()}
@@ -736,7 +736,7 @@ function AddProviderEditor({
 			>
 				Save
 			</button>
-			<button
+			<button title="Discard changes to this key"
 				type="button"
 				onClick={onCancel}
 				data-testid={`key-${provider.id}-cancel`}
@@ -763,7 +763,7 @@ export function CustomEndpointSetup({ onSaved }: { onSaved: () => void | Promise
 		catch { setError(true); }
 	}
 	useEffect(() => { void reload(); }, []);
-	if (!status || error) return <div className="text-xs">{error ? "Unable to load custom configuration." : "Loading custom configuration…"}{error && <button onClick={() => void reload()}>Retry</button>}</div>;
+	if (!status || error) return <div className="text-xs">{error ? "Unable to load custom configuration." : "Loading custom configuration…"}{error && <button title="Reload endpoint settings" onClick={() => void reload()}>Retry</button>}</div>;
 	return <CustomEndpointEditor key={status.revision} setup revision0={status.revision} authMode0={status.authMode} keySource0={status.keySource} keyReuseRequired0={status.keyReuseRequired} baseUrl0={status.baseUrl} keyPresent={status.keyPresent} models={status.models} overrides={status.overrides} manualModels0={status.manualModels} onSaved={onSaved} onPinsSaved={reload} onReload={reload} onCancel={reload} />;
 }
 
@@ -781,7 +781,7 @@ function CustomEndpointRow({
 	const line = `${status.baseUrl} · ${count} model${count === 1 ? "" : "s"} · ${status.authMode === "keyless" ? "keyless" : status.keyPresent ? "API key" : "API key missing"}`;
 	return (
 		<div data-testid="custom-endpoint-row">
-			<button
+			<button title="Configure the custom model endpoint"
 				type="button"
 				data-testid="custom-endpoint-row-btn"
 				aria-expanded={expanded}
@@ -1013,7 +1013,7 @@ function CustomEndpointEditor({
 					disabled={busy || pinsBusy || keySource === "env"}
 					className="h-7 min-w-0 flex-1 rounded-sm border border-border bg-background px-1.5 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50"
 				/>}
-				<button
+				<button title="Start connecting to this provider"
 					type="button"
 					onClick={() => void save()}
 					disabled={busy || pinsBusy || !canConnect}
@@ -1022,7 +1022,7 @@ function CustomEndpointEditor({
 				>
 					{busy ? "Connecting…" : "Connect"}
 				</button>
-				<button
+				<button title="Cancel the connection attempt"
 					type="button"
 					onClick={onCancel}
 					disabled={busy}
@@ -1035,7 +1035,7 @@ function CustomEndpointEditor({
 				    quiet text, one click, no confirm — and only once there IS an
 				    endpoint (a fresh add has nothing to delete). */}
 				{onDelete && baseUrl0.trim() && (
-					<button
+					<button title="Disconnect this provider from the app"
 						type="button"
 						onClick={async () => { setBusy(true); const err = await onDelete(revision); if (err) setError(err); setBusy(false); }}
 						disabled={busy || pinsBusy}
@@ -1092,7 +1092,7 @@ function CustomEndpointEditor({
 								{pinsError}
 							</p>
 						)}
-						<button
+						<button title="Save the model limits"
 							type="button"
 							onClick={() => void savePins()}
 							disabled={pinsBusy || !dirty}
@@ -1108,7 +1108,7 @@ function CustomEndpointEditor({
 				{!setup && models.length > 0 && <p data-testid="custom-budget-help">Budget pins do not resize backend context. Blank uses reported limits, then fallback (8192 context / 4096 output). Custom pricing is unknown.</p>}
 				<p data-testid="custom-reasoning-help">Reasoning support is a capability declaration. The effort picker’s Off may not disable a custom backend’s default thinking.</p>
 			</div>
-			{(error || pinsError) && <button type="button" data-testid="custom-reload" onClick={() => void onReload()} className="text-left text-xs underline">Reload configuration</button>}
+			{(error || pinsError) && <button title="Read the current configuration again" type="button" data-testid="custom-reload" onClick={() => void onReload()} className="text-left text-xs underline">Reload configuration</button>}
 			{error && (
 				<p role="alert" data-testid="custom-error" className="text-xs text-error">
 					{error}

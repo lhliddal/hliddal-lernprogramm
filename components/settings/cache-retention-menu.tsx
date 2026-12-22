@@ -22,7 +22,7 @@ export function CacheRetentionMenu({ value, onPick }: {
 			<p className="text-card-foreground">Cache retention</p>
 			<p className="mt-1 text-muted-foreground">Controls the cache-retention preference sent to Pi. Support and duration depend on the provider and model. This does not guarantee a cache hit.</p>
 		</div>
-		{OPTIONS.map((option) => <button
+		{OPTIONS.map((option) => <button title={option.description}
 			key={option.value ?? "default"}
 			type="button"
 			data-testid={`cache-retention-option-${option.value ?? "default"}`}

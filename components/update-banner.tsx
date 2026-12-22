@@ -28,14 +28,14 @@ export default function UpdateBanner() {
 				<span className="font-medium">LearnHarness {ready.version ?? "update"} is ready</span>
 				<span className="text-muted-foreground"> — restart to finish installing.</span>
 			</div>
-			<button
+			<button title="Restart the app to install the update"
 				type="button"
 				onClick={() => window.lh?.installUpdate?.()}
 				className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium transition-colors hover:bg-accent/80"
 			>
 				Restart
 			</button>
-			<button
+			<button title="Hide this notification"
 				type="button"
 				aria-label="Dismiss update notification"
 				onClick={() => setDismissedVersion(ready.version)}

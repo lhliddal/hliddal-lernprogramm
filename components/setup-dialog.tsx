@@ -167,7 +167,7 @@ export function SetupKeysBody({
 			</p>
 			<div className="flex flex-col gap-2">
 				<div ref={menuAnchor} className="relative max-w-96">
-					<button
+					<button title="Choose a provider for the model"
 						type="button"
 						aria-label="Provider"
 						data-testid="setup-key-provider"
@@ -210,7 +210,7 @@ export function SetupKeysBody({
 								autoFocus
 								className="h-7 min-w-0 flex-1 rounded-sm border border-border bg-background px-1.5 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50"
 							/>
-							<button
+							<button title="Save the key for this provider"
 								type="button"
 								onClick={onSave}
 								disabled={saving || !value.trim()}
@@ -456,7 +456,7 @@ function OpenSetupDialog({ onClose, onDone }: SetupDialogProps) {
 
 				{catalogFailure && (
 					<p role="alert" data-testid="setup-catalog-error" className="px-6 py-3 text-sm text-foreground">
-						{catalogFailure} <button type="button" data-testid="setup-retry" className="underline" onClick={refresh}>Retry</button>
+						{catalogFailure} <button title="Reload available models" type="button" data-testid="setup-retry" className="underline" onClick={refresh}>Retry</button>
 					</p>
 				)}
 				{stage === "loading" ? (
@@ -554,7 +554,7 @@ function OpenSetupDialog({ onClose, onDone }: SetupDialogProps) {
 										{/* Thinking selector (chunk 2): editable, pre-populated from
 										    the ordering per picked model — no model, no levels. */}
 										<div className="relative">
-											<button
+											<button title={`Choose reasoning effort for ${SLOT_META[slot].label}`}
 												type="button"
 												aria-label={`${SLOT_META[slot].label} thinking`}
 												data-testid={`setup-thinking-${slot}`}
@@ -596,7 +596,7 @@ function OpenSetupDialog({ onClose, onDone }: SetupDialogProps) {
 							);
 						})}
 						<div className="flex items-center gap-3">
-							<button
+							<button title="Apply these model choices"
 								type="button"
 								data-testid="setup-save"
 								disabled={!allPicked || saving}

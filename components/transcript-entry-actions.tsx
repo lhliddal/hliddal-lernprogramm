@@ -183,7 +183,7 @@ export function TranscriptEntryActions({ children, atAnchor = false, dockNeighbo
 		{showMenu && <MenuShell anchorRef={trigger} menuId={menuId} menuLabel="Transcript actions" testid="transcript-action-menu" preferredSide="down" fitViewport
 			menuClass="w-56 rounded-xl border border-border bg-popover p-1 text-xs shadow-lg"
 			onClose={reason => { setOpen(false); if (reason === "escape") trigger.current?.focus({ preventScroll: true }); return "closed"; }}>
-			{overflow.map(({ key, button, label, disabled, dockOnly }) => <button key={key} type="button" role="menuitem" data-transcript-menu-action={key} disabled={disabled}
+			{overflow.map(({ key, button, label, disabled, dockOnly }) => <button title={label} key={key} type="button" role="menuitem" data-transcript-menu-action={key} disabled={disabled}
 				className="flex w-full rounded-md px-2 py-2 text-start" onClick={event => {
 					if (button.disabled) return;
 					const origin = event.currentTarget;

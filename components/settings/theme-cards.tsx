@@ -132,7 +132,7 @@ export function ThemeCards({
 						{active.name} · {active.mode} · sets every color below
 					</span>
 				</span>
-				<button
+				<button title="Save the theme as a JSON file"
 					type="button"
 					data-testid="theme-export"
 					onClick={() => downloadJson(`${active.id}.json`, exportThemeFile(active, appearance))}
@@ -147,7 +147,7 @@ export function ThemeCards({
 					const selected = theme.id === active.id;
 					return (
 						<div key={theme.id} className="relative min-w-0">
-							<button
+							<button title={`Apply the ${theme.name} theme`}
 								type="button"
 								data-testid={`theme-card-${theme.id}`}
 								aria-pressed={selected}
@@ -169,7 +169,7 @@ export function ThemeCards({
 								</span>
 							</button>
 							{!theme.builtin && (
-								<button
+								<button title={`Remove the ${theme.name} theme`}
 									type="button"
 									aria-label={`Remove ${theme.name}`}
 									data-testid={`theme-remove-${theme.id}`}
@@ -182,7 +182,7 @@ export function ThemeCards({
 						</div>
 					);
 				})}
-				<button
+				<button title="Load a theme from a JSON file"
 					type="button"
 					data-testid="theme-import"
 					disabled={busy}

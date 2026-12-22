@@ -451,7 +451,7 @@ export function SettingsDialogBody({
 					{navSections.map((s, index) => (
 						<div key={s.id} className="shrink-0">
 							{index === SECTIONS.length && <hr className="my-2 border-border" />}
-							<button
+							<button title={`Open ${s.label} settings`}
 								type="button"
 								data-testid={`settings-nav-${s.id}`}
 								aria-current={selected === s.id}

@@ -244,7 +244,7 @@ export function Home({
 							<ZeroKeysPill inline onOpen={() => setSetupOpen(true)} />
 						) : (
 							!configured && (
-								<button
+								<button title="Choose a provider and configure your models"
 									type="button"
 									data-testid="setup-cta"
 									onClick={() => setSetupOpen(true)}
@@ -288,7 +288,7 @@ export function Home({
 						leadingSlot={
 							<div className="flex items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5" data-testid="home-mode-switch">
 								{(["teach", "practice"] as const).map((m) => (
-									<button
+									<button title={m === "practice" ? "Start with a practice problem" : "Start a guided lesson"}
 										key={m}
 										type="button"
 										data-testid={`home-mode-${m}`}

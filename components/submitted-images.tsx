@@ -28,7 +28,7 @@ function ImagePreview({ image, label }: { image: Readonly<ImageContent>; label?:
 			className="block h-auto max-w-full opacity-100" style={{ maxHeight: previewSize, maxWidth: `min(100%, ${previewSize})` }} />
 	);
 	return <figure className="mx-auto my-3 w-fit max-w-full">
-		{viewer?.openImage ? <button type="button" className="block max-w-full cursor-zoom-in" aria-label={label ? `Open ${label} fullscreen` : "Open submitted image fullscreen"}
+		{viewer?.openImage ? <button title={label ? `View ${label} fullscreen` : "View the submitted image fullscreen"} type="button" className="block max-w-full cursor-zoom-in" aria-label={label ? `Open ${label} fullscreen` : "Open submitted image fullscreen"}
 			onClick={event => {
 				const element = event.currentTarget.querySelector("img");
 				if (element?.naturalWidth && element.naturalHeight) viewer.openImage?.({

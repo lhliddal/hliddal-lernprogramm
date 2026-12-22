@@ -47,8 +47,9 @@ export function Hint({ label, action, binding, side = "top", children }: HintPro
 	return (
 		<TooltipProvider>
 			<Tooltip>
-				<TooltipTrigger asChild>{children}</TooltipTrigger>
-				<TooltipContent side={side}>{hintText(label, action, binding)}</TooltipContent>
+				{/* Suppress default native titles supplied by reusable controls. */}
+				<TooltipTrigger asChild title={undefined}>{children}</TooltipTrigger>
+				<TooltipContent side={side} className="max-w-[min(22rem,90vw)] wrap-anywhere">{hintText(label, action, binding)}</TooltipContent>
 			</Tooltip>
 		</TooltipProvider>
 	)

@@ -2130,7 +2130,7 @@ export function Chat({
 	if (error) transcriptTail.push({ key: "error", kind: "block", node: (
 		<div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm">
 			<span>Something went wrong: {error.message}</span>
-			{retryable && <Button variant="outline" size="xs" data-testid="retry-failed-turn" onClick={retryFailedTurn}>Retry</Button>}
+			{retryable && <Button title="Retry the failed turn" variant="outline" size="xs" data-testid="retry-failed-turn" onClick={retryFailedTurn}>Retry</Button>}
 		</div>
 	) });
 
@@ -2378,7 +2378,7 @@ export function Chat({
 						) : (
 							!configured && (
 								<div className="pointer-events-auto mb-2 flex justify-center">
-									<button
+									<button title="Choose a provider and configure your models"
 										type="button"
 										data-testid="setup-cta"
 										onClick={() => setSetupOpen(true)}
@@ -3256,7 +3256,7 @@ export function DockOverlay({
 					<div ref={viewportRef} data-dock-viewport="" className="pointer-events-auto">
 					<div ref={bodyRef}>
 					{setupCta}
-					{reconciliation === "failed" && <div role="alert" className="mb-2 rounded-2xl border bg-card px-4 py-3 text-sm">Could not sync the saved session. <Button type="button" variant="ghost" onClick={onRetrySync}>Retry syncing</Button></div>}
+					{reconciliation === "failed" && <div role="alert" className="mb-2 rounded-2xl border bg-card px-4 py-3 text-sm">Could not sync the saved session. <Button title="Try syncing the session again" type="button" variant="ghost" onClick={onRetrySync}>Retry syncing</Button></div>}
 					{/* The queued-steer indicator (owner spec 2026-10-03): quiet
 					    one-liners above the shell - right-aligned to where its corner
 					    rounding starts, truncated, no background, no container. A
@@ -3288,10 +3288,10 @@ export function DockOverlay({
 					{learningNavigation && (ownsDock || learningNavigation.returnAvailable) && (
 						<div className="pointer-events-auto mb-2 flex justify-end gap-3 text-xs">
 							{learningNavigation.composing ? (
-								<button type="button" className="underline" onClick={learningNavigation.onClose}>Zur Lernkarte</button>
+								<button title="Zur offenen Aufgabe zurückkehren" type="button" className="underline" onClick={learningNavigation.onClose}>Zur Lernkarte</button>
 							) : <>
-								{ownsDock && <button type="button" className="underline" disabled={learningNavigation.disabled} onClick={learningNavigation.onCompose}>Zwischenfrage stellen</button>}
-								{learningNavigation.returnAvailable && <button type="button" className="underline" disabled={learningNavigation.disabled} onClick={learningNavigation.onReturn}>Lernvorgang fortsetzen</button>}
+								{ownsDock && <button title="Eine Frage stellen und die aktuelle Aufgabe offen lassen" type="button" className="underline" disabled={learningNavigation.disabled} onClick={learningNavigation.onCompose}>Zwischenfrage stellen</button>}
+								{learningNavigation.returnAvailable && <button title="Bei der unterbrochenen Aufgabe weitermachen" type="button" className="underline" disabled={learningNavigation.disabled} onClick={learningNavigation.onReturn}>Lernvorgang fortsetzen</button>}
 							</>}
 						</div>
 					)}
@@ -3311,7 +3311,7 @@ export function DockOverlay({
 							) : unreadablePlugin ? (
 								<div className="px-4 py-3">
 									{reconciliation === "syncing" && <p role="status" className="text-sm text-muted-foreground">Preparing question…</p>}
-									{reconciliation === "ready" && <><p role="status" className="text-sm text-muted-foreground">Question unavailable</p><Button type="button" variant="ghost" disabled={!pluginReady} onClick={() => { void finishDictation().then(onPluginDismiss, () => {}); }}>Dismiss question</Button></>}
+									{reconciliation === "ready" && <><p role="status" className="text-sm text-muted-foreground">Question unavailable</p><Button title="Close this question without submitting an answer" type="button" variant="ghost" disabled={!pluginReady} onClick={() => { void finishDictation().then(onPluginDismiss, () => {}); }}>Dismiss question</Button></>}
 								</div>
 							) : pending ? (
 								<QuestionDock

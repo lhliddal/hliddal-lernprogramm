@@ -32,7 +32,7 @@ export function QuestionDisclosure({ label, text }: { label: "Why" | "Answer"; t
 	const [open, setOpen] = useDisclosure("why");
 	return (
 		<div className="mt-2" data-testid={label === "Why" ? "tucked-explanation" : "tucked-answer"}>
-			<button
+			<button title={`${open ? "Hide" : "Show"} ${label.toLowerCase()}`}
 				type="button"
 				aria-expanded={open}
 				onClick={event => {

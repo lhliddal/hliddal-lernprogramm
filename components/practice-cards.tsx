@@ -220,7 +220,7 @@ function MetadataPopover({
 
 	return (
 		<div ref={rootRef} className="relative mt-3">
-			<button
+			<button title={open ? "Hide problem metadata" : "Show details about this problem"}
 				type="button"
 				data-testid="metadata-toggle"
 				ref={triggerRef}

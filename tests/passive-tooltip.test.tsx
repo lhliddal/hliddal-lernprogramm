@@ -251,3 +251,20 @@ it("a visible tooltip cannot preempt CommitInput Escape's field blur/save path o
 	field.value = "retained"; await f.event(field, "input"); await f.event(field, "keydown", { key: "Escape" });
 	assert.deepEqual(commits, ["retained"]); assert.equal(closes, 0); assert.ok(document.querySelector("[role='dialog']"));
 });
+
+it("explains the folder shortcut on the desktop paperclip without opening a chooser", async () => {
+	const { AttachFilesButton } = await import("../components/attach-files-button.tsx");
+	const f = fixture();
+	Object.defineProperty(window, "lh", { configurable: true, value: { getPathForFile: () => "" } });
+	try {
+		await f.render(<AttachFilesButton editorRef={{ current: null }} />);
+		const trigger = element('[data-testid="attach-files"]');
+		await f.event(trigger, "pointermove");
+		await f.advance(TOOLTIP_DELAY_MS);
+		assert.match(element('[role="tooltip"]').textContent ?? "", /Attach files.*Shift-click.*folder/);
+		assert.equal(trigger.hasAttribute("title"), false);
+		assert.equal(document.querySelector('[role="menu"]'), null);
+	} finally {
+		Reflect.deleteProperty(window, "lh");
+	}
+});

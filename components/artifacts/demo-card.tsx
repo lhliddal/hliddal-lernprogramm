@@ -225,7 +225,7 @@ function DemoPresentation({ title, html, messageId, initialInverted, pageTarget,
 	};
 	return <>
 		<div hidden={!!current && !docked}>
-			<Button type="button" variant="ghost" data-testid="demo-preview"
+			<Button title={`Open ${title} in the right panel`} type="button" variant="ghost" data-testid="demo-preview"
 				className="group h-auto min-h-10 w-full min-w-0 cursor-pointer rounded-lg border bg-card/60 px-3 py-2.5 text-left hover:bg-accent/70"
 				disabled={sourcePending || !panelSlot?.isConnected} aria-label={`Open ${title} in right panel`}
 				onClick={event => mountDemo(event.currentTarget)}>
@@ -368,7 +368,7 @@ export function DemoErrorChip({
 				{message}
 			</span>
 			{onSend && (
-				<button
+				<button title="Send this demo error to the teacher"
 					type="button"
 					onClick={onSend}
 					className="rounded-md border border-error/40 px-2 py-1 text-xs font-medium hover:bg-error/15"

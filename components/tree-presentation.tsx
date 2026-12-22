@@ -47,11 +47,11 @@ export function TreeSelectionSpacer() {
 }
 
 export function TreeCheckbox({ indeterminate = false, className, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { indeterminate?: boolean }) {
-	return <input {...props} type="checkbox" ref={element => { if (element) element.indeterminate = indeterminate; }} className={classes("size-3.5 shrink-0 accent-primary", className)} />;
+	return <input title={props["aria-label"]} {...props} type="checkbox" ref={element => { if (element) element.indeterminate = indeterminate; }} className={classes("size-3.5 shrink-0 accent-primary", className)} />;
 }
 
 export function TreeDisclosure({ open, plain = false, className, ...props }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, "aria-expanded"> & { open: boolean; plain?: boolean }) {
-	return <button {...props} type="button" aria-expanded={open}
+	return <button title={open ? "Collapse this branch" : "Expand this branch"} {...props} type="button" aria-expanded={open}
 		className={classes("flex h-5 w-3.5 shrink-0 items-center justify-center", plain ? "text-muted-foreground/70" : "rounded text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground", className)}>
 		<ChevronRightIcon className={classes("size-3.5", !plain && "transition-transform", open ? "rotate-90" : "")} />
 	</button>;

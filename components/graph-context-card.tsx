@@ -26,7 +26,7 @@ export function GraphContextCard({ data }: { data: GraphContextData }) {
 	const noun = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 	return (
 		<div data-testid="graph-context-card">
-			<button
+			<button title={open ? "Hide selected graph context" : "Review the knowledge selected for this session"}
 				type="button"
 				data-testid="graph-context-toggle"
 				onClick={() => setOpen((v) => !v)}

@@ -296,7 +296,7 @@ export function CoverageMenuBody({
 					{visibleError}
 				</span>
 			)}
-			<button
+			<button title={complete ? "All available messages have been mapped" : busy ? "Mapping this session…" : "Add unmapped knowledge from this session to the graph"}
 				type="button"
 				data-testid="ctx-extract"
 				onClick={onExtract}
@@ -389,7 +389,7 @@ function SessionCoverageRing({ chatId, refreshKey }: { chatId: string; refreshKe
 		<div ref={rootRef} className="lh-no-drag relative shrink-0">
 			<Hint
 				// Trimmed (owner, subtlety round 2026-09-25).
-				label="How much of this session isn't mapped yet"
+				label="See what is still missing from the knowledge graph and start extraction"
 				side="bottom"
 			>
 				<button

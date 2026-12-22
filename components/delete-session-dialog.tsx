@@ -217,7 +217,7 @@ export function DeleteSessionBody({
 					className="mt-3 rounded-sm border border-border/60 px-3 py-2 text-xs"
 				>
 					<span className="text-foreground">{failure.error}</span>
-					<button
+					<button title="Retry the failed request"
 						type="button"
 						data-testid="delete-retry"
 						onClick={onRun}
@@ -232,7 +232,7 @@ export function DeleteSessionBody({
 			    red Delete (border + text, fill on hover — the app's
 			    established destructive pair). */}
 			<div className="mt-4 flex justify-end gap-2">
-				<button
+				<button title="Keep the session"
 					type="button"
 					data-testid="delete-cancel"
 					onClick={onClose}
@@ -241,7 +241,7 @@ export function DeleteSessionBody({
 				>
 					Cancel
 				</button>
-				<button
+				<button title="Delete the session with the selected options"
 					type="button"
 					data-testid="delete-confirm"
 					onClick={onRun}

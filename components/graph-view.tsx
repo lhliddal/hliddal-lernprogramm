@@ -1559,7 +1559,7 @@ export function GraphView({
 					preferredSide="down"
 					menuClass="flex w-fit flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs shadow-xl"
 				>
-					<button
+					<button title="Review this node before deleting it"
 						type="button"
 						data-testid="ctx-node-delete"
 						onClick={() => {

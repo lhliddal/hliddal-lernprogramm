@@ -108,7 +108,7 @@ function CommunityUpdateSettings({ id, reportedError }: { id: string; reportedEr
 				{status && <span role="status" className="block break-words font-prose text-(length:--lh-prose-size)">{status}</span>}
 				{hint && <span className="block break-words text-xs text-muted-foreground/70">{hint}</span>}
 			</div>
-			<Button type="button" variant="outline" size="sm" className="shrink-0" disabled={!next || busy || settings.checking} onClick={() => void update()}>Update now</Button>
+			<Button title="Install the available plugin update" type="button" variant="outline" size="sm" className="shrink-0" disabled={!next || busy || settings.checking} onClick={() => void update()}>Update now</Button>
 		</div>
 		{failure && <p role="alert" className="break-words text-xs text-destructive">{failure}</p>}
 		{suppressedVersion && <p className="break-words text-xs text-muted-foreground">Version {suppressedVersion} couldn’t be updated. Automatic updates won’t retry that version on this build. Choose Update now to try again.</p>}

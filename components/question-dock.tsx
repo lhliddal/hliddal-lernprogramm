@@ -331,7 +331,7 @@ export function QuestionDockBar({
 }) {
 	if (variant === "reveal") {
 		return (
-			<button
+			<button title="Open this question to answer it"
 				type="button"
 				data-testid="teach-check-reveal"
 				onClick={onExpand}
@@ -353,7 +353,7 @@ export function QuestionDockBar({
 		);
 	}
 	return (
-		<button
+		<button title="Open the pending question"
 			type="button"
 			data-testid="question-dock-bar"
 			onClick={onExpand}
@@ -904,7 +904,7 @@ function QuestionDockForm({
 				})}
 
 				{kind === "quiz" && (
-					<button
+					<button title="Tell the teacher you are unsure"
 						type="button"
 						onClick={() =>
 							setSel((prev) => ({ ...prev, selected: new Set(), otherSelected: false, dontKnow: !prev.dontKnow }))
@@ -1117,7 +1117,7 @@ function QuestionDockForm({
 						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
 								{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
 						</span>
-						<Button
+						<Button title="Send your answer for feedback"
 							type="submit"
 							disabled={!canSubmit || compactionRunning || preparing}
 							className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium"

@@ -218,7 +218,9 @@ describe("explicit plugin chrome", () => {
 			const graphButton = rail.querySelector<HTMLButtonElement>("button")!;
 			assert.ok(graphButton.classList.contains("pointer-events-auto"), "buttons opt back into hit testing and wheel events bubble to the rail");
 			assert.ok(graphButton.className.includes("size-9") && graphButton.className.includes("bg-card/85"));
-			assert.equal(graphButton.getAttribute("title"), "Fixture action");
+			assert.equal(graphButton.getAttribute("aria-label"), "Fixture action");
+			assert.equal(graphButton.getAttribute("data-slot"), "tooltip-trigger");
+			assert.equal(graphButton.hasAttribute("title"), false);
 			assert.ok(await waitForPluginIcon(() => f.document.querySelector('[data-plugin-action="fixture/fallback"] .lucide-layers')));
 			assert.ok(graphButton.querySelector("[data-fixture-svg]"));
 			assert.equal(graphButton.querySelector(".lucide-layers"), null, "explicit action SVG wins over the manifest icon");
@@ -226,7 +228,8 @@ describe("explicit plugin chrome", () => {
 			assert.ok(inline.querySelector("[data-fixture-svg]"));
 			assert.equal(inline.textContent, "", "only the icon is visible in the top bar");
 			assert.equal(inline.getAttribute("aria-label"), "Fixture action");
-			assert.equal(inline.title, "Fixture action");
+			assert.equal(inline.getAttribute("data-slot"), "tooltip-trigger");
+			assert.equal(inline.hasAttribute("title"), false);
 			assert.equal(f.document.querySelector('[data-plugin-action="fixture/fallback"]')?.textContent, "Uses manifest icon");
 			assert.equal(f.document.querySelector('[data-testid="plugin-top-bar-actions"] > [aria-hidden="true"]')?.textContent, "Uses manifest icon",
 				"overflow measures the actual inline presentation");
