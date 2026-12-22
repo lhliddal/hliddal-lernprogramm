@@ -22,6 +22,7 @@ export function HybridControls({ value, isolated = false, onChange, onIsolate, d
 	onIsolate: () => void;
 	disabled?: boolean;
 }) {
+	const selectedLabel = value.selection === "auto" ? "Auto" : value.selection.toUpperCase();
 	const [error, setError] = useState("");
 	const [saving, setSaving] = useState(false);
 	async function change(patch: Partial<HybridControlsValue>) {
@@ -34,7 +35,7 @@ export function HybridControls({ value, isolated = false, onChange, onIsolate, d
 	return (
 		<details className="relative shrink-0 text-xs">
 			<summary className="lh-no-drag cursor-pointer rounded-md px-2 py-1 text-muted-foreground hover:bg-accent" aria-label="Lernoptionen">
-				{value.selection === "auto" ? `Auto${value.active ? ` · ${value.active.toUpperCase()}` : ""}` : value.selection.toUpperCase()}
+				{selectedLabel}{value.active && value.active !== value.selection && ` · ${value.active.toUpperCase()}`}
 			</summary>
 			<div className="absolute right-0 top-full z-50 mt-2 grid w-64 gap-3 rounded-lg border bg-popover p-3 text-popover-foreground shadow-lg">
 				<label className="grid gap-1">Lernmodus

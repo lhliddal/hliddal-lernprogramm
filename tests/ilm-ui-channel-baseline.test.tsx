@@ -9,7 +9,7 @@ import type { LhMessage } from "../src/core/native-messages.ts";
 (globalThis as Record<string, unknown>).React = React;
 const pose = { ...fauxAssistantMessage([fauxToolCall("problem", { statement: "Find force", modelSolution: "PRIVATE" }, { id: "p1" })], { stopReason: "toolUse" }), id: "pose" };
 const ack = { id: "ack", role: "toolResult", toolCallId: "p1", toolName: "problem", content: [{ type: "text", text: "posed" }], details: null, isError: false, timestamp: 1 } as LhMessage;
-async function fixture(messages: LhMessage[], active: "practice" | "ilm" = "practice") {
+async function fixture(messages: LhMessage[], active: "practice" | "ilm" | "teach" = "practice") {
   const requests: {url: string; body: unknown}[] = [];
   const f = await mountPluginChrome({ activate() {} }, <Chat chatId="fixture" title="Fixture" initialConfigured initialMessages={messages} initialHybrid={{ selection: "auto", diagnosis: "active", checks: "adaptive", active, ownership: Object.fromEntries(messages.map(m => [m.id, {owner:"practice" as const}])) }} />, {
     pathname: "/chat/fixture",
@@ -138,4 +138,15 @@ test("practice text and image survive an ILM interruption only for the same atte
     assert.equal(field()?.textContent, "");
     assert.equal(image(), null);
   } finally { await f.close(); }
+});
+
+test("only Teach displays a teaching phase in the hybrid header", async () => {
+  for (const active of ["ilm", "practice", "teach"] as const) {
+    const f = await fixture([], active);
+    try {
+      const phase = f.document.querySelector('[data-testid="phase-chip"]');
+      assert.equal(phase?.getAttribute("data-phase"), active === "teach" ? "probe" : undefined);
+      assert.equal(f.document.querySelector('[aria-label="Lernoptionen"]')?.textContent, `Auto · ${active.toUpperCase()}`);
+    } finally { await f.close(); }
+  }
 });

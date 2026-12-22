@@ -26,3 +26,11 @@ export function parseComposerTokens(text: string): ComposerToken[] {
 	gap(text.length);
 	return tokens;
 }
+
+/** Only learner-authored prose can request a mode. Keep the original prompt for delivery. */
+export function learnerProse(text: string): string {
+	const prose = text.includes("`") || text.includes("lh-citation:")
+		? parseComposerTokens(text).map(token => token.kind === "text" ? token.text : " ").join("")
+		: text;
+	return prose.replace(/\s+/g, " ").trim();
+}

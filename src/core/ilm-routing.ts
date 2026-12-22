@@ -1,3 +1,4 @@
+import { learnerProse } from "./composer-tokens.ts";
 import { activeProblemOf, danglingQuestionOf, pendingPluginQuestionOf, pendingProblemDismissalOf, type LhMessage } from "./native-messages.ts";
 
 export type LearningMode = "ilm" | "teach" | "practice";
@@ -19,7 +20,7 @@ export type OwnershipMap = Record<string, MessageOwnership>;
 /** Interpret the requested scope in learner prose. Quoted examples and code
  * do not authorize a hint or reveal. A theory question remains a question. */
 export function helpIntent(text: string): "entry" | "hint" | "correct" | "reveal" | undefined {
-  const value = text.toLocaleLowerCase("de-CH")
+  const value = learnerProse(text).toLocaleLowerCase("de-CH")
     .replace(/«[^»]*»|„[^“]*“|“[^”]*”|"[^"]*"|`[^`]*`/g, " ")
     .trim();
   if (!value) return undefined;
@@ -33,6 +34,7 @@ export function helpIntent(text: string): "entry" | "hint" | "correct" | "reveal
     /^(?:bitte\s+)?(?:gib|hast)\s+(?:mir|du)\s+(?:bitte\s+)?(?:nur\s+)?(?:ein(?:en)?\s+)?(?:tipp|hinweis)\b/.test(value);
   if (twf || check || hint) return "hint";
   if (/^(?:bitte\s+)?(?:korrigiere|beurteile|bewerte)\s+(?:jetzt\s+)?(?:(?:meinen|meine|den|die)\s+(?:ganzen?\s+)?(?:lösungsweg|loesungsweg|versuch|prüfung|pruefung|aufgabe|lösung|loesung)|bis\s+\S+)/.test(value)) return "correct";
+  // Removing an attachment must never authorise revealing a paused exercise.
   const original = text.trim().toLocaleLowerCase("de-CH");
   if (/^(?:bitte\s+)?(?:löse|loese|löse\s+die|loese\s+die)\s+(?:(?:die\s+)?(?:aufgabe|übung|uebung)\s+)?(?:vollständig|vollstaendig|komplett|ganz)(?:\s+auf)?[.!]?\s*$/.test(original) ||
       /^(?:bitte\s+)?(?:zeige|gib)\s+(?:mir\s+)?(?:die\s+)?(?:vollständige|vollstaendige)\s+lösung[.!]?\s*$/.test(original)) return "reveal";
@@ -42,16 +44,16 @@ export function helpIntent(text: string): "entry" | "hint" | "correct" | "reveal
 /** Interpret explicit conversational requests from learner text only. Dock
  * submissions have their own authority and must never be inferred from text. */
 export function learningRequest(text: string): "teach" | "practice" | "ilm" | "resume" | "reveal" | "twf" | undefined {
-  const value = text.trim().toLocaleLowerCase("de-CH");
+  const value = learnerProse(text).toLocaleLowerCase("de-CH");
   if (/^(?:bitte\s+)?(?:weiter|fortsetzen|fortfahren|lernkarte fortsetzen)[.!]?\s*$/.test(value)) return "resume";
   if (/^(?:bitte\s+)?(?:die\s+)?nächste\s+gruppe[.!]?\s*$/.test(value)) return "ilm";
   const scope = helpIntent(text);
   if (scope === "reveal") return "reveal";
   if (scope === "hint" || scope === "entry") return "twf";
   if (scope === "correct") return "ilm";
-  if (isGroupedAssignment(text)) return "ilm";
-  if (/^(?:bitte\s+)?(?:bring\s+mir\b|lehre\s+mich\b|teach\s+me\b)/.test(value)) return "teach";
-  if (/^(?:bitte\s+)?(?:gib\s+mir\b.*(?:aufgabe|übung|uebung)|(?:die\s+)?nächste\s+aufgabe|(?:die\s+)?naechste\s+aufgabe)/.test(value)) return "practice";
+  if (groupedRequest(value)) return "ilm";
+  if (/^(?:bitte\s+)?(?:bringe?\s+mir\b|lehre\s+mich\b|teach\s+me\b|(?:kannst|könntest)\s+du\s+mir\b.*\bbeibringen\b)/.test(value)) return "teach";
+  if (/^(?:bitte\s+)?(?:(?:gib|stelle?)\s+mir\b.*(?:aufgabe|übung|uebung)|(?:die\s+)?nächste\s+aufgabe|(?:die\s+)?naechste\s+aufgabe)/.test(value)) return "practice";
   if (/^(?:bitte\s+)?(?:löse|loese|erkläre|erklaere|beurteile|bewerte)\b/.test(value) ||
       /^(?:was|welche|wo)\b.*\bzsf\b.*\b(?:verbessern|fehlt|auffällig|ändern)\b/.test(value)) return "ilm";
   if (/^(?:warum|wieso|weshalb|was\s+(?:bedeutet|ist|sind)|wie\s+(?:funktioniert|funktionieren|löse|loese|geht|berechnet)|kannst\s+du\s+erklären)\b/.test(value)) return "ilm";
@@ -60,7 +62,11 @@ export function learningRequest(text: string): "teach" | "practice" | "ilm" | "r
 
 /** An explicit grouped assignment can be resumed from the visible dialogue. */
 export function isGroupedAssignment(text: string): boolean {
-  const value = text.toLocaleLowerCase("de-CH").replace(/«[^»]*»|„[^“]*“|“[^”]*”|"[^"]*"|`[^`]*`/g, " ");
+  return groupedRequest(learnerProse(text).toLocaleLowerCase("de-CH"));
+}
+
+function groupedRequest(prose: string): boolean {
+  const value = prose.replace(/«[^»]*»|„[^“]*“|“[^”]*”|"[^"]*"|`[^`]*`/g, " ");
   return /^(?:bitte\s+)?(?:löse|loese|bearbeite|korrigiere)\b/.test(value) &&
     /\b(?:in gruppen|gruppenweise|abschnittsweise|zuerst abschnitt|erst abschnitt)\b/.test(value);
 }

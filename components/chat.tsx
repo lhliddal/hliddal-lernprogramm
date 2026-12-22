@@ -740,6 +740,9 @@ export function Chat({
 	// color-coded dotted divider at each boundary; the header chip reads the
 	// session's current phase.
 	const phases = useMemo(() => phaseTimeline(messages), [messages]);
+	const activeMode = initialHybrid
+		? hybrid.active ?? (hybrid.selection === "auto" ? "ilm" : hybrid.selection)
+		: kind === "practice" ? "practice" : "teach";
 
 	const [composerDraftRevision, setComposerDraftRevision] = useState(0);
 	const refreshComposer = useCallback(() => setComposerDraftRevision((revision) => revision + 1), []);
@@ -2265,19 +2268,15 @@ export function Chat({
 							</button>
 						</Hint>
 					)}
-					{/* The extraction ring (owner-locked redesign, 2026-09-24): fills
-					    with uncovered vs the chunk threshold, pulses while a run is in
-					    flight, vanishes when the graph is off. Click → the exact
-					    numbers. Before the phase label — the chips cluster right. */}
-					{/* Practice (owner, 2026-10-04): the coverage ring hides —
-				    practice never extracts, so an ever-filling ring with no
-				    run behind it would lie. */}
 					{initialHybrid && <HybridControls value={hybrid} isolated={initialLearningIsolated}
 						disabled={false} onChange={saveHybrid} onIsolate={() => { window.location.assign("/chat/new?isolated=1"); }} />}
-					{kind !== "practice" && hybrid.active !== "practice" && <CoverageRing chatId={chatId} refreshKey={coverageTick} />}
-					{/* Practice sessions: no phase arc — a quiet Practice tag
-					    instead of the phase chip. */}
-					{(kind === "practice" || hybrid.active === "practice") ? (
+					{activeMode === "teach" && (
+						<>
+							{!initialLearningIsolated && <CoverageRing chatId={chatId} refreshKey={coverageTick} />}
+							<PhaseChip phase={phases.at(-1) ?? "probe"} />
+						</>
+					)}
+					{!initialHybrid && activeMode === "practice" && (
 						<span
 							data-testid="phase-chip"
 							data-phase="practice"
@@ -2287,8 +2286,6 @@ export function Chat({
 							<DumbbellIcon className="size-3" />
 							Practice
 						</span>
-					) : (
-						<PhaseChip phase={phases.at(-1) ?? "probe"} />
 					)}
 					<PluginSessionTopBarActions readContext={actionContext} captureContext={captureActionContext} refreshRef={refreshPluginActions} />
 				</TopBar>
