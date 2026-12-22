@@ -19,6 +19,7 @@ import type { EmissionStats } from "./graph.ts";
 export type ChatKind = "teach" | "practice";
 
 export interface HybridSettings {
+	subject?: string;
 	ownership?: import("../ilm-routing.ts").OwnershipMap;
 	selection: "auto" | "ilm" | "teach" | "practice";
 	diagnosis: "active" | "situational";

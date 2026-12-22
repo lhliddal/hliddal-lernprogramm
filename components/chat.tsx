@@ -324,7 +324,7 @@ export function Chat({
 	const saveHybrid = async (value: HybridControlsValue) => {
 		const res = await fetch(`/api/chats/${encodeURIComponent(chatId)}/hybrid`, {
 			method: "PATCH", headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ selection: value.selection, diagnosis: value.diagnosis, checks: value.checks }),
+			body: JSON.stringify({ selection: value.selection, diagnosis: value.diagnosis, checks: value.checks, subject: value.subject ?? "" }),
 		});
 		if (!res.ok) throw new Error("Could not save learning options");
 		const record = await res.json() as { hybrid?: HybridControlsValue };
@@ -2269,7 +2269,7 @@ export function Chat({
 						</Hint>
 					)}
 					{initialHybrid && <HybridControls value={hybrid} isolated={initialLearningIsolated}
-						disabled={false} onChange={saveHybrid} onIsolate={() => { window.location.assign("/chat/new?isolated=1"); }} />}
+						disabled={busy} onChange={saveHybrid} onIsolate={() => { window.location.assign("/chat/new?isolated=1"); }} />}
 					{activeMode === "teach" && (
 						<>
 							{!initialLearningIsolated && <CoverageRing chatId={chatId} refreshKey={coverageTick} />}

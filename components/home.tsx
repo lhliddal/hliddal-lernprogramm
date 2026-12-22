@@ -18,6 +18,7 @@ import { SidebarToggle, SidebarToggleSpacer } from "@/components/sidebar";
 import { StatsBar } from "@/components/stats-bar";
 import { OPENING_PROMPT_FAILURE } from "@/components/opening-prompt";
 import { Composer } from "@/components/composer";
+import { HYBRID_DEFAULTS, SubjectPicker, useSubjects } from "./hybrid-controls";
 import { SessionStarter } from "@/components/start-session";
 import type { CaptureClipboardSubmission } from "./plugin-submission-adapters";
 import type { TurnUsage } from "@/src/core";
@@ -76,6 +77,8 @@ export function Home({
 	const [busy, setBusy] = useState(false);
 	const startingRef = useRef<AbortController | null>(null);
 	useLayoutEffect(() => () => startingRef.current?.abort(), []);
+	const [subject, setSubject] = useState("");
+	const subjects = useSubjects(subject);
 	const starterRef = useRef(new SessionStarter());
 	const [startError, setStartError] = useState(false);
 	/* Run end focuses the topic input (owner, 2026-10-01): the hands are on
@@ -162,6 +165,7 @@ export function Home({
 			// chains among them); the prompt stays the learner's own words.
 			const target = await starterRef.current.start({
 				title: t,
+				...(subject ? { hybrid: { ...HYBRID_DEFAULTS, subject, selection: mode === "practice" ? "practice" : "auto" } } : {}),
 				...(mode === "practice" ? { kind: "practice" } : {}),
 				...(practiceProps.length > 0 ? { graphContext: { propositions: practiceProps } } : {}),
 			}, fetch, JSON.stringify(catalog?.slots.strong), files, start.signal);
@@ -229,6 +233,9 @@ export function Home({
 					    send consumes it). Practice mode with nothing picked
 					    shows the pick HINT so the affordance is discoverable;
 					    teaching mode with nothing picked renders nothing. */}
+					<div className="flex justify-end [&:not(:empty)]:mb-2">
+						<SubjectPicker catalog={subjects} disabled={busy} onChange={setSubject} />
+					</div>
 					<ComposerActions
 						picker={(practiceProps.length > 0 || mode === "practice") && (
 							<NodePickerControl

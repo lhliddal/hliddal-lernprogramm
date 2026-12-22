@@ -4,7 +4,7 @@ import { ClipboardImageDraft } from "./clipboard-images";
 interface SessionCreation {
 	title: string;
 	learningIsolated?: boolean;
-	hybrid?: { selection: "auto" | "ilm" | "teach" | "practice"; diagnosis: "active" | "situational"; checks: "adaptive" | "off" };
+	hybrid?: import("../src/core/contracts/chat").HybridSettings;
 	kind?: "practice";
 	graphContext?: { propositions: readonly { id: string; name: string; statement: string }[] };
 }

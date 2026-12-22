@@ -117,6 +117,7 @@ export interface AgentBuildOptions {
 	teachGuidance?: TeachGuidanceOptions;
 	practiceHelp?: "entry" | "hint" | "correct";
 	personalSources?: boolean;
+	subjectContext?: string;
 	revealedSolution?: string;
 	isolated?: boolean;
 	isolatedSourceStore?: Pick<ChatStore, "getChat">;
@@ -364,7 +365,8 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 	const revealedPrompt = opts.revealedSolution ? guidedPrompt + "\n\nLearner explicitly requested the committed practice solution. Explain this solution fully:\n" + opts.revealedSolution : guidedPrompt;
 	const sourcedPrompt = opts.personalSources && !opts.ilm
 		? [revealedPrompt, LEARNER_PRESENTATION_GUIDANCE, composeIlmSourceInstructions()].join("\n\n---\n\n") : revealedPrompt;
-	const builtinPrompt = narrationGuard ? `${sourcedPrompt}\n\n---\n\n${SEND_TO_USER_DELIVERY_RULE}` : sourcedPrompt;
+	const subjectPrompt = !opts.isolated && opts.subjectContext ? sourcedPrompt + "\n\n" + opts.subjectContext : sourcedPrompt;
+	const builtinPrompt = narrationGuard ? `${subjectPrompt}\n\n---\n\n${SEND_TO_USER_DELIVERY_RULE}` : subjectPrompt;
 	const contributions = !opts.isolated && opts.tools === undefined && opts.chatId && opts.pluginContributions
 		? opts.pluginContributions({ chatId: opts.chatId, agent: kind }, [...CONVERSATION_TOOL_NAMES, ...builtinTools.map(tool => tool.name)])
 		: undefined;

@@ -33,6 +33,7 @@ import {
 import { runPiTurn } from "./pi/ui-stream.ts";
 import { NativeConfirmedInputs } from "./pi/native-confirmed-inputs.ts";
 import { setFileAccessPolicy } from "../agent/tools/file-access.ts";
+import { subjectContext } from "../agent/subjects.ts";
 import { fileAccessPolicy } from "./file-access.ts";
 import { collectToolCallIds } from "./pi/call-ids.ts";
 import { providerEventNote } from "../agent/provider-events.ts";
@@ -577,7 +578,8 @@ export async function handleChatInput(
 	const modelIdForCompaction = `${conversationEngine.model.provider}:${conversationEngine.model.id}`;
 	const contextWindow = catalogContextLimits().get(modelIdForCompaction);
 	const thresholdTokens = effectiveThresholdTokens(effective.compaction?.thresholdTokens, contextWindow);
-	const systemPromptTokens = Math.ceil(composeInstructions(record.kind === "practice" ? "practice" : "teacher",
+	const subject = hybrid?.subject && !record.learningIsolated ? await subjectContext(hybrid.subject) : "";
+	const systemPromptTokens = Math.ceil(subject.length / 4) + Math.ceil(composeInstructions(record.kind === "practice" ? "practice" : "teacher",
 		undefined, effective.agent.tools[QUERY_SESSIONS_TOOL] !== false).length / 4);
 	const estimateModel = effective.compaction.includeReasoning ? conversationEngine.model : undefined;
 	const nativeConversation = !buildAgent && conversation.provider === ANTIGRAVITY_PROVIDER;
@@ -1038,6 +1040,7 @@ export async function handleChatInput(
 		toolToggles: effective.agent.tools,
 		sessionMemory: record.learningIsolated ? undefined : savedSessionMemory,
 		personalSources: !!hybrid,
+		subjectContext: subject,
 		practiceHelp: mode === "practice" && !!openPractice && (help === "entry" || help === "hint" || help === "correct") ? help : undefined,
 		revealedSolution: revealProblem && typeof revealProblem.input === "object" && revealProblem.input !== null
 			? (revealProblem.input as { modelSolution?: string }).modelSolution : undefined,

@@ -45,6 +45,26 @@ try {
     await delay(250);
   }
   assert.ok(ready, "packaged server did not start");
+  const subject = "local-test";
+  const data = path.join(root, "data");
+  await fs.mkdir(data, { recursive: true });
+  const testFile = path.join(root, "course.md");
+  await fs.writeFile(testFile, "Course outline");
+  await fs.writeFile(path.join(data, "subjects.json"), JSON.stringify([
+    { id: subject, semester: "Test", title: "Test", sources: [{ label: "Index", kind: "book", path: testFile }] },
+  ]));
+  const options = await fetch(base + "/api/subjects", { headers });
+  assert.equal(options.status, 200);
+  assert.deepEqual((await options.json())[0].sources, [{ label: "Index", available: true }]);
+  const start = async body => fetch(base + "/api/chats", { method: "POST", headers, body: JSON.stringify(body) });
+  assert.equal((await start({ learningIsolated: true, hybrid: { subject } })).status, 400);
+  const selected = await start({ hybrid: { subject } });
+  assert.equal(selected.status, 200);
+  const session = base + "/api/chats/" + (await selected.json()).id;
+  assert.equal((await (await fetch(session, { headers })).json()).hybrid.subject, subject);
+  const clear = await fetch(session + "/hybrid", { method: "PATCH", headers, body: JSON.stringify({ subject: "" }) });
+  assert.equal(clear.status, 200);
+  assert.equal((await (await fetch(session, { headers })).json()).hybrid.subject, undefined);
   const created = await fetch(base + "/api/chats", {
     method: "POST", headers, body: JSON.stringify({ title: "Synthetic hybrid smoke", learningIsolated: true }),
   });
@@ -60,7 +80,7 @@ try {
     const relative = path.join("src/agent/prompts/ilm", name);
     assert.deepEqual(await fs.readFile(path.join(server, relative)), await fs.readFile(path.resolve(relative)));
   }
-  console.log("Packaged Node server, isolated hybrid chat and ILM prompts passed.");
+  console.log("Packaged server, subject selection, isolation and ILM prompts passed.");
 } catch (error) {
   console.error(output);
   throw error;

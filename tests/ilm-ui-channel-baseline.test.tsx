@@ -24,6 +24,12 @@ async function fixture(messages: LhMessage[], active: "practice" | "ilm" | "teac
     fetch: async (input, init) => {
       const url = String(input);
       if (init?.method === "POST") { requests.push({url, body: JSON.parse(String(init.body))}); return Response.json({ok:true}); }
+      if (url === "/api/subjects") return Response.json([{id:"mech",title:"Mechanik",semester:"HS 26",sources:[{label:"Dynamics",available:true}]}]);
+      if (url.endsWith("/hybrid") && init?.method === "PATCH") {
+        const body = JSON.parse(String(init.body));
+        requests.push({url, body});
+        return Response.json({hybrid:body});
+      }
       if (url === "/api/models") return Response.json({providers:[{id:"fixture",keyPresent:true}], models:[], slots:{}});
       if (url === "/api/chats/fixture") return Response.json({ id:"fixture", messages, hybrid: {selection:"auto", diagnosis:"active", checks:"adaptive", active, ownership: Object.fromEntries(messages.map(m => [m.id, {owner:"practice"}]))} });
       if (url.includes("/side-chats")) return Response.json({threads:[]});
@@ -37,6 +43,21 @@ async function fixture(messages: LhMessage[], active: "practice" | "ilm" | "teac
     await f.notify("record-changed", {chatId:"fixture"});
   } };
 }
+test("subject selection uses the hybrid preference without sending a learner message", async () => {
+  const f = await fixture([], "ilm");
+  try {
+    const select = f.document.querySelector<HTMLSelectElement>('select[aria-label="Fach"]')!;
+    assert.equal(select.value, "");
+    await act(async () => {
+      select.options[1]!.selected = true;
+      select.dispatchEvent(new f.document.defaultView!.Event("change", { bubbles: true }));
+    });
+    assert.equal(select.value, "mech");
+    assert.match(select.title, /Dynamics/);
+    assert.deepEqual(f.requests.map(r => r.url), ["/api/chats/fixture/hybrid"]);
+  } finally { await f.close(); }
+});
+
 test("native practice dock owns the input while a problem is open", async () => {
   const f = await fixture([pose, ack]);
   try {

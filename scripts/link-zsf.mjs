@@ -1,4 +1,5 @@
 // Run only for a trusted local ZSF checkout. No compiler runs inside the app.
+import { indexPdf } from "./zsf-index.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, mkdirSync, writeFileSync, renameSync } from "node:fs";
@@ -30,13 +31,15 @@ try {
 		"--input", "release="+release, "--input", "build="+build];
 	if (basename(pdf).endsWith("_classic.pdf")) args.push("--input", "style=classic");
 	if (basename(pdf).endsWith("_plot.pdf")) args.push("--input", "ink=off");
-	execFileSync("typst", args, {cwd: root, env: {...process.env, TYPST_FONT_PATHS: join(root,"vendor/packages/local/zsf/0.1.0/fonts")}});
+	const env = {...process.env, TYPST_FONT_PATHS: join(root,"vendor/packages/local/zsf/0.1.0/fonts")};
+	execFileSync("typst", args, {cwd: root, env});
 	if (count(info) !== count(metadata(compiled))) throw Error("Page count differs");
 	const page = (file, n) => execFileSync("pdftoppm", ["-r","150","-f",String(n),"-singlefile",file], {maxBuffer: 64*1024*1024});
 	for (let n = 1; n <= count(info); n++) {
 		if (!page(pdf, n).equals(page(compiled, n))) throw Error("Different rendering on page "+n);
 	}
 	if (key !== digest(pdf) || JSON.stringify(chapters) !== JSON.stringify(sources())) throw Error("Files changed during verification");
+	indexPdf(pdf, args.slice(3), env);
 	const dir = join(data, "zsf-links");
 	mkdirSync(dir, {recursive:true, mode:0o700});
 	const file = join(dir,key+".json");

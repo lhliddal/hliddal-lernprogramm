@@ -30,7 +30,7 @@ export async function POST(req: Request) {
 	const hybrid = body.hybrid === undefined
 		? { ...DEFAULT_HYBRID, ...(kind === "practice" ? { selection: "practice" as const } : {}) }
 		: parseHybridPreferences(body.hybrid);
-	if (!hybrid || (body.learningIsolated !== undefined && typeof body.learningIsolated !== "boolean")) return Response.json({ error: "Invalid hybrid preferences" }, { status: 400 });
+	if (!hybrid || (body.learningIsolated && hybrid.subject) || (body.learningIsolated !== undefined && typeof body.learningIsolated !== "boolean")) return Response.json({ error: "Invalid hybrid preferences" }, { status: 400 });
 	if (body.learningIsolated && body.graphContext) return Response.json({ error: "Isolated sessions cannot import graph context" }, { status: 400 });
 	const chat = stores.chatStore.createChat(titleFromPrompt(title || "Untitled session"), kind, hybrid, body.learningIsolated === true);
 	// PER-SESSION MODELS (owner, 2026-09-28): a session owns its model +

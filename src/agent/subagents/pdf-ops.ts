@@ -277,7 +277,7 @@ export async function pdfExtract(filePath: string, pageSpec: string): Promise<st
 
 /** Record pages from the actual output, including only text that fits the reader's budget. */
 /** Session-independent cached Markdown. Only parse pages missing from this edition. */
-async function pageTextsFor(file: string, requested?: number[], cache = new Map<number, string>()) {
+export async function pageTextsFor(file: string, requested?: number[], cache = new Map<number, string>()) {
 	if (requested?.every(n => cache.has(n))) return cache;
 	const { doc, task } = await openDocument(file);
 	try {

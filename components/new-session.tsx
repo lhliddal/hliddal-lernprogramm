@@ -354,7 +354,7 @@ export function NewSession({ initialConfigured, mode = "teach", isolated = false
 
 	return (
 		<>
-			<div className="fixed right-4 top-4 z-40">
+			<div className="lh-no-drag fixed right-4 top-4 z-40">
 				<HybridControls value={hybrid} isolated={isolated} onChange={setHybrid} onIsolate={() => window.location.assign("/chat/new?isolated=1")} disabled={busy} />
 			</div>
 			<DraftShell

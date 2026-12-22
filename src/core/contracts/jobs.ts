@@ -278,6 +278,7 @@ export interface PdfToolInput {
 }
 
 export interface PdfResult {
+	edition?: string;
 	path: string;
 	question: string;
 	/** The distilled brief. Page citations inside the text point at
@@ -397,11 +398,11 @@ function steerText(kind: JobKind, result: JobResult): string {
 	if (kind === "research")
 		return `Research complete — the researcher's full brief follows. Weave it into the lesson and cite its sources when you use its findings:\n\n${(result as ResearchResult).brief}`;
 	if (kind === "pdf") {
-		const { path, brief, coverage } = result as PdfResult;
+		const { path, brief, coverage, edition } = result as PdfResult;
 		const warning = coverage?.missingVisual.length
 			? ` Page images unavailable for pages ${coverage.missingVisual.join(", ")}. Flag unverified formulas and layouts on those pages.`
 			: "";
-		return `PDF reading complete — the reader's brief on "${path}" follows, with page citations. Weave it into the lesson and cite pages when you use it.${warning}\n\n${brief}`;
+		return `PDF reading complete — the reader's brief on "${path}"${edition ? " (Stand " + edition + ")" : ""} follows, with page citations. Weave it into the lesson and cite pages when you use it.${warning}\n\n${brief}`;
 	}
 	if (kind === "demo")
 		return `The demo "${(result as DemoResult).title}" is built, headlessly tested, and rendered in the lesson. Builder notes: ${

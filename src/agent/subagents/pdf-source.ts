@@ -1,23 +1,27 @@
-import { createHash } from "node:crypto";
+import { digest, registeredSource } from "../subjects.ts";
+import { buildIndex, indexedSections, readCopy } from "./pdf-index.ts";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { PATHS } from "../../../config.ts";
 import { resolveSourcePath } from "../tools/fs-shared.ts";
 import { pdfInfo, type PdfInfo, type PdfTextCache } from "./pdf-ops.ts";
 
-// Keep at most eight editions across chats. Never persist private text, images or model output.
+// Only explicitly registered course PDFs may have precomputed, local reading copies.
 interface Edition extends PdfTextCache { info?: PdfInfo }
 const recent = new Map<string, Edition>();
-const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 export async function pdfSource(file: string, count: number, isolated: boolean) {
 	const key = digest(await readFile(file));
 	// Do not mutate a shared edition until the final content check succeeds.
 	const cached = isolated ? undefined : recent.get(key);
-	const edition: Edition = { count, text: new Map(cached?.text), info: cached?.info };
+	const kind = isolated ? undefined : await registeredSource(file);
+	const index = kind === "typst" ? await buildIndex(file, key) : undefined;
+	const copy = kind === "pdf" || kind === "tables" ? await readCopy(key, count) : undefined;
+	const edition: Edition = { count, text: new Map(copy?.text ?? cached?.text), info: copy?.info ?? cached?.info };
 	let manifest: Promise<Record<string, string> | null> | undefined;
 	return {
-		edition,
+		edition, stamp: key.slice(0, 12), forceVisual: !!kind,
+		directory: index?.sections.map(s => `${s.number} ${s.title} p${s.page} (${s.x}, ${s.y})`).join("\n") ?? copy?.tables.join("\n"),
 		async info() {
 			edition.info ??= await pdfInfo(file);
 			return { ...edition.info, path: file };
@@ -27,13 +31,14 @@ export async function pdfSource(file: string, count: number, isolated: boolean) 
 				recent.delete(key);
 				throw new Error("PDF changed during reading. Please retry.");
 			}
-			if (isolated || count > 500 || [...edition.text.values()].reduce((n, text) => n + text.length, 0) > 2_000_000) return;
+			if (copy || isolated || count > 500 || [...edition.text.values()].reduce((n, text) => n + text.length, 0) > 2_000_000) return;
 			recent.delete(key);
 			recent.set(key, edition);
 			if (recent.size > 8) recent.delete(recent.keys().next().value!);
 		},
-		async sections(page: string, question: string) {
+		async sections(page: string, question: string, number?: number) {
 			if (isolated) return [];
+			if (index && number) return indexedSections(file, index, number, question);
 			const headings = [...page.matchAll(/^(?:#+\s*)?(\d+)\.(\d+)\.?[ \t]+(.+)$/gm)];
 			if (!headings.length) return [];
 			manifest ??= readFile(join(/* turbopackIgnore: true */ PATHS.data, "zsf-links", key + ".json"), "utf8")
