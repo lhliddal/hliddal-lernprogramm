@@ -14,8 +14,10 @@ import { quoteFilePath } from "../src/core/file-paths.ts";
 describe("titleFromPrompt (smart truncation)", () => {
 	it("uses the learner's text when the prompt includes a file attachment", () => {
 		const attachment = quoteFilePath("/Users/learner/Documents/Control Systems/course.pdf");
-		assert.equal(titleFromPrompt(`${attachment} bringe mir kapitel 2.4 bei`), "bringe mir kapitel 2.4 bei");
+		assert.equal(titleFromPrompt(`${attachment} bringe mir kapitel 2.4 bei`), "Kapitel 2.4");
 		assert.equal(titleFromPrompt(`Kapitel ${attachment} 2.4`), "Kapitel 2.4");
+		assert.equal(titleFromPrompt("bringe mir 2.5 bei", "Control Systems I"), "Control Systems I · Kapitel 2.5");
+		assert.equal(titleFromPrompt("Erkläre mir die Matrixexponentialfunktion. Verwende dabei die hinterlegte Formelsammlung."), "Matrixexponentialfunktion.");
 		assert.equal(titleFromPrompt(attachment), "course.pdf");
 	});
 

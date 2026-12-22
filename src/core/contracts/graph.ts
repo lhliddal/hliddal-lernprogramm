@@ -348,13 +348,19 @@ const titleGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" }
  *  URLs): it cuts at the cap, splitting the word. Whitespace collapses to
  *  single spaces first, so boundaries are always single-space boundaries.
  *  Used on chat creation; deterministic so tests can pin it. */
-export function titleFromPrompt(prompt: string): string {
+export function titleFromPrompt(prompt: string, subject?: string): string {
 	const tokens = parseComposerTokens(prompt);
 	const attachment = tokens.find((token) => token.kind === "path");
 	const title = attachment
 		? tokens.map((token) => token.kind === "path" ? " " : token.text).join("").trim() || filePathLabel(attachment.path)
 		: prompt;
-	const oneLine = title.replace(/\s+/g, " ").trim();
+	const clean = title.replace(/\s+/g, " ").trim();
+	// Keep the learning goal and omit follow-up instructions on long prompts.
+	const first = clean.length > TITLE_MAX_CHARS ? clean.split(/(?<=[.!?])\s+/u)[0]! : clean;
+	const topic = (first.length >= 12 ? first : clean)
+		.replace(/^(?:bitte )?bring(?:e)? mir (?:das )?(?:kapitel )?(\d+(?:\.\d+)*) bei[.!?]?$/i, "Kapitel $1")
+		.replace(/^(?:bitte )?erklär(?:e)?(?: mir)? (?:bitte )?(?:der |die |das )?(.+)$/i, "$1");
+	const oneLine = subject && !topic.toLowerCase().includes(subject.toLowerCase()) ? subject + " · " + topic : topic;
 	if (oneLine.length <= TITLE_MAX_CHARS) return oneLine;
 	// Last space among the first TITLE_MAX_CHARS characters; the cut sits
 	// before it so no trailing space rides into the title.

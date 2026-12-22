@@ -167,7 +167,8 @@ test("only Teach displays a teaching phase in the hybrid header", async () => {
     try {
       const phase = f.document.querySelector('[data-testid="phase-chip"]');
       assert.equal(phase?.getAttribute("data-phase"), active === "teach" ? "probe" : undefined);
-      assert.equal(f.document.querySelector('[aria-label="Lernoptionen"]')?.textContent, `Auto · ${active.toUpperCase()}`);
+      const mode = [...f.document.querySelectorAll('button[aria-haspopup="dialog"]')].find(b => b.textContent?.startsWith("Lernmodus"));
+      assert.ok(mode?.textContent?.includes(`Auto → ${active.toUpperCase()}`));
     } finally { await f.close(); }
   }
 });

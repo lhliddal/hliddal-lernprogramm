@@ -25,12 +25,13 @@ import type { CoverageEntry } from "./contracts/graph.ts";
 import { failedOutputCallIds, userFacingTextOf, type LhMessage } from "./native-messages.ts";
 import type { ChatRecord } from "./contracts/chat.ts";
 
-/** Only the teaching flow contributes prose to the shared knowledge graph.
- * Preserve native message ids for coverage and provenance. */
-export function teachingEvidenceMessages(record: Pick<ChatRecord, "messages" | "hybrid" | "kind">): LhMessage[] {
-	if (!record.hybrid) return record.messages;
-	const legacy = record.kind === "practice" ? "practice" : "teach";
-	return record.messages.filter(message => (record.hybrid?.ownership?.[message.id]?.owner ?? legacy) === "teach");
+/** Keep native IDs for coverage and provenance. The prose projection below
+ * admits only learner-facing explanations from Teach and ILM. */
+export function teachingEvidenceMessages(record: Pick<ChatRecord, "messages" | "hybrid" | "kind" | "learningIsolated">): LhMessage[] {
+	if (record.learningIsolated || record.kind === "practice") return [];
+	const ownership = record.hybrid?.ownership;
+	if (!ownership) return record.messages;
+	return record.messages.filter(message => ownership[message.id]?.owner !== "practice");
 }
 
 export type { CoverageEntry };

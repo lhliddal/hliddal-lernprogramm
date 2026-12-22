@@ -254,7 +254,12 @@ const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayout
 /** One immediate optimistic placeholder; only its wording changes during
  * host-managed submission evaluation. The spinner keeps its identity. */
 export function PendingTurnIndicator({ evaluating }: { evaluating: boolean }) {
-	return <TranscriptWorkingNote label={evaluating ? "Evaluating" : "Thinking"} />;
+	const [waiting, setWaiting] = useState(false);
+	useEffect(() => {
+		const timer = setTimeout(() => setWaiting(true), 8000);
+		return () => clearTimeout(timer);
+	}, []);
+	return <TranscriptWorkingNote label={evaluating ? "Lösung wird geprüft" : waiting ? "Warte auf Antwort des Modells" : "Antwort wird vorbereitet"} />;
 }
 
 /** The Server Component handoff. Decode once per seed, before mounting the session. */
@@ -2268,8 +2273,6 @@ export function Chat({
 							</button>
 						</Hint>
 					)}
-					{initialHybrid && <HybridControls value={hybrid} isolated={initialLearningIsolated}
-						disabled={busy} onChange={saveHybrid} onIsolate={() => { window.location.assign("/chat/new?isolated=1"); }} />}
 					{activeMode === "teach" && (
 						<>
 							{!initialLearningIsolated && <CoverageRing chatId={chatId} refreshKey={coverageTick} />}
@@ -2314,6 +2317,8 @@ export function Chat({
 				    height morph (typing, a question growing the band, the
 				    fold) and NEVER overlaps the composer. */}
 				<DockOverlay
+					learningControls={initialHybrid && <HybridControls value={hybrid} isolated={initialLearningIsolated}
+						disabled={busy} onChange={saveHybrid} onIsolate={() => { window.location.assign("/chat/new?isolated=1"); }} />}
 					learningNavigation={initialHybrid ? {
 						composing: sideCompose,
 						onCompose: () => setSideCompose(true),
@@ -2675,7 +2680,7 @@ function TranscriptElementReporter({ onElement }: { onElement: (element: HTMLEle
 
 /** Host-only composition/test seam; never part of the plugin SDK. */
 export function DockOverlay({
-	learningNavigation,
+	learningControls, learningNavigation,
 	viewReader, viewTargets, unavailableOccurrence, statsPortalHostRef,
 	pending,
 	onPrepareBuiltin, onBuiltinPendingInput, onPrepareThinking, pendingThinkingInput, onPreparePluginQuestion, preparing, preparationStatus,
@@ -2708,6 +2713,7 @@ export function DockOverlay({
 	setupCta,
 	queuedSteers,
 }: {
+	learningControls?: ReactNode;
 	learningNavigation?: {
 		composing: boolean;
 		onCompose(): void;
@@ -3299,6 +3305,7 @@ export function DockOverlay({
 							</>}
 						</div>
 					)}
+					{learningControls}
 					<div ref={shellRef} data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg">
 						{preparationStatus}
 						{/* Include descendant margins (notably practice thinking's

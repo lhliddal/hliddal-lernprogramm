@@ -152,7 +152,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 	const seededLevel = seed?.levels && displayId === seed.model?.id && displayProvider === seed.model?.provider
 		? defaultOrderLevel(seed.levels) : undefined;
 	const displayLevel = (recordReady ? effectiveLevel : seed?.thinkingLevel) ?? seededLevel;
-	const displayLabel = composerModelLabel(displayId);
+	const displayLabel = displayProvider === "github-copilot" && displayId === "auto" ? "Copilot Auto" : composerModelLabel(displayId);
 	const thinkingLabel = displayLevel === undefined ? "—" : (THINKING_LABEL[displayLevel] ?? displayLevel);
 	const fitIdentity = useRef(seed?.model ? `${seed.model.provider}:${seed.model.id}` : undefined);
 	useLayoutEffect(() => {

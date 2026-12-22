@@ -123,10 +123,10 @@ test("ordinary text submission keeps the existing Thinking placeholder", async (
 	assert.equal(model.getState().evaluating, false);
 });
 
-for (const evaluating of [true, false]) test(`pending indicator renders one unchanged spinner with ${evaluating ? "Evaluating" : "Thinking"} visible and accessible labels`, () => {
+for (const evaluating of [true, false]) test(`pending indicator renders one unchanged spinner with ${evaluating ? "Lösung wird geprüft" : "Antwort wird vorbereitet"} visible and accessible labels`, () => {
 	const html = renderToStaticMarkup(<PendingTurnIndicator evaluating={evaluating} />);
 	assert.equal((html.match(/data-testid="braille-spinner"/g) ?? []).length, 1);
-	assert.match(html, new RegExp(`aria-label="${evaluating ? "Evaluating" : "Thinking"}"`));
-	assert.ok(html.includes(evaluating ? "EVALUATING…" : "THINKING…"));
-	assert.ok(!html.includes(evaluating ? "THINKING…" : "EVALUATING…"));
+	assert.match(html, new RegExp(`aria-label="${evaluating ? "Lösung wird geprüft" : "Antwort wird vorbereitet"}"`));
+	assert.ok(html.includes(evaluating ? "LÖSUNG WIRD GEPRÜFT…" : "ANTWORT WIRD VORBEREITET…"));
+	assert.ok(!html.includes(evaluating ? "ANTWORT WIRD VORBEREITET…" : "LÖSUNG WIRD GEPRÜFT…"));
 });

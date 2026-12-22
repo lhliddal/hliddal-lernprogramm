@@ -233,9 +233,6 @@ export function Home({
 					    send consumes it). Practice mode with nothing picked
 					    shows the pick HINT so the affordance is discoverable;
 					    teaching mode with nothing picked renders nothing. */}
-					<div className="flex justify-end [&:not(:empty)]:mb-2">
-						<SubjectPicker catalog={subjects} disabled={busy} onChange={setSubject} />
-					</div>
 					<ComposerActions
 						picker={(practiceProps.length > 0 || mode === "practice") && (
 							<NodePickerControl
@@ -259,6 +256,9 @@ export function Home({
 							)
 						)}
 					/>
+					<div className="flex flex-wrap items-center justify-end gap-1 [&:not(:empty)]:mb-2">
+						<SubjectPicker catalog={subjects} disabled={busy} onChange={setSubject} />
+					</div>
 					{startError && <p role="alert" className="mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
 					<div data-attachment-composer="" className="rounded-2xl border bg-card shadow-lg">
 						<Composer

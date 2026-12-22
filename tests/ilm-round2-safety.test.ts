@@ -47,7 +47,7 @@ test("T20: compaction summarizes only the selected flow and cannot expose privat
   assert.doesNotMatch(JSON.stringify(projectFlowMessages([...messages, unowned], hybrid.ownership, "teach", "teach")), /UNTRUSTED_SECRET/);
 });
 
-test("T24: extraction sees only native teaching prose and keeps its message id", async () => {
+test("T24: extraction sees Teach and ILM prose with native IDs, excluding Practice and isolation", async () => {
   const { teachingEvidenceMessages, coverageOf } = await import("../src/core/coverage.ts");
   const { transcriptView } = await import("../src/agent/subagents/extraction.ts");
   const { chatStore } = await import("../src/store/chats.ts");
@@ -59,8 +59,11 @@ test("T24: extraction sees only native teaching prose and keeps its message id",
     m0:{owner:"teach" as const}, m1:{owner:"practice" as const}, m2:{owner:"ilm" as const,shareable:true},
   }}};
   const evidence = teachingEvidenceMessages(record);
-  assert.deepEqual(evidence.map(m => m.id), ["m0"]);
-  assert.equal(coverageOf(evidence, [], chat.id).uncoveredCount, 1);
+  assert.deepEqual(evidence.map(m => m.id), ["m0", "m2"]);
+  assert.equal(coverageOf(evidence, [], chat.id).uncoveredCount, 2);
   assert.match(transcriptView(record), /TEACHER \[m0\].*TEACH_ONLY/);
-  assert.doesNotMatch(transcriptView(record), /PRACTICE_ONLY|ILM_ONLY/);
+  assert.match(transcriptView(record), /TEACHER \[m2\].*ILM_ONLY/);
+  assert.doesNotMatch(transcriptView(record), /PRACTICE_ONLY/);
+  assert.deepEqual(teachingEvidenceMessages({...record, learningIsolated:true}), []);
+  assert.deepEqual(teachingEvidenceMessages({...record, kind:"practice"}), []);
 });

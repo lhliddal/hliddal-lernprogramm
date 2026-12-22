@@ -213,7 +213,7 @@ for (const previous of ["plain tool", "prose"] as const) {
 
 test("Thinking keeps a full change-of-kind gap after the learner through the stream handoff", async () => {
 	const learner: LhMessage = { id: "learner", role: "user", content: "Why?", timestamp: 1 };
-	const cue = '[data-session-find-root] [data-testid="braille-spinner"][aria-label="Thinking"]';
+	const cue = '[data-session-find-root] [data-testid="braille-spinner"]:is([aria-label="Thinking"],[aria-label="Antwort wird vorbereitet"])';
 	const empty = { ...fauxAssistantMessage([]), id: "thinking" };
 	const thought = { ...empty, content: [fauxThinking("First thought")] };
 	const assertGap = (row: Element | null, phase: string) => {
@@ -328,7 +328,7 @@ test("an open Thinking row stays mounted when the first token commits a prose ru
 	await withStreamingTranscript(earlierProse, async (document, emit) => {
 		const triggerSelector = '[data-session-find-root] [data-slot="collapsible-trigger"]';
 		const empty = { ...fauxAssistantMessage([]), id: "thinking" };
-		const pending = document.querySelector('[data-session-find-root] [aria-label="Thinking"]')?.parentElement;
+		const pending = document.querySelector('[data-session-find-root] [aria-label="Antwort wird vorbereitet"]')?.parentElement;
 		assert.ok(pending?.previousElementSibling?.classList.contains("lh-transcript-space-change"), "optimistic Thinking gets the change-of-kind gap after prose");
 		assert.equal(countDividers(document), 0, "optimistic Thinking cannot commit a prose rule");
 		await emit({ type: "message_start", message: empty });

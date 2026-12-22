@@ -90,6 +90,7 @@ export function DraftShell({
 	onSend,
 	startError = false,
 	setupCta,
+	learningControls,
 	mode = "teach",
 	picks = [],
 	onOpenPicker,
@@ -109,6 +110,7 @@ export function DraftShell({
 	 *  affordance home carries, rendered above the draft shell — passed by
 	 *  NewSession, which owns the configured state and the SetupDialog. */
 	setupCta?: ReactNode;
+	learningControls?: ReactNode;
 	/** THE PICK BAR (owner round 10): the SAME pill the home screen
 	 *  carries above its composer — dashed "Pick nodes" when empty,
 	 *  count + Clear when picked. The draft screen has
@@ -212,6 +214,7 @@ export function DraftShell({
 									)}
 									setup={setupCta}
 								/>
+								{learningControls}
 								{startError && <p role="alert" className="pointer-events-auto mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
 								<div data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg">
 									<Composer
@@ -354,10 +357,9 @@ export function NewSession({ initialConfigured, mode = "teach", isolated = false
 
 	return (
 		<>
-			<div className="lh-no-drag fixed right-4 top-4 z-40">
-				<HybridControls value={hybrid} isolated={isolated} onChange={setHybrid} onIsolate={() => window.location.assign("/chat/new?isolated=1")} disabled={busy} />
-			</div>
 			<DraftShell
+				learningControls={<HybridControls value={hybrid} isolated={isolated} onChange={setHybrid}
+					onIsolate={() => window.location.assign("/chat/new?isolated=1")} disabled={busy} />}
 				busy={busy}
 				startError={startError}
 				text={text}
