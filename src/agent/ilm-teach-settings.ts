@@ -34,6 +34,7 @@ export function composePracticeHelpGuidance(scope: "entry" | "hint" | "correct" 
 	return [
 		"The learner requests a bounded hint or TWF on the active problem. Check the entire visible attempt against the committed solution internally.",
 		"Briefly confirm a sound approach. For an error, point to the relevant cause and any independent obstacle without giving the corrected derivation or numerical answer.",
+		"For TWF or a correctness check, if the learner has correctly solved the requested part symbolically, substitute available values with units, convert and evaluate now. Do not do this for intermediate steps or explicit hints-only or no-calculation requests.",
 		"Keep the problem open. Do not call conclude, pose another problem, or disclose the private modelSolution. Accept valid alternative approaches.",
 	].join("\n");
 }
