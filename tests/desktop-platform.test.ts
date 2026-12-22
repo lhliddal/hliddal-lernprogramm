@@ -29,7 +29,8 @@ function windowOptions(platform: string, env: Record<string, string> = {}, repor
 		session: { defaultSession: { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} } },
 	};
 	const context = {
-		require: (id: string) => id === "electron" ? electron : mainRequire(id),
+		require: (id: string) => id === "electron" ? electron
+			: id === "node:fs" ? { mkdirSync() {}, appendFileSync() {} } : mainRequire(id),
 		process: { platform, argv: [], env, on() {} },
 		__dirname: dirname(mainFile),
 	};
@@ -298,7 +299,10 @@ describe("desktop packaging policy", () => {
 			{ target: "AppImage", arch: ["x64"] }, { target: "deb", arch: ["x64"] },
 		]);
 		assert.equal(config.linux.syncDesktopName, true);
-		assert.equal(config.publish[0].releaseType, "draft");
+		assert.equal(config.publish, undefined);
+		assert.equal(config.appId, "ch.hliddal.lernprogramm");
+		assert.equal(config.mac.identity, null);
+		assert.equal(config.mac.notarize, false);
 	});
 
 	it("deb has public maintainer metadata and a matching desktop identity", () => {

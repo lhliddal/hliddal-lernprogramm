@@ -71,7 +71,8 @@ import { NotesImportControl, NotesImportErrors, NotesImportNotices, useNotesImpo
 import { PluginGraphActions } from "@/components/plugin-chrome";
 import { SettingsSlider as SettingSlider, ThinSelect } from "@/components/settings/controls";
 import Link from "next/link";
-import { FileTextIcon, ListTreeIcon, Loader2Icon, SearchIcon, SettingsIcon, WaypointsIcon } from "lucide-react";
+import { BrandWordmark } from "@/components/brand-wordmark";
+import { FileTextIcon, ListTreeIcon, Loader2Icon, SearchIcon, SettingsIcon } from "lucide-react";
 import { graphFolderIds, graphFolderVisibleIds, incrementalLayout, propositionSessionHref, type GraphCostSummary, type GraphNode, type GraphSnapshot } from "@/src/core";
 import { planCostLabel } from "@/components/usage-format";
 import { CLUSTER_LIGHTNESS, GraphCanvasRenderer, type GraphRenderSettings } from "./graph-canvas.ts";
@@ -895,7 +896,7 @@ export function GraphEmptyState() {
 	return (
 		<div className="flex h-full w-full items-center justify-center px-4">
 			<div className="flex flex-col items-center gap-3 text-center text-muted-foreground">
-				<WaypointsIcon className="size-10 opacity-40" strokeWidth={1.25} />
+				<BrandWordmark />
 				<div className="text-lg font-medium text-foreground">Knowledge graph</div>
 				<div className="max-w-sm text-sm">
 					<p>Start a session to begin learning.</p>

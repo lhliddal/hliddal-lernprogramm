@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { createFauxCore, fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "ilm-round2-"));
@@ -19,12 +21,14 @@ async function fixture() {
   const { jobStore } = await import("../src/store/jobs.ts");
   const { isTurnRunning } = await import("../src/server/turn-liveness.ts");
   const chat = chatStore.createChat("synthetic", undefined, { selection: "auto", diagnosis: "active", checks: "adaptive" });
+  const builds: import("../src/agent/teacher-agent.ts").AgentBuildOptions[] = [];
   chatStore.saveSettings(chat.id, { model: { provider: "openrouter", id: "z-ai/glm-5.3-flash" } });
   chatStore.saveTree(chat.id, { nodes: [{ id: "force", title: "Force" }], edges: [], version: 1 });
   async function turn(input: import("../src/core/input-events.ts").ChatInput, response: ReturnType<typeof fauxAssistantMessage> = fauxAssistantMessage([fauxText("Synthetic reply")])) {
     const core = createFauxCore({});
     core.setResponses([response]);
     const res = await handleChatInput(chat.id, input, opts => {
+      builds.push(opts);
       const options = { engine: { model: core.getModel(), streamFn: core.streamSimple }, messages: opts.messages };
       return input.type === "next" || input.type === "thinking" || response.content.some(c => c.type === "toolCall" && (c.name === "problem" || c.name === "conclude"))
         ? createPracticeAgent({ chatId: chat.id, chatStore }, options)
@@ -34,7 +38,7 @@ async function fixture() {
     for (let i = 0; isTurnRunning(chat.id) && i < 100; i++) await new Promise(r => setTimeout(r, 20));
     return { status: res.status, body };
   }
-  return { chat, chatStore, turn };
+  return { chat, chatStore, turn, builds };
 }
 
 test("T14/T17: weiter restores the pending teach question", async () => {
@@ -86,6 +90,7 @@ test("T15/T16/T18: reveal concludes once and Next works in a formerly normal cha
   assert.equal((await turn({ type: "text", text: "Wie löse ich das ohne Taschenrechner?" })).status, 200);
   const { activeProblemOf } = await import("../src/core/native-messages.ts");
   assert.equal(activeProblemOf(chatStore.getChat(chat.id)!.messages)?.toolCallId, "p1");
+  assert.equal((await turn({ type: "text", text: "Lernkarte fortsetzen" })).status, 200);
   assert.equal((await turn({ type: "text", text: "Löse vollständig" })).status, 200);
   assert.equal(activeProblemOf(chatStore.getChat(chat.id)!.messages), null);
   const saved = chatStore.getChat(chat.id)!;
@@ -125,4 +130,103 @@ test("E: competing group and open card require an explicit continuation", async 
   const { projectFlowMessages } = await import("../src/core/ilm-routing.ts");
   const saved = chatStore.getChat(chat.id)!;
   assert.equal(danglingQuestionOf(projectFlowMessages(saved.messages, saved.hybrid?.ownership ?? {}, "teach", "teach"))?.toolCallId, "card");
+});
+
+test("W1 A: an unrelated ILM task cannot reveal a paused practice solution", async () => {
+  const { chat, chatStore, turn, builds } = await fixture();
+  const { activeProblemOf } = await import("../src/core/native-messages.ts");
+  await turn({ type:"text", text:"Gib mir eine Kraftaufgabe" }, fauxAssistantMessage([
+    fauxToolCall("problem", { statement:"Berechne die Kraft", mode:"recall", modelSolution:"PRIVATE_FORCE_MARKER" }, { id:"p1" }),
+  ], {stopReason:"toolUse"}));
+  await turn({type:"text", text:"Was bedeutet die Kreisfläche?", learningInterruption:true});
+  await turn({type:"text", text:"Berechne die Kreisfläche mit r = 4"});
+  assert.equal((await turn({type:"text",text:"Löse vollständig"})).status, 200);
+  assert.equal(builds.at(-1)?.revealedSolution, undefined);
+  assert.doesNotMatch(JSON.stringify(builds.at(-1)?.messages), /PRIVATE_FORCE_MARKER/);
+  assert.equal(activeProblemOf(chatStore.getChat(chat.id)!.messages)?.toolCallId, "p1");
+  assert.equal((await turn({type:"text",text:"Lernkarte fortsetzen"})).status, 200);
+  assert.equal((await turn({type:"thinking",problemCallId:"p1",text:"Löse vollständig"})).status, 200);
+  assert.equal(builds.at(-1)?.revealedSolution, "PRIVATE_FORCE_MARKER");
+  assert.equal(activeProblemOf(chatStore.getChat(chat.id)!.messages), null);
+  assert.equal((await turn({type:"thinking",problemCallId:"p1",text:"Löse vollständig"})).status, 400);
+});
+
+test("W1 A: a separate process preserves the paused attempt after an unrelated reveal", async () => {
+  const { chat, chatStore, turn } = await fixture();
+  await turn({type:"text",text:"Gib mir eine Kraftaufgabe"}, fauxAssistantMessage([
+    fauxToolCall("problem", {statement:"Berechne die Kraft",mode:"recall",modelSolution:"PRIVATE_RESTART"}, {id:"restart-p1"}),
+  ], {stopReason:"toolUse"}));
+  await turn({type:"text",text:"Was bedeutet die Kreisfläche?",learningInterruption:true});
+  await turn({type:"text",text:"Berechne die Kreisfläche mit r = 4"});
+  const child = `
+    import assert from "node:assert/strict";
+    import {createFauxCore, fauxAssistantMessage, fauxText} from "@earendil-works/pi-ai";
+    import {handleChatInput} from "./src/server/chat-handler.ts";
+    import {chatStore} from "./src/store/chats.ts";
+    import {activeProblemOf} from "./src/core/native-messages.ts";
+    import {createTeacherAgent} from "./src/agent/teacher-agent.ts";
+    const id = process.env.FIXTURE_CHAT_ID;
+    const core = createFauxCore({});
+    core.setResponses([fauxAssistantMessage([fauxText("Synthetic circle answer")])]);
+    let built = false;
+    const response = await handleChatInput(id, {type:"text",text:"Löse vollständig"}, opts => {
+      built = true;
+      assert.equal(opts.revealedSolution, undefined);
+      assert.doesNotMatch(JSON.stringify(opts.messages), /PRIVATE_RESTART/);
+      return createTeacherAgent(undefined, {engine:{model:core.getModel(),streamFn:core.streamSimple},messages:opts.messages});
+    });
+    assert.equal(response.status, 200);
+    await response.text();
+    assert.ok(built);
+    assert.equal(activeProblemOf(chatStore.getChat(id).messages)?.toolCallId, "restart-p1");
+    console.log("RESTART_PROTECTED");
+  `;
+  const {stdout} = await promisify(execFile)(process.execPath, ["--import","tsx","--input-type=module","-e",child], {
+    cwd:process.cwd(), timeout:25000,
+    env:{NODE_ENV:"test", PATH:process.env.PATH, HOME:root, LH_DATA_DIR:path.join(root,"data"),
+      LH_AUTH_FILE:path.join(root,"auth","auth.json"), OPENROUTER_API_KEY:"test-key", FIXTURE_CHAT_ID:chat.id},
+  });
+  assert.match(stdout,/RESTART_PROTECTED/);
+  const {activeProblemOf} = await import("../src/core/native-messages.ts");
+  assert.equal(activeProblemOf(chatStore.getChat(chat.id)!.messages)?.toolCallId,"restart-p1");
+  assert.equal((await turn({type:"text",text:"Lernkarte fortsetzen"})).status,200);
+  assert.equal((await turn({type:"thinking",problemCallId:"restart-p1",text:"Löse vollständig"})).status,200);
+});
+
+test("W1 B: direct and explicitly linked correction reveal the same practice occurrence once", async () => {
+  for (const route of ["direct", "correction", "hint"] as const) {
+    const { chat, chatStore, turn, builds } = await fixture();
+    const { activeProblemOf } = await import("../src/core/native-messages.ts");
+    await turn({type:"text",text:"Gib mir eine Aufgabe"}, fauxAssistantMessage([
+      fauxToolCall("problem", {statement:"Berechne die Kraft", mode:"recall",modelSolution:"PRIVATE_B"}, {id:"p1"}),
+    ], {stopReason:"toolUse"}));
+    if (route === "correction") {
+      assert.equal((await turn({type:"text",text:"Korrigiere meinen Lösungsweg"})).status,200);
+      assert.equal(builds.at(-1)?.revealedSolution, undefined);
+      // The next request reads the persisted ownership from the JSON store.
+    }
+    if (route === "hint") await turn({type:"thinking",problemCallId:"p1",text:"TWF"});
+    assert.equal((await turn({type:"text",text:"Löse vollständig"})).status,200);
+    assert.equal(builds.at(-1)?.revealedSolution,"PRIVATE_B",route);
+    assert.equal(activeProblemOf(chatStore.getChat(chat.id)!.messages),null,route);
+    assert.equal(chatStore.getChat(chat.id)!.messages.filter(m => m.role === "toolResult" && m.toolName === "conclude").length,1,route);
+  }
+});
+
+test("W1 C: unbound correction requires a target and stale dock input cannot close a new attempt", async () => {
+  const { chat, chatStore, turn, builds } = await fixture();
+  const { activeProblemOf } = await import("../src/core/native-messages.ts");
+  const pose = (id: string) => fauxAssistantMessage([
+    fauxToolCall("problem", {statement:"Berechne die Kraft",mode:"recall",modelSolution:"PRIVATE_"+id}, {id}),
+  ], {stopReason:"toolUse"});
+  await turn({type:"text",text:"Gib mir eine Aufgabe"},pose("p1"));
+  await turn({type:"text",text:"Korrigiere meinen Lösungsweg",learningInterruption:true});
+  assert.equal((await turn({type:"text",text:"Löse vollständig"})).status,409);
+  assert.equal(builds.at(-1)?.revealedSolution,undefined);
+  assert.equal(activeProblemOf(chatStore.getChat(chat.id)!.messages)?.toolCallId,"p1");
+  await turn({type:"text",text:"Lernkarte fortsetzen"});
+  await turn({type:"thinking",problemCallId:"p1",text:"Löse vollständig"});
+  await turn({type:"next"},pose("p2"));
+  assert.equal((await turn({type:"thinking",problemCallId:"p1",text:"Löse vollständig"})).status,400);
+  assert.equal(activeProblemOf(chatStore.getChat(chat.id)!.messages)?.toolCallId,"p2");
 });

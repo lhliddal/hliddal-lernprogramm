@@ -105,7 +105,7 @@ import { createSideQuestionActions, SideThreadBody, SideThreadPanel, SideThreadP
 import { useSideThread, type SideThreadOpenArgs } from "@/components/use-side-thread";
 import { useNativeFloatingSideThread } from "./native-floating-side-thread";
 import { useRouter } from "next/navigation";
-import { PracticeDock } from "@/components/practice-dock";
+import { PracticeDock, PracticeDraft } from "@/components/practice-dock";
 import { PluginProblemDockContent, type PluginProblemDockProps } from "./plugin-problem-dock";
 import { practiceProblemForCall } from "@/src/core";
 import { PluginProblemSubmitted } from "./plugin-problem-submitted";
@@ -1315,6 +1315,13 @@ export function Chat({
 	const practiceHistory = initialHybrid
 		? projectFlowMessages(nativeMessages, hybrid.ownership ?? {}, "practice", kind === "practice" ? "practice" : "teach")
 		: nativeMessages;
+	// Keep the unsent draft with its open attempt even while ILM owns the dock.
+	const openAttempt = activeProblemOccurrenceOf(practiceHistory);
+	const attemptKey = openAttempt ? nativeSubmissionDraftKey(nativeMessages, openAttempt) : undefined;
+	const [practiceDraft, setPracticeDraft] = useState<PracticeDraft>();
+	if (practiceDraft?.key !== attemptKey) {
+		setPracticeDraft(attemptKey === undefined ? undefined : new PracticeDraft(attemptKey));
+	}
 	const nextReady =
 		(kind === "practice" || (initialHybrid && (hybrid.active === "practice" || hybrid.active === "ilm"))) &&
 		!pending &&
@@ -2315,7 +2322,7 @@ export function Chat({
 						onCompose: () => setSideCompose(true),
 						onClose: () => setSideCompose(false),
 						returnAvailable: !!returnFlow && returnFlow !== hybrid.active,
-						onReturn: () => { if (!busyRef.current) void send({ type: "text", text: "weiter" }); },
+						onReturn: () => { if (!busyRef.current) void send({ type: "text", text: "Lernkarte fortsetzen" }); },
 						disabled: busy || compacting,
 					} : undefined}
 					statsPortalHostRef={sessionFindScopeRef}
@@ -2324,7 +2331,7 @@ export function Chat({
 					pending={pending}
 					onPrepareBuiltin={prepareBuiltin}
 					answerImageDraft={pending ? questionImageDraft(pending.key) : undefined}
-					practiceDraftKey={activeProblemOccurrence ? nativeSubmissionDraftKey(nativeMessages, activeProblemOccurrence) : undefined}
+					practiceDraft={practiceDraft}
 					onBuiltinPendingInput={question => { const target = builtinTarget(question); return !!target && !!pluginManager?.hasPendingSubmissionInput(target); }}
 					onPrepareThinking={prepareThinking}
 					pendingThinkingInput={pendingThinkingInput}
@@ -2675,7 +2682,7 @@ export function DockOverlay({
 	viewReader, viewTargets, unavailableOccurrence, statsPortalHostRef,
 	pending,
 	onPrepareBuiltin, onBuiltinPendingInput, onPrepareThinking, pendingThinkingInput, onPreparePluginQuestion, preparing, preparationStatus,
-	answerImageDraft, practiceDraftKey,
+	answerImageDraft, practiceDraft,
 	pluginQuestion, pluginDraft, pluginAvailable, pluginReady, onPluginMicAvailable, onPluginSend, onPluginDismiss, unreadablePlugin, reconciliation, onRetrySync,
 	initialQuestionDraft,
 	onSaveQuestionDraft,
@@ -2720,7 +2727,7 @@ export function DockOverlay({
 	pending: ReturnType<typeof pendingQuestionOf>;
 	onPrepareBuiltin: PrepareBuiltinSubmission;
 	answerImageDraft?: ClipboardImageDraft;
-	practiceDraftKey?: string;
+	practiceDraft?: PracticeDraft;
 	onBuiltinPendingInput: (question: QuestionData) => boolean;
 	onPrepareThinking: PrepareThinkingSubmission;
 	pendingThinkingInput: boolean;
@@ -2885,7 +2892,7 @@ export function DockOverlay({
 	const mode = pluginQuestion ? `plugin-question:${pendingId}` : unreadablePlugin ? "unreadable-plugin-question" : pending
 		? `question:${pending.key}`
 		: practice
-			? `practice:${pluginPractice?.snapshot.problemId ?? practiceDraftKey ?? practice.toolCallId}`
+			? `practice:${pluginPractice?.snapshot.problemId ?? practiceDraft?.key ?? practice.toolCallId}`
 			: "chat";
 
 	useLayoutEffect(() => {
@@ -3341,6 +3348,7 @@ export function DockOverlay({
 							) : practice ? (
 								<PracticeDock
 									viewReader={practiceViewReader}
+									draft={practiceDraft}
 									problemCallId={practice.toolCallId}
 									input={practice.input as { statement: string }}
 									expanded={expanded}

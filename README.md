@@ -1,3 +1,5 @@
+> Die folgenden Download- und Installationshinweise beziehen sich auf das Original LearnHarness.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/lh_banner_dark.png">

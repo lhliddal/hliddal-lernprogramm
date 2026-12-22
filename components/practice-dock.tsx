@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ClipboardImageDraft } from "./clipboard-images";
 import type { ViewReaderRef } from "./session-view-readers";
 import { ChevronRightIcon } from "lucide-react";
 import { ToolContentResponse } from "@/components/ai-elements/message";
@@ -34,7 +35,15 @@ import { cn } from "@/lib/utils";
  * confirm dialog then the silent route) — claimed by the page, not here.
  */
 
+export class PracticeDraft {
+	readonly images = new ClipboardImageDraft();
+	text = "";
+	constructor(readonly key: string) {}
+	save(text: string) { this.text = text; }
+}
+
 export interface PracticeDockProps {
+	draft?: PracticeDraft;
 	viewReader?: ViewReaderRef<string>;
 	/** The active problem's tool-call id (submissions target it). */
 	problemCallId: string;
@@ -66,14 +75,18 @@ export interface PracticeDockProps {
 	compactionRunning?: boolean;
 }
 
-export function PracticeDock({ viewReader, problemCallId, input, expanded, onExpand, onSubmit, onPrepareSubmission, customInput, hasPendingInput = false, preparing = false, onEscape, compactionRunning = false }: PracticeDockProps) {
+export function PracticeDock({ draft, viewReader, problemCallId, input, expanded, onExpand, onSubmit, onPrepareSubmission, customInput, hasPendingInput = false, preparing = false, onEscape, compactionRunning = false }: PracticeDockProps) {
 	const controller = useOptionalInteractionLayers();
-	const clipboard = useLearnerImageClipboard(Boolean(expanded && onPrepareSubmission && !customInput));
+	const clipboard = useLearnerImageClipboard(Boolean(expanded && onPrepareSubmission && !customInput), draft?.images);
 	const rootRef = useRef<HTMLElement>(null);
-	const [nativeThinking, setNativeThinking] = useState("");
+	const [nativeThinking, setNativeThinking] = useState(draft?.text ?? "");
 	const custom = useRef(customInput); custom.current = customInput;
 	const thinking = customInput ? customInput.thinking : nativeThinking;
-	const setThinking = (value: string) => { if (custom.current) custom.current.onThinkingChange(value); else setNativeThinking(value); };
+	const setThinking = (value: string) => {
+		if (custom.current) return custom.current.onThinkingChange(value);
+		setNativeThinking(value);
+		draft?.save(value);
+	};
 	// Ref MIRRORS the field ("nothing gets lost", the question-dock
 	// discipline): a submit resuming after `await finishDictation()` reads
 	// the tail, never a stale closure.

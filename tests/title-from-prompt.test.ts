@@ -9,8 +9,16 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { TITLE_MAX_CHARS, titleFromPrompt } from "../src/core/contracts/graph.ts";
+import { quoteFilePath } from "../src/core/file-paths.ts";
 
 describe("titleFromPrompt (smart truncation)", () => {
+	it("uses the learner's text when the prompt includes a file attachment", () => {
+		const attachment = quoteFilePath("/Users/learner/Documents/Control Systems/course.pdf");
+		assert.equal(titleFromPrompt(`${attachment} bringe mir kapitel 2.4 bei`), "bringe mir kapitel 2.4 bei");
+		assert.equal(titleFromPrompt(`Kapitel ${attachment} 2.4`), "Kapitel 2.4");
+		assert.equal(titleFromPrompt(attachment), "course.pdf");
+	});
+
 	it("short prompts pass through untouched — no ellipsis, whitespace collapsed", () => {
 		assert.equal(titleFromPrompt("Relational databases"), "Relational databases");
 		assert.equal(titleFromPrompt("line one\nline two\ttabbed"), "line one line two tabbed");

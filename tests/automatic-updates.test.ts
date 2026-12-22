@@ -14,7 +14,7 @@ const mainFile = fileURLToPath(new URL("../electron/main.cjs", import.meta.url))
 const mainSource = readFileSync(mainFile, "utf8");
 const mainRequire = createRequire(mainFile);
 
-function fixture({ packaged = true, updaterMissing = false, platform = "darwin", home = "/fixture/home" } = {}) {
+function fixture({ packaged = true, updaterMissing = false, platform = "darwin", home = "/fixture/home", localOnly = false, dev = true } = {}) {
 	let settings: string | Error = JSON.stringify({ version: 1, general: { autoUpdate: true } });
 	const settingsReads: string[] = [];
 	const order: string[] = [];
@@ -24,6 +24,8 @@ function fixture({ packaged = true, updaterMissing = false, platform = "darwin",
 	const windows: FakeWindow[] = [];
 	let enumerationFails = false;
 	let userData = "/fixture/custom-user-data";
+	const required: string[] = [];
+	const profileEvents: string[] = [];
 	let menu: { submenu?: { label?: string; click?: () => void }[] }[] = [];
 	class FakeUpdater extends EventEmitter {
 		checks = 0;
@@ -73,10 +75,13 @@ function fixture({ packaged = true, updaterMissing = false, platform = "darwin",
 	const app = Object.assign(new EventEmitter(), {
 		isPackaged: packaged,
 		name: "LearnHarness",
-		setName() {},
-		getPath: (name: string) => name === "home" ? home : userData,
-		setPath: (_: string, value: string) => { userData = value; },
-		requestSingleInstanceLock: () => false,
+		setName: (name: string) => { profileEvents.push(`name:${name}`); },
+		getPath: (name: string) => name === "home" ? home : name === "appData" ? "/fixture/Application Support" : userData,
+		setPath: (key: string, value: string) => {
+			if (key === "userData") userData = value;
+			profileEvents.push(`${key}:${value}`);
+		},
+		requestSingleInstanceLock: () => { profileEvents.push(`lock:${userData}`); return false; },
 		quit() {},
 		whenReady: async () => {},
 	});
@@ -85,11 +90,16 @@ function fixture({ packaged = true, updaterMissing = false, platform = "darwin",
 		Menu: { buildFromTemplate: (value: typeof menu) => value, setApplicationMenu: (value: typeof menu) => { menu = value; } },
 		ipcMain: { on: (channel: string, fn: (event: unknown) => void) => listeners.set(channel, fn), handle: (channel: string, fn: (event: unknown) => unknown) => handles.set(channel, fn) },
 		nativeTheme: { shouldUseDarkColors: true, themeSource: "system", on() {} },
-		session: { defaultSession: { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} } },
+		session: { defaultSession: { setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, webRequest: { onBeforeSendHeaders() {} } } },
 	};
 	const context = createContext({
 		require: (id: string) => {
+			required.push(id);
 			if (id === "electron") return electron;
+			// Exercise the upstream updater separately from the local-only fork.
+			if (id === "../package.json") return { ...mainRequire(id), hliddalLocalOnly: localOnly };
+			if (localOnly && !dev && id === "./chatgpt.cjs") return { createChatGPT: () => ({}), fileStore: () => ({}) };
+			if (localOnly && !dev && id === "./subscriptions.cjs") return { createSubscriptions: () => ({ ready: Promise.resolve() }), loadSubscriptionSDK() {} };
 			// The actual dev readiness helper is tested separately; keep this
 			// updater shell fixture entirely offline and already ready.
 			if (id === "./dev-server-readiness.cjs") return { waitForDevServer: async () => {} };
@@ -102,11 +112,11 @@ function fixture({ packaged = true, updaterMissing = false, platform = "darwin",
 					settingsReads.push(file);
 					if (settings instanceof Error) throw settings;
 					return settings;
-				}, mkdirSync() {}, appendFileSync() {},
+				}, mkdirSync() {}, appendFileSync() {}, existsSync: () => false,
 			};
 			return mainRequire(id);
 		},
-		process: { argv: [], env: { LH_DEV_URL: "http://127.0.0.1:9000" }, platform, on() {} },
+		process: { argv: [], resourcesPath: "/fixture/resources", env: { LH_DEV_URL: dev ? "http://127.0.0.1:9000" : undefined, LH_UPDATE_FEED: localOnly ? "https://updates.invalid" : undefined }, platform, on() {} },
 		__dirname: path.dirname(mainFile), URL, AbortController,
 		setInterval: (callback: () => void, delay: number) => intervals.push({ callback, delay }),
 		setTimeout() {},
@@ -115,7 +125,7 @@ function fixture({ packaged = true, updaterMissing = false, platform = "darwin",
 	runInContext(mainSource, context, { filename: mainFile });
 	const run = (code: string) => runInContext(code, context);
 	return {
-		run, updater, windows, intervals, handles, listeners, settingsReads, order, app,
+		run, updater, windows, intervals, handles, listeners, settingsReads, order, app, required, profileEvents,
 		setSettings: (value: unknown) => { settings = JSON.stringify(value); },
 		setSettingsFailure: (value: string | Error) => { settings = value; },
 		setEnumerationFailure: (value: boolean) => { enumerationFails = value; },
@@ -125,6 +135,40 @@ function fixture({ packaged = true, updaterMissing = false, platform = "darwin",
 		menuCheck: () => menu[0]!.submenu!.find(item => item.label === "Check for Updates…")!.click!(),
 	};
 }
+
+describe("local learning app isolation", () => {
+	for (const dev of [false, true]) {
+		it(`selects the ${dev ? "development" : "packaged"} profile before locking`, () => {
+			const f = fixture({ localOnly: true, dev });
+			const profile = `/fixture/Application Support/Hliddal Lernprogramm${dev ? "-dev" : ""}`;
+			assert.deepEqual(f.profileEvents, [
+				"name:Hliddal Lernprogramm", `userData:${profile}`, `sessionData:${profile}`, `lock:${profile}`,
+			]);
+			assert.ok(!f.required.includes("electron-updater"));
+		});
+	}
+	it("disables checks and installation even with a feed override", async () => {
+		const f = fixture({ localOnly: true });
+		await f.run("main()");
+		await f.check(); await f.check(true);
+		f.run("serverProcess = fixtureChild; installUpdateNow()");
+		assert.equal(f.state().status, "disabled");
+		assert.equal(f.intervals.length, 0);
+		assert.equal(f.updater.checks, 0);
+		assert.deepEqual(f.order, []);
+		assert.ok(!f.required.includes("electron-updater"));
+		assert.ok(!f.required.includes("./startup-messages.cjs"));
+	});
+	it("boots a packaged shell without loading updater or startup-message feed", async () => {
+		const f = fixture({ localOnly: true, dev: false });
+		f.run("startServer = async () => {}; waitUntilUp = async () => {}; freePort = async () => 9000");
+		await f.run("main()");
+		assert.equal(f.state().status, "disabled");
+		assert.equal(f.intervals.length, 0);
+		assert.ok(!f.required.includes("electron-updater"));
+		assert.ok(!f.required.includes("./startup-messages.cjs"));
+	});
+});
 
 describe("automatic-update preference gate", () => {
 	it("explicit OFF skips automatic checks, but manual checks still run without reading the preference", async () => {

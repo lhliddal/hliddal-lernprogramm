@@ -1,0 +1,73 @@
+// Exercise the packaged server in Electron's Node mode without opening a window.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import * as fs from "node:fs/promises";
+import * as net from "node:net";
+import * as os from "node:os";
+import * as path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+
+const app = path.resolve(process.argv[2] ?? "dist-local/mac-arm64/Hliddal Lernprogramm.app");
+const capability = "a".repeat(64);
+const resources = path.join(app, "Contents/Resources");
+const server = path.join(resources, "server/standalone");
+const root = await fs.mkdtemp(path.join(os.tmpdir(), "hliddal-mac-smoke-"));
+let child;
+let output = "";
+try {
+  const listener = net.createServer();
+  await new Promise((resolve, reject) => listener.once("error", reject).listen(0, "127.0.0.1", resolve));
+  const port = listener.address().port;
+  await new Promise(resolve => listener.close(resolve));
+  const auth = path.join(root, "auth.json");
+  await fs.writeFile(auth, "{}\n", { mode: 0o600 });
+  child = spawn(path.join(app, "Contents/MacOS/Hliddal Lernprogramm"), [
+    "--require", path.join(resources, "server-title-guard.cjs"), path.join(server, "server.js"),
+  ], {
+    cwd: server,
+    env: {
+      PATH: "/usr/bin:/bin", HOME: root, TMPDIR: root, ELECTRON_RUN_AS_NODE: "1",
+      NODE_ENV: "production", HOSTNAME: "127.0.0.1", PORT: String(port),
+      LH_DATA_DIR: path.join(root, "data"), LH_AUTH_FILE: auth,
+      LH_DESKTOP_SERVER: "1", LH_DESKTOP_API_SECRET: capability,
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let spawnError;
+  child.on("error", error => { spawnError = error; });
+  for (const stream of [child.stdout, child.stderr]) stream.on("data", data => { output = (output + data).slice(-8000); });
+  const base = `http://127.0.0.1:${port}`;
+  const headers = { "content-type": "application/json", "x-learnharness-desktop": capability };
+  let ready = false;
+  for (let i = 0; i < 120; i++) {
+    if (spawnError || child.exitCode !== null) throw spawnError ?? new Error("Server exited");
+    try { if ((await fetch(base, { headers })).ok) { ready = true; break; } } catch { /* starting */ }
+    await delay(250);
+  }
+  assert.ok(ready, "packaged server did not start");
+  const created = await fetch(base + "/api/chats", {
+    method: "POST", headers, body: JSON.stringify({ title: "Synthetic hybrid smoke", learningIsolated: true }),
+  });
+  assert.equal(created.status, 200);
+  const { id } = await created.json();
+  assert.equal(typeof id, "string");
+  const loaded = await fetch(base + "/api/chats/" + encodeURIComponent(id), { headers });
+  assert.equal(loaded.status, 200);
+  const chat = await loaded.json();
+  assert.equal(chat.id, id);
+  assert.ok(chat.hybrid);
+  for (const name of ["10-lernen.md", "20-quellen.md", "30-aufgaben.md"]) {
+    const relative = path.join("src/agent/prompts/ilm", name);
+    assert.deepEqual(await fs.readFile(path.join(server, relative)), await fs.readFile(path.resolve(relative)));
+  }
+  console.log("Packaged Node server, isolated hybrid chat and ILM prompts passed.");
+} catch (error) {
+  console.error(output);
+  throw error;
+} finally {
+  if (child && child.exitCode === null && child.signalCode === null) {
+    child.kill("SIGTERM");
+    await new Promise(resolve => child.once("close", resolve));
+  }
+  await fs.rm(root, { recursive: true, force: true });
+}

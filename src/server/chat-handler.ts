@@ -1,4 +1,4 @@
-import { newMessageId, newUserMessage, activeProblemOf, danglingQuestionOf, concludedByDismissalPair } from "../core/native-messages.ts";
+import { newMessageId, newUserMessage, activeProblemOf, activeProblemOccurrenceOf, danglingQuestionOf, concludedByDismissalPair } from "../core/native-messages.ts";
 import { resolveMode, projectFlowMessages, learningRequest, helpIntent, isGroupedAssignment, pendingFlow, practiceCanAdvance, type LearningMode, type OwnershipMap } from "../core/ilm-routing.ts";
 import type { Usage } from "@earendil-works/pi-ai";
 import {
@@ -307,7 +307,7 @@ export async function handleChatInput(
 	const help = input.type === "text" || input.type === "thinking" ? helpIntent(input.text) : undefined;
 	const request = input.type === "text" || input.type === "thinking"
 		? learningRequest(input.text) : undefined;
-	const explicitInterruption = input.type === "text" && input.learningInterruption && request !== "reveal";
+	const explicitInterruption = input.type === "text" && input.learningInterruption;
 	const revealFromDock = input.type === "thinking" && request === "reveal";
 	const legacyMode: LearningMode = record.kind === "practice" ? "practice" : "teach";
 	const pending = hybrid ? pendingFlow(record.messages, hybrid.ownership ?? {}, legacyMode) : undefined;
@@ -357,7 +357,35 @@ export async function handleChatInput(
 	const flowRecord = (candidate: typeof record) => hybrid && mode
 		? { ...candidate, ...(mode === "practice" || revealFromDock ? { kind: "practice" as const } : {}), messages: projectFlowMessages(candidate.messages, ownership, revealFromDock ? "practice" : mode, legacyMode) }
 		: candidate;
-	const revealProblem = hybrid && mode === "ilm" && request === "reveal" ? openPractice : null;
+	// Bind a conversational reveal to an actual practice occurrence. A paused
+	// card alone cannot authorize disclosure in a different ILM task.
+	const practiceOccurrence = (candidate: typeof record) => activeProblemOccurrenceOf(
+		projectFlowMessages(candidate.messages, candidate.hybrid?.ownership ?? ownership, "practice", legacyMode));
+	const correctionGroup = (candidate: typeof record) => {
+		const occurrence = practiceOccurrence(candidate);
+		return occurrence ? `practice-correction:${JSON.stringify(occurrence)}` : undefined;
+	};
+	const revealTarget = (candidate: typeof record) => {
+		if (!hybrid || mode !== "ilm" || request !== "reveal" || explicitInterruption) return null;
+		const occurrence = practiceOccurrence(candidate);
+		if (!occurrence) return null;
+		const currentOwnership = candidate.hybrid?.ownership ?? ownership;
+		const currentPractice = activeProblemOf(projectFlowMessages(candidate.messages, currentOwnership, "practice", legacyMode));
+		if (input.type === "thinking") return input.problemCallId === occurrence.toolCallId ? currentPractice : null;
+		const lastUser = candidate.messages.findLast(message => message.role === "user");
+		const linked = !!lastUser && currentOwnership[lastUser.id]?.group === correctionGroup(candidate);
+		return candidate.hybrid?.active === "practice" || linked ? currentPractice : null;
+	};
+	const revealProblem = revealTarget(record);
+	// An unbound correction after an interruption could refer to the paused
+	// attempt or to a separate ILM task. Leave both intact until the learner
+	// selects the card or names the intended task.
+	if (hybrid && mode === "ilm" && request === "reveal" && input.type === "text" &&
+		!explicitInterruption && openPractice && !revealProblem) {
+		const lastUser = record.messages.findLast(message => message.role === "user");
+		if (lastUser?.role === "user" && helpIntent(learnerText(lastUser.content)) === "correct")
+			return Response.json({ error: "Welche Aufgabe soll ich vollständig lösen? Bitte die Lernkarte fortsetzen oder die andere Aufgabe ausdrücklich nennen." }, { status: 409 });
+	}
 	const revealPair = revealProblem ? concludedByDismissalPair(revealProblem.toolCallId) : [];
 	if (revealProblem && revealPair.length) {
 		const call = revealPair[0]!.content[0];
@@ -643,6 +671,11 @@ export async function handleChatInput(
 	const compactedRecord = stores.chatStore.getChat(chatId);
 	if (!compactedRecord) return Response.json({ error: "Unknown chat" }, { status: 404 });
 	record = compactedRecord;
+	// Awaited preflight may have changed the open occurrence or its owner.
+	// Reject an obsolete authorization before any conclude or solution is used.
+	if (revealProblem && (!revealTarget(record) ||
+		JSON.stringify(practiceOccurrence(record)) !== JSON.stringify(practiceOccurrence(initialRecord))))
+		return Response.json({ error: "The practice target changed. Please select the current task." }, { status: 412 });
 	// Final admission seam: every image/preflight await is over. Resolve via
 	// the SAME conversation chain, never a parallel role catalog. No await
 	// may intervene before the save-only write or beginTurn/write below.
@@ -824,6 +857,12 @@ export async function handleChatInput(
 	const fullAgentMessages = input.type === "retry" ? merged.filter((m) => !retryOmissions.has(m.id)) : merged;
 	if (hybrid && mode) {
 		own(appends, mode);
+		if (input.type === "text" && !explicitInterruption && help === "correct" &&
+			hybrid.active === "practice" && openPractice) {
+			const group = correctionGroup(record);
+			const user = appends.findLast(message => message.role === "user");
+			if (group && user) ownership[user.id] = { owner: mode, shareable: true, group };
+		}
 		writeOptions.hybrid = { ...hybrid, active: mode, ownership };
 	}
 	const agentMessages = hybrid && mode ? projectFlowMessages(fullAgentMessages, ownership, mode, legacyMode) : fullAgentMessages;

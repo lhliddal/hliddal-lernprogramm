@@ -47,14 +47,11 @@ const path = require("node:path");
 // renderer owns the number; this is the IPC widen target).
 const SIDEBAR_AUTOCLOSE = 928;
 
-const PRODUCT_NAME = "LearnHarness";
+const { productName: PRODUCT_NAME, hliddalLocalOnly: LOCAL_ONLY } = require("../package.json");
 
 // APP NAME → userData (owner, 2026-10-10): the Application Support dir is
-// exactly "LearnHarness" in dev AND packaged. Packaged Electron would
-// otherwise derive it from package.json "name" (now lowercase
-// "learnharness"), and productName metadata alone doesn't reach app.name.
-// Must run before the LH_DEV_URL suffix below — dev becomes
-// "LearnHarness-dev".
+// Set the shell name explicitly. The local profile is selected before the
+// instance lock and before any shell data access.
 app.setName(PRODUCT_NAME);
 const AUTH_FILE = () => path.join(app.getPath("userData"), "auth.json");
 const DATA_DIR = () => path.join(app.getPath("userData"), "data");
@@ -130,7 +127,12 @@ if (process.argv.includes("--browser-service")) {
 	// its own userData so (a) the single-instance lock — checked below — doesn't
 	// silently kill it, and (b) it never reads/writes the real app's
 	// localStorage, auth.json, or logs. Must run before the lock check.
-	if (process.env.LH_DEV_URL) {
+	if (LOCAL_ONLY) {
+		const profile = path.join(app.getPath("appData"), PRODUCT_NAME + (process.env.LH_DEV_URL ? "-dev" : ""));
+		fs.mkdirSync(profile, { recursive: true });
+		app.setPath("userData", profile);
+		app.setPath("sessionData", profile);
+	} else if (process.env.LH_DEV_URL) {
 		app.setPath("userData", `${app.getPath("userData")}-dev`);
 	}
 
@@ -525,7 +527,7 @@ function automaticUpdatesEnabled() {
 }
 
 function checkForUpdates({ manual = false } = {}) {
-	if (!autoUpdater) return;
+	if (LOCAL_ONLY || !autoUpdater) return;
 	if (!manual && !automaticUpdatesEnabled()) {
 		log("auto-update: automatic check skipped (turned off in Settings)");
 		return;
@@ -546,6 +548,7 @@ function checkForUpdates({ manual = false } = {}) {
 }
 
 function installUpdateNow() {
+	if (LOCAL_ONLY || !autoUpdater) return;
 	// Kill the server BEFORE the quit-and-install (see block comment).
 	try {
 		killServer();
@@ -556,6 +559,10 @@ function installUpdateNow() {
 }
 
 function setupAutoUpdater() {
+	if (LOCAL_ONLY) {
+		reportUpdateStatus("disabled");
+		return;
+	}
 	if (!app.isPackaged) {
 		log("auto-update: dev build — updater disabled");
 		reportUpdateStatus("disabled");
@@ -656,7 +663,7 @@ function installMenu() {
 			submenu: [
 				{ role: "about" },
 				// Manual checks report their result in Settings → General.
-				{ label: "Check for Updates…", click: () => checkForUpdatesFromMenu() },
+				{ label: "Check for Updates…", enabled: !LOCAL_ONLY, click: () => checkForUpdatesFromMenu() },
 				{ type: "separator" },
 				{ role: "hide" },
 				{ role: "hideOthers" },
@@ -869,7 +876,7 @@ async function main() {
 		const fromFirstWindow = event => !firstWindow.isDestroyed() && event.sender === firstWindow.webContents &&
 			trustedSender(event, new URL(url).origin, BrowserWindow);
 		let messages;
-		if (app.isPackaged && !devUrl) {
+		if (!LOCAL_ONLY && app.isPackaged && !devUrl) {
 			const { dismissalStore, startMessages } = require("./startup-messages.cjs");
 			messages = startMessages(firstWindow, dismissalStore(app.getPath("userData")), app.getVersion());
 		}

@@ -31,7 +31,11 @@ async function fixture(messages: LhMessage[], active: "practice" | "ilm" = "prac
       return Response.json({});
     },
   });
-  return { ...f, requests };
+  return { ...f, requests, async adopt(mode: typeof active, history = messages) {
+    active = mode;
+    messages = history;
+    await f.notify("record-changed", {chatId:"fixture"});
+  } };
 }
 test("native practice dock owns the input while a problem is open", async () => {
   const f = await fixture([pose, ack]);
@@ -73,7 +77,7 @@ test("resuming a paused practice sends the native resume request", async () => {
     assert.ok(button);
     await f.click(button);
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
-    assert.ok(f.requests.some(r => r.url === "/api/chat" && (r.body as {input?: {type?: string; text?: string}}).input?.text === "weiter"));
+    assert.ok(f.requests.some(r => r.url === "/api/chat" && (r.body as {input?: {type?: string; text?: string}}).input?.type === "text" && (r.body as {input?: {text?: string}}).input?.text === "Lernkarte fortsetzen"));
   } finally { await f.close(); }
 });
 test("side question uses text input without submitting the practice attempt", async () => {
@@ -106,5 +110,32 @@ test("next remains available after reveal switches to ILM", async () => {
     await act(async () => { next.closest("form")!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })); });
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
     assert.ok(f.requests.some(r => r.url === "/api/chat" && (r.body as {input?: {type?: string}}).input?.type === "next"));
+  } finally { await f.close(); }
+});
+
+test("practice text and image survive an ILM interruption only for the same attempt", async () => {
+  const f = await fixture([pose, ack]);
+  try {
+    const field = () => f.document.querySelector<HTMLElement>('[data-testid="practice-thinking-field"] [data-file-path-input]');
+    const image = () => f.document.querySelector('[data-testid="practice-thinking-field"] img');
+    const edit = field()!;
+    const paste = new window.Event("paste", { bubbles: true, cancelable: true });
+    const file = new File([Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7","base64")], "force.gif", {type:"image/gif"});
+    Object.defineProperty(paste, "clipboardData", { value: { files: [file], items: [], getData: () => "" } });
+    await act(async () => {
+      edit.replaceChildren(document.createTextNode("F = m · a"));
+      edit.dispatchEvent(new window.Event("input", { bubbles: true }));
+      edit.dispatchEvent(paste);
+    });
+    assert.ok(image());
+    await f.adopt("ilm");
+    assert.equal(field(), null);
+    await f.adopt("practice");
+    assert.equal(field()?.textContent, "F = m · a");
+    assert.ok(image());
+    const next = { ...fauxAssistantMessage([fauxToolCall("problem", {statement:"Next",modelSolution:"PRIVATE2"}, {id:"p2"})], {stopReason:"toolUse"}), id:"pose2" };
+    await f.adopt("practice", [next, {...ack, id:"ack2", toolCallId:"p2"} as LhMessage]);
+    assert.equal(field()?.textContent, "");
+    assert.equal(image(), null);
   } finally { await f.close(); }
 });

@@ -58,7 +58,8 @@ export async function mountPluginChrome(frontend: PluginFrontendModule, children
 		importModule: async () => frontend, pathname: () => pathname, navigate() {},
 	});
 	window.__lhPluginWindow = owner;
-	const connect = (): NotifySource => ({ close() {}, onOpen() {}, onEvent() {} });
+	const events = new Map<string, (data: string) => void>();
+	const connect = (): NotifySource => ({ close() { events.clear(); }, onOpen() {}, onEvent(name, cb) { events.set(name, cb); } });
 	const router = { bfcacheId: "fixture", back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push() {}, replace() {}, async prefetch() {} };
 	const root = createRoot(document.querySelector("#root")!);
 	const render = async (content: ReactNode) => {
@@ -80,6 +81,9 @@ export async function mountPluginChrome(frontend: PluginFrontendModule, children
 	}
 	return {
 		document: dom.document, owner, render,
+		async notify(name: string, payload: unknown) {
+			await act(async () => { events.get(name)?.(JSON.stringify(payload)); });
+		},
 		async resize(value: number) { width = value; Object.defineProperty(dom.window, "innerWidth", { configurable: true, value }); await act(async () => { window.dispatchEvent(new dom.window.Event("resize")); }); },
 		async click(element: HTMLElement) { await act(async () => { element.dispatchEvent(new dom.window.Event("click", { bubbles: true })); }); },
 		async close() {

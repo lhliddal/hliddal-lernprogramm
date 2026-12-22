@@ -19,6 +19,8 @@
 // ─── Knowledge graph (vision §1 — global, cross-session) ────────────────────
 
 import type { CallUsage, ExtractionRunUsage } from "./chat.ts";
+import { parseComposerTokens } from "../composer-tokens.ts";
+import { filePathLabel } from "../file-paths.ts";
 
 /** Directed relation derived from stored reasoning chains, not an independent
  * ledger record. Canvas edges connect a single premise directly to its
@@ -347,7 +349,12 @@ const titleGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" }
  *  single spaces first, so boundaries are always single-space boundaries.
  *  Used on chat creation; deterministic so tests can pin it. */
 export function titleFromPrompt(prompt: string): string {
-	const oneLine = prompt.replace(/\s+/g, " ").trim();
+	const tokens = parseComposerTokens(prompt);
+	const attachment = tokens.find((token) => token.kind === "path");
+	const title = attachment
+		? tokens.map((token) => token.kind === "path" ? " " : token.text).join("").trim() || filePathLabel(attachment.path)
+		: prompt;
+	const oneLine = title.replace(/\s+/g, " ").trim();
 	if (oneLine.length <= TITLE_MAX_CHARS) return oneLine;
 	// Last space among the first TITLE_MAX_CHARS characters; the cut sits
 	// before it so no trailing space rides into the title.
