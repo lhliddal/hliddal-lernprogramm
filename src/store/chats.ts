@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import { PATHS } from "../../config.ts";
 import { emit } from "../core/events.ts";
 import type { ChatStore, ChatWriteOptions } from "../core/ports.ts";
+import type { HybridSettings } from "../core/contracts/chat.ts";
 import type { ChatRecord, ChatSettings, ChatSummary, ExtractionRunUsage, ImageSnapshot, PlanTree, SideChatThread, TurnUsage } from "../core/contracts.ts";
 import { CURRENT_CHAT_VERSION } from "../core/contracts.ts";
 import { sameAntigravityResume, validAntigravityResume, type AntigravityResumeReference, type StoredChatRecord, type StoredSideChatThread } from "../core/antigravity-resume.ts";
@@ -35,7 +36,7 @@ function chatFile(id: string): string {
  *  phase, busy, pendingQuestion) is already announced by turn-started /
  *  turn-settled, which the sidebar refetches on. Silence here is law,
  *  not oversight. */
-function createChat(title: string, kind?: "practice"): ChatRecord {
+function createChat(title: string, kind?: "practice", hybrid?: HybridSettings, learningIsolated?: boolean): ChatRecord {
 	const now = new Date().toISOString();
 	const record: ChatRecord = {
 		id: `chat_${Date.now().toString(36)}_${crypto.randomUUID().slice(0, 8)}`,
@@ -43,6 +44,8 @@ function createChat(title: string, kind?: "practice"): ChatRecord {
 		createdAt: now,
 		updatedAt: now,
 		messages: [],
+		...(hybrid ? { hybrid } : {}),
+		...(learningIsolated ? { learningIsolated: true } : {}),
 		// Practice sessions carry the marker; teach stays ABSENT (absence
 		// reads as teach — pre-practice records never migrate).
 		...(kind === "practice" ? { kind: "practice" as const } : {}),
@@ -255,6 +258,7 @@ function saveMessages(id: string, messages: LhMessage[], options?: ChatWriteOpti
 		for (const thread of record.sideChats ?? []) delete thread.antigravityResume;
 	}
 	record.messages = messages;
+	if (options?.hybrid) record.hybrid = options.hybrid;
 	record.updatedAt = new Date().toISOString();
 	writeChat(record, options?.nativeSettlement === true);
 }
@@ -327,6 +331,13 @@ function saveSettings(id: string, settings: ChatSettings): void {
 	// The next native use must still prove the reference against its selection.
 	record.settings = settings;
 	writeChat(record);
+}
+
+function saveHybrid(id: string, hybrid: HybridSettings): void {
+	const record = getStoredChat(id);
+	if (!record) throw new Error(`Chat not found: ${id}`);
+	record.hybrid = hybrid;
+	writeChat(record, true);
 }
 
 /** Rename a session (the header's click-to-edit title, 2026-09-17). Like
@@ -417,6 +428,7 @@ export const chatStore: ChatStore = {
 	saveImageSnapshot,
 	saveTree,
 	saveSettings,
+	saveHybrid,
 	renameChat,
 	deleteChat,
 	appendTurnUsage,

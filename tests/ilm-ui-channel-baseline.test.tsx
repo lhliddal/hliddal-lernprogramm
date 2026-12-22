@@ -1,0 +1,110 @@
+import React, { act } from "react";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+import { Chat } from "../components/chat.tsx";
+import { mountPluginChrome } from "./helpers/plugin-chrome.tsx";
+import type { LhMessage } from "../src/core/native-messages.ts";
+
+(globalThis as Record<string, unknown>).React = React;
+const pose = { ...fauxAssistantMessage([fauxToolCall("problem", { statement: "Find force", modelSolution: "PRIVATE" }, { id: "p1" })], { stopReason: "toolUse" }), id: "pose" };
+const ack = { id: "ack", role: "toolResult", toolCallId: "p1", toolName: "problem", content: [{ type: "text", text: "posed" }], details: null, isError: false, timestamp: 1 } as LhMessage;
+async function fixture(messages: LhMessage[], active: "practice" | "ilm" = "practice") {
+  const requests: {url: string; body: unknown}[] = [];
+  const f = await mountPluginChrome({ activate() {} }, <Chat chatId="fixture" title="Fixture" initialConfigured initialMessages={messages} initialHybrid={{ selection: "auto", diagnosis: "active", checks: "adaptive", active, ownership: Object.fromEntries(messages.map(m => [m.id, {owner:"practice" as const}])) }} />, {
+    pathname: "/chat/fixture",
+    prepareDom(dom) {
+      const old = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
+      Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: class { observe() {} unobserve() {} disconnect() {} } });
+      Object.defineProperty(dom.window, "location", { configurable: true, value: new URL("http://fixture/chat/fixture") });
+      Object.defineProperty(dom.window, "localStorage", { configurable: true, value: { getItem: () => null, setItem() {}, removeItem() {} } });
+      Object.defineProperty(dom.window.HTMLElement.prototype, "getAnimations", { configurable: true, value: () => [] });
+      return () => { if (old) Object.defineProperty(globalThis, "ResizeObserver", old); else Reflect.deleteProperty(globalThis, "ResizeObserver"); };
+    },
+    fetch: async (input, init) => {
+      const url = String(input);
+      if (init?.method === "POST") { requests.push({url, body: JSON.parse(String(init.body))}); return Response.json({ok:true}); }
+      if (url === "/api/models") return Response.json({providers:[{id:"fixture",keyPresent:true}], models:[], slots:{}});
+      if (url === "/api/chats/fixture") return Response.json({ id:"fixture", messages, hybrid: {selection:"auto", diagnosis:"active", checks:"adaptive", active, ownership: Object.fromEntries(messages.map(m => [m.id, {owner:"practice"}]))} });
+      if (url.includes("/side-chats")) return Response.json({threads:[]});
+      if (url.includes("/jobs")) return Response.json({jobs:[],turnInFlight:false});
+      return Response.json({});
+    },
+  });
+  return { ...f, requests };
+}
+test("native practice dock owns the input while a problem is open", async () => {
+  const f = await fixture([pose, ack]);
+  try {
+    assert.ok(f.document.querySelector('[data-testid="practice-thinking-field"]'));
+    assert.equal(f.document.querySelector('[data-attachment-composer] [data-testid="next-problem-button"]'), null);
+    assert.doesNotMatch(f.document.body.textContent ?? "", /PRIVATE/);
+    assert.ok(f.document.querySelector('[data-attachment-composer]'));
+  } finally { await f.close(); }
+});
+test("practice pause exposes next through the actual button", async () => {
+  const conclude = { ...fauxAssistantMessage([fauxToolCall("conclude", {outcome:"movedOn"}, {id:"c1"})], {stopReason:"toolUse"}), id:"conclude" };
+  const concluded = { ...ack, id:"done", toolCallId:"c1", toolName:"conclude", details:{outcome:"movedOn",problemCallId:"p1"} } as LhMessage;
+  const f = await fixture([pose, ack, conclude, concluded]);
+  try {
+    const next = f.document.querySelector<HTMLElement>('[data-testid="next-problem-button"]');
+    assert.ok(next);
+    await act(async () => { next.closest("form")!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+    assert.ok(f.requests.some(r => r.url === "/api/chat" && (r.body as {input?: {type?:string}}).input?.type === "next"));
+  } finally { await f.close(); }
+});
+test("open practice allows a side question and returning to the same dock", async () => {
+  const f = await fixture([pose, ack]);
+  try {
+    const button = (label: string) => Array.from(f.document.querySelectorAll("button")).find(b => b.textContent === label)!;
+    await f.click(button("Zwischenfrage stellen"));
+    assert.ok(f.document.querySelector('[data-attachment-composer] [data-file-path-input]'));
+    assert.ok(f.document.querySelector('[data-testid="practice-thinking-field"]')?.closest("[hidden]"));
+    await f.click(button("Zur Lernkarte"));
+    assert.equal(f.document.querySelector('[data-testid="practice-thinking-field"]')?.closest("[hidden]"), null);
+    assert.equal(f.requests.length, 0);
+  } finally { await f.close(); }
+});
+test("resuming a paused practice sends the native resume request", async () => {
+  const f = await fixture([pose, ack], "ilm");
+  try {
+    const button = Array.from(f.document.querySelectorAll("button")).find(b => b.textContent === "Lernvorgang fortsetzen");
+    assert.ok(button);
+    await f.click(button);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+    assert.ok(f.requests.some(r => r.url === "/api/chat" && (r.body as {input?: {type?: string; text?: string}}).input?.text === "weiter"));
+  } finally { await f.close(); }
+});
+test("side question uses text input without submitting the practice attempt", async () => {
+  const f = await fixture([pose, ack]);
+  try {
+    const button = Array.from(f.document.querySelectorAll("button")).find(b => b.textContent === "Zwischenfrage stellen");
+    assert.ok(button);
+    await f.click(button);
+    const field = Array.from(f.document.querySelectorAll<HTMLElement>('[data-attachment-composer] [data-file-path-input]')).find(el => !el.closest("[hidden]"));
+    assert.ok(field);
+    await act(async () => {
+      field.replaceChildren(document.createTextNode("Warum gilt das?"));
+      field.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+    const form = field.closest("form");
+    assert.ok(form);
+    await act(async () => { form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+    assert.ok(f.requests.some(r => r.url === "/api/chat" && (r.body as {input?: {type?: string; text?: string; learningInterruption?: boolean}}).input?.type === "text" && (r.body as {input?: {text?: string}}).input?.text === "Warum gilt das?" && (r.body as {input?: {learningInterruption?: boolean}}).input?.learningInterruption === true), JSON.stringify(f.requests));
+    assert.ok(!f.requests.some(r => (r.body as {input?: {type?: string}}).input?.type === "thinking"));
+  } finally { await f.close(); }
+});
+test("next remains available after reveal switches to ILM", async () => {
+  const conclude = { ...fauxAssistantMessage([fauxToolCall("conclude", {outcome:"movedOn"}, {id:"c1"})], {stopReason:"toolUse"}), id:"conclude" };
+  const concluded = { ...ack, id:"done", toolCallId:"c1", toolName:"conclude", details:{outcome:"movedOn",problemCallId:"p1"} } as LhMessage;
+  const f = await fixture([pose, ack, conclude, concluded], "ilm");
+  try {
+    const next = f.document.querySelector<HTMLElement>('[data-testid="next-problem-button"]');
+    assert.ok(next);
+    await act(async () => { next.closest("form")!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+    assert.ok(f.requests.some(r => r.url === "/api/chat" && (r.body as {input?: {type?: string}}).input?.type === "next"));
+  } finally { await f.close(); }
+});

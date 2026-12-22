@@ -23,6 +23,15 @@ import { createHash } from "node:crypto";
 
 import type { CoverageEntry } from "./contracts/graph.ts";
 import { failedOutputCallIds, userFacingTextOf, type LhMessage } from "./native-messages.ts";
+import type { ChatRecord } from "./contracts/chat.ts";
+
+/** Only the teaching flow contributes prose to the shared knowledge graph.
+ * Preserve native message ids for coverage and provenance. */
+export function teachingEvidenceMessages(record: Pick<ChatRecord, "messages" | "hybrid" | "kind">): LhMessage[] {
+	if (!record.hybrid) return record.messages;
+	const legacy = record.kind === "practice" ? "practice" : "teach";
+	return record.messages.filter(message => (record.hybrid?.ownership?.[message.id]?.owner ?? legacy) === "teach");
+}
 
 export type { CoverageEntry };
 

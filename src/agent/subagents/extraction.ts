@@ -29,7 +29,7 @@ import { getGraph, mergeFindings, type DerivedGraph, type EmissionStats, type Gr
 import type { GraphStore } from "../../core/ports.ts";
 import { emit } from "../../core/events.ts";
 import { settleGraphLayout } from "../../core/layout-settle.ts";
-import { batchRuns, coverageOf, messageViewLines } from "../../core/coverage.ts";
+import { batchRuns, coverageOf, messageViewLines, teachingEvidenceMessages } from "../../core/coverage.ts";
 import { failedOutputCallIds, type LhMessage } from "../../core/native-messages.ts";
 import { prepareAuditorReview } from "../tools/graph.ts";
 import { runSubmitAgent, healStringifiedArrays } from "./submit-agent.ts";
@@ -122,7 +122,7 @@ import { runSubmitAgent, healStringifiedArrays } from "./submit-agent.ts";
  *  passages labeled with their message ids (2026-10-13).
  */
 export function transcriptView(record: ChatRecord): string {
-	return proseView(record.messages, record.title);
+	return proseView(teachingEvidenceMessages(record), record.title);
 }
 
 /** The extraction view under the teacher-prose ruling (owner, 2026-09-28):
@@ -1306,7 +1306,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 								const auditResult = await audit(jobKey, chatId, findings);
 								setPhase(jobKey, "merging", "chat", undefined, part);
 								// Never merge for a session deleted during a run.
-								if (!chatStore.getChat(chatId)) {
+								if (!chatStore.getChat(chatId) || chatStore.getChat(chatId)?.learningIsolated) {
 									const gone = new Error(`chat deleted mid-run: ${chatId}`);
 									gone.name = "AbortError";
 									throw gone;
@@ -1374,8 +1374,9 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 		try {
 			let record = chatStore.getChat(chatId);
 			if (!record) return { status: "not_found" };
+			if (record.learningIsolated) return { status: "cancelled" };
 			clearExtractionError(chatId);
-			let covered = coverageOf(record.messages, graphStore.readCoverage(), chatId);
+			let covered = coverageOf(teachingEvidenceMessages(record), graphStore.readCoverage(), chatId);
 			if (covered.uncovered.length === 0) return { status: "nothing_uncovered" };
 
 			// Catalog hydration can await the provider connection. Hold source
@@ -1389,12 +1390,13 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 				// The transcript/coverage may have changed during the await.
 				record = chatStore.getChat(chatId);
 				if (!record) return { status: "not_found" };
+				if (record.learningIsolated) return { status: "cancelled" };
 				if (preparing.controller.signal.aborted) return { status: "cancelled" };
-				covered = coverageOf(record.messages, graphStore.readCoverage(), chatId);
+				covered = coverageOf(teachingEvidenceMessages(record), graphStore.readCoverage(), chatId);
 				if (covered.uncovered.length === 0) return { status: "nothing_uncovered" };
 			}
 			refuseIfStagesUnready();
-			const failedOutputCalls = failedOutputCallIds(record.messages);
+			const failedOutputCalls = failedOutputCallIds(teachingEvidenceMessages(record));
 			const chunkTokens = deps.getChunkTokens?.() ?? FACTORY_SETTINGS.graph.extractionChunkTokens;
 			const batches = batchRuns(covered.slots, covered.uncovered, chunkTokens);
 			if (batches.length === 0) return { status: "nothing_uncovered" };

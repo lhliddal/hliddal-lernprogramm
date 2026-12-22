@@ -1,6 +1,9 @@
+import { newMessageId, newUserMessage, activeProblemOf, danglingQuestionOf, concludedByDismissalPair } from "../core/native-messages.ts";
+import { resolveMode, projectFlowMessages, learningRequest, helpIntent, isGroupedAssignment, pendingFlow, practiceCanAdvance, type LearningMode, type OwnershipMap } from "../core/ilm-routing.ts";
 import type { Usage } from "@earendil-works/pi-ai";
 import {
 	createPracticeAgent,
+	createIlmAgent,
 	createProberAgent,
 	createTeacherAgent,
 	type AgentBuildOptions,
@@ -300,6 +303,70 @@ export async function handleChatInput(
 		return Response.json({ error: "Unknown chat" }, { status: 404 });
 	}
 	let record = initialRecord;
+	const hybrid = record.hybrid;
+	const help = input.type === "text" || input.type === "thinking" ? helpIntent(input.text) : undefined;
+	const request = input.type === "text" || input.type === "thinking"
+		? learningRequest(input.text) : undefined;
+	const explicitInterruption = input.type === "text" && input.learningInterruption && request !== "reveal";
+	const revealFromDock = input.type === "thinking" && request === "reveal";
+	const legacyMode: LearningMode = record.kind === "practice" ? "practice" : "teach";
+	const pending = hybrid ? pendingFlow(record.messages, hybrid.ownership ?? {}, legacyMode) : undefined;
+	const openPractice = hybrid ? activeProblemOf(projectFlowMessages(record.messages, hybrid.ownership ?? {}, "practice", legacyMode)) : null;
+	// Resume the owner of an open action before considering a newer flow.
+	const resumedMode = record.messages.findLast(m => {
+		const owner = hybrid?.ownership?.[m.id]?.owner;
+		return owner === "teach" || owner === "practice";
+	});
+	const previousFlow = resumedMode ? hybrid?.ownership?.[resumedMode.id]?.owner : undefined;
+	// A later grouped ILM assignment takes precedence over an older paused
+	// native card. An intervening native pose still owns its own continuation.
+	const learnerText = (content: import("@earendil-works/pi-ai").UserMessage["content"]) => typeof content === "string"
+		? content : content.filter(part => part.type === "text").map(part => part.text).join(" ");
+	const groupIndex = record.messages.findLastIndex(message => message.role === "user" &&
+		hybrid?.ownership?.[message.id]?.owner === "ilm" && isGroupedAssignment(learnerText(message.content)));
+	const lastPoseIndex = record.messages.findLastIndex(message => message.role === "assistant" &&
+		message.content.some(part => part.type === "toolCall" && ["problem", "quiz", "ask_user_question", "explain"].includes(part.name)));
+	const lastNativeRequest = record.messages.findLastIndex(message => message.role === "user" &&
+		["teach", "practice"].includes(learningRequest(learnerText(message.content)) ?? ""));
+	const explicitCardResume = input.type === "text" && /^(?:bitte\s+)?lernkarte fortsetzen[.!]?$/i.test(input.text.trim());
+	const groupedContinuation = !explicitCardResume && hybrid?.active === "ilm" &&
+		groupIndex > Math.max(lastPoseIndex, lastNativeRequest) && groupIndex >= 0;
+	const intent: LearningMode | undefined = explicitInterruption ? "ilm" : request === "resume" ? groupedContinuation ? "ilm" : pending ?? previousFlow ?? hybrid?.active
+		: request === "twf" ? openPractice ? "practice" : "ilm"
+		: request === "reveal" ? "ilm"
+		: request;
+	const pluginQuestionOwner = input.type === "plugin-question-answer"
+		? ownershipOfQuestion(input.occurrence.messageId) : undefined;
+	function ownershipOfQuestion(id: string): LearningMode {
+		return hybrid?.ownership?.[id]?.owner ?? legacyMode;
+	}
+	const mode = hybrid ? resolveMode(hybrid.selection, hybrid.active ?? "ilm",
+		input.type === "answer" ? "teach"
+		: input.type === "plugin-question-answer" ? pluginQuestionOwner
+		: revealFromDock ? "ilm"
+		: input.type === "thinking" || input.type === "plugin-problem-submission" || input.type === "next" ? "practice"
+		: intent) : undefined;
+	const ownership: OwnershipMap = { ...hybrid?.ownership };
+	const own = (messages: readonly LhMessage[], owner: LearningMode) => {
+		for (const message of messages) {
+			const shareable = message.role === "user" || (owner !== "practice" &&
+				message.role === "assistant" && message.content.some(part => part.type === "text"));
+			ownership[message.id] ??= { owner, ...(shareable ? { shareable: true } : {}) };
+		}
+	};
+	const flowRecord = (candidate: typeof record) => hybrid && mode
+		? { ...candidate, ...(mode === "practice" || revealFromDock ? { kind: "practice" as const } : {}), messages: projectFlowMessages(candidate.messages, ownership, revealFromDock ? "practice" : mode, legacyMode) }
+		: candidate;
+	const revealProblem = hybrid && mode === "ilm" && request === "reveal" ? openPractice : null;
+	const revealPair = revealProblem ? concludedByDismissalPair(revealProblem.toolCallId) : [];
+	if (revealProblem && revealPair.length) {
+		const call = revealPair[0]!.content[0];
+		if (call?.type === "toolCall") call.arguments = { outcome: "surrendered", verdict: "Full solution requested by the learner.", rung: null, missClass: null, retest: false };
+		revealPair[1]!.details = { outcome: "surrendered", problemCallId: revealProblem.toolCallId };
+	}
+
+
+
 
 	const capturedSession = { createdAt: record.createdAt, kind: record.kind };
 	const freshSubmission = input.type === "text" || input.type === "thinking" || input.type === "answer" || input.type === "plugin-question-answer" || input.type === "plugin-problem-submission";
@@ -311,12 +378,31 @@ export async function handleChatInput(
 	// A known settlement failure in this process must not reach a grader.
 	// Cached CLI authority is not needed to answer a canonical pending pose.
 	if (preliminaryPoseError) return Response.json({ error: preliminaryPoseError }, { status: 409 });
+	if (hybrid && input.type === "text" && !explicitInterruption) {
+		const teachMessages = projectFlowMessages(record.messages, ownership, "teach", legacyMode);
+		// A free-text turn in the flow with an open native action must not
+		// replace that action, even when its wording has no recognized intent.
+		if ((!request && pending && (hybrid.active ?? "ilm") === pending) ||
+			(request === "teach" && (danglingQuestionOf(teachMessages) || pendingPluginQuestionOf(teachMessages))) ||
+			(request === "practice" && openPractice)) {
+			return Response.json({ error: "Es ist noch eine Lernfrage oder Aufgabe offen. Bitte zuerst mit «weiter» zurückkehren und sie beantworten oder verwerfen." }, { status: 409 });
+		}
+	}
+	const staleFlowAction = (input.type === "answer" && (hybrid?.active ?? "ilm") !== "teach") ||
+		(input.type === "plugin-question-answer" && (hybrid?.active ?? "ilm") !== pluginQuestionOwner) ||
+		(input.type === "plugin-problem-submission" && (hybrid?.active ?? "ilm") !== "practice") ||
+		(input.type === "thinking" && (hybrid?.active ?? "ilm") !== "practice") ||
+		(input.type === "next" && !practiceCanAdvance(projectFlowMessages(record.messages, ownership, "practice", legacyMode)));
+	if (hybrid && staleFlowAction)
+		return Response.json({ error: "This action belongs to a different learning flow. Refresh the session." }, { status: 400 });
+	if (hybrid && input.type === "text" && request === "resume" && groupedContinuation && pending)
+		return Response.json({ error: "Es gibt eine offene Lernkarte und eine laufende Gruppe. Bitte «Lernkarte fortsetzen» oder «nächste Gruppe» wählen." }, { status: 409 });
 	try {
-		assertPluginQuestionInputAllowed(record.messages, input);
-		if (input.type !== "steers") assertNativeSubmissionTarget(record.messages, input);
-		if (input.type === "plugin-problem-submission") requirePluginProblemTarget(record, input);
+		assertPluginQuestionInputAllowed(flowRecord(record).messages, input);
+		if (input.type !== "steers") assertNativeSubmissionTarget(flowRecord(record).messages, input);
+		if (input.type === "plugin-problem-submission") requirePluginProblemTarget(flowRecord(record), input);
 		if (input.type === "plugin-question-answer") {
-			const pending = pendingPluginQuestionOf(record.messages);
+			const pending = pendingPluginQuestionOf(flowRecord(record).messages);
 			if (!pending || pending.questionId !== input.questionId || !samePluginQuestionOccurrence(pending.occurrence, input.occurrence))
 				throw new ChatInputError("This question is no longer pending. Sync the saved session before trying again.");
 		}
@@ -324,6 +410,16 @@ export async function handleChatInput(
 	catch (err) {
 		if (err instanceof ChatInputError) return Response.json({ error: err.message }, { status: 400 });
 		throw err;
+	}
+	// Returning to a still-open native card only changes the visible flow.
+	// No model turn may replace the card or manufacture an answer to it.
+	if (hybrid && !explicitInterruption && request === "resume" && pending && !groupedContinuation && input.type === "text" && !input.images?.length) {
+		if (isTurnRunning(chatId)) return Response.json({ error: "A turn is already running for this session" }, { status: 409 });
+		const marker = newUserMessage(input.text, input.images);
+		ownership[marker.id] = { owner: "ilm" };
+		stores.chatStore.saveMessages(chatId, [...record.messages, marker], { hybrid: { ...hybrid, active: pending, ownership } });
+		emit("record-changed", { chatId });
+		return settledTurnResponse();
 	}
 	if ((input.type === "plugin-question-answer" || input.type === "plugin-problem-submission") && isTurnRunning(chatId))
 		return Response.json({ error: "A turn is already running for this session" }, { status: 409 });
@@ -457,7 +553,9 @@ export async function handleChatInput(
 		undefined, effective.agent.tools[QUERY_SESSIONS_TOOL] !== false).length / 4);
 	const estimateModel = effective.compaction.includeReasoning ? conversationEngine.model : undefined;
 	const nativeConversation = !buildAgent && conversation.provider === ANTIGRAVITY_PROVIDER;
-	const writeOptions = nativeConversation ? { nativeSettlement: true } : undefined;
+	const projectNative = (messages: LhMessage[]) => hybrid && mode
+		? projectFlowMessages(messages, ownership, mode, legacyMode) : messages;
+	const writeOptions: import("../core/ports.ts").ChatWriteOptions = { ...(nativeConversation ? { nativeSettlement: true } : {}) };
 	let nativePromptAdmitted = false;
 	const nativeBudget = (messages: readonly LhMessage[]) => {
 		const live = messages.filter(message => (message as { role: string }).role !== "system");
@@ -467,7 +565,8 @@ export async function handleChatInput(
 		// delta estimator does not count intervening other-provider responses.
 		if (nativePromptAdmitted || !reference || live.slice(reference.messageCount).some(message => message.role === "assistant" && message.stopReason !== "error" && message.stopReason !== "aborted"))
 			return nativeSideBudget(live, modelId, 0, nativePromptAdmitted);
-		const proved = verifyAcpResumePrefix({ owner: chatId, reference, messages: live.slice(0, reference.messageCount), modelId, thinkingLevel: conversationEngine.level ?? "off" });
+		const prefix = projectNative(live).filter(message => (message as { role: string }).role !== "system");
+		const proved = verifyAcpResumePrefix({ owner: chatId, reference, messages: prefix.slice(0, reference.messageCount), modelId, thinkingLevel: conversationEngine.level ?? "off" });
 		return nativeSideBudget(live, modelId, proved ? reference.messageCount : 0, false);
 	};
 	const fitsSideContext = (messages: readonly LhMessage[]) => {
@@ -491,6 +590,7 @@ export async function handleChatInput(
 	await ensureCompacted(
 		{
 			chatStore: stores.chatStore,
+			...(hybrid && mode ? { flow: mode } : {}),
 			engine: compactionEngine,
 			canStart: () => !isTurnRunning(chatId) && connectionBackgroundAllowed(conversation.provider),
 			modelId: modelIdForCompaction,
@@ -557,11 +657,11 @@ export async function handleChatInput(
 				const checked = piEngineForSpec(spec, () => callPurpose.background, lifecycle, retentionForSlot("strong"));
 				if (submissionImagePolicyKey(checked) !== capturedPolicy || checked.level !== conversationEngine.level) return false;
 			}
-			assertPluginQuestionInputAllowed(record.messages, input);
-			if (input.type !== "steers") assertNativeSubmissionTarget(record.messages, input);
-			if (input.type === "plugin-problem-submission") requirePluginProblemTarget(record, input);
+			assertPluginQuestionInputAllowed(flowRecord(record).messages, input);
+			if (input.type !== "steers") assertNativeSubmissionTarget(flowRecord(record).messages, input);
+			if (input.type === "plugin-problem-submission") requirePluginProblemTarget(flowRecord(record), input);
 			if (input.type === "plugin-question-answer") {
-				const pending = pendingPluginQuestionOf(record.messages);
+				const pending = pendingPluginQuestionOf(flowRecord(record).messages);
 				if (!pending || pending.questionId !== input.questionId || !samePluginQuestionOccurrence(pending.occurrence, input.occurrence)) return false;
 			}
 		} catch { return false; }
@@ -601,7 +701,7 @@ export async function handleChatInput(
 	try {
 	let appends;
 	try {
-		assertPluginQuestionInputAllowed(record.messages, input);
+		assertPluginQuestionInputAllowed(flowRecord(record).messages, input);
 		// A competing preflight can start compaction during the contribution
 		// await above. No await separates this structural check from ownership
 		// or the save-only sibling branch below.
@@ -610,8 +710,8 @@ export async function handleChatInput(
 		if ((input.type === "plugin-question-answer" || input.type === "plugin-problem-submission") && isTurnRunning(chatId))
 			return Response.json({ error: "A turn is already running for this session" }, { status: 409 });
 		if (input.type === "plugin-question-answer" || input.type === "plugin-problem-submission") {
-			const questionSubmission = input.type === "plugin-question-answer" ? preparePluginQuestionSubmission({ id: chatId, messages: record.messages }, input, questionResolver!) : undefined;
-			const problemSubmission = input.type === "plugin-problem-submission" ? preparePluginProblemSubmission(record, input, problemResolver!) : undefined;
+			const questionSubmission = input.type === "plugin-question-answer" ? preparePluginQuestionSubmission({ id: chatId, messages: flowRecord(record).messages }, input, questionResolver!) : undefined;
+			const problemSubmission = input.type === "plugin-problem-submission" ? preparePluginProblemSubmission(flowRecord(record), input, problemResolver!) : undefined;
 			const submission = questionSubmission ?? problemSubmission!;
 			const work = questionSubmission?.grade ?? problemSubmission?.process;
 			if (work) {
@@ -632,12 +732,17 @@ export async function handleChatInput(
 			} else appends = submission.finish({ id: chatId, kind: record.kind, messages: record.messages });
 		} else appends = input.type === "steers"
 			? input.steers.filter((s) => !steerDelivered(record.messages, s.id))
-			: inputAppends(record, input);
+			: inputAppends(flowRecord(record), input);
 	} catch (err) {
 		if (err instanceof ChatInputError) {
 			return Response.json({ error: err.message }, { status: 400 });
 		}
 		throw err;
+	}
+
+	if (revealPair.length) {
+		own(revealPair, "practice");
+		appends = [...revealPair, ...appends];
 	}
 
 	// THE PARALLEL-QUESTION GATE (owner, 2026-10-03 — the deepseek parallel
@@ -650,8 +755,12 @@ export async function handleChatInput(
 	// the sibling question permanently pre-fix). Nothing else can generate
 	// while a question dangles (job wakes wait, continuation folds refuse,
 	// the composer gates), so adjacency holds by construction.
-	if ((input.type === "answer" || input.type === "plugin-question-answer") && hasUnresolvedQuestion([...record.messages, ...appends])) {
+	if ((input.type === "answer" || input.type === "plugin-question-answer") && hasUnresolvedQuestion([...flowRecord(record).messages, ...appends])) {
 		const merged = [...record.messages, ...appends];
+		if (hybrid && mode) {
+			own(appends, mode);
+			writeOptions.hybrid = { ...hybrid, active: mode, ownership };
+		}
 		try { stores.chatStore.saveMessages(chatId, merged, writeOptions); inputSaved = true; }
 		catch (err) {
 			console.error(`[chat ${chatId}] write-ahead persist failed:`, err);
@@ -712,9 +821,14 @@ export async function handleChatInput(
 	// tail to start continue(), so its temporary history omits the trailing
 	// failures only. Count that SAME temporary prefix at settlement, or the
 	// retained failures would make persistTurn skip genuinely new output.
-	const agentMessages = input.type === "retry" ? merged.filter((m) => !retryOmissions.has(m.id)) : merged;
+	const fullAgentMessages = input.type === "retry" ? merged.filter((m) => !retryOmissions.has(m.id)) : merged;
+	if (hybrid && mode) {
+		own(appends, mode);
+		writeOptions.hybrid = { ...hybrid, active: mode, ownership };
+	}
+	const agentMessages = hybrid && mode ? projectFlowMessages(fullAgentMessages, ownership, mode, legacyMode) : fullAgentMessages;
 	const stagedAutomatic = isSubscriptionProvider(conversation.provider) && input.type === "steers";
-	let persistBaseCount = stagedAutomatic ? record.messages.length : agentMessages.length;
+	let persistBaseCount = stagedAutomatic ? fullAgentMessages.length : agentMessages.length;
 	try {
 		// Other providers append to the canonical record without mutating its
 		// native session. Keep the saved hint; AGY re-proves it before reuse.
@@ -758,7 +872,7 @@ export async function handleChatInput(
 	// the session is still probing: build the PROBER (quiz/ask + probe_done).
 	// Both share this whole composition (write-ahead persist, liveness,
 	// steers, usage, extraction) — only the agent differs.
-	const teaching = hasProbeDone(agentMessages);
+	const teaching = hybrid ? mode === "teach" && hasProbeDone(agentMessages) : hasProbeDone(agentMessages);
 	// BYOK (owner, 2026-09-22): the conversation chain was resolved by the
 	// turn gate above (chat.model override → strong slot → refused) — the
 	// engine build is pure from here; thinking levels clamp natively.
@@ -783,7 +897,7 @@ export async function handleChatInput(
 		scopeCurrent: (scope) => connectionScopeCurrent(conversation.provider, scope),
 		commitStaged: () => {
 			stores.chatStore.saveMessages(chatId, merged, writeOptions);
-			persistBaseCount = merged.length;
+			persistBaseCount = agentMessages.length;
 			noteSteersDurable(chatId, merged);
 		},
 		restoreAutomatic: (automaticIds, retainedIds) => restoreUncommittedAutomatic(chatId, constructed, automaticIds, retainedIds),
@@ -803,7 +917,12 @@ export async function handleChatInput(
 			: savedCount;
 		return agentMessages.slice(0, boundary).filter(message => (message as { role: string }).role !== "system").length;
 	};
-	const requiredBatch = nativeAcp ? nativeAnswerBatch(record.messages, input, appends) : undefined;
+	const requiredBatch = nativeAcp ? nativeAnswerBatch(projectNative(record.messages), input, appends) : undefined;
+	const resume = nativeAcp ? stores.chatStore.getChat(chatId)?.antigravityResume : undefined;
+	const provedResume = resume && verifyAcpResumePrefix({
+		owner: chatId, reference: resume, messages: agentMessages.filter(message => (message as { role: string }).role !== "system").slice(0, resume.messageCount),
+		modelId: engine.model.id, thinkingLevel: engine.level ?? "off",
+	}) ? resume : undefined;
 	const agentOpts: AgentBuildOptions = {
 		pluginContributions,
 		engine,
@@ -811,7 +930,8 @@ export async function handleChatInput(
 		requestCycle,
 		...(nativeAcp ? {
 			acpResume: {
-				resume: stores.chatStore.getChat(chatId)?.antigravityResume,
+				resume: provedResume,
+				strictHistoryConfiguration: !!hybrid || !!record.learningIsolated,
 				invalidateResume: () => stores.chatStore.saveAntigravityResume(chatId),
 				historyHandoff: {
 					inputStart: nativeInputStart(), tutoringReplay: true, requiredBatch,
@@ -877,7 +997,14 @@ export async function handleChatInput(
 		},
 		onUsage: collectUsage,
 		toolToggles: effective.agent.tools,
-		sessionMemory: savedSessionMemory,
+		sessionMemory: record.learningIsolated ? undefined : savedSessionMemory,
+		personalSources: !!hybrid,
+		practiceHelp: mode === "practice" && !!openPractice && (help === "entry" || help === "hint" || help === "correct") ? help : undefined,
+		revealedSolution: revealProblem && typeof revealProblem.input === "object" && revealProblem.input !== null
+			? (revealProblem.input as { modelSolution?: string }).modelSolution : undefined,
+		isolated: !!record.learningIsolated,
+		isolatedSourceStore: stores.chatStore,
+		...(hybrid && mode === "teach" ? { teachGuidance: { diagnosis: hybrid.diagnosis, checks: hybrid.checks } } : {}),
 		// Debug (owner, 2026-10-04): teacher/prober raw provider events under
 		// LH_PROVIDER_EVENTS=1 (provider-events.ts); no-op otherwise.
 		chatId,
@@ -891,13 +1018,27 @@ export async function handleChatInput(
 	// split, no plan/question tools; problem + conclude and the practice
 	// side-tool registry. buildAgent stays honored (the test seam is
 	// uniform across kinds).
+	// Native tool gates must see the same flow as the agent, including after
+	// another flow has appended messages to the visible transcript.
+	const flowStore = hybrid && mode ? {
+		...stores.chatStore,
+		getChat: (id: string) => {
+			const saved = stores.chatStore.getChat(id);
+			return saved && id === chatId ? { ...saved, messages: projectNative(saved.messages) } : saved;
+		},
+	} : stores.chatStore;
 	const constructed: TeachingAgent = buildAgent
 		? buildAgent({ ...agentOpts, teaching })
-		: record.kind === "practice"
+		: hybrid && mode === "ilm"
+			? createIlmAgent({
+				chatId, chatStore: flowStore, jobStore: stores.jobStore,
+				spawn: (job, input) => void jobRunner.runJob(job.id, input), searchAvailable,
+			}, agentOpts)
+			: (hybrid ? mode === "practice" : record.kind === "practice")
 			? createPracticeAgent(
 					{
 						chatId,
-						chatStore: stores.chatStore,
+						chatStore: flowStore,
 						// TARGET VALIDATION (owner round 9): the practice tools read the
 						// WHOLE graph fresh per pose — targets validate against every
 						// proposition, not just the session's picks (pickless sessions
@@ -921,7 +1062,7 @@ export async function handleChatInput(
 			? createTeacherAgent(
 					{
 						chatId,
-						chatStore: stores.chatStore,
+						chatStore: flowStore,
 						jobStore: stores.jobStore,
 						spawn: (job, input) => void jobRunner.runJob(job.id, input),
 						// The registry drop's signal (2026-09-20): no live engine
@@ -933,7 +1074,7 @@ export async function handleChatInput(
 			: createProberAgent(
 					{
 						chatId,
-						chatStore: stores.chatStore,
+						chatStore: flowStore,
 						deliver: (steer) => void deliverJobResult(steer),
 						// Fix wave (2026-09-20): the prober carries research + pdf
 						// dispatch (owner ruling — phase-omnipresent), so its ctx
@@ -1038,6 +1179,14 @@ export async function handleChatInput(
 					// entry pending rather than stamping it into the saved record.
 					return nativeInputs?.retain(message) ?? true;
 				});
+				if (hybrid && mode) {
+					for (let i = persistBaseCount; i < admittedMessages.length; i++) {
+						const m = admittedMessages[i] as LhMessage;
+						if (!m.id) admittedMessages[i] = { ...m, id: newMessageId() } as typeof admittedMessages[number];
+					}
+					own(admittedMessages.slice(persistBaseCount) as LhMessage[], mode);
+					writeOptions.hybrid = { ...hybrid, active: mode, ownership };
+				}
 				const stamped = persistTurn(stores.chatStore, chatId, persistBaseCount, admittedMessages, isAborted, writeOptions);
 				stampedThisTurn = stamped;
 				noteSteersDurable(chatId, stores.chatStore.getChat(chatId)?.messages ?? stamped);
@@ -1059,7 +1208,7 @@ export async function handleChatInput(
 				// PRACTICE (owner, 2026-10-04): practice sessions write nothing —
 				// no extraction, no graph, no coverage (v1: the session itself
 				// is the deliverable).
-				if ((!requestCycle || requestCycle.dispatched) && record.kind !== "practice" && extractionEnabled(effective.graph)) {
+				if ((!requestCycle || requestCycle.dispatched) && (hybrid ? mode === "teach" : record.kind !== "practice") && !record.learningIsolated && extractionEnabled(effective.graph)) {
 					// Fresh per-turn read of the graph section's chunk budget
 					// (extraction-UX redesign, 2026-09-24): the trigger compares
 					// against it and the pipeline's batches share it.
@@ -1076,7 +1225,7 @@ export async function handleChatInput(
 				// Publish its verified identity after every durable settlement write
 				// and before relinquishing turn ownership.
 				if (nativeAcp) {
-					settleNativeResume(stores.chatStore, chatId, { modelId: engine.model.id, thinkingLevel: engine.level ?? "off" }, isAborted, stamped);
+					settleNativeResume(stores.chatStore, chatId, { modelId: engine.model.id, thinkingLevel: engine.level ?? "off" }, isAborted, stamped, projectNative);
 				}
 				// Any helper activity after the last model call stays pending;
 				// settlement never injects it behind the agent's context.
@@ -1115,6 +1264,7 @@ export async function handleChatInput(
 						if (!freshRecord) return null;
 						return {
 							chatStore: stores.chatStore,
+							...(freshRecord.hybrid ? { flow: freshRecord.hybrid.active ?? "ilm" } : {}),
 							engine: kickEngine,
 							canStart: () => !isTurnRunning(chatId) && connectionBackgroundAllowed(spec.provider),
 							modelId: kickModelId,

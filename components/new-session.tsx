@@ -19,6 +19,7 @@ import { ComposerActions, NodePickerControl } from "@/components/composer-action
 import { OPENING_PROMPT_FAILURE } from "@/components/opening-prompt";
 import { SessionStarter } from "@/components/start-session";
 import type { CaptureClipboardSubmission } from "./plugin-submission-adapters";
+import { HybridControls, HYBRID_DEFAULTS, type HybridControlsValue } from "./hybrid-controls";
 import type { ChatSettings, GraphSnapshot } from "@/src/core";
 
 /** The draft's pick set (owner round 10): the SAME shape the home pick
@@ -54,6 +55,8 @@ export async function startDraftSession(
 	settingsIdentity?: string,
 	files: readonly File[] = [],
 	signal?: AbortSignal,
+	hybrid?: HybridControlsValue,
+	learningIsolated?: boolean,
 ): Promise<string | null> {
 	const t = text.trim();
 	if (!t && !files.length) return null;
@@ -62,9 +65,12 @@ export async function startDraftSession(
 	// same contract as the home screen's practice send (the marker with
 	// [id] name: statement lines, target validation's truth set).
 	return starter.start(
-		mode === "practice"
-			? { title: t, kind: "practice", ...(picks && picks.length > 0 ? { graphContext: { propositions: picks } } : {}) }
-			: { title: t },
+		{
+			title: t,
+			...(mode === "practice" ? { kind: "practice" as const, ...(picks && picks.length > 0 ? { graphContext: { propositions: picks } } : {}) } : {}),
+			...(hybrid ? { hybrid } : {}),
+			...(learningIsolated ? { learningIsolated: true } : {}),
+		},
 		fetchLike,
 		settingsIdentity,
 		files,
@@ -192,7 +198,7 @@ export function DraftShell({
 									description={
 										mode === "practice"
 											? "Pick nodes from your knowledge graph, describe what you want to practice, or bring your own problem."
-											: "The teacher will open by probing what you already know."
+											: "Ask a question, attach your material, or describe what you want to learn."
 									}
 								/>
 							</ConversationContent>
@@ -223,7 +229,7 @@ export function DraftShell({
 										// input (owner refinement round, 2026-09-24) — no lesson has
 										// started yet, so the composer must not read like one is in
 										// flight.
-										placeholder={mode === "practice" ? "What do you want to practice?" : "What do you want to learn?"}
+										placeholder={mode === "practice" ? "What do you want to practice?" : "Ask a question or describe your learning goal"}
 									/>
 								</div>
 								<StatsBar
@@ -251,7 +257,8 @@ export function DraftShell({
 	);
 }
 
-export function NewSession({ initialConfigured, mode = "teach" }: { initialConfigured: boolean; mode?: "teach" | "practice" }) {
+export function NewSession({ initialConfigured, mode = "teach", isolated = false }: { initialConfigured: boolean; mode?: "teach" | "practice"; isolated?: boolean }) {
+	const [hybrid, setHybrid] = useState<HybridControlsValue>({ ...HYBRID_DEFAULTS, ...(mode === "practice" ? { selection: "practice" } : {}) });
 	const router = useRouter();
 	const [text, setText] = useState("");
 	/* The draft MIRROR ("nothing gets lost" round, 2026-10-01): the shell's
@@ -332,7 +339,7 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 		setBusy(true);
 		setStartError(false);
 		void startDraftSession(draft, fetch, mode === "practice" ? "practice" : undefined, mode === "practice" ? picksRef.current : undefined,
-			starterRef.current, JSON.stringify(catalog?.slots.strong), files, start.signal)
+			starterRef.current, JSON.stringify(catalog?.slots.strong), files, start.signal, hybrid, isolated)
 			.then((target) => {
 				start.signal.throwIfAborted();
 				if (target) router.push(target);
@@ -343,10 +350,13 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 				setBusy(false);
 				if (!start.signal.aborted) setStartError(true);
 			});
-	}, [router, configured, zeroKeys, catalog, mode]);
+	}, [router, configured, zeroKeys, catalog, mode, hybrid, isolated]);
 
 	return (
 		<>
+			<div className="fixed right-4 top-4 z-40">
+				<HybridControls value={hybrid} isolated={isolated} onChange={setHybrid} onIsolate={() => window.location.assign("/chat/new?isolated=1")} disabled={busy} />
+			</div>
 			<DraftShell
 				busy={busy}
 				startError={startError}

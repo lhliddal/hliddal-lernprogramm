@@ -69,6 +69,12 @@ export function resolveAntigravityBinary({ env, platform, homeDir, cwd = process
 		}
 	}
 
+	// Gemini for Mac may bundle agy outside PATH. Prefer an independently
+	// installed CLI when one is available.
+	if (platform === "darwin") {
+		const bundled = "/Applications/Gemini.app/Contents/Helpers/agy";
+		if (isExecutable(bundled)) return bundled;
+	}
 	return null;
 }
 

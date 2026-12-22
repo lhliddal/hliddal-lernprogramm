@@ -1,4 +1,5 @@
 import { projectSessionEvidence, type SessionGrepInput, type SessionMemory } from "../../core/session-evidence.ts";
+import { canShareLearning } from "../learning-isolation.ts";
 import { readSavedChatsForEvidence } from "../../store/chats.ts";
 import { runSessionGrep, runSessionSql, type SavedEvidence, type SessionSqlBatch, type SessionSqlSetup } from "./runtime.ts";
 
@@ -45,6 +46,8 @@ async function* savedEvidence(
 ): AsyncGenerator<SavedEvidence | null> {
 	for await (const record of readSavedChatsForEvidence(MAX_SAVED_FILE_BYTES, signal, options)) {
 		if (!record) { yield null; continue; }
+		// Isolated sessions never enter the shared SQL or grep projection.
+		if (!canShareLearning(record as typeof record & { learningIsolated?: boolean })) continue;
 		const kind = record.kind === undefined ? "teach" : record.kind;
 		const createdAt = asIso(record.createdAt);
 		const updatedAt = asIso(record.updatedAt);
@@ -84,3 +87,8 @@ export function grepSavedSessions(input: SessionGrepInput, signal?: AbortSignal)
 }
 
 export const savedSessionMemory: SessionMemory = { query: querySavedSessions, grep: grepSavedSessions };
+
+/** An isolated turn must not receive the shared session memory tools at all. */
+export function createScopedSessionMemory(isolated: boolean): SessionMemory | undefined {
+	return isolated ? undefined : savedSessionMemory;
+}

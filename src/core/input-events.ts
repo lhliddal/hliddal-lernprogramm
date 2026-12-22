@@ -60,7 +60,7 @@ export type DismissPluginQuestionInput = { type: "dismiss-plugin-question"; ques
 export type ChatInput =
 	| PluginQuestionAnswerInput
 	| PluginProblemSubmissionInput
-	| { type: "text"; text: string; images?: ImageContent[] }
+	| { type: "text"; text: string; images?: ImageContent[]; learningInterruption?: true }
 	| { type: "answer"; toolCallId: string; answer: QuestionAnswerData; occurrence?: PluginSubmissionOccurrence }
 	| { type: "continue" }
 	/** The failed-turn retry (issue #110): the banner's Retry button. */
@@ -241,10 +241,11 @@ export function parseChatInput(input: unknown): ChatInput {
 		}
 		case "text": {
 			const images = parseImages(i.images);
+			if (i.learningInterruption !== undefined && i.learningInterruption !== true) throw new ChatInputError("Invalid learning interruption");
 			if (typeof i.text !== "string" || (!i.text.trim() && !images)) {
 				throw new ChatInputError("text input requires non-empty text or images");
 			}
-			return { type: "text", text: i.text, ...(images ? { images } : {}) };
+			return { type: "text", text: i.text, ...(images ? { images } : {}), ...(i.learningInterruption ? { learningInterruption: true as const } : {}) };
 		}
 		case "answer": {
 			if (typeof i.toolCallId !== "string" || i.toolCallId.length === 0) {

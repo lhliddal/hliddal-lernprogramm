@@ -23,6 +23,18 @@ test("resolveAntigravityBinary finds agy.exe in Windows LOCALAPPDATA\\agy\\bin",
 	assert.equal(found, target);
 });
 
+test("resolveAntigravityBinary finds the Gemini Mac bundle after PATH candidates", () => {
+	const bundled = "/Applications/Gemini.app/Contents/Helpers/agy";
+	assert.equal(resolveAntigravityBinary({
+		env: { PATH: "/custom/bin" }, platform: "darwin", homeDir: "/Users/test",
+		isExecutable: p => p === bundled,
+	}), bundled);
+	assert.equal(resolveAntigravityBinary({
+		env: { PATH: "/custom/bin" }, platform: "darwin", homeDir: "/Users/test",
+		isExecutable: p => p === bundled || p === "/custom/bin/agy",
+	}), "/custom/bin/agy");
+});
+
 test("inspectAntigravityInstallation classifies version states", async () => {
 	const missing = await inspectAntigravityInstallation(() => null);
 	assert.equal(missing.state, "not-found");

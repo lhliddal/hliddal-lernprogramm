@@ -51,6 +51,8 @@ import type { PiEngine } from "../agent/models.ts";
 import { runSubagent } from "../agent/subagents/pi-run.ts";
 import { ANTIGRAVITY_PROVIDER } from "../agent/antigravity/constants.ts";
 import { isTurnRunning } from "./turn-liveness.ts";
+import { projectFlowMessages, type LearningMode, type OwnershipMap } from "../core/ilm-routing.ts";
+import { activeProblemOf, danglingQuestionOf, pendingPluginQuestionOf } from "../core/native-messages.ts";
 
 /** The summarizer's system prompt — server-owned operational framing,
  *  not model-facing doctrine (buildCompactionPrompt carries the shape). */
@@ -99,6 +101,8 @@ async function subagentSummarizer(prompt: string, engine: PiEngine): Promise<{ s
 /** Everything the service needs from its host (chat-handler wires the
  *  production versions; tests inject). */
 export interface CompactionDeps {
+	/** Hybrid checkpoints belong to exactly one learning flow. */
+	flow?: LearningMode;
 	/** Eligibility only for NEW runs; structural waits still apply. */
 	canStart?: () => boolean;
 	chatStore: ChatStore;
@@ -123,6 +127,42 @@ export interface CompactionDeps {
 	projectMessages?: (record: ChatRecord) => readonly LhMessage[];
 	/** Injectable summarizer (tests); default = the sub-agent one-shot. */
 	summarize?: Summarizer;
+}
+
+function flowProjection(record: ChatRecord, messages: readonly LhMessage[], flow?: LearningMode): readonly LhMessage[] {
+	if (!flow || !record.hybrid) return messages;
+	const ownership: OwnershipMap = { ...record.hybrid.ownership };
+	const savedIds = new Set(record.messages.map(message => message.id));
+	for (const message of messages) if (!savedIds.has(message.id)) ownership[message.id] = { owner: flow };
+	return projectFlowMessages(messages, ownership, flow, record.kind === "practice" ? "practice" : "teach");
+}
+
+/** Private tool arguments and results are never summarizer input. The
+ * uncut native tail retains the exact call needed to resume an open action. */
+function summarySafeMessages(messages: readonly LhMessage[]): LhMessage[] {
+	return messages.flatMap<LhMessage>(message => {
+		if (message.role === "toolResult") return [];
+		if (message.role !== "assistant") return [message];
+		const content = message.content.flatMap<(typeof message.content)[number]>(block => {
+			if (block.type !== "toolCall") return [block];
+			const args = block.arguments as Record<string, unknown> | undefined;
+			const visible: Record<string, string> = block.name === "problem" && typeof args?.statement === "string" ? { statement: args.statement }
+				: (block.name === "quiz" || block.name === "ask_user_question" || block.name === "explain") && typeof args?.question === "string" ? { question: args.question } : {};
+			return [{ ...block, arguments: visible }];
+		});
+		return content.length ? [{ ...message, content }] : [];
+	});
+}
+
+function keepOpenActions(messages: readonly LhMessage[], cut: number): number {
+	const ids = [activeProblemOf(messages)?.toolCallId, danglingQuestionOf(messages)?.toolCallId,
+		pendingPluginQuestionOf(messages)?.occurrence.toolCallId].filter((id): id is string => !!id);
+	for (const id of ids) {
+		const index = messages.findIndex(message => message.role === "assistant" &&
+			message.content.some(block => block.type === "toolCall" && block.id === id));
+		if (index >= 0) cut = Math.min(cut, index);
+	}
+	return cut;
 }
 
 // ─── the registry (module-global on globalThis, jobs.ts's pattern) ─────────
@@ -192,12 +232,13 @@ async function compact(deps: CompactionDeps, chatId: string): Promise<void> {
 	if (isTurnRunning(chatId)) return;
 	const record = deps.chatStore.getChat(chatId);
 	if (!record) return;
-	const messages = record.messages;
+	const messages = flowProjection(record, record.messages, deps.flow);
 	const model = deps.includeReasoning ? deps.engine.model : undefined;
-	const tokensBefore = projectedContextTokens(deps.projectMessages?.(record) ?? messages, deps.systemPromptTokens, model);
+	const tokensBefore = projectedContextTokens(flowProjection(record, deps.projectMessages?.(record) ?? messages, deps.flow), deps.systemPromptTokens, model);
 	if (tokensBefore <= deps.thresholdTokens) return; // settled beneath while we waited
 
-	const cut = compactionCutIndex(messages, undefined, model);
+	const proposedCut = compactionCutIndex(messages, undefined, model);
+	const cut = deps.flow ? keepOpenActions(messages, proposedCut) : proposedCut;
 	if (cut <= 0 || cut >= messages.length) return; // no history can be dropped
 
 	// The previous compaction's kept boundary (chained compactions
@@ -233,12 +274,12 @@ async function compact(deps: CompactionDeps, chatId: string): Promise<void> {
 		: span;
 	let prompt: string;
 	try {
-		const spanText = serializeForSummary(summaryMessages);
+		const spanText = serializeForSummary(deps.flow ? summarySafeMessages(summaryMessages) : summaryMessages);
 		const fullSpan = priorSummary ? `[SYSTEM NOTE — prior compaction summary, still authoritative where not superseded]\n${priorSummary}\n\n${spanText}` : spanText;
 
 		prompt = buildCompactionPrompt({
 			spanText: fullSpan,
-			planTreeText: planTreeToText(record.tree, messages),
+			planTreeText: !deps.flow || deps.flow === "teach" ? planTreeToText(record.tree, messages) : null,
 			kind: deps.kind,
 		});
 	} catch (err) {
@@ -266,8 +307,10 @@ async function compact(deps: CompactionDeps, chatId: string): Promise<void> {
 		// matches compacting first and acting after (#518).
 		const current = deps.chatStore.getChat(chatId);
 		if (!current) throw new Error(`Chat not found: ${chatId}`);
-		const end = messages.length;
-		deps.chatStore.saveMessages(chatId, [...current.messages.slice(0, end), marker, ...current.messages.slice(end)]);
+		const end = record.messages.length;
+		const hybrid = deps.flow && current.hybrid ? { ...current.hybrid,
+			ownership: { ...current.hybrid.ownership, [marker.id]: { owner: deps.flow } } } : undefined;
+		deps.chatStore.saveMessages(chatId, [...current.messages.slice(0, end), marker, ...current.messages.slice(end)], hybrid ? { hybrid } : undefined);
 		// The money channel: the summary is a real model call on the
 		// session's own engine — its usage keys to the marker (provenance:
 		// the transcript shows the compaction divider at the marker).
@@ -326,7 +369,7 @@ export async function ensureCompacted(deps: CompactionDeps, chatId: string): Pro
 	const record = deps.chatStore.getChat(chatId);
 	if (!record) return;
 	const model = deps.includeReasoning ? deps.engine.model : undefined;
-	if (projectedContextTokens(deps.projectMessages?.(record) ?? record.messages, deps.systemPromptTokens, model) <= deps.thresholdTokens) return;
+	if (projectedContextTokens(flowProjection(record, deps.projectMessages?.(record) ?? record.messages, deps.flow), deps.systemPromptTokens, model) <= deps.thresholdTokens) return;
 	const admitted = state().inFlight.get(chatId);
 	if (admitted) {
 		await admitted;

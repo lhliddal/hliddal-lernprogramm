@@ -12,6 +12,7 @@
  * advance the displayed phase to teach.
  */
 
+import { successfulPlanPositions } from "./plan-position.ts";
 import { posedPluginQuestionOfPart } from "./tool-parts.ts";
 import { readPluginQuestionMessageAnnotation } from "./plugin-questions.ts";
 
@@ -42,6 +43,10 @@ function isTeachQuestionPart(part: PhaseMessage["parts"][number]): boolean {
 	if (part.pluginQuestion !== undefined) {
 		const snapshot = posedPluginQuestionOfPart(part);
 		return snapshot?.variant === "teach" && taggedNodeId(snapshot.input);
+	}
+	if (part.type === "tool-plan_position") {
+		return part.state === "output-available" &&
+			(part.output as { ok?: unknown } | null)?.ok === true && taggedNodeId(part.input);
 	}
 	return (part.type === "tool-quiz" || part.type === "tool-explain") && taggedNodeId(part.input);
 }
@@ -149,6 +154,7 @@ export function phaseAt3Lh(messages: readonly LhMessage[], upToIndex?: number): 
 	let phase: Phase3 = "probe";
 	const last = Math.min(upToIndex ?? messages.length - 1, messages.length - 1);
 	const concluded = probeDoneResultIds(messages.slice(0, last + 1));
+	const positions = successfulPlanPositions(messages.slice(0, last + 1));
 	for (let i = 0; i <= last; i++) {
 		const m = messages[i]!;
 		const role = (m as { role?: string }).role;
@@ -165,7 +171,7 @@ export function phaseAt3Lh(messages: readonly LhMessage[], upToIndex?: number): 
 					}
 					if (
 						block.type === "toolCall" &&
-						(block.name === "quiz" || block.name === "explain") &&
+						(block.name === "quiz" || block.name === "explain" || (block.name === "plan_position" && positions.has((block as { id?: string }).id ?? ""))) &&
 						taggedNodeId(block.arguments)
 					) {
 						phase = "teach";

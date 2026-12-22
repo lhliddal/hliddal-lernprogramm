@@ -90,3 +90,19 @@ test("invalid submissions never process; ordinary processing failure remains acc
   await f.settle(await f.post()); assert.equal(calls, 1);
   assert.deepEqual((f.submissions()[0] as { details: { processing: unknown } }).details.processing, { error: "Tests failed to launch" });
 });
+
+test("a stale plugin submission cannot resume a paused practice flow", async t => {
+  let calls = 0;
+  const f = await fixture(t, () => { calls++; return true; });
+  const messages = f.saved().messages;
+  const ownership = Object.fromEntries(messages.map(message => [message.id, { owner: "practice" as const }]));
+  chatStore.saveMessages(f.chat.id, messages, { hybrid: {
+    selection: "auto", diagnosis: "active", checks: "adaptive", active: "teach", ownership,
+  } });
+  assert.equal((await f.post()).status, 400);
+  assert.equal(calls, 0);
+  assert.equal(f.factories(), 0);
+  assert.equal(f.submissions().length, 0);
+  assert.equal(f.saved().hybrid?.active, "teach");
+  assert.ok(activeProblemOf(f.saved().messages));
+});

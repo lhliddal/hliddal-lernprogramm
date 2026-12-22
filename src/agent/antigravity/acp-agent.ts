@@ -218,7 +218,7 @@ function projectionFingerprint(chatId: string, sessionId: string, config: Resume
 	const annotations = annotatedBindings(messages);
 	return `v${annotations.length ? 4 : 3}:${promptHash}:${toolsHash}:${resumeBinding(chatId, sessionId, config, messages, promptHash, toolsHash, annotations)}`;
 }
-function fingerprintMatches(chatId: string, ref: AntigravityResumeReference, config: ResumeConfig, prefix: readonly AgentMessage[]): boolean {
+function fingerprintMatches(chatId: string, ref: AntigravityResumeReference, config: ResumeConfig, prefix: readonly AgentMessage[], exactConfiguration = false): boolean {
 	let annotations: unknown[];
 	try { annotations = annotatedBindings(prefix); } catch { return false; }
 	if (/^[a-f0-9]{64}$/.test(ref.fingerprint)) return !annotations.length && legacyFingerprint(chatId, ref.sessionId, config, prefix) === ref.fingerprint;
@@ -229,7 +229,9 @@ function fingerprintMatches(chatId: string, ref: AntigravityResumeReference, con
 	// An absent append is not a documented way to clear previously stored
 	// native system instructions. Only a supplied/new nonempty append may
 	// change the old prompt digest.
-	return !!match && match[1] === (annotations.length ? "4" : "3") && (config.systemPrompt.length > 0 || match[2] === hash(config.systemPrompt)) && resumeBinding(chatId, ref.sessionId, config, prefix, match[2]!, match[3]!, annotations) === match[4];
+	return !!match && match[1] === (annotations.length ? "4" : "3")
+		&& (exactConfiguration ? match[2] === hash(config.systemPrompt) && match[3] === hash(config.toolSignature) : config.systemPrompt.length > 0 || match[2] === hash(config.systemPrompt))
+		&& resumeBinding(chatId, ref.sessionId, config, prefix, match[2]!, match[3]!, annotations) === match[4];
 }
 
 /** Pure host admission/read guard for a durably synchronized v3/v4 prefix.
@@ -417,6 +419,8 @@ export interface AcpFrontendOptions {
 	/** Permit for each native inference span. Local MCP execution does not hold it. */
 	acquireRequest?: (signal: AbortSignal) => Promise<() => void>;
 	resume?: AntigravityResumeReference;
+	/** Rebuild rather than retain instructions or tools from another learning flow. */
+	strictHistoryConfiguration?: boolean;
 	invalidateResume?: () => void;
 	normalizeAssistant?: (message: AssistantMessage) => AssistantMessage;
 	onPromptDispatched?: (messages: readonly AgentMessage[]) => void;
@@ -740,7 +744,10 @@ export function createAcpFrontendAgent(base: Agent, onUsageOrOpts?: ((usage: Ass
 			let resumeBlocks: AcpContentBlock[] | undefined;
 			if (resumeOwner && validAntigravityResume(resumeRef, canonical.length) && (!handoff || handoff.inputStart >= resumeRef.messageCount)) {
 				const prefix = canonical.slice(0, resumeRef.messageCount);
-				if (fingerprintMatches(resumeOwner, resumeRef, config, prefix)) {
+				// Tutoring flows have different private instructions and tool
+				// registries. A resumed native session may retain the old append,
+				// so rebuild from the projected history when either changes.
+				if (fingerprintMatches(resumeOwner, resumeRef, config, prefix, !!opts.strictHistoryConfiguration)) {
 					const delta = canonical.slice(prefix.length);
 					const pending = danglingQuestionOf(withoutFailedAssistants(prefix) as LhMessage[]) ?? undefined;
 					const intervening = handoff ? withoutFailedAssistants(canonical.slice(prefix.length, handoff.inputStart)) : [];
@@ -1045,6 +1052,16 @@ export function createAcpFrontendAgent(base: Agent, onUsageOrOpts?: ((usage: Ass
 				if (request !== latest) continue;
 				await updateTail;
 				if (updateError) throw updateError;
+				// AGY can return this quota diagnostic as an ordinary message
+				// followed by end_turn. Match the complete observed diagnostic
+				// only, so quoted or explanatory answers remain ordinary text.
+				if (!signal.aborted && !appStopped && current && current.content.every(block => block.type === "text")) {
+					const diagnostic = current.content.map(block => block.type === "text" ? block.text : "").join("").trim();
+					if (/^⚠️?\s*Individual quota reached\. Please upgrade your subscription to increase your limits\. Resets in (?:\d+[hms]\s*)+\.$/.test(diagnostic)) {
+						current.content = [];
+						throw new Error(diagnostic.replace(/^⚠️?\s*/, ""));
+					}
+				}
 				if (!appStopped && !signal.aborted && (steering.length || followUps.length) && acpStopReason(result?.stopReason) === "stop") {
 					const decision = current ? await finishTurn(await flushAssistant("stop", undefined, result?.usage)) : undefined;
 					if (decision?.action === "end") { appStopped = true; break; }

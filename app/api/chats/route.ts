@@ -2,6 +2,7 @@ import { chainsForSelection, formatChainLine } from "@/src/core";
 import { newGraphContextMessage, type GraphContextPick } from "@/src/core";
 import { compactionInFlight, createChat, isTurnRunning, listChats, readSettingsRecord, stores, titleFromPrompt } from "@/src/server";
 import type { ChatListItem } from "@/src/core";
+import { DEFAULT_HYBRID, parseHybridPreferences } from "@/src/core";
 
 /** The session picker's list: record-derived summaries (phase, pending
  *  question) + live liveness — a running turn marks the session busy
@@ -20,13 +21,18 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-	const body = (await req.json().catch(() => ({}))) as { title?: unknown; kind?: unknown; graphContext?: unknown } | null;
+	const body = (await req.json().catch(() => ({}))) as { title?: unknown; kind?: unknown; graphContext?: unknown; hybrid?: unknown; learningIsolated?: unknown } | null;
 	if (body === null) return Response.json({ error: "Invalid JSON body" }, { status: 400 });
 	const title = typeof body.title === "string" ? body.title : "";
 	// Practice sessions (owner, 2026-10-04): kind "practice" marks the
 	// record — the practice agent + its tools from turn 1, no extraction.
 	const kind = body.kind === "practice" ? ("practice" as const) : undefined;
-	const chat = createChat(titleFromPrompt(title || "Untitled session"), kind);
+	const hybrid = body.hybrid === undefined
+		? { ...DEFAULT_HYBRID, ...(kind === "practice" ? { selection: "practice" as const } : {}) }
+		: parseHybridPreferences(body.hybrid);
+	if (!hybrid || (body.learningIsolated !== undefined && typeof body.learningIsolated !== "boolean")) return Response.json({ error: "Invalid hybrid preferences" }, { status: 400 });
+	if (body.learningIsolated && body.graphContext) return Response.json({ error: "Isolated sessions cannot import graph context" }, { status: 400 });
+	const chat = stores.chatStore.createChat(titleFromPrompt(title || "Untitled session"), kind, hybrid, body.learningIsolated === true);
 	// PER-SESSION MODELS (owner, 2026-09-28): a session owns its model +
 	// thinking level from birth — stamped verbatim from the STRONG slot,
 	// the new-session default. From here the strong slot never reaches

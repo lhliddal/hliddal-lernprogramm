@@ -55,6 +55,7 @@ export interface PluginTaskRecordStore {
 // ─── ChatStore — the session record's home (data/chats) ─────────────────────
 
 export interface ChatWriteOptions {
+	hybrid?: import("./contracts/chat.ts").HybridSettings;
 	/** Native ACP input and settlement must commit by rename, even without a resume reference. */
 	nativeSettlement?: boolean;
 }
@@ -63,7 +64,8 @@ export interface ChatStore {
 	/** Create a session record (persisted immediately). */
 	/** Create a session record; kind "practice" marks a practice session
 	 *  (absent = teach, the default). */
-	createChat(title: string, kind?: "practice"): ChatRecord;
+	createChat(title: string, kind?: "practice", hybrid?: import("./contracts/chat.ts").HybridSettings, learningIsolated?: boolean): ChatRecord;
+	saveHybrid(id: string, hybrid: import("./contracts/chat.ts").HybridSettings): void;
 	/** The full record, or null if unknown id / corrupt file. */
 	getChat(id: string): StoredChatRecord | null;
 	/** Local provider resume cache; absent clears it without changing activity. */

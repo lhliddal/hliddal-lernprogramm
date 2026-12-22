@@ -12,6 +12,7 @@
 - [ChatSummary](#chatsummary) — supporting declaration
 - [ExtractionRunUsage](#extractionrunusage) — supporting declaration
 - [ExtractionStageUsage](#extractionstageusage) — supporting declaration
+- [HybridSettings](#hybridsettings) — supporting declaration
 - [ImageSnapshot](#imagesnapshot) — supporting declaration
 - [SideChatAnchor](#sidechatanchor) — supporting declaration
 - [SideChatMessage](#sidechatmessage) — supporting declaration
@@ -151,6 +152,8 @@ Usage, images, plan state and side conversations are session-owned records.
 
 ```ts
 export interface ChatRecord {
+    hybrid?: HybridSettings;
+    learningIsolated?: boolean;
     id: string;
     title: string;
     createdAt: string;
@@ -167,10 +170,12 @@ export interface ChatRecord {
 }
 ```
 
-**Related types:** [ChatKind](contracts-chat.md#chatkind), [ChatSettings](contracts-chat.md#chatsettings), [ExtractionRunUsage](contracts-chat.md#extractionrunusage), [ImageSnapshot](contracts-chat.md#imagesnapshot), [LhMessage](native-messages.md#lhmessage), [PlanTree](contracts-plan.md#plantree), [SideChatThread](contracts-chat.md#sidechatthread), [TurnUsage](contracts-chat.md#turnusage).
+**Related types:** [ChatKind](contracts-chat.md#chatkind), [ChatSettings](contracts-chat.md#chatsettings), [ExtractionRunUsage](contracts-chat.md#extractionrunusage), [HybridSettings](contracts-chat.md#hybridsettings), [ImageSnapshot](contracts-chat.md#imagesnapshot), [LhMessage](native-messages.md#lhmessage), [PlanTree](contracts-plan.md#plantree), [SideChatThread](contracts-chat.md#sidechatthread), [TurnUsage](contracts-chat.md#turnusage).
 
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
+- [hybrid](#chatrecord-hybrid)
+- [learningIsolated](#chatrecord-learningisolated)
 - [id](#chatrecord-id)
 - [title](#chatrecord-title)
 - [createdAt](#chatrecord-createdat)
@@ -184,6 +189,20 @@ export interface ChatRecord {
 - [settings](#chatrecord-settings)
 - [sideChats](#chatrecord-sidechats)
 - [version](#chatrecord-version)
+
+### ChatRecord hybrid
+
+Optional hybrid settings. Legacy sessions retain native behaviour.
+
+```ts
+hybrid?: HybridSettings;
+```
+
+### ChatRecord learningIsolated
+
+```ts
+learningIsolated?: boolean;
+```
 
 ### ChatRecord id
 
@@ -577,6 +596,60 @@ model: string;
 
 ```ts
 steps: CallUsage[];
+```
+
+## HybridSettings
+
+Supporting declaration used by a public type. This is not an additional runtime API or SDK helper.
+
+```ts
+export interface HybridSettings {
+    ownership?: import("../ilm-routing.ts").OwnershipMap;
+    selection: "auto" | "ilm" | "teach" | "practice";
+    diagnosis: "active" | "situational";
+    checks: "adaptive" | "off";
+    active?: "ilm" | "teach" | "practice";
+}
+```
+
+**Related types:** [OwnershipMap](ilm-routing.md#ownershipmap).
+
+**Member index** (including nested object members; inherited members are defined in the linked base types):
+
+- [ownership](#hybridsettings-ownership)
+- [selection](#hybridsettings-selection)
+- [diagnosis](#hybridsettings-diagnosis)
+- [checks](#hybridsettings-checks)
+- [active](#hybridsettings-active)
+
+### HybridSettings ownership
+
+```ts
+ownership?: import("../ilm-routing.ts").OwnershipMap;
+```
+
+### HybridSettings selection
+
+```ts
+selection: "auto" | "ilm" | "teach" | "practice";
+```
+
+### HybridSettings diagnosis
+
+```ts
+diagnosis: "active" | "situational";
+```
+
+### HybridSettings checks
+
+```ts
+checks: "adaptive" | "off";
+```
+
+### HybridSettings active
+
+```ts
+active?: "ilm" | "teach" | "practice";
 ```
 
 ## ImageSnapshot

@@ -1,3 +1,5 @@
+import { composeIlmInstructions, composeIlmSourceInstructions } from "./ilm/instructions.ts";
+import { composeProbeGuidance, composeTeachGuidance, composePracticeHelpGuidance, LEARNER_PRESENTATION_GUIDANCE, type TeachGuidanceOptions } from "./ilm-teach-settings.ts";
 import { createAppAgent } from "./app-agent.ts";
 import { ANTIGRAVITY_PROVIDER } from "./antigravity/constants.ts";
 import type { AcpFrontendOptions } from "./antigravity/acp-agent.ts";
@@ -33,6 +35,9 @@ import { createGrepSessionsTool, GREP_SESSIONS_TOOL } from "./tools/grep-session
 import type { SessionMemory } from "../core/session-evidence.ts";
 import { makeNarrationGuard, narrationGuardApplies, SEND_TO_USER_DELIVERY_RULE } from "./narration-guard.ts";
 import { createReadTool, readTool } from "./tools/read.ts";
+import { isolatedSourceTools } from "./tools/isolated-sources.ts";
+import { planPositionTool } from "./tools/plan-position.ts";
+import type { ChatStore } from "../core/ports.ts";
 import { quizInputObject, quizInputProblems } from "../core/question-core.ts";
 import { QUERY_SESSIONS_TOOL, QUESTION_TOOLS, TOGGLEABLE_TOOLS, type EnabledTools } from "../core/pending.ts";
 import type { PluginToolContext } from "../core/plugins.ts";
@@ -108,12 +113,20 @@ export type StepUsageCollector = (usage: Usage) => void;
 
 /** Per-request construction options (the handler wires all of these). */
 export interface AgentBuildOptions {
+	/** Personal hybrid strategy settings, applied only to new hybrid sessions. */
+	teachGuidance?: TeachGuidanceOptions;
+	practiceHelp?: "entry" | "hint" | "correct";
+	personalSources?: boolean;
+	revealedSolution?: string;
+	isolated?: boolean;
+	isolatedSourceStore?: Pick<ChatStore, "getChat">;
+	ilm?: boolean;
 	/** Model + stream function — tests inject a scripted faux engine. */
 	engine?: PiEngine;
 	callPurpose?: { background: boolean };
 	requestCycle?: ChatGPTRequestCycle;
 	/** Native session cache authority remains with the server-owned record. */
-	acpResume?: Pick<AcpFrontendOptions, "resume" | "invalidateResume" | "historyHandoff">;
+	acpResume?: Pick<AcpFrontendOptions, "resume" | "invalidateResume" | "historyHandoff" | "strictHistoryConfiguration">;
 	/** Tentative context is consumed only when the native prompt was sent. */
 	onNativePromptDispatched?: (messages: readonly AgentMessage[]) => void;
 	/** Offline ACP transport fixture, analogous to an injected Pi stream. */
@@ -323,27 +336,41 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 	const narrationHooks = narrationGuard ? makeNarrationGuard() : undefined;
 	// Bind native read and preserve the kind/model-aware Claude output gate
 	// before resolving additive plugins. Explicit registries remain caller-owned.
-	const memory = opts.tools === undefined && opts.chatId && opts.toolToggles?.[QUERY_SESSIONS_TOOL] !== false
+	const memory = !opts.isolated && opts.tools === undefined && opts.chatId && opts.toolToggles?.[QUERY_SESSIONS_TOOL] !== false
 		? opts.sessionMemory : undefined;
 	const builtinTools = [
-		...tools.map((tool) => tool.name === "read" && tool.execute === readTool.execute
+		...tools.filter(tool => !opts.isolated || ["quiz", "explain", "ask_user_question", "probe_done", "plan_init", "plan_position", "problem", "conclude"].includes(tool.name)).map((tool) => tool.name === "read" && tool.execute === readTool.execute
 			? { ...tool, execute: createReadTool(engine.model).execute as AgentTool<any>["execute"] }
 			: tool),
-		...(sendToUserApplies(kind, engine.model, opts.tools !== undefined)
+		...(opts.isolated && opts.chatId && opts.isolatedSourceStore
+			? Object.values(isolatedSourceTools(Object.fromEntries(tools.map(tool => [tool.name,
+				tool.name === "read" && tool.execute === readTool.execute
+					? { ...tool, execute: createReadTool(engine.model).execute as AgentTool<any>["execute"] } : tool,
+			])), opts.chatId, opts.isolatedSourceStore))
+			: []),
+		...(!opts.isolated && sendToUserApplies(kind, engine.model, opts.tools !== undefined)
 			? [withArgumentHeal(sendToUserTool)]
 			: []),
 		...(memory ? [createQuerySessionsTool(memory.query), createGrepSessionsTool(memory.grep)] : []),
 	];
-	const composedPrompt = opts.promptSwitches || memory
+	const nativePrompt = opts.promptSwitches || memory
 		? composeInstructions(kind, opts.promptSwitches, !!memory)
 		: composedInstructions[kind]!;
-	const builtinPrompt = narrationGuard ? `${composedPrompt}\n\n---\n\n${SEND_TO_USER_DELIVERY_RULE}` : composedPrompt;
-	const contributions = opts.tools === undefined && opts.chatId && opts.pluginContributions
+	const roleGuidance = !opts.teachGuidance ? undefined
+		: kind === "prober" ? composeProbeGuidance(opts.teachGuidance)
+		: kind === "teacher" ? composeTeachGuidance(opts.teachGuidance) : undefined;
+	const composedPrompt = opts.ilm ? composeIlmInstructions() : roleGuidance ? nativePrompt + "\n\n---\n\n" + roleGuidance : nativePrompt;
+	const guidedPrompt = kind === "practice" && opts.practiceHelp ? composedPrompt + "\n\n---\n\n" + composePracticeHelpGuidance(opts.practiceHelp) : composedPrompt;
+	const revealedPrompt = opts.revealedSolution ? guidedPrompt + "\n\nLearner explicitly requested the committed practice solution. Explain this solution fully:\n" + opts.revealedSolution : guidedPrompt;
+	const sourcedPrompt = opts.personalSources && !opts.ilm
+		? [revealedPrompt, LEARNER_PRESENTATION_GUIDANCE, composeIlmSourceInstructions()].join("\n\n---\n\n") : revealedPrompt;
+	const builtinPrompt = narrationGuard ? `${sourcedPrompt}\n\n---\n\n${SEND_TO_USER_DELIVERY_RULE}` : sourcedPrompt;
+	const contributions = !opts.isolated && opts.tools === undefined && opts.chatId && opts.pluginContributions
 		? opts.pluginContributions({ chatId: opts.chatId, agent: kind }, [...CONVERSATION_TOOL_NAMES, ...builtinTools.map(tool => tool.name)])
 		: undefined;
 	const questionLedger = contributions?.questionTypes?.length && opts.chatId
 		? new PluginQuestionLedger(contributions.questionTypes, opts.chatId, nodeExists) : undefined;
-	const problemTools = kind === "practice" && practice && opts.chatId
+	const problemTools = kind === "practice" && practice && opts.chatId && !opts.practiceHelp
 		? pluginProblemTools(contributions?.problemTypes ?? [], opts.chatId, practice.gate, practice.graphNodes) : [];
 	// Never replace the builtin prompt or tools, or mutate an already-running Agent.
 	const systemPrompt = contributions?.instructions.length
@@ -479,7 +506,10 @@ export function createTeacherAgent(
 	ctx?: TeacherToolContext,
 	opts: AgentBuildOptions = {},
 ) {
-	const tools = opts.tools ?? (ctx ? createTeacherTools(ctx, opts.toolToggles) : bareQuestionTools());
+	const tools = opts.tools ?? (ctx ? {
+		...createTeacherTools(ctx, opts.toolToggles),
+		...(opts.teachGuidance?.checks === "off" ? { plan_position: planPositionTool(ctx) } : {}),
+	} : bareQuestionTools());
 	return baseAgentOptions("teacher", opts, Object.values(tools), ctx
 		? nodeId => ctx.chatStore.getChat(ctx.chatId)?.tree?.nodes.some(node => node.id === nodeId) ?? false
 		: undefined);
@@ -530,7 +560,16 @@ export function createPracticeAgent(ctx: PracticeToolContext, opts: AgentBuildOp
 	// Explicit test registries bypass all builtin construction and contributions.
 	if (opts.tools !== undefined) return baseAgentOptions("practice", opts, Object.values(opts.tools));
 	const gate = createPracticeGate(ctx);
-	return baseAgentOptions("practice", opts, Object.values(practiceTools(ctx, gate)), undefined, { gate, graphNodes: ctx.graphNodes });
+	const tools = Object.values(practiceTools(ctx, gate))
+		.filter(tool => !opts.practiceHelp || (tool.name !== "problem" && tool.name !== "conclude"));
+	return baseAgentOptions("practice", opts, tools, undefined, { gate, graphNodes: ctx.graphNodes });
+}
+
+/** Direct tutor using native read-only and background tools. */
+export function createIlmAgent(ctx: TeacherToolContext, opts: AgentBuildOptions = {}) {
+	const tools = createTeacherTools(ctx, opts.toolToggles);
+	const allowed = new Set(["read", "ls", "find", "grep", "show_image", "research", "pdf", "demo", "visual"]);
+	return baseAgentOptions("teacher", { ...opts, ilm: true }, Object.values(tools).filter(tool => allowed.has(tool.name)));
 }
 
 export type ProberAgent = ReturnType<typeof createProberAgent>;

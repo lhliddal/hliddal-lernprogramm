@@ -37,6 +37,9 @@ export async function POST(request: Request) {
 	if (!record) {
 		return Response.json({ error: "Unknown chat" }, { status: 404 });
 	}
+	if (record.learningIsolated) {
+		return Response.json({ error: "Isolated sessions do not extract into the knowledge graph." }, { status: 400 });
+	}
 	if (record.kind === "practice") {
 		return Response.json({ error: "Practice sessions do not extract into the knowledge graph." }, { status: 400 });
 	}

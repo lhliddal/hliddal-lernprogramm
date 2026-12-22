@@ -2,6 +2,8 @@
 
 import { createContext, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
+import { HybridControls, HYBRID_DEFAULTS, type HybridControlsValue } from "./hybrid-controls";
+import { pendingFlow, practiceCanAdvance, projectFlowMessages } from "@/src/core";
 import { useChatSession } from "@/components/session";
 import { usePlugins } from "./plugins";
 import { PluginSubmissionRunner, SubmissionModelEpoch, type SubmissionAttempt } from "./plugin-submission-runner";
@@ -281,6 +283,8 @@ export function Chat({
 	initialPrompt,
 	initiallyInFlight,
 	initiallyCompacting = false,
+	initialHybrid,
+	initialLearningIsolated = false,
 	initialConfigured = false,
 	kind = "teach",
 }: {
@@ -295,6 +299,8 @@ export function Chat({
 	 *  renders no phase chip (no probe→teach arc applies) and a Practice
 	 *  tag rides the header instead. */
 	kind?: "teach" | "practice";
+	initialHybrid?: HybridControlsValue;
+	initialLearningIsolated?: boolean;
 	initialPrompt?: string;
 	/** A teacher turn is running server-side but attached to no client
 	 * (navigated away mid-turn, returned while in flight). */
@@ -312,6 +318,18 @@ export function Chat({
 	// Reattach plumbing (background-turn runner wave): the hook holds the
 	// settled terminal's callback — a stable ref assigned below, once
 	// syncFromServer exists (refs, not closures: no stale capture).
+	const [hybrid, setHybrid] = useState<HybridControlsValue>(initialHybrid ?? HYBRID_DEFAULTS);
+	const [sideCompose, setSideCompose] = useState(false);
+	useEffect(() => { setSideCompose(false); }, [hybrid.active]);
+	const saveHybrid = async (value: HybridControlsValue) => {
+		const res = await fetch(`/api/chats/${encodeURIComponent(chatId)}/hybrid`, {
+			method: "PATCH", headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ selection: value.selection, diagnosis: value.diagnosis, checks: value.checks }),
+		});
+		if (!res.ok) throw new Error("Could not save learning options");
+		const record = await res.json() as { hybrid?: HybridControlsValue };
+		setHybrid(record.hybrid ?? value);
+	};
 	const reattachSettledRef = useRef<() => void>(() => {});
 	const [selectedModel, setSelectedModel] = useState<string | undefined>();
 
@@ -601,7 +619,10 @@ export function Chat({
 	useServerEvent("plugins-changed", () => {
 		if ((pluginOwnsDock || pluginProblemIdentity) && status !== "submitted" && status !== "streaming") void reconcile();
 	});
-	const pending = findPendingToolCall(messages, pendingQuestionOf(nativeMessages));
+	const flowMessages = hybrid.active && initialHybrid
+		? projectFlowMessages(nativeMessages, hybrid.ownership ?? {}, hybrid.active, kind === "practice" ? "practice" : "teach")
+		: nativeMessages;
+	const pending = findPendingToolCall(messages, pendingQuestionOf(flowMessages));
 	const malformedQuestions = malformedQuestionsOf(nativeMessages);
 	// The abort handler reads the pending question from a ref (the window
 	// listener is mount-scoped; the value it needs is render-scoped).
@@ -612,8 +633,11 @@ export function Chat({
 	// same dock-ownership rule as a pending question — an active problem
 	// replaces the composer. Computed from the NATIVE record (the fold is
 	// the gate the tools themselves read), not the projected view.
-	const activeProblem = activeProblemOf(nativeMessages);
-	const activeProblemOccurrence = activeProblemOccurrenceOf(nativeMessages);
+	const activeProblem = activeProblemOf(flowMessages);
+	const activeProblemOccurrence = activeProblemOccurrenceOf(flowMessages);
+	const returnFlow = initialHybrid
+		? pendingFlow(nativeMessages, hybrid.ownership ?? {}, kind === "practice" ? "practice" : "teach")
+		: undefined;
 	const activeProblemRef = useRef(activeProblem);
 	activeProblemRef.current = activeProblem;
 
@@ -872,7 +896,7 @@ export function Chat({
 	};
 	const prepareText = (supplied?: string, openingAccepted?: () => void, beforePost?: (captured: string) => boolean, captureImages?: CaptureClipboardSubmission) => {
 		const target = textTarget();
-		if (!target || pendingRef.current || pluginOwnsDock || activeProblemRef.current || compacting) return Promise.resolve(false);
+		if (!target || (!sideCompose && (pendingRef.current || pluginOwnsDock || activeProblemRef.current)) || compacting) return Promise.resolve(false);
 		if (!busyRef.current && zeroKeys) { setSetupOpen(true); return Promise.resolve(false); }
 		if (!busyRef.current && selectedModelUnavailable(catalog, selectedModel)) { openModelPicker(); return Promise.resolve(false); }
 		let captured = "", capturedRevision = 0;
@@ -882,11 +906,11 @@ export function Chat({
 			captured = supplied ?? textRef.current.trim();
 			clipboard = captureImages?.();
 			return { type: "text", content: { text: captured, images: await encodeClipboardImages(clipboard?.files ?? [], signal) } };
-		}, () => submissionLive.current.ready && !pendingQuestionOf(submissionLive.current.nativeMessages) && !pendingPluginQuestionOf(submissionLive.current.nativeMessages) && !activeProblemOf(submissionLive.current.nativeMessages), async (prepared, attempt) => {
+		}, () => submissionLive.current.ready && (sideCompose || (!pendingQuestionOf(submissionLive.current.nativeMessages) && !pendingPluginQuestionOf(submissionLive.current.nativeMessages) && !activeProblemOf(submissionLive.current.nativeMessages))), async (prepared, attempt) => {
 			if (prepared.type !== "text") return false;
 			if (!prepared.content.text.trim() && !prepared.content.images.length) throw new Error("Message text or images are required. Your input has been kept.");
 			if (beforePost && !beforePost(captured)) { attempt.cancel(); return false; }
-			const input = { type: "text" as const, text: prepared.content.text, ...(prepared.content.images.length ? { images: prepared.content.images.map(image => ({ ...image })) } : {}) };
+			const input = { type: "text" as const, text: prepared.content.text, ...(prepared.content.images.length ? { images: prepared.content.images.map(image => ({ ...image })) } : {}), ...(sideCompose ? { learningInterruption: true as const } : {}) };
 			if (clipboard?.files.length && input.images) assertClipboardSubmissionFits(chatId, input);
 			draftRef.current = captured;
 			const clearText = () => {
@@ -1278,7 +1302,7 @@ export function Chat({
 	// recovers from it. Later compaction requires new input instead.
 	const retryable = !pluginOwnsDock && (status === "ready" || status === "error") && !busy && !compacting && endsInFailedTurn(nativeMessages);
 	const retryFailedTurn = () => retryFailedResponse(send, draftRef);
-	const sendAllowed = !pluginOwnsDock && reconciliation === "ready" && !pending && !activeProblem && !compacting && !submissionRunner.occupied;
+	const sendAllowed = (sideCompose || (!pluginOwnsDock && !pending && !activeProblem)) && reconciliation === "ready" && !compacting && !submissionRunner.occupied;
 	const pendingTextTarget = textTarget();
 	const pendingTextInput = !!pendingTextTarget && !!pluginManager?.hasPendingSubmissionInput(pendingTextTarget);
 	const pendingThinkingTarget = thinkingTarget();
@@ -1288,18 +1312,21 @@ export function Chat({
 	 * kind, nothing active, nothing in flight, and at least one problem
 	 * has ever been posed (the fresh session's opening turn is owed, not
 	 * the move-on). Enter-on-empty and the Next chip both key on it. */
+	const practiceHistory = initialHybrid
+		? projectFlowMessages(nativeMessages, hybrid.ownership ?? {}, "practice", kind === "practice" ? "practice" : "teach")
+		: nativeMessages;
 	const nextReady =
-		kind === "practice" &&
+		(kind === "practice" || (initialHybrid && (hybrid.active === "practice" || hybrid.active === "ilm"))) &&
 		!pending &&
 		!pluginOwnsDock &&
-		!activeProblem &&
+		!activeProblemOf(practiceHistory) &&
 		!compacting &&
 		!busy &&
-		nativeMessages.some(
+		(initialHybrid ? practiceCanAdvance(practiceHistory) : practiceHistory.some(
 			(m) => m.role === "assistant" && m.content.some(
-					(b, contentIndex) => b.type === "toolCall" && !!practiceProblemForCall(nativeMessages, { messageId: m.id, contentIndex, toolCallId: b.id, toolName: b.name }),
+					(b, contentIndex) => b.type === "toolCall" && !!practiceProblemForCall(practiceHistory, { messageId: m.id, contentIndex, toolCallId: b.id, toolName: b.name }),
 				),
-		);
+		));
 	const sendNext = useCallback(() => {
 		if (!nextReady || submissionRunner.occupied) return;
 		if (openingDraftRef.current === null && composerClipboard.images.length) { void prepareText(undefined, undefined, undefined, composerClipboard.capture); return; }
@@ -1320,6 +1347,7 @@ export function Chat({
 	const syncFromServer = useCallback(async () => {
 		const record = await readRecord().catch(() => undefined);
 		if (!record) return;
+		if (record.hybrid) setHybrid(record.hybrid);
 		if (Array.isArray(record.turns)) setTurns(record.turns);
 		setPricing(record.pricing);
 		// The continuation seam (contracts.ts protocol §4): a job result
@@ -2237,10 +2265,12 @@ export function Chat({
 					{/* Practice (owner, 2026-10-04): the coverage ring hides —
 				    practice never extracts, so an ever-filling ring with no
 				    run behind it would lie. */}
-					{kind !== "practice" && <CoverageRing chatId={chatId} refreshKey={coverageTick} />}
+					{initialHybrid && <HybridControls value={hybrid} isolated={initialLearningIsolated}
+						disabled={false} onChange={saveHybrid} onIsolate={() => { window.location.assign("/chat/new?isolated=1"); }} />}
+					{kind !== "practice" && hybrid.active !== "practice" && <CoverageRing chatId={chatId} refreshKey={coverageTick} />}
 					{/* Practice sessions: no phase arc — a quiet Practice tag
 					    instead of the phase chip. */}
-					{kind === "practice" ? (
+					{(kind === "practice" || hybrid.active === "practice") ? (
 						<span
 							data-testid="phase-chip"
 							data-phase="practice"
@@ -2280,6 +2310,14 @@ export function Chat({
 				    height morph (typing, a question growing the band, the
 				    fold) and NEVER overlaps the composer. */}
 				<DockOverlay
+					learningNavigation={initialHybrid ? {
+						composing: sideCompose,
+						onCompose: () => setSideCompose(true),
+						onClose: () => setSideCompose(false),
+						returnAvailable: !!returnFlow && returnFlow !== hybrid.active,
+						onReturn: () => { if (!busyRef.current) void send({ type: "text", text: "weiter" }); },
+						disabled: busy || compacting,
+					} : undefined}
 					statsPortalHostRef={sessionFindScopeRef}
 					viewReader={inputViewReader}
 					viewTargets={surfaceTarget ? { text: textTarget()!, answer: builtinTarget, thinking: thinkingTarget(), pluginQuestion: pluginQuestionTarget(), pluginProblem: pluginProblemTarget() } : undefined}
@@ -2633,6 +2671,7 @@ function TranscriptElementReporter({ onElement }: { onElement: (element: HTMLEle
 
 /** Host-only composition/test seam; never part of the plugin SDK. */
 export function DockOverlay({
+	learningNavigation,
 	viewReader, viewTargets, unavailableOccurrence, statsPortalHostRef,
 	pending,
 	onPrepareBuiltin, onBuiltinPendingInput, onPrepareThinking, pendingThinkingInput, onPreparePluginQuestion, preparing, preparationStatus,
@@ -2665,6 +2704,14 @@ export function DockOverlay({
 	setupCta,
 	queuedSteers,
 }: {
+	learningNavigation?: {
+		composing: boolean;
+		onCompose(): void;
+		onClose(): void;
+		returnAvailable: boolean;
+		onReturn(): void;
+		disabled: boolean;
+	};
 	viewReader?: SessionInputViewReader;
 	viewTargets?: SessionViewTargets;
 	unavailableOccurrence?: import("@/src/core").PluginSubmissionOccurrence;
@@ -3238,6 +3285,16 @@ export function DockOverlay({
 							claim={revealPending}
 						/>
 					)}
+					{learningNavigation && (ownsDock || learningNavigation.returnAvailable) && (
+						<div className="pointer-events-auto mb-2 flex justify-end gap-3 text-xs">
+							{learningNavigation.composing ? (
+								<button type="button" className="underline" onClick={learningNavigation.onClose}>Zur Lernkarte</button>
+							) : <>
+								{ownsDock && <button type="button" className="underline" disabled={learningNavigation.disabled} onClick={learningNavigation.onCompose}>Zwischenfrage stellen</button>}
+								{learningNavigation.returnAvailable && <button type="button" className="underline" disabled={learningNavigation.disabled} onClick={learningNavigation.onReturn}>Lernvorgang fortsetzen</button>}
+							</>}
+						</div>
+					)}
 					<div ref={shellRef} data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg">
 						{preparationStatus}
 						{/* Include descendant margins (notably practice thinking's
@@ -3247,6 +3304,7 @@ export function DockOverlay({
 							key={mode}
 							className={mode === initialModeRef.current ? "flow-root" : "flow-root dock-variant"}
 						>
+							<div hidden={!!learningNavigation?.composing && ownsDock}>
 							{pluginQuestion && pluginDraft ? (
 								<PluginQuestionDockContent viewReader={customViewReader} widthPreference={widthPreference} registration={questionRegistration} snapshot={pluginQuestion} chatId={chatId} draft={pluginDraft} expanded={expanded} reveal={revealPending} onExpand={expandAndReveal} ready={pluginReady} available={pluginAvailable} reconciliation={reconciliation} readingRef={readingInputRef} onMicAvailable={onPluginMicAvailable} send={onPluginSend} dismiss={onPluginDismiss} prepareSubmission={onPreparePluginQuestion} />
 							) : unreadablePlugin ? (
@@ -3300,6 +3358,8 @@ export function DockOverlay({
 							) : (
 								composer
 							)}
+							</div>
+							{learningNavigation?.composing && ownsDock && composer}
 						</div>
 					</div>
 					</div>

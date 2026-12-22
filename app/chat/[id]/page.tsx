@@ -33,6 +33,8 @@ export default async function ChatPage({
 			chatId={chat.id}
 			title={chat.title}
 			kind={chat.kind ?? "teach"}
+			initialHybrid={chat.hybrid}
+			initialLearningIsolated={chat.learningIsolated}
 			seedJson={seedJson}
 			initialError={turnFailure(chat.id)}
 			initialConfigured={slotsConfigured(record?.models)}

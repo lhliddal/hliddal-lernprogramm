@@ -68,18 +68,18 @@ export function markUnsynchronizedNativePose(store: ChatStore, id: string, turnM
 	return { marked: failures.length > 0, nativeFailures: recordNativeFailures(store, saved, failures) };
 }
 
-export function settleNativeResume(store: ChatStore, id: string, selection: { modelId: string; thinkingLevel: ThinkingLevel }, aborted: boolean, turnMessages: readonly LhMessage[]): void {
+export function settleNativeResume(store: ChatStore, id: string, selection: { modelId: string; thinkingLevel: ThinkingLevel }, aborted: boolean, turnMessages: readonly LhMessage[], project: (messages: LhMessage[]) => LhMessage[] = messages => messages): void {
 	const saved = store.getChat(id);
 	const latest = turnMessages.findLast(message => message.role === "assistant");
 	const successful = !aborted && latest?.role === "assistant" && latest.stopReason !== "error" && latest.stopReason !== "aborted";
 	try {
 		if (aborted || !saved) void closeLiveAcpSession(id);
 		else {
-			const reference = commitLiveAcpSession(id, saved.messages);
+			const reference = commitLiveAcpSession(id, project(saved.messages));
 			if (reference) {
 				store.saveAntigravityResume(id, reference);
 				const persisted = store.getChat(id);
-				if (persisted && sameAntigravityResume(persisted.antigravityResume, reference) && verifyAcpResumePrefix({ owner: id, reference, messages: persisted.messages, ...selection })) return;
+				if (persisted && sameAntigravityResume(persisted.antigravityResume, reference) && verifyAcpResumePrefix({ owner: id, reference, messages: project(persisted.messages), ...selection })) return;
 			}
 		}
 	} catch (error) {

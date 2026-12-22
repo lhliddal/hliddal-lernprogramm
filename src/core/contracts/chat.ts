@@ -18,10 +18,21 @@ import type { EmissionStats } from "./graph.ts";
  * graph writes. Reading an absent kind does not require a record migration. */
 export type ChatKind = "teach" | "practice";
 
+export interface HybridSettings {
+	ownership?: import("../ilm-routing.ts").OwnershipMap;
+	selection: "auto" | "ilm" | "teach" | "practice";
+	diagnosis: "active" | "situational";
+	checks: "adaptive" | "off";
+	active?: "ilm" | "teach" | "practice";
+}
+
 /** One persisted native session under data/chats/<id>.json. Messages retain
  * native agent history; transcript rendering groups them into a separate view.
  * Usage, images, plan state and side conversations are session-owned records. */
 export interface ChatRecord {
+	/** Optional hybrid settings. Legacy sessions retain native behaviour. */
+	hybrid?: HybridSettings;
+	learningIsolated?: boolean;
 	id: string;
 	title: string;
 	createdAt: string;

@@ -34,6 +34,7 @@ import { runResearcherAgent } from "./researcher.ts";
 import { runVisualMaker } from "./visual-maker.ts";
 import { loadLearnerImage, type LearnerImage } from "../tools/learner-image.ts";
 import { loadPdfFigureSource, type PdfFigureSource } from "../tools/pdf-figure.ts";
+import { isolatedSourcePath } from "../tools/isolated-sources.ts";
 
 /**
  * The background job runner (contracts.ts "THE ASYNC PROTOCOL" §2–3), created
@@ -245,6 +246,17 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 								};
 			await finishJob(jobId, failure);
 		};
+		if (chatStore.getChat(job.chatId)?.learningIsolated) {
+			try {
+				if (job.kind !== "pdf") throw new Error("Background tool unavailable in an isolated chat");
+				const pdf = resolveInput(job, input) as PdfToolInput | undefined;
+				if (typeof pdf?.path !== "string") throw new Error("PDF path unavailable");
+				isolatedSourcePath(pdf.path, job.chatId, chatStore);
+			} catch (error) {
+				await refuse(error instanceof Error ? error.message : "Source access denied");
+				return;
+			}
+		}
 		let engine: PiEngine | undefined;
 		try {
 			if (isJobLive(jobId)) return;
@@ -330,6 +342,17 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 		// the loop unwinds): no result write, no steer — the abort path owns
 		// the record and queues the abort steer itself.
 		if (job.status !== "running") return;
+		// Recheck after a restart or a change to the chat's source references.
+		// Never deliver a completed document brief after access has been revoked.
+		if (chatStore.getChat(job.chatId)?.learningIsolated && job.kind === "pdf") {
+			try {
+				const pdf = resolveInput(job, undefined) as PdfToolInput | undefined;
+				if (typeof pdf?.path !== "string") throw new Error("PDF path unavailable");
+				isolatedSourcePath(pdf.path, job.chatId, chatStore);
+			} catch {
+				result = { path: "", question: "", brief: "PDF failed: source access denied.", pagesRead: [], pagesConsulted: [] };
+			}
+		}
 		const failed = isSubagentFailure(job.kind, result);
 		jobStore.updateJob(jobId, {
 			result,
