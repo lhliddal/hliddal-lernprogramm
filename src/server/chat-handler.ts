@@ -586,8 +586,8 @@ export async function handleChatInput(
 	const contextWindow = catalogContextLimits().get(modelIdForCompaction);
 	const thresholdTokens = effectiveThresholdTokens(effective.compaction?.thresholdTokens, contextWindow);
 	const subject = hybrid?.subject && !record.learningIsolated ? await subjectContext(hybrid.subject) : "";
-	const systemPromptTokens = Math.ceil(subject.length / 4) + Math.ceil(composeInstructions(practiceTurn ? "practice" : "teacher",
-		undefined, effective.agent.tools[QUERY_SESSIONS_TOOL] !== false).length / 4);
+	const systemPromptTokens = Math.ceil(subject.length / 4) + Math.ceil(composeInstructions(mode === "ilm" ? "ilm" : practiceTurn ? "practice" : "teacher",
+		effective.agent.prompts, !record.learningIsolated && effective.agent.tools[QUERY_SESSIONS_TOOL] !== false).length / 4);
 	const estimateModel = effective.compaction.includeReasoning ? conversationEngine.model : undefined;
 	const nativeConversation = !buildAgent && conversation.provider === ANTIGRAVITY_PROVIDER;
 	const projectNative = (messages: LhMessage[]) => hybrid && mode
@@ -1321,9 +1321,10 @@ export async function handleChatInput(
 						const kickModelId = `${kickEngine.model.provider}:${kickEngine.model.id}`;
 						const freshRecord = stores.chatStore.getChat(chatId);
 						if (!freshRecord) return null;
+						const flow = activeLearningMode(freshRecord.hybrid, freshRecord.kind);
 						return {
 							chatStore: stores.chatStore,
-							...(freshRecord.hybrid ? { flow: activeLearningMode(freshRecord.hybrid, freshRecord.kind) } : {}),
+							...(freshRecord.hybrid ? { flow } : {}),
 							engine: kickEngine,
 							canStart: () => !isTurnRunning(chatId) && connectionBackgroundAllowed(spec.provider),
 							modelId: kickModelId,
@@ -1333,8 +1334,8 @@ export async function handleChatInput(
 								fresh.compaction?.thresholdTokens,
 								catalogContextLimits().get(kickModelId),
 							),
-							systemPromptTokens: Math.ceil(composeInstructions(freshRecord.kind === "practice" ? "practice" : "teacher",
-								undefined, fresh.agent.tools[QUERY_SESSIONS_TOOL] !== false).length / 4),
+							systemPromptTokens: Math.ceil(composeInstructions(flow === "teach" ? "teacher" : flow,
+								fresh.agent.prompts, !freshRecord.learningIsolated && fresh.agent.tools[QUERY_SESSIONS_TOOL] !== false).length / 4),
 						};
 					}, chatId);
 			},

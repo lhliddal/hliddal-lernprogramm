@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { LEARNER_PRESENTATION_GUIDANCE } from "../ilm-teach-settings.ts";
 import { PATHS } from "../../../config.ts";
 
 /** Personal ILM rules stay independent of the native teaching doctrine. */
@@ -12,5 +13,5 @@ export function composeIlmSourceInstructions(): string {
 }
 
 export function composeIlmInstructions(): string {
-  return [readIlmFragment("10-lernen.md"), composeIlmSourceInstructions(), readIlmFragment("30-aufgaben.md")].join("\n\n---\n\n");
+  return [LEARNER_PRESENTATION_GUIDANCE, readIlmFragment("10-lernen.md"), composeIlmSourceInstructions(), readIlmFragment("30-aufgaben.md")].join("\n\n---\n\n");
 }

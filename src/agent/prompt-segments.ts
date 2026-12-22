@@ -13,12 +13,8 @@
  * core port) stays in src/store/prompt-overrides.ts. Both sides share the
  * pure path grammar (src/core/prompt-segments.ts).
  *
- * SEGMENTS: the SHARED base (src/agent/system-prompt.md), then every
- * numeric-prefix *.md fragment in the agent's own directory (sorted by
- * filename), then the shared/ fragments directory (composed by BOTH
- * agents as a trailing appendix — the 2026-09-27 reorder). The segment
- * list adapts to the code: an override keyed to a segment the source no
- * longer ships stops composing automatically.
+ * SEGMENTS: see prompts/README.md for the role and tool boundaries.
+ * Overrides for removed source segments stop composing automatically.
  *
  * OVERRIDES: override files mirror the source layout under
  * config.PROMPTS_OVERRIDE_DIR — "system-prompt.md" at the root,
@@ -36,14 +32,33 @@ const PROMPTS_DIR = path.join(PATHS.root, "src", "agent", "prompts");
 const SAVED_SESSION_EVIDENCE_FILE = "18-saved-session-evidence.md";
 export const SAVED_SESSION_EVIDENCE_SEGMENT = `shared/${SAVED_SESSION_EVIDENCE_FILE}`;
 
-/** Shared fragments the PRACTICE agent composes: the VOICE, ACCURACY,
- *  and MENTAL-MODEL chunks joined the formatting guide (owner rounds 13
- *  and the prompt-refinement round of 2026-10-07) — personality, the
- *  truth contract, and the thinking-fields doctrine are ONE law across
- *  every agent. The question/confidence/file mechanics stay out
- *  (practice has no such tools). */
-const PRACTICE_SHARED_FRAGMENTS = ["10-voice.md", "15-accuracy.md", "16-mental-model.md", "17-learning-evidence.md",
-	SAVED_SESSION_EVIDENCE_FILE, "35-side-conversations.md", "40-formatting.md"];
+// ILM shares native segments and their override keys. Its personal instructions
+// are separate from the editable teaching base and the lesson lifecycle.
+export type PromptRole = PromptAgent | "ilm";
+// Teacher tool instructions are reusable in ILM. Plan, assessment and
+// question mechanics remain with their native roles.
+const TOOL_REQUIREMENTS = new Map<string, string[]>([
+	["teacher/40-jobs.md", ["research"]],
+	["teacher/45-pdf.md", ["pdf"]],
+	["teacher/50-demos.md", ["demo", "visual"]],
+	["teacher/55-images.md", ["show_image", "visual"]],
+	["shared/17-learning-evidence.md", ["list_sessions", "list_propositions"]],
+	["shared/30-learner-files.md", ["find", "ls", "grep", "read"]],
+]);
+
+export function hasPromptTools(segment: string, names: ReadonlySet<string>): boolean {
+	return TOOL_REQUIREMENTS.get(segment)?.every(name => names.has(name)) ?? true;
+}
+
+function usesSharedFragment(role: PromptRole, file: string): boolean {
+	switch (file) {
+		case "19-motivated-steps.md": return role !== "prober";
+		case "20-question-tools.md":
+		case "25-confidence.md": return role === "prober" || role === "teacher";
+		case "30-learner-files.md": return role !== "practice"; // practice owns file handling
+		default: return true;
+	}
+}
 
 /** Absolute path for an override file (unchecked — validate first). */
 function overrideFileFor(segmentPath: string): string {
@@ -62,35 +77,27 @@ export function readPromptOverride(segmentPath: string): string | null {
 	}
 }
 
-/** List the SOURCE segments for one agent, in composition order — the
- *  shared base, then the agent's own fragments sorted by filename, then
- *  the shared/ fragments (the 2026-09-27 reorder: the agent's job and
- *  method lead; the shared tool/file/format mechanics are an appendix).
- *  The exact order composeInstructions composes them in. */
-export function listSourceSegments(agent: PromptAgent): Array<{ path: string; shared: boolean; file: string }> {
-	// PRACTICE (owner, 2026-10-04): its own directory plus a CURATED
-	// shared appendix — the teaching base and the question/confidence/
-	// file mechanics stay out (the doctrine contradicts them; 00-base.md
-	// plays the base role), but the FORMATTING guide composes for every
-	// agent (owner, 2026-10-04 late): LaTeX delimiters and markdown apply
-	// in all settings — practice shares the $...$/$$...$$ authoring contract.
-	const segments: Array<{ path: string; shared: boolean; file: string }> = agent === "practice" ? [] : [
-		{ path: "system-prompt.md", shared: true, file: PATHS.teacherPrompt },
-	];
-	const dir = path.join(PROMPTS_DIR, agent);
+/** Native role instructions first, followed by the shared foundation. */
+export function listSourceSegments(agent: PromptRole): Array<{ path: string; shared: boolean; file: string }> {
+	const segments: Array<{ path: string; shared: boolean; file: string }> = [];
+	if (agent === "teacher" || agent === "prober") {
+		segments.push({ path: "system-prompt.md", shared: true, file: PATHS.teacherPrompt });
+	}
+	const roleDir = agent === "ilm" ? "teacher" : agent;
+	const dir = path.join(PROMPTS_DIR, roleDir);
 	if (fs.existsSync(dir)) {
 		const fragments = fs.readdirSync(dir).filter((f) => FRAGMENT_RE.test(f)).sort();
 		for (const f of fragments) {
-			segments.push({ path: `${agent}/${f}`, shared: false, file: path.join(dir, f) });
+			const key = `${roleDir}/${f}`;
+			if (agent === "ilm" && !TOOL_REQUIREMENTS.has(key)) continue;
+			segments.push({ path: key, shared: false, file: path.join(dir, f) });
 		}
 	}
 	const sharedDir = path.join(PROMPTS_DIR, "shared");
 	if (fs.existsSync(sharedDir)) {
-		// Practice shares selected doctrine, not the teaching mechanics.
-		const allow = agent === "practice" ? PRACTICE_SHARED_FRAGMENTS : null;
 		const sharedFragments = fs
 			.readdirSync(sharedDir)
-			.filter((f) => FRAGMENT_RE.test(f) && (allow === null || allow.includes(f)))
+			.filter((f) => FRAGMENT_RE.test(f) && usesSharedFragment(agent, f))
 			.sort();
 		for (const f of sharedFragments) {
 			segments.push({ path: `shared/${f}`, shared: true, file: path.join(sharedDir, f) });
@@ -106,7 +113,7 @@ export function listSourceSegments(agent: PromptAgent): Array<{ path: string; sh
  * switch on AND the override file exists.
  */
 export function effectivePromptSegments(
-	agent: PromptAgent,
+	agent: PromptRole,
 	switches: Record<string, boolean>,
 ): PromptSegmentInfo[] {
 	return listSourceSegments(agent).map((segment) => {

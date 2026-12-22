@@ -145,7 +145,7 @@ test("all roles append instructions/tools without replacing builtin prompt, gate
 		const core = builders[role](opts);
 		const extended = builders[role]({ ...opts, pluginContributions: f.host.agentContributions });
 		assert.equal(extended.state.systemPrompt, `${core.state.systemPrompt}\n\n---\n\nPlugin appendix`);
-		assert.ok(extended.state.systemPrompt.startsWith(composeInstructions(role)));
+		assert.ok(extended.state.systemPrompt.startsWith(composeInstructions(role, undefined, false, new Set(core.state.tools.map(tool => tool.name)))));
 		assert.deepEqual(extended.state.tools.map(tool => tool.name), [...core.state.tools.map(tool => tool.name), `addon_${role}`]);
 		assert.deepEqual(contexts.at(-1), { chatId: `chat-${role}`, agent: role });
 		for (const tool of core.state.tools) assert.ok((CONVERSATION_TOOL_NAMES as readonly string[]).includes(tool.name));

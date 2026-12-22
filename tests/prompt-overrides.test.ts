@@ -260,7 +260,7 @@ describe("composeInstructions: override honoring + the byte-identical source pat
 			const fragmentsOf = (dir: string) =>
 				fs
 					.readdirSync(dir)
-					.filter((f) => /^\d+-[\w.-]+\.md$/.test(f))
+					.filter((f) => /^\d+-[\w.-]+\.md$/.test(f) && !(kind === "prober" && f === "19-motivated-steps.md"))
 					.sort()
 					.map((f) => fs.readFileSync(path.join(dir, f), "utf-8").trim())
 					.filter(Boolean);
@@ -308,6 +308,41 @@ describe("composeInstructions: override honoring + the byte-identical source pat
 		}
 	});
 
+	it("shares explanatory guidance without importing a lesson, quiz or practice lifecycle into ILM", () => {
+		const direct = composeInstructions("ilm");
+		for (const role of ["teacher", "practice", "ilm"] as const) {
+			const prompt = composeInstructions(role);
+			for (const marker of ["## Voice", "## Accuracy", "## The thinking fields", "## Principle ii", "## Learner–helper conversations", "## Formatting"]) {
+				assert.equal(prompt.split(marker).length, 2, role + " " + marker);
+			}
+		}
+		assert.match(direct, /Keine ungefragten Diagnosefragen/);
+		assert.match(direct, /Bei TWF/);
+		assert.doesNotMatch(direct, /plan_init|probe_done|predict → teach → check|Use each answer to decide what to ask next|## Standing prohibitions/);
+		const path = "shared/19-motivated-steps.md";
+		promptOverrides.writeOverride(path, "CUSTOM EXPLANATION");
+		try {
+			for (const role of ["teacher", "practice", "ilm"] as const) {
+				const prompt = composeInstructions(role, { [path]: true });
+				assert.match(prompt, /CUSTOM EXPLANATION/);
+				assert.doesNotMatch(prompt, /## Principle ii/);
+			}
+		} finally { promptOverrides.deleteOverride(path); }
+	});
+
+	it("ILM can verify facts and locate material independently of the PDF reader", async () => {
+		const { chatStore } = await import("../src/store/chats.ts");
+		const { jobStore } = await import("../src/store/jobs.ts");
+		const ctx = { chatId: "ilm-sources", chatStore, jobStore, spawn: () => {} };
+		for (const research of [false, true]) for (const pdf of [false, true]) {
+			const { systemPrompt } = teacherAgent.createIlmAgent(ctx, { engine: fauxEngine(), toolToggles: { research, pdf } }).state;
+			assert.equal(systemPrompt.includes("## Background research"), research);
+			assert.equal(systemPrompt.includes("## Learner source files"), pdf);
+			assert.match(systemPrompt, /find it yourself with `find`/);
+			assert.equal(systemPrompt.split("# Quellen und ZSF").length, 2);
+		}
+	});
+
 	it("ILM uses native visual guidance only for available tools and respects overrides", async () => {
 		const { chatStore } = await import("../src/store/chats.ts");
 		const { jobStore } = await import("../src/store/jobs.ts");
@@ -323,7 +358,7 @@ describe("composeInstructions: override honoring + the byte-identical source pat
 			assert.ok(partial.includes(disabled === "visual" ? "`demo`" : "`visual`"));
 		}
 		const isolated = teacherAgent.createIlmAgent(ctx, { ...options, isolated: true, isolatedSourceStore: chatStore }).state;
-		assert.doesNotMatch(isolated.systemPrompt, /`demo`|`visual`/);
+		assert.doesNotMatch(isolated.systemPrompt, /`demo`|`visual`|## Learner files|## Background research/);
 		assert.match(isolated.systemPrompt, /`show_image`/);
 		const path = "teacher/50-demos.md";
 		promptOverrides.writeOverride(path, "CUSTOM DEMO GUIDANCE");
@@ -483,7 +518,7 @@ describe("Practice settings API and effective prompt loading", () => {
 		assert.deepEqual(view.practice.map((s: { path: string }) => s.path), [
 			"practice/00-base.md", "practice/10-doctrine.md",
 			"shared/10-voice.md", "shared/15-accuracy.md", "shared/16-mental-model.md", "shared/17-learning-evidence.md",
-			"shared/18-saved-session-evidence.md", "shared/35-side-conversations.md", "shared/40-formatting.md",
+			"shared/18-saved-session-evidence.md", "shared/19-motivated-steps.md", "shared/35-side-conversations.md", "shared/40-formatting.md",
 		]);
 		assert.ok(!view.practice.some((s: { path: string }) => s.path === "system-prompt.md"));
 	});

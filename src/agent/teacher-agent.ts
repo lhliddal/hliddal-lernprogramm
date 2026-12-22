@@ -17,7 +17,7 @@ import {
 import { CUSTOM_PROVIDER } from "../core/auth-keys.ts";
 import { PATHS } from "../../config.ts";
 import { APP_IDENTITY, piEngineFor, type PiEngine } from "./models.ts";
-import { effectivePromptSegments, SAVED_SESSION_EVIDENCE_SEGMENT } from "./prompt-segments.ts";
+import { effectivePromptSegments, hasPromptTools, SAVED_SESSION_EVIDENCE_SEGMENT, type PromptRole } from "./prompt-segments.ts";
 import {
 	askUserQuestionTool,
 	createProberTools,
@@ -59,21 +59,9 @@ import { PluginQuestionLedger, type NativePluginQuestionContribution } from "./p
  * Engines are injectable so tests can pass a scripted faux engine and drive
  * deterministic lessons (see tests/chat-flow.test.ts).
  *
- * System prompts are COMPOSED per agent: system-prompt.md (the shared base:
- * agent, voice, philosophy, accuracy) + every numeric-prefix fragment in
- * that agent's directory (src/agent/prompts/prober/ or
- * src/agent/prompts/teacher/), in sorted filename order, then the shared/
- * fragments as a trailing appendix (question tools, learner files,
- * formatting) — the 2026-09-27 reorder: the agent's job and method lead,
- * the mechanics trail. Joined with `---` separators.
- *
- * ONLY numeric-prefix files load — the loader enforces the convention, so
- * non-fragment documentation (README.md, …) can live in the directories
- * without ever leaking into the model's prompt.
+ * Prompt composition is defined in prompt-segments.ts. ILM runs on the
+ * teacher engine with its own instructions and without the lesson lifecycle.
  */
-
-/** Which agent's prompt directory to compose. Practice (2026-10-04)
- *  composes ONLY its own directory — see prompt-segments.ts. */
 export type AgentKind = "prober" | "teacher" | "practice";
 
 /** Reserve conversation builtins even when role/mechanics/settings gates hide them.
@@ -83,42 +71,28 @@ export const CONVERSATION_TOOL_NAMES = Object.freeze([
 	"plan_init", "list_sessions", "list_propositions", "problem", "conclude", sendToUserTool.name,
 ] as const);
 
-// P2 (2026-09-19): segment discovery + override resolution live in ONE
-// canonical place now — src/store/prompt-overrides.ts (listSourceSegments
-// mirrors this loader's rules, shared/ included). The agent imports it for
-// the static-file seam; the local fragment discovery helpers are retired.
-
-/** Compose source/override segments in discovery order. Tool-gated doctrine
- * follows actual registration, including any override at that segment key. */
-export function composeInstructions(kind: AgentKind, switches?: Record<string, boolean>, hasSessionMemory = false): string {
-	const segments = effectivePromptSegments(kind, switches ?? {});
-	return segments
-		.filter(segment => hasSessionMemory || segment.path !== SAVED_SESSION_EVIDENCE_SEGMENT)
-		.map(promptSegmentText)
-		.filter(Boolean)
-		.join("\n\n---\n\n");
+/** Tool guidance and its overrides follow the registered capabilities. Bare
+ * source previews have no registry and show the full role, except memory. */
+export function composeInstructions(kind: PromptRole, switches?: Record<string, boolean>, hasSessionMemory = false,
+	names?: ReadonlySet<string>): string {
+	const guidance = effectivePromptSegments(kind, switches ?? {})
+		.filter(segment => (hasSessionMemory || segment.path !== SAVED_SESSION_EVIDENCE_SEGMENT)
+			&& (!names || hasPromptTools(segment.path, names)))
+		.map(promptSegmentText);
+	if (names && (kind === "ilm" || kind === "teacher")) {
+		// The native demo segment describes both tools, which can be switched off independently.
+		const visual = names.has("visual");
+		const demo = names.has("demo");
+		if (demo && !visual) guidance.push("Use `demo` for interactive simulations and parameter changes.");
+		if (visual && !demo) guidance.push("Use `visual` for precise function plots, vectors and technical sketches.");
+		if (!visual && names.has("show_image")) guidance.push("Use `show_image` to show relevant learner images that are not already visible.");
+	}
+	if (kind === "ilm") guidance.push(composeIlmInstructions());
+	return guidance.filter(Boolean).join("\n\n---\n\n");
 }
 
 function promptSegmentText(segment: PromptSegmentInfo): string {
 	return (segment.enabled ? segment.overrideText! : segment.sourceText).trim();
-}
-
-/** Reuse native guidance only for capabilities available in this ILM turn. */
-function composeIlmPrompt(tools: AgentTool<any>[], switches?: Record<string, boolean>): string {
-	const names = new Set(tools.map(tool => tool.name));
-	const visual = names.has("visual");
-	const demo = names.has("demo");
-	const guidance = effectivePromptSegments("teacher", switches ?? {}).filter(segment =>
-		(segment.path === "teacher/50-demos.md" && demo && visual) ||
-		(segment.path === "teacher/55-images.md" && names.has("show_image") && visual) ||
-		(segment.path === "shared/17-learning-evidence.md" && names.has("list_sessions") && names.has("list_propositions")) ||
-		(segment.path === SAVED_SESSION_EVIDENCE_SEGMENT && names.has(QUERY_SESSIONS_TOOL) && names.has(GREP_SESSIONS_TOOL)),
-	).map(promptSegmentText);
-	// The native demo segment describes both tools, which can be switched off independently.
-	if (demo && !visual) guidance.push("Nutze `demo` für interaktive Simulationen und veränderliche Parameter.");
-	if (visual && !demo) guidance.push("Nutze `visual` für präzise Funktionsgraphen, Vektoren und technische Skizzen.");
-	if (!visual && names.has("show_image")) guidance.push("Zeige relevante eigene Bilder mit `show_image`, sofern sie noch nicht sichtbar sind.");
-	return [composeIlmInstructions(), ...guidance].filter(Boolean).join("\n\n---\n\n");
 }
 
 // Cache bare source composition per kind. Live turns re-read override files;
@@ -377,10 +351,9 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 			: []),
 		...(memory ? [createQuerySessionsTool(memory.query), createGrepSessionsTool(memory.grep)] : []),
 	];
-	const basePrompt = opts.ilm ? composeIlmPrompt(builtinTools, opts.promptSwitches)
-		: opts.promptSwitches || memory
-			? composeInstructions(kind, opts.promptSwitches, !!memory)
-			: composedInstructions[kind]!;
+	const basePrompt = opts.ilm || opts.isolated || opts.promptSwitches || memory || opts.toolToggles
+		? composeInstructions(opts.ilm ? "ilm" : kind, opts.promptSwitches, !!memory, new Set(builtinTools.map(tool => tool.name)))
+		: composedInstructions[kind];
 	const roleGuidance = opts.ilm || !opts.teachGuidance ? undefined
 		: kind === "prober" ? composeProbeGuidance(opts.teachGuidance)
 		: kind === "teacher" ? composeTeachGuidance(opts.teachGuidance) : undefined;

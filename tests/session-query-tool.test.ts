@@ -94,7 +94,7 @@ test("a fresh prober can retrieve both attempts, distinguish prior cues and pose
 	assert.deepEqual((await grepSavedSessions({ pattern: "seconds cancel", session_id: newSession.id })).hits, []);
 });
 
-const currentEvidence = /## Coverage and current understanding/;
+const currentEvidence = /The learner’s reasoning in the current exchange is direct evidence/;
 const savedEvidence = /## Evidence from saved sessions|query_sessions|grep_sessions/;
 const memoryTools = ["query_sessions", "grep_sessions"];
 
@@ -112,6 +112,7 @@ test("all main agents keep current-evidence doctrine and gate both memory tools 
 		for (const agent of agents) {
 			assert.deepEqual(agent.state.tools.filter(tool => memoryTools.includes(tool.name)).map(tool => tool.name), enabled === false ? [] : memoryTools);
 			assert.match(agent.state.systemPrompt, currentEvidence);
+			assert.doesNotMatch(agent.state.systemPrompt, /`list_sessions`|`list_propositions`/, "no graph tools in this fixture");
 			if (enabled === false) assert.doesNotMatch(agent.state.systemPrompt, savedEvidence);
 			else {
 				assert.match(agent.state.systemPrompt, /## Evidence from saved sessions/);
@@ -133,6 +134,7 @@ test("all main agents keep current-evidence doctrine and gate both memory tools 
 test("side and research worker prompts do not inherit main-session evidence doctrine", async () => {
 	const side = composeSideChatInstructions();
 	assert.doesNotMatch(side, currentEvidence);
+	assert.doesNotMatch(side, /## Coverage and current understanding/);
 	assert.doesNotMatch(side, savedEvidence);
 	const faux = createFauxCore({});
 	faux.setResponses([fauxAssistantMessage("Offline research result.")]);
@@ -141,6 +143,7 @@ test("side and research worker prompts do not inherit main-session evidence doct
 			const prompt = getCurrentSystemPrompt(context.messages);
 			assert.match(prompt, /You are a research specialist/);
 			assert.doesNotMatch(prompt, currentEvidence);
+			assert.doesNotMatch(prompt, /## Coverage and current understanding/);
 			assert.doesNotMatch(prompt, savedEvidence);
 			assert.ok(!getCurrentTools(context.messages).some(tool => memoryTools.includes(tool.name)));
 			return faux.streamSimple(model, context, options);
