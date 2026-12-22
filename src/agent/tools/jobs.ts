@@ -13,7 +13,7 @@ import { resolveSourcePath } from "./fs-shared.ts";
  * protocol). SERVER-EXECUTED: each call creates the job record, fires the
  * background runner (via the injected spawn seam — the agent layer never
  * imports one), and resolves IMMEDIATELY with a fire-and-forget ack. The
- * teacher's turn does NOT end at the call; the result arrives later as a
+ * teacher pauses for source PDFs only. Each result arrives later as a
  * steer message that wakes the teacher in a new turn. See contracts.ts
  * "THE ASYNC PROTOCOL".
  */
@@ -118,8 +118,7 @@ const VISUAL_ACK =
 	"This call is fire-and-forget: continue your turn and keep teaching — do not wait, poll, or mention waiting. " +
 	"The verified figure arrives as a new message when ready and is rendered in the lesson; reference it then.";
 const PDF_ACK =
-	"This call is fire-and-forget: continue your turn and keep teaching — do not wait, poll, or mention waiting. " +
-	"The document brief arrives as a new message when ready; weave it into the lesson and cite its pages.";
+	"The document brief will resume this turn automatically. Use its page citations and report any missing evidence.";
 
 const RESEARCH_DESCRIPTION =
 	"Dispatch a background web-research agent: fact verification, current data, or niche specifics you are not certain about. " +
@@ -145,9 +144,9 @@ const VISUAL_DESCRIPTION =
 const PDF_DESCRIPTION =
 	"Dispatch a background sub-agent that READS a learner-provided PDF on your behalf (triage, targeted extraction, visual page " +
 	"reading for equations and diagrams) and returns a brief with page citations. Use it when the learner gives you a PDF path " +
-	"and you need its CONTENT for the lesson. The call is ASYNC and fire-and-forget — it resolves immediately and your turn " +
-	"continues; the brief arrives later as a new message. For quick looks at plain text or image files, use the read tool " +
-	"directly instead of dispatching. Local PDF paths follow File access settings; use ls to discover allowed folders.";
+	"and you need its CONTENT for the lesson. Request all needed sections and exact quotes together. Call pdf alone, " +
+	"before probing, planning or answering. The lesson resumes automatically with the brief. Reuse it unless a specific " +
+	"detail is missing. Local PDF paths follow File access settings; use ls to discover allowed folders.";
 
 /** Admission check for the pdf tool: the resolved path must be a file. */
 async function checkPdfPath(absolute: string): Promise<void> {

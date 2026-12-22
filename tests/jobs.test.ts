@@ -78,7 +78,7 @@ import type { SearchProvider } from "../src/core/search.ts";
 import { PATHS } from "../config.ts";
 import { projectView as projectNative } from "../src/core/view.ts";
 import { subscribe } from "../src/core/events.ts";
-import type { LhMessage } from "../src/core/native-messages.ts";
+import { needsContinuation, type LhMessage } from "../src/core/native-messages.ts";
 import type { SteerInput, TurnInput } from "../src/core/input-events.ts";
 
 const JOBS_DIR = path.join(PATHS.data, "jobs");
@@ -541,6 +541,29 @@ describe("dispatch (async protocol §2)", () => {
 		).find((part) => part.type === "toolCall" && part.id === "call-visual");
 		assert.ok(call?.type === "toolCall");
 		assert.deepEqual(call.arguments, { brief: "Draw a triangle.", image: "" });
+	});
+
+	it("retries a missing PDF, then leaves one dispatch for job delivery even in a mixed batch", async () => {
+		const chat = chatStore.createChat("Test: PDF before teaching");
+		trackChat(chat.id);
+		const spawned: string[] = [];
+		const tools = createTeacherTools({
+			chatId: chat.id, chatStore, jobStore,
+			spawn: job => { trackJob(job.id); spawned.push(job.toolCallId); },
+		});
+		const file = path.join(import.meta.dirname, "fixtures", "sample-3page.pdf");
+		const call = (id: string, source = file) => fauxToolCall("pdf", { path: source, question: id }, { id });
+		const engine = fauxEngine([
+			fauxAssistantMessage([call("missing", file + ".missing")], { stopReason: "toolUse" }),
+			fauxAssistantMessage([call("first"), call("duplicate"), fauxToolCall("quiz", { question: "Guess?", options: [{ label: "Yes", value: "a" }, { label: "No", value: "b" }], correctAnswer: "a", explanation: "Yes" }, { id: "early" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage("Premature response"),
+		]);
+		const agent = createTeacherAgent(undefined, { engine, tools });
+		await agent.prompt("Explain the attached chapter");
+		assert.deepEqual(spawned, ["first"]);
+		const messages = agent.state.messages as LhMessage[];
+		assert.equal(messages.at(-1)?.role, "toolResult");
+		assert.equal(needsContinuation(messages), false);
 	});
 
 	it("the research call resolves immediately with an ack; the turn continues and the runner steers", async () => {

@@ -1139,6 +1139,12 @@ function trailingToolResultStart(messages: readonly LhMessage[]): number | undef
 	return start;
 }
 
+/** A successful PDF dispatch resumes via job delivery, including failure or abort.
+ * Admission errors have no job and must allow an immediate retry. */
+export function isPdfDispatch(result: Pick<ToolResultMessage, "toolName" | "isError">): boolean {
+	return result.toolName === "pdf" && !result.isError;
+}
+
 /** A clean conclusion at the tail owes the server's handoff, not an
  * automatic client continuation. A later learner answer still owes its
  * reaction, and a delivered handoff or subsequent turn ends this tail. */
@@ -1173,7 +1179,7 @@ export function needsContinuation(record: readonly LhMessage[]): boolean {
 	const content = (owner as { content?: unknown }).content;
 	if (!Array.isArray(content)) return false;
 	const results = messages.slice(start).filter((m): m is LhMessage & ToolResultMessage => m.role === "toolResult");
-	if (probeHandoffOwed(messages)) return false;
+	if (probeHandoffOwed(messages) || results.some(isPdfDispatch)) return false;
 	// PRACTICE (owner design, 2026-10-04): a batch acking a problem POSE
 	// owes nothing — terminate:true ended that turn DELIBERATELY (the
 	// learner's next thinking submission is the next turn), and unlike a

@@ -34,4 +34,4 @@ Call `probe_done` once, with no question outstanding. Calling it cleanly ends yo
 
 ## Grounding — the learner's material, not their description of it
 
-If the learner references a local file, the `read` tool can inspect it directly; PDFs go through the `pdf` tool (cited brief); `research` sparingly — probing is measurement, not exploration.
+If the learner references a local file, the `read` tool can inspect it directly; for a PDF-based lesson, call `pdf` first and ground the very first probe in the requested section of the returned brief. If unavailable, clarify the source before probing. Use `research` sparingly — probing is measurement, not exploration.
