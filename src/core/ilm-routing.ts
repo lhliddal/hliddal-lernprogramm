@@ -1,5 +1,5 @@
 import { learnerProse } from "./composer-tokens.ts";
-import { activeProblemOf, danglingQuestionOf, pendingPluginQuestionOf, pendingProblemDismissalOf, type LhMessage } from "./native-messages.ts";
+import { activeProblemOf, danglingQuestionOf, nativePoseErrorSource, pendingPluginQuestionOf, pendingProblemDismissalOf, type LhMessage } from "./native-messages.ts";
 
 export type LearningMode = "ilm" | "teach" | "practice";
 export type ModeSelection = "auto" | LearningMode;
@@ -88,13 +88,16 @@ export function pendingFlow(messages: readonly LhMessage[], ownership: Ownership
 
 /** A concluded practice attempt may be followed by the native Next action,
  * including after an explicit solution was shown by ILM. */
-export function practiceCanAdvance(messages: readonly LhMessage[]): boolean {
+export function practiceCanAdvance(messages: readonly LhMessage[], { active, selection }: FlowState): boolean {
+  if (active !== "practice" && !(active === "ilm" && (selection === "auto" || selection === "practice"))) return false;
   return !activeProblemOf(messages) && (!!pendingProblemDismissalOf(messages) || messages.some(message =>
     message.role === "toolResult" && message.toolName === "conclude" && !message.isError));
 }
 
-export function resolveMode(selection: ModeSelection, active: LearningMode, explicit?: LearningMode): LearningMode {
-  return explicit ?? (selection === "auto" ? active : selection);
+/** Only Auto infers a new mode from ordinary prose. Card actions and
+ * explicit, turn-scoped help requests are handled by their own protocol. */
+export function resolveMode(selection: ModeSelection, active: LearningMode, suggested?: LearningMode): LearningMode {
+  return selection === "auto" ? suggested ?? active : selection;
 }
 
 /** Preserve native tool groups. Foreign tool calls and results stay private.
@@ -105,14 +108,18 @@ export function projectFlowMessages(
 ): LhMessage[] {
   // Keep native call/result batches adjacent even when a foreign flow ran
   // between the pose and its answer. Foreign prose inside a batch is omitted.
-  const owned = messages.filter(message => (ownership[message.id]?.owner ?? legacy) === mode);
+  const ownerOf = (message: LhMessage) => {
+    const source = nativePoseErrorSource(message);
+    return ownership[source ?? message.id]?.owner ?? legacy;
+  };
+  const owned = messages.filter(message => ownerOf(message) === mode);
   const pending = danglingQuestionOf(owned);
   const pendingIndex = pending ? messages.findIndex(message => message.role === "assistant" &&
     message.content.some(part => part.type === "toolCall" && part.id === pending.toolCallId)) : -1;
   const callIndices = new Map<string, number>();
   const resultIndices = new Map<string, number>();
   messages.forEach((message, index) => {
-    if ((ownership[message.id]?.owner ?? legacy) !== mode) return;
+    if (ownerOf(message) !== mode) return;
     if (message.role === "assistant") for (const part of message.content) {
       if (part.type === "toolCall") callIndices.set(part.id, index);
     }
@@ -126,8 +133,9 @@ export function projectFlowMessages(
     // An unowned summary may have been produced from the entire visible
     // transcript. It cannot safely establish context for a hybrid flow.
     if (message.role === "custom" && message.customType === "compaction" && !entry) return;
-    const owner = entry?.owner ?? legacy;
-    if (owner === mode) {
+    const owner = ownerOf(message);
+    // Map picks are a session-level creation marker, shared across modes.
+    if (owner === mode || (message.role === "custom" && message.customType === "graph-context")) {
       const waiting = deferred.get(index);
       if (waiting) projected.push(...waiting);
       projected.push(message);

@@ -62,6 +62,7 @@ function fixture({ packaged = true, updaterMissing = false, platform = "darwin",
 		focused = false;
 		constructor() { super(); windows.push(this); }
 		loadURL() { this.webContents.loading = true; }
+		isFullScreen() { return false; }
 		isMinimized() { return this.minimized; }
 		restore() { this.minimized = false; }
 		focus() { this.focused = true; }

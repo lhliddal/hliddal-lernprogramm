@@ -182,7 +182,7 @@ export function PluginKnowledgePicker({ value, onChange, disabled, signal, onErr
 	};
 
 	const table = snapshot && <ChainTableOverlay
-		open={visible} registerInteraction={false} pickerChrome
+		open={visible} registerInteraction={false}
 		nodes={snapshot.propositions} chains={snapshot.chains}
 		sessions={snapshot.sessions} fileSources={snapshot.fileSources}
 		onClose={close} selectMode controlledSelection={new Set(value)}

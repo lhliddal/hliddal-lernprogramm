@@ -1026,10 +1026,8 @@ blockquote[data-streamdown="blockquote"] { padding-left: var(--lh-md-quote-inset
                        (native interactive elements carve out AUTOMATICALLY —
                        see the auto carve-out rule below; manual use is for
                        clickable non-natives only)
-   - .lh-lights-gutter  the sidebar LH band's traffic-light gutter: lights
-                       end at x≈68, the wordmark starts at 80px (5rem)
-   - .lh-closed-toggle  same gutter for the sidebar toggle when the sidebar
-                       is closed — the lights are static, the toggle moves
+   - .lh-sidebar-band   the mark sits below macOS buttons in either width
+   - .lh-native-window-clearance   only the part overlapping this header
    ───────────────────────────────────────────────────────────────────────── */
 .lh-electron .lh-drag {
 	-webkit-app-region: drag;
@@ -1048,33 +1046,22 @@ blockquote[data-streamdown="blockquote"] { padding-left: var(--lh-md-quote-inset
 .lh-electron .lh-drag :is(button, input, textarea, select, a, summary, [contenteditable]) {
 	-webkit-app-region: no-drag;
 }
-/* 92px = measured lights' right edge (~75pt) + the lights' own 16px
-   inset from the window edge — comfortable, symmetric air (owner).
-   PHYSICAL-CONSTANT under zoom (owner round 7, 2026-10-05): ⌘±/⌘0 scale
-   every CSS px by the zoomFactor while the native lights never move —
-   so these lengths DIVIDE by --lh-zoom (published by the renderer from
-   the lh:zoom IPC) to render at the same physical size at every zoom.
-   The graph button stays glued next to the lights zoomed in; nothing
-   slides under them zoomed out. Default 1 until the first push lands. */
+/* macOS buttons stay at physical coordinates under renderer zoom.
+   In native fullscreen the OS moves them out of the content area. */
 .lh-electron {
 	--lh-zoom: 1;
 }
-.lh-electron[data-lh-platform="darwin"] {
-	/* Shared with floating-panel clearance; physical dimensions, before zoom. */
+.lh-electron[data-lh-platform="darwin"]:not([data-lh-fullscreen]) {
 	--lh-traffic-lights-width: 92px;
 	--lh-traffic-lights-height: 60px;
 }
-.lh-electron[data-lh-platform="darwin"] .lh-lights-gutter {
-	padding-left: calc(var(--lh-traffic-lights-width) / var(--lh-zoom));
+.lh-electron[data-lh-platform="darwin"] .lh-sidebar-band {
+	padding-top: max(0.75rem, calc(var(--lh-traffic-lights-height, 0px) / var(--lh-zoom) - 0.5rem));
 }
-.lh-electron[data-lh-platform="darwin"] .lh-closed-toggle {
-	margin-left: calc(var(--lh-traffic-lights-width) / var(--lh-zoom));
-}
-/* Picker headers have no sidebar-reopen control. Clear only the portion of
-   the physical traffic-light gutter that actually overlaps their pane;
-   an open sidebar already moves the main pane beyond the native buttons. */
+/* TopBar measures its own left edge. Home's floating filter starts
+   immediately after the sidebar and needs no separate observer. */
 .lh-electron[data-lh-platform="darwin"] .lh-native-window-clearance {
-	padding-left: calc(0.75rem + max(0px, calc(92px / var(--lh-zoom) - var(--lh-header-left, 0px))));
+	padding-left: calc(0.75rem + max(0px, var(--lh-traffic-lights-width, 0px) / var(--lh-zoom) - var(--lh-header-left, var(--lh-sidebar-width, 0px))));
 }
 
 /* Windows/Linux Window Controls Overlay: Chromium publishes the usable
@@ -1191,9 +1178,8 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
 	margin-right: var(--lh-wco-right, 0px);
 }
 
-/* A closed graph rail starts below the floating toggle/native lights band.
-   Like the existing light gutter, its physical clearance survives desktop zoom. */
-.lh-electron[data-lh-platform="darwin"] .lh-plugin-graph-closed {
+/* The graph buttons are inset below the native controls in windowed mode. */
+.lh-electron[data-lh-platform="darwin"]:not([data-lh-fullscreen]) .lh-plugin-graph-closed {
 	top: max(2.75rem, calc(44px / var(--lh-zoom)));
 }
 

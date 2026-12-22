@@ -26,8 +26,10 @@
  */
 
 import { ChatInputError, dismissAppends, emit } from "../core";
-import { assertPluginQuestionInputAllowed } from "../core/input-events.ts";
-import { preparePluginQuestionDismissal, type PluginQuestionDismissInput } from "./plugin-questions.ts";
+import { assertPluginQuestionInputAllowed, type DismissInput } from "../core/input-events.ts";
+import { activeLearningMode, learningMessages } from "../core/hybrid-settings.ts";
+import { preparePluginQuestionDismissal } from "./plugin-questions.ts";
+import type { ChatRecord } from "../core/contracts/chat.ts";
 import type { ChatStore, ChatWriteOptions } from "../core/ports.ts";
 
 /** The parked dismissal body — exactly the parsed input the dismiss route
@@ -59,6 +61,29 @@ export function takeParkedDismissal(chatId: string): ParkedDismissal | null {
 	return parked;
 }
 
+/** Use the same projected card as the dock. A running turn may still be
+ *  writing a builtin pose, so defer its validation until the actual save.
+ *  Plugin occurrences must be validated before the route aborts their turn. */
+export function prepareChatDismissal(record: ChatRecord, input: DismissInput) {
+	const { hybrid, kind } = record;
+	const owner = activeLearningMode(hybrid, kind);
+	const messages = learningMessages(record.messages, hybrid, kind, owner);
+	assertPluginQuestionInputAllowed(messages, input);
+	const pluginAppends = input.type === "dismiss-plugin-question"
+		? preparePluginQuestionDismissal({ messages }, input) : undefined;
+	return (chatStore: ChatStore, options?: ChatWriteOptions): void => {
+		const appends = pluginAppends ?? dismissAppends({ messages }, input);
+		const ownership = Object.fromEntries(appends.map(message => [message.id, { owner }]));
+		// Keep side exchanges pending until the next budget-checked model call.
+		chatStore.saveMessages(record.id, [...record.messages, ...appends], hybrid
+			? { ...options, hybrid: { ...hybrid, ownership: { ...hybrid.ownership, ...ownership } } }
+			: options);
+		// The running turn can still project the saved transcript for ACP settlement.
+		if (hybrid && options?.hybrid?.ownership) Object.assign(options.hybrid.ownership, ownership);
+		emit("record-changed", { chatId: record.id });
+	};
+}
+
 /** Apply the chat's parked dismissal, if any, against the current record.
  *  Runs in the turn's onFinish — between persistTurn and endTurn, so a
  *  client reacting to "turn-settled" reads the dismissal already in the
@@ -72,14 +97,7 @@ export function applyParkedDismissal(chatStore: ChatStore, chatId: string, optio
 	const record = chatStore.getChat(chatId);
 	if (!record) return;
 	try {
-		assertPluginQuestionInputAllowed(record.messages, input as { type: string });
-		const appends = (input as { type?: string }).type === "dismiss-plugin-question"
-			? preparePluginQuestionDismissal(record, input as PluginQuestionDismissInput)
-			: dismissAppends(record, input as Parameters<typeof dismissAppends>[1]);
-		// Settlement/dismissal does not run another model call. Keep new
-		// side exchanges pending until that call's context-budget gate.
-		chatStore.saveMessages(chatId, [...record.messages, ...appends], options);
-		emit("record-changed", { chatId });
+		prepareChatDismissal(record, input as DismissInput)(chatStore, options);
 	} catch (err) {
 		if (err instanceof ChatInputError) return; // never materialized — drop
 		throw err;

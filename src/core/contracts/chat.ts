@@ -10,6 +10,7 @@ import type { LhMessage } from "../native-messages.ts";
 import type { Phase3 } from "../phases.ts";
 import type { PlanNodeStatus, PlanTree } from "./plan.ts";
 import type { EmissionStats } from "./graph.ts";
+import type { LearningMode, ModeSelection } from "../ilm-routing.ts";
 
 // ─── Chat records (the session store's on-disk format) ───────────────────────
 
@@ -21,10 +22,10 @@ export type ChatKind = "teach" | "practice";
 export interface HybridSettings {
 	subject?: string;
 	ownership?: import("../ilm-routing.ts").OwnershipMap;
-	selection: "auto" | "ilm" | "teach" | "practice";
+	selection: ModeSelection;
 	diagnosis: "active" | "situational";
 	checks: "adaptive" | "off";
-	active?: "ilm" | "teach" | "practice";
+	active?: LearningMode;
 }
 
 /** One persisted native session under data/chats/<id>.json. Messages retain
@@ -312,13 +313,16 @@ export interface ChatSummary {
 	updatedAt: string;
 	/** Normalized kind (absent record field reads as teach). */
 	kind: ChatKind;
+	/** The current flow in a hybrid session. Legacy sessions use kind. */
+	activeMode?: LearningMode;
+	learningIsolated?: boolean;
 	messageCount: number;
 	/** Transcript-derived phase: probe ends at successful probe_done completion;
 	 * plan ends at the first node-tagged teaching question call, not its answer. */
 	phase: Phase3;
-	/** An unanswered quiz/ask question is waiting for the learner. */
+	/** An unanswered question is waiting for the learner in the current flow. */
 	pendingQuestion: boolean;
-	/** A practice problem is posed but not concluded. False on teaching sessions. */
+	/** A practice problem is posed but not concluded in the current flow. */
 	pendingProblem: boolean;
 	/** Saved per-session model/thinking choices included in the list payload. */
 	settings?: ChatSettings;

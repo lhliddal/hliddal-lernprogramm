@@ -35,7 +35,7 @@ function paneState(page, sidebar, companion) {
 		const right = document.querySelector("[data-right-panel]");
 		const leftWidth = left?.getBoundingClientRect().width;
 		return left && right && !right.hasAttribute("data-right-panel-motion") &&
-			(sidebar ? leftWidth >= 287.5 : leftWidth < 0.1) && (right.getBoundingClientRect().width > 60 && !right.hidden) === companion;
+			(sidebar ? leftWidth >= 287.5 : Math.abs(leftWidth - 52) < 0.5) && (right.getBoundingClientRect().width > 60 && !right.hidden) === companion;
 	}, {}, sidebar, companion);
 }
 
@@ -324,7 +324,7 @@ export async function checkNarrowComposer({ browser, base, data, request, child,
 			// Exercise both panel toggles and continuously shrink across
 			// thresholds with one stable viewport measurement per frame.
 			for (const [left, right] of [[true, true], [false, true], [false, false], [true, false]]) {
-				if ((await page.$eval("aside.sidebar-motion", el => el.getAttribute("aria-hidden") === "false")) !== left) {
+				if ((await page.$eval("aside.sidebar-motion", el => el.querySelector('[aria-controls="sidebar-sessions"]').ariaExpanded === "true")) !== left) {
 					await page.evaluate(() => window.dispatchEvent(new Event("lh:kbd-toggle-sidebar")));
 				}
 				if (right !== Boolean(await page.$(panel))) {

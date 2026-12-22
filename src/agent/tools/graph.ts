@@ -7,22 +7,10 @@ import type { ChatStore, GraphStore } from "../../core/ports.ts";
 import { createPropositionCandidateSearch, propositionCandidateBatch, type CandidateBatch, type CandidateProposition, type CandidateRequest } from "../../core/proposition-candidates.ts";
 
 /**
- * THE PROBER'S GRAPH TOOLS (wave 7, owner-locked 2026-09-23): context
- * injection is dead — zero configuration beyond chat models. The prober
- * reads the learner's persistent knowledge map through two tools instead,
- * replacing the old injected block with on-demand eyes.
- *
- * Names + levels + dating ONLY — no statement text, no session contents
- * (owner ruling: the map's ORGANIZATION is the prober's business, its
- * prose is not). The data comes from Platform's pure core seams
- * (graphSessionIndex / graphSessionPropositions) over the same ports the
- * snapshot reads, so the prober and the learner's graph view can never
- * disagree.
- *
- * Registered on the prober ONLY when the settings gate opens
- * (graphToolsEnabled — the graph master switch AND the agent.graphTools
- * toggle); the composition root decides, the factory just receives the
- * store (absent = the gate is closed, no map tools — tests drive this).
+ * Read-only coverage tools for the prober, practitioner and ILM. Return
+ * session metadata and proposition names through the same graph as the UI.
+ * Statement text and transcripts stay outside the tool results. The server
+ * applies graphToolsEnabled before passing the stores to each agent.
  */
 
 /** What the graph tools close over: the stores the session views read. */

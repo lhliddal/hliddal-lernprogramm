@@ -27,6 +27,7 @@ import {
 	type TeacherToolContext,
 } from "./tools.ts";
 import { practiceTools, createPracticeGate, type PracticeGate, type PracticeToolContext } from "./tools/practice.ts";
+import { proberGraphTools, type GraphToolContext } from "./tools/graph.ts";
 import { pluginProblemTools, isPluginProblemPoseAcknowledgment, type NativePluginProblemContribution } from "./plugin-problem-tools.ts";
 import { healToolRecord, withArgumentHeal } from "./tools/heal.ts";
 import { sendToUserApplies, sendToUserTool } from "./tools/send-to-user.ts";
@@ -38,8 +39,9 @@ import { createReadTool, readTool } from "./tools/read.ts";
 import { isolatedSourceTools } from "./tools/isolated-sources.ts";
 import { planPositionTool } from "./tools/plan-position.ts";
 import type { ChatStore } from "../core/ports.ts";
+import type { PromptSegmentInfo } from "../core/prompt-segments.ts";
 import { quizInputObject, quizInputProblems } from "../core/question-core.ts";
-import { QUERY_SESSIONS_TOOL, QUESTION_TOOLS, TOGGLEABLE_TOOLS, type EnabledTools } from "../core/pending.ts";
+import { filterEnabledTools, QUERY_SESSIONS_TOOL, QUESTION_TOOLS, TOGGLEABLE_TOOLS, type EnabledTools } from "../core/pending.ts";
 import type { PluginToolContext } from "../core/plugins.ts";
 import { isPdfDispatch, toLlmMessages, nativeInputCause, PRACTICE_PROBLEM_TOOL } from "../core/native-messages.ts";
 import type { ChatGPTRequestCycle } from "./chatgpt-request-cycle.ts";
@@ -92,10 +94,23 @@ export function composeInstructions(kind: AgentKind, switches?: Record<string, b
 	const segments = effectivePromptSegments(kind, switches ?? {});
 	return segments
 		.filter(segment => hasSessionMemory || segment.path !== SAVED_SESSION_EVIDENCE_SEGMENT)
-		.map((s) => (s.enabled ? s.overrideText! : s.sourceText))
-		.map((t) => t.trim())
+		.map(promptSegmentText)
 		.filter(Boolean)
 		.join("\n\n---\n\n");
+}
+
+function promptSegmentText(segment: PromptSegmentInfo): string {
+	return (segment.enabled ? segment.overrideText! : segment.sourceText).trim();
+}
+
+/** Use shared evidence guidance for the capabilities present in this ILM turn. */
+function composeIlmPrompt(tools: AgentTool<any>[], switches?: Record<string, boolean>): string {
+	const names = new Set(tools.map(tool => tool.name));
+	const evidence = effectivePromptSegments("teacher", switches ?? {}).filter(segment =>
+		(segment.path === "shared/17-learning-evidence.md" && names.has("list_sessions") && names.has("list_propositions")) ||
+		(segment.path === SAVED_SESSION_EVIDENCE_SEGMENT && names.has(QUERY_SESSIONS_TOOL) && names.has(GREP_SESSIONS_TOOL)),
+	);
+	return [composeIlmInstructions(), ...evidence.map(promptSegmentText)].filter(Boolean).join("\n\n---\n\n");
 }
 
 // Cache bare source composition per kind. Live turns re-read override files;
@@ -354,13 +369,14 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 			: []),
 		...(memory ? [createQuerySessionsTool(memory.query), createGrepSessionsTool(memory.grep)] : []),
 	];
-	const nativePrompt = opts.promptSwitches || memory
-		? composeInstructions(kind, opts.promptSwitches, !!memory)
-		: composedInstructions[kind]!;
-	const roleGuidance = !opts.teachGuidance ? undefined
+	const basePrompt = opts.ilm ? composeIlmPrompt(builtinTools, opts.promptSwitches)
+		: opts.promptSwitches || memory
+			? composeInstructions(kind, opts.promptSwitches, !!memory)
+			: composedInstructions[kind]!;
+	const roleGuidance = opts.ilm || !opts.teachGuidance ? undefined
 		: kind === "prober" ? composeProbeGuidance(opts.teachGuidance)
 		: kind === "teacher" ? composeTeachGuidance(opts.teachGuidance) : undefined;
-	const composedPrompt = opts.ilm ? composeIlmInstructions() : roleGuidance ? nativePrompt + "\n\n---\n\n" + roleGuidance : nativePrompt;
+	const composedPrompt = roleGuidance ? basePrompt + "\n\n---\n\n" + roleGuidance : basePrompt;
 	const guidedPrompt = kind === "practice" && opts.practiceHelp ? composedPrompt + "\n\n---\n\n" + composePracticeHelpGuidance(opts.practiceHelp) : composedPrompt;
 	const revealedPrompt = opts.revealedSolution ? guidedPrompt + "\n\nLearner explicitly requested the committed practice solution. Explain this solution fully:\n" + opts.revealedSolution : guidedPrompt;
 	const sourcedPrompt = opts.personalSources && !opts.ilm
@@ -572,11 +588,15 @@ export function createPracticeAgent(ctx: PracticeToolContext, opts: AgentBuildOp
 	return baseAgentOptions("practice", opts, tools, undefined, { gate, graphNodes: ctx.graphNodes });
 }
 
-/** Direct tutor using native read-only and background tools. */
-export function createIlmAgent(ctx: TeacherToolContext, opts: AgentBuildOptions = {}) {
+/** Direct tutor using native document, graph and background tools. */
+export function createIlmAgent(ctx: TeacherToolContext & { graph?: GraphToolContext }, opts: AgentBuildOptions = {}) {
 	const tools = createTeacherTools(ctx, opts.toolToggles);
 	const allowed = new Set(["read", "ls", "find", "grep", "show_image", "research", "pdf", "demo", "visual"]);
-	return baseAgentOptions("teacher", { ...opts, ilm: true }, Object.values(tools).filter(tool => allowed.has(tool.name)));
+	const graph = ctx.graph ? healToolRecord(filterEnabledTools(proberGraphTools(ctx.graph), opts.toolToggles)) : {};
+	return baseAgentOptions("teacher", { ...opts, ilm: true }, [
+		...Object.values(tools).filter(tool => allowed.has(tool.name)),
+		...Object.values(graph),
+	]);
 }
 
 export type ProberAgent = ReturnType<typeof createProberAgent>;

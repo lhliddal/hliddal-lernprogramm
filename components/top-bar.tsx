@@ -18,9 +18,8 @@
  *   not per-child discipline; manual lh-no-drag is only for clickable
  *   non-natives (spans/divs with onClick).
  * - select-none — dragging never highlights the title.
- * - SidebarToggle FIRST — the sidebar reopen when closed, with its
- *   Electron traffic-light gutter (lh-closed-toggle). Host knowledge
- *   pickers omit the action and reserve only the overlapping native gutter.
+ * - All headers clear just the native controls overlapping their pane.
+ *   The persistent sidebar owns its toggle.
  * - border-b border-border px-3, gap-3 rhythm.
  *
  * The consumer brings the title (font-title text-3xl tracking-tight) and
@@ -41,20 +40,16 @@
  */
 
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { SidebarToggle } from "@/components/sidebar";
 
 export function TopBar({
 	drag = true,
 	onMouseDown,
 	children,
-	sidebarToggle = true,
 	companionReveal,
 }: {
 	drag?: boolean;
 	onMouseDown?: React.MouseEventHandler<HTMLElement>;
 	children?: ReactNode;
-	/** Picker/companion chrome: native clearance without another sidebar toggle. */
-	sidebarToggle?: boolean;
 	/** Optional host reveal, kept reachable ahead of overflowing main controls. */
 	companionReveal?: ReactNode;
 }) {
@@ -98,17 +93,17 @@ export function TopBar({
 			window.removeEventListener("resize", measure);
 			window.removeEventListener("scroll", measure, true);
 		};
-	}, [sidebarToggle, hasCompanionReveal]);
+	}, [hasCompanionReveal]);
 	return (
 		<header
 			ref={header}
 			onMouseDown={onMouseDown}
-			className={`${drag ? "lh-drag " : ""}${sidebarToggle ? "" : "lh-native-window-clearance "}lh-wco-gutter flex h-15 shrink-0 select-none items-center gap-3 border-b border-border px-3${companionReveal ? " w-full min-w-0 max-w-full" : ""}`}
+			className={`${drag ? "lh-drag " : ""}lh-native-window-clearance lh-wco-gutter flex h-15 shrink-0 select-none items-center gap-3 border-b border-border px-3${companionReveal ? " w-full min-w-0 max-w-full" : ""}`}
 		>
 			{companionReveal ? <>
-				<div ref={flow} data-top-bar-flow="" className="contents">{sidebarToggle && <SidebarToggle />}{children}</div>
+				<div ref={flow} data-top-bar-flow="" className="contents">{children}</div>
 				{companionReveal}
-			</> : <>{sidebarToggle && <SidebarToggle />}{children}</>}
+			</> : children}
 		</header>
 	);
 }

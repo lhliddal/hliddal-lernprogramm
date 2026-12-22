@@ -147,7 +147,7 @@ export function RightPanelRegion({ regionRef: region, native, nativeThread, nati
 		className="lh-right-panel lh-no-drag relative flex min-h-0 min-w-0 shrink-0 flex-col items-end bg-background"
 		style={{ "--lh-panel-width": geometry.total ? `${geometry.width}px` : "22rem", maxWidth: "100%" } as React.CSSProperties}>
 		<div data-right-panel-inner="" className="flex h-full min-h-0 shrink-0 flex-col" style={{ width: "calc(var(--lh-panel-width) - 1px)" }}>
-			{state && snapshot.entries.length > 0 && <div data-right-panel-header="" className="shrink-0"><TopBar sidebarToggle={false}>
+			{state && snapshot.entries.length > 0 && <div data-right-panel-header="" className="shrink-0"><TopBar>
 				<RightPanelHideButton onHide={state.hide} />
 				<RightPanelTabs state={state} entries={snapshot.entries} active={snapshot.active} />
 				{active?.id === NATIVE_SIDE_PANEL && <FloatingPinButton unpin className="shrink-0" data-right-panel-native-pin="" label="Float side conversation" title="Unpin to float" onClick={() => onNativeFloat?.()} />}

@@ -35,6 +35,11 @@
  */
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
+// Only CSS needs this host-owned flag. No additional renderer API.
+ipcRenderer.on("lh:fullscreen", (_event, fullscreen) => {
+	document.documentElement?.toggleAttribute("data-lh-fullscreen", fullscreen);
+});
+
 let openSettingsListener = null;
 let pendingOpenSettings = null;
 ipcRenderer.on("lh:open-settings", (_event, section) => {

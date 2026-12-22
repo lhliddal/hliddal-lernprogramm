@@ -14,11 +14,13 @@ const log = join(scratch, "prompts");
 const sessions = join(scratch, "sessions");
 const scriptStep = join(scratch, "step.json");
 const toolLog = join(scratch, "tools");
+const registryLog = join(scratch, "registry");
 const configLog = join(scratch, "configs");
 const script = join(scratch, "fixture.cjs");
 writeFileSync(log, "");
 writeFileSync(sessions, "");
 writeFileSync(toolLog, "");
+writeFileSync(registryLog, "");
 writeFileSync(configLog, "");
 writeFileSync(script, `
 const fs = require('node:fs');
@@ -33,7 +35,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line', async
    server = params.mcpServers?.[0];
    if (server) fs.appendFileSync(${JSON.stringify(sessions)}, method+'\\n');
    if (server) fs.appendFileSync(${JSON.stringify(configLog)}, JSON.stringify(params._meta ?? {})+'\\n');
-   if (server) await fetch(server.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:server.headers[0].value},body:JSON.stringify({jsonrpc:'2.0',id:0,method:'tools/list',params:{}})});
+   if (server) {
+     const response = await fetch(server.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:server.headers[0].value},body:JSON.stringify({jsonrpc:'2.0',id:0,method:'tools/list',params:{}})});
+     const {result} = await response.json();
+     fs.appendFileSync(${JSON.stringify(registryLog)}, JSON.stringify(result.tools.map(tool => tool.name))+'\\n');
+   }
    reply({sessionId:'fixture-session',configOptions:[{id:'model',type:'select',currentValue:'fixture-model',options:[{value:'fixture-model',name:'Fixture model'}]}]});
  } else if (method === 'session/prompt') {
    fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(params.prompt)+'\\n');
@@ -450,5 +456,65 @@ test("S4 A–F: synthetic help, correction, lesson, series and source handoffs",
   discardChatDeliveries(id);
   rmSync(scriptStep,{force:true});
   await closeLiveAcpSession(id);
+ }
+});
+
+test("ACP advertises ILM graph readers only when both settings and isolation permit them", {timeout:30000}, async () => {
+ const {settingsStore} = await import("../src/store/settings.ts");
+ const {refreshAntigravityCatalog} = await import("../src/server/antigravity-config.ts");
+ const {chatStore} = await import("../src/store/chats.ts");
+ const {graphStore} = await import("../src/store/graph.ts");
+ const {handleChatInput} = await import("../src/server/chat-handler.ts");
+ const {runningTurn} = await import("../src/server/turn-runs.ts");
+ const {closeLiveAcpSession} = await import("../src/agent/antigravity/acp-agent.ts");
+ const graphSource = chatStore.createChat("Graph source fixture");
+ graphStore.appendNode({
+  id:"fixture-graph-node", name:"Kraftvektor", statement:"PRIVATE_STATEMENT", aliases:[],
+  createdAt:new Date().toISOString(), provenance:[{chatId:graphSource.id,messageId:"fixture-graph-message"}],
+ });
+ settingsStore.writeSettings({version:1,antigravity:{enabled:true}});
+ await refreshAntigravityCatalog();
+ const calls = [
+  {name:"list_sessions", arguments:{}},
+  {name:"list_propositions", arguments:{session:graphSource.id}},
+ ];
+ for (const [graph, graphTools, isolated] of [
+  [true, true, false], [true, false, false], [false, true, false], [true, true, true],
+ ]) {
+  const allowed = graph && graphTools && !isolated;
+  settingsStore.writeSettings({version:1,antigravity:{enabled:true},graph:{enabled:graph},agent:{graphTools:{enabled:graphTools}}});
+  const chat = chatStore.createChat("ILM graph fixture", undefined, {selection:"ilm",diagnosis:"active",checks:"adaptive"}, isolated);
+  chatStore.saveSettings(chat.id,{model:{provider:"antigravity",id:"fixture-model"},thinkingLevel:"off"});
+  const registriesBefore = readFileSync(registryLog,"utf8").length;
+  const resultsBefore = readFileSync(toolLog,"utf8").length;
+  const configsBefore = readFileSync(configLog,"utf8").length;
+  writeFileSync(scriptStep,JSON.stringify({calls:allowed ? calls : [],text:"Synthetische Antwort"}));
+  try {
+   const response = await handleChatInput(chat.id,{type:"text",text:"Hallo"});
+   assert.equal(response.status,200,await response.text());
+   const handle = runningTurn(chat.id);
+   assert.ok(handle);
+   assert.match(await new Response(handle.subscribe()).text(), /Synthetische Antwort/);
+   const names: string[] = JSON.parse(readFileSync(registryLog,"utf8").slice(registriesBefore).trim());
+   assert.equal(names.includes("list_sessions"), allowed);
+   assert.equal(names.includes("list_propositions"), allowed);
+   assert.equal(names.includes("query_sessions"), !isolated);
+   assert.equal(names.includes("grep_sessions"), !isolated);
+   assert.equal(names.includes("pdf"), true);
+   assert.equal(names.includes("demo"), !isolated);
+   assert.equal(names.includes("ask_user_question"), false);
+   const config = readFileSync(configLog,"utf8").slice(configsBefore);
+   assert.equal(config.includes("Coverage and current understanding"), allowed);
+   assert.equal(config.includes("Evidence from saved sessions"), !isolated);
+   if (allowed) {
+    const results = readFileSync(toolLog,"utf8").slice(resultsBefore);
+    assert.match(results,/Graph source fixture/);
+    assert.match(results,/Kraftvektor/);
+    assert.doesNotMatch(results,/PRIVATE_STATEMENT/);
+   }
+  } finally {
+   rmSync(scriptStep,{force:true});
+   await closeLiveAcpSession(chat.id);
+  }
  }
 });

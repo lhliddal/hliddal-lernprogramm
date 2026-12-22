@@ -18,7 +18,8 @@ import type { ChatRecord, ChatSettings, ChatSummary, ExtractionRunUsage, ImageSn
 import { CURRENT_CHAT_VERSION } from "../core/contracts.ts";
 import { sameAntigravityResume, validAntigravityResume, type AntigravityResumeReference, type StoredChatRecord, type StoredSideChatThread } from "../core/antigravity-resume.ts";
 import type { LhMessage } from "../core/native-messages.ts";
-import { activeProblemOf, danglingQuestionOf } from "../core/native-messages.ts";
+import { activeProblemOf, danglingQuestionOf, pendingPluginQuestionOf } from "../core/native-messages.ts";
+import { activeLearningMode, learningMessages } from "../core/hybrid-settings.ts";
 import { phaseAt3Lh } from "../core/phases.ts";
 import { removeLeftoverTemps, writeFileAtomicSync } from "./atomic-write.ts";
 
@@ -28,7 +29,7 @@ function chatFile(id: string): string {
 }
 
 /** THE SILENCE LAW (push S6, 2026-10-02): chats-changed announces ONLY
- *  list-SHAPE mutations — createChat, renameChat, deleteChat (below,
+ *  list-SHAPE mutations — createChat, renameChat, deleteChat, mode changes (below,
  *  each emits post-write). The content writers (saveMessages,
  *  appendTurnUsage, appendExtractionUsage, saveSettings, saveTree) are
  *  DELIBERATELY SILENT: saveMessages fires per turn-persist and would
@@ -200,29 +201,23 @@ function listChats(projectMessages?: (record: StoredChatRecord) => readonly LhMe
 						console.error(`[chat ${id}] expected updatedAt to be a string — skipping summary`);
 						return null;
 					}
-					const { messages, tree, turns, extractions, imageSnapshots: _imageSnapshots, sideChats: _sideChats, antigravityResume: _antigravityResume, ...summary } = record;
+					const { messages, hybrid, tree, turns, extractions, imageSnapshots: _imageSnapshots, sideChats: _sideChats, antigravityResume: _antigravityResume, ...summary } = record;
+					const kind = record.kind ?? "teach";
+					const mode = activeLearningMode(hybrid, kind);
 					const projected = projectMessages?.(record) ?? messages;
+					const currentFlow = learningMessages(projected, hybrid, kind, mode);
 					return {
 						// turns and extractions stay out of the list payload (list =
 						// summaries; usage aggregates ride the full record, the picker
 						// never needs them).
 						...summary,
 						// Normalized kind: absent record field reads as teach.
-						kind: summary.kind ?? "teach",
+						kind,
+						...(hybrid ? { activeMode: mode } : {}),
 						messageCount: messages.length,
-						// Record-derived status for the session picker: phase from the
-						// transcript's explicit events (probe_done concluded / verdict
-						// accepted — docs/archive/probe-teach-split.md §4), pending question
-						// from the native dangling-call scan. Wave D: both folds read
-						// the NATIVE record (core/phases.ts phaseAt3Lh +
-						// native-messages.ts danglingQuestionOf). Liveness (busy) is
-						// NOT record-derived — the API route merges it (ChatListItem).
-						phase: phaseAt3Lh(messages),
-						pendingQuestion: danglingQuestionOf(projected) !== null,
-						// Practice: a posed problem with no conclude (the sidebar's
-						// "Problem waiting"); false on teaching sessions, which
-						// have no problem tool.
-						pendingProblem: activeProblemOf(projected) !== null,
+						phase: phaseAt3Lh(hybrid ? currentFlow : messages),
+						pendingQuestion: danglingQuestionOf(currentFlow) !== null || pendingPluginQuestionOf(currentFlow) !== undefined,
+						pendingProblem: mode === "practice" && activeProblemOf(currentFlow) !== null,
 					};
 				} catch (err) {
 					console.error(`[chat ${id}] summary read or projection failed:`, err);
@@ -336,8 +331,10 @@ function saveSettings(id: string, settings: ChatSettings): void {
 function saveHybrid(id: string, hybrid: HybridSettings): void {
 	const record = getStoredChat(id);
 	if (!record) throw new Error(`Chat not found: ${id}`);
+	const previousMode = activeLearningMode(record.hybrid, record.kind);
 	record.hybrid = hybrid;
 	writeChat(record, true);
+	if (activeLearningMode(hybrid, record.kind) !== previousMode) emit("chats-changed", {});
 }
 
 /** Rename a session (the header's click-to-edit title, 2026-09-17). Like

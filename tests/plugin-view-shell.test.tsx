@@ -9,11 +9,11 @@ import { mountPluginChrome, pluginInfo } from "./helpers/plugin-chrome.tsx";
 import { parseHTML } from "linkedom";
 
 describe("plugin view host shell", () => {
-	it("uses the shared session-sized title, drag/WCO header and sidebar reopen even while loading", () => {
+	it("uses the shared session-sized title, drag/WCO header without a duplicate sidebar toggle while loading", () => {
 		const html = renderToStaticMarkup(<PluginViewScreen pluginId="fixture" viewId="overview" />);
 		assert.ok(html.includes("lh-wco-gutter"));
 		assert.ok(html.includes("lh-drag"));
-		assert.ok(html.includes('aria-label="Open sidebar"'));
+		assert.ok(!html.includes('aria-label="Open sidebar"'));
 		assert.ok(html.includes("font-title text-3xl tracking-tight"));
 		assert.ok(html.includes('aria-label="Plugin settings"'));
 		assert.ok(html.includes("Loading plugin…"));

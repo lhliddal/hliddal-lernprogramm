@@ -308,7 +308,7 @@ describe("composeInstructions: override honoring + the byte-identical source pat
 		}
 	});
 
-	it("a saved-session doctrine override is only composed with the memory tools", () => {
+	it("a saved-session doctrine override is only composed with the memory tools", async () => {
 		const segment = "shared/18-saved-session-evidence.md";
 		const text = "SYNTHETIC SAVED-SESSION DOCTRINE";
 		promptOverrides.writeOverride(segment, text);
@@ -318,6 +318,25 @@ describe("composeInstructions: override honoring + the byte-identical source pat
 				assert.ok(active.includes(text));
 				assert.doesNotMatch(active, /## Evidence from saved sessions/);
 				assert.equal(composeInstructions(kind, { [segment]: true }), composeInstructions(kind));
+			}
+			const { chatStore } = await import("../src/store/chats.ts");
+			const { jobStore } = await import("../src/store/jobs.ts");
+			const { savedSessionMemory } = await import("../src/server/session-query/evidence.ts");
+			const chatId = "ilm-prompt-fixture";
+			const ctx = { chatId, chatStore, jobStore, spawn: () => {} };
+			const options = { chatId, engine: fauxEngine(), sessionMemory: savedSessionMemory, subjectContext: "FACHQUELLE" };
+			const ilm = teacherAgent.createIlmAgent(ctx, { ...options, promptSwitches: { [segment]: true } }).state;
+			assert.ok(ilm.systemPrompt.includes(text));
+			assert.ok(ilm.systemPrompt.includes("FACHQUELLE"));
+			assert.match(ilm.systemPrompt, /Quellen und ZSF/);
+			assert.doesNotMatch(ilm.systemPrompt, /## Evidence from saved sessions/);
+			const stock = teacherAgent.createIlmAgent(ctx, options).state;
+			assert.match(stock.systemPrompt, /## Evidence from saved sessions/);
+			for (const disabled of [{ isolated: true }, { toolToggles: { query_sessions: false } }]) {
+				const gated = teacherAgent.createIlmAgent(ctx, { ...options, ...disabled, promptSwitches: { [segment]: true } }).state;
+				assert.ok(!gated.systemPrompt.includes(text));
+				assert.ok(!gated.tools.some(tool => ["query_sessions", "grep_sessions"].includes(tool.name)));
+				if (disabled.isolated) assert.ok(!gated.systemPrompt.includes("FACHQUELLE"));
 			}
 		} finally { promptOverrides.deleteOverride(segment); }
 	});

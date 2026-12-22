@@ -88,11 +88,11 @@ const TOP_BUTTON = "flex h-9 min-w-0 max-w-48 shrink-0 items-center gap-1.5 roun
 const topButtonClass = (item: PlacedPluginAction) => item.iconOnlyInTopBar ? `${TOP_BUTTON} w-9 justify-center` : TOP_BUTTON;
 
 /** Core teaching/practice children lead the same row-major grid as placed actions. */
-export function PluginSidebarActions({ children }: { children: ReactNode }) {
+export function PluginSidebarActions({ children, collapsed = false }: { children: ReactNode; collapsed?: boolean }) {
 	const { snapshot } = usePlugins();
-	const actions = placedPluginActions(snapshot.plugins, SIDEBAR_CONTEXT);
+	const actions = collapsed ? [] : placedPluginActions(snapshot.plugins, SIDEBAR_CONTEXT);
 	const count = Children.count(children) + actions.length;
-	return <div data-testid="sidebar-actions" className={`lh-plugin-scroll mx-3 mb-2 grid max-h-[10.25rem] shrink-0 gap-1.5 overflow-y-auto ${count >= 6 ? "grid-cols-2" : "grid-cols-1"}`}>
+	return <div data-testid="sidebar-actions" className={`lh-plugin-scroll mx-2 mb-1 grid max-h-[10.25rem] shrink-0 gap-1 overflow-y-auto ${count >= 6 ? "grid-cols-2" : "grid-cols-1"}`}>
 		{children}
 		{actions.map(item => <ActionButton key={item.key} item={item} context={SIDEBAR_CONTEXT} className={SIDEBAR_BUTTON} />)}
 	</div>;
@@ -106,10 +106,9 @@ export function PluginGraphActions({ folderFilterVisible = false }: { folderFilt
 	// Only buttons intercept canvas input. Wheel events over a button still
 	// bubble to this scroll container; transparent gaps target the canvas.
 	// Reserve the header's h-9 control + top-2 inset when the filter is
-	// mounted. With the sidebar closed, reserve the toggle/native lights
-	// instead and keep the rail on the far left, independent of the filter.
+	// mounted. The sidebar owns its toggle even when collapsed.
 	return <div data-testid="plugin-graph-actions" aria-label="Plugin graph actions"
-		className={`lh-plugin-scroll lh-no-drag pointer-events-none absolute bottom-0 left-0 z-10 flex w-[3.25rem] flex-col gap-2 overflow-y-auto p-2 ${open ? (folderFilterVisible ? "top-11" : "top-0") : "lh-plugin-graph-closed top-11"}`}>
+		className={`lh-plugin-scroll lh-no-drag pointer-events-none absolute bottom-0 left-0 z-10 flex w-[3.25rem] flex-col gap-2 overflow-y-auto p-2 ${folderFilterVisible ? "top-11" : "top-0"} ${open ? "" : "lh-plugin-graph-closed"}`}>
 		{actions.map(item => <ActionButton key={item.key} item={item} context={GRAPH_CONTEXT} iconOnly
 			className="pointer-events-auto flex size-9 shrink-0 items-center justify-center rounded-xl border bg-card/85 text-muted-foreground shadow-lg backdrop-blur transition-colors hover:bg-accent hover:text-foreground" />)}
 	</div>;

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AssistantMessage, ImageContent, ToolResultMessage, UserMessage } from "@earendil-works/pi-ai";
 import { ACP_HANDOFF_MAX_BYTES, renderAcpHistoryHandoff, selectAcpHistoryHandoff } from "../src/agent/antigravity/handoff.ts";
-import type { LhMarkerMessage } from "../src/core/native-messages.ts";
+import { newGraphContextMessage, type LhMarkerMessage } from "../src/core/native-messages.ts";
 
 // Synthetic canonical record. No CLI, provider or local user data is needed.
 const image: ImageContent = { type: "image", mimeType: "image/png", data: "historical-binary-not-for-model" };
@@ -70,6 +70,19 @@ function entries(blocks: ReturnType<typeof renderAcpHistoryHandoff>) {
 	if (block?.type !== "text") assert.fail("expected historical text");
 	return block.text.split("\n").slice(1).map(line => JSON.parse(line));
 }
+
+test("map picks survive compaction and bounded ACP handoff exactly once", () => {
+	const graph = newGraphContextMessage([{ id: "n", name: "Force", statement: "F = ma" }], []);
+	const oversized = input("old", "x".repeat(4096));
+	const history = [graph, oversized, reply("old answer"), input("kept")];
+	for (const messages of [history, [...history, compaction("summary", "kept")]]) {
+		const selected = entries(selectAcpHistoryHandoff(messages, { maxBytes: 1024 }));
+		assert.equal(selected.filter(entry => entry.kind === "graph-context").length, 1);
+		assert.match(JSON.stringify(selected), /F = ma/);
+		assert.match(JSON.stringify(selected), /kept/);
+		assert.doesNotMatch(JSON.stringify(selected), /old answer|xxxx/);
+	}
+});
 
 test("fresh selection uses the active provider compaction cut and only model-facing historical entries", () => {
 	const history = Object.freeze([

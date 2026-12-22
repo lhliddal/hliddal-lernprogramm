@@ -2,8 +2,8 @@
 
 import { createContext, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
-import { HybridControls, HYBRID_DEFAULTS, type HybridControlsValue } from "./hybrid-controls";
-import { pendingFlow, practiceCanAdvance, projectFlowMessages } from "@/src/core";
+import { HybridControls, type HybridControlsValue } from "./hybrid-controls";
+import { activeLearningMode, pendingFlow, practiceCanAdvance, learningMessages } from "@/src/core";
 import { useChatSession } from "@/components/session";
 import { usePlugins } from "./plugins";
 import { PluginSubmissionRunner, SubmissionModelEpoch, type SubmissionAttempt } from "./plugin-submission-runner";
@@ -323,18 +323,6 @@ export function Chat({
 	// Reattach plumbing (background-turn runner wave): the hook holds the
 	// settled terminal's callback — a stable ref assigned below, once
 	// syncFromServer exists (refs, not closures: no stale capture).
-	const [hybrid, setHybrid] = useState<HybridControlsValue>(initialHybrid ?? HYBRID_DEFAULTS);
-	const [sideCompose, setSideCompose] = useState(false);
-	useEffect(() => { setSideCompose(false); }, [hybrid.active]);
-	const saveHybrid = async (value: HybridControlsValue) => {
-		const res = await fetch(`/api/chats/${encodeURIComponent(chatId)}/hybrid`, {
-			method: "PATCH", headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ selection: value.selection, diagnosis: value.diagnosis, checks: value.checks, subject: value.subject ?? "" }),
-		});
-		if (!res.ok) throw new Error("Could not save learning options");
-		const record = await res.json() as { hybrid?: HybridControlsValue };
-		setHybrid(record.hybrid ?? value);
-	};
 	const reattachSettledRef = useRef<() => void>(() => {});
 	const [selectedModel, setSelectedModel] = useState<string | undefined>();
 
@@ -344,8 +332,23 @@ export function Chat({
 	// (core/view.ts projectView); sends are ONE explicit input event each
 	// ({chatId, input} — the stash indirection died with the SDK), and the
 	// turn stream is the VERBATIM AgentEvent passthrough the server emits.
-	const { canonicalMessages, reconciliation, reconcile, pluginQuestionAvailability, pluginQuestionDraft, pluginProblemAvailability, pluginProblemDraft, dismissPluginQuestion, readRecord, readStats, messages, replayDemoIds, activeMarkdownPartId, nativeMessages, hasConfirmedConversation, contextTokens, send, continueIfOwed, steer, steerQueue, submitAnswer, dismissQuestion, dismissProblem, questionDraft, questionImageDraft, saveQuestionDraft, status, evaluating, error, stop, clearError, resumeStream, setReattachSettled } =
-		useChatSession({ chatId, initialMessages, initialError, initiallyInFlight, selectedModel });
+	const { hybrid, setHybrid, canonicalMessages, reconciliation, reconcile, pluginQuestionAvailability, pluginQuestionDraft, pluginProblemAvailability, pluginProblemDraft, dismissPluginQuestion, readRecord, readStats, messages, replayDemoIds, activeMarkdownPartId, nativeMessages, hasConfirmedConversation, contextTokens, send, continueIfOwed, steer, steerQueue, submitAnswer, dismissQuestion, dismissProblem, questionDraft, questionImageDraft, saveQuestionDraft, status, evaluating, error, stop, clearError, resumeStream, setReattachSettled } =
+		useChatSession({ chatId, initialMessages, initialError, initiallyInFlight, selectedModel, kind, initialHybrid });
+	const activeMode = activeLearningMode(hybrid, kind);
+	const flowMessages = useMemo(() => learningMessages(nativeMessages, hybrid, kind), [nativeMessages, hybrid, kind]);
+	const canonicalFlow = useMemo(() => canonicalMessages === nativeMessages ? flowMessages : learningMessages(canonicalMessages, hybrid, kind),
+		[canonicalMessages, nativeMessages, flowMessages, hybrid, kind]);
+	const [sideCompose, setSideCompose] = useState(false);
+	useEffect(() => { setSideCompose(false); }, [activeMode]);
+	const saveHybrid = async (value: HybridControlsValue) => {
+		const res = await fetch(`/api/chats/${encodeURIComponent(chatId)}/hybrid`, {
+			method: "PATCH", headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ selection: value.selection, diagnosis: value.diagnosis, checks: value.checks, subject: value.subject ?? "" }),
+		});
+		if (!res.ok) throw new Error("Could not save learning options");
+		const record = await res.json() as { hybrid?: HybridControlsValue };
+		setHybrid(record.hybrid ?? value);
+	};
 
 	const controller = useOptionalInteractionLayers();
 	const sessionFindScopeRef = useRef<HTMLDivElement | null>(null);
@@ -372,11 +375,11 @@ export function Chat({
 		current: null,
 		changed: () => { if (submissionMounted.current) refreshPluginActions.current?.(); },
 	}));
-	const submissionLive = useRef({ nativeMessages, surfaceTarget, ready: true });
-	submissionLive.current = { nativeMessages, surfaceTarget, ready: true };
+	const submissionLive = useRef({ nativeMessages, flowMessages, activeMode, surfaceTarget, ready: true });
+	submissionLive.current = { nativeMessages, flowMessages, activeMode, surfaceTarget, ready: true };
 	const runSubmission = async (target: PluginSubmissionTarget, capture: (signal: AbortSignal) => PluginSubmission | Promise<PluginSubmission>, current: () => boolean, deliver: (prepared: PluginSubmission, attempt: SubmissionAttempt) => Promise<boolean>): Promise<boolean> => {
 		const modelRevision = submissionModel.capture();
-		const attempt = submissionRunner.begin(target, pluginManager?.captureSubmissionInterceptors() ?? [], () => submissionMounted.current && submissionModel.isCurrent(modelRevision) && submissionLive.current.surfaceTarget === target.surfaceTarget && !!findSurfaceBoundary(target.surfaceTarget) && current());
+		const attempt = submissionRunner.begin(target, pluginManager?.captureSubmissionInterceptors() ?? [], () => submissionMounted.current && submissionModel.isCurrent(modelRevision) && submissionLive.current.activeMode === activeMode && submissionLive.current.surfaceTarget === target.surfaceTarget && !!findSurfaceBoundary(target.surfaceTarget) && current());
 		if (!attempt) return false;
 		setPreparationError(undefined);
 		try {
@@ -610,11 +613,11 @@ export function Chat({
 		// mount-only by design (turnInFlight read at initial value)
 	}, []);
 
-	const pendingPlugin = pendingPluginQuestionOf(canonicalMessages);
-	const unreadablePlugin = pluginQuestionCallsOf(canonicalMessages).find(call => call.status === "unreadable");
+	const pendingPlugin = pendingPluginQuestionOf(canonicalFlow);
+	const unreadablePlugin = pluginQuestionCallsOf(canonicalFlow).find(call => call.status === "unreadable");
 	const pluginOwnsDock = !!pendingPlugin || !!unreadablePlugin;
 	const [pluginMicAvailable, setPluginMicAvailable] = useState(false);
-	const pluginProblemIdentity = activeProblemOf(canonicalMessages)?.pluginProblem?.problemId;
+	const pluginProblemIdentity = activeProblemOf(canonicalFlow)?.pluginProblem?.problemId;
 	const pluginCanonicalIdentity = pendingPlugin?.questionId ?? (unreadablePlugin ? pluginQuestionOccurrenceKey(unreadablePlugin.occurrence) : pluginProblemIdentity ?? null);
 	useEffect(() => {
 		// Effect reconnection (including StrictMode replay) must renew the
@@ -624,9 +627,6 @@ export function Chat({
 	useServerEvent("plugins-changed", () => {
 		if ((pluginOwnsDock || pluginProblemIdentity) && status !== "submitted" && status !== "streaming") void reconcile();
 	});
-	const flowMessages = hybrid.active && initialHybrid
-		? projectFlowMessages(nativeMessages, hybrid.ownership ?? {}, hybrid.active, kind === "practice" ? "practice" : "teach")
-		: nativeMessages;
 	const pending = findPendingToolCall(messages, pendingQuestionOf(flowMessages));
 	const malformedQuestions = malformedQuestionsOf(nativeMessages);
 	// The abort handler reads the pending question from a ref (the window
@@ -640,9 +640,8 @@ export function Chat({
 	// the gate the tools themselves read), not the projected view.
 	const activeProblem = activeProblemOf(flowMessages);
 	const activeProblemOccurrence = activeProblemOccurrenceOf(flowMessages);
-	const returnFlow = initialHybrid
-		? pendingFlow(nativeMessages, hybrid.ownership ?? {}, kind === "practice" ? "practice" : "teach")
-		: undefined;
+	const returnFlow = useMemo(() => hybrid ? pendingFlow(nativeMessages, hybrid.ownership ?? {}, kind) : undefined,
+		[nativeMessages, hybrid, kind]);
 	const activeProblemRef = useRef(activeProblem);
 	activeProblemRef.current = activeProblem;
 
@@ -745,9 +744,6 @@ export function Chat({
 	// color-coded dotted divider at each boundary; the header chip reads the
 	// session's current phase.
 	const phases = useMemo(() => phaseTimeline(messages), [messages]);
-	const activeMode = initialHybrid
-		? hybrid.active ?? (hybrid.selection === "auto" ? "ilm" : hybrid.selection)
-		: kind === "practice" ? "practice" : "teach";
 
 	const [composerDraftRevision, setComposerDraftRevision] = useState(0);
 	const refreshComposer = useCallback(() => setComposerDraftRevision((revision) => revision + 1), []);
@@ -807,7 +803,7 @@ export function Chat({
 			saveQuestionDraft(original.key, { readingThinking: reading });
 			return builtinClipboardSubmission(question, raw, requiresReveal ? reading : "", clipboard?.files ?? [], signal);
 		}, () => {
-			const now = pendingQuestionOf(submissionLive.current.nativeMessages);
+			const now = pendingQuestionOf(submissionLive.current.flowMessages);
 			return isCurrent() && !busyRef.current && now?.messageId === original.messageId && now.contentIndex === original.contentIndex && now.toolCallId === original.toolCallId && now.tool === original.tool;
 		}, async (prepared, attempt) => {
 			if (prepared.type !== "answer") return false;
@@ -823,7 +819,7 @@ export function Chat({
 		});
 	};
 	const thinkingTarget = (): Extract<PluginSubmissionTarget, { type: "thinking" }> | undefined => {
-		const occurrence = activeProblemOccurrenceOf(nativeMessages);
+		const occurrence = activeProblemOccurrence;
 		if (!surfaceTarget || !activeProblem || activeProblem.pluginProblem || !occurrence) return;
 		return { type: "thinking", sessionId: chatId, sessionKind: kind === "practice" ? "practice" : "teaching", surfaceTarget, channels: ["content"], problem: { occurrence, statement: (activeProblem.input as { statement: string }).statement } };
 	};
@@ -836,7 +832,7 @@ export function Chat({
 			captured = capture();
 			clipboard = captureImages?.();
 			return { type: "thinking", content: { text: captured, images: await encodeClipboardImages(clipboard?.files ?? [], signal) } };
-		}, () => !busyRef.current && JSON.stringify(activeProblemOccurrenceOf(submissionLive.current.nativeMessages)) === JSON.stringify(target.problem.occurrence), async (prepared, attempt) => {
+		}, () => !busyRef.current && JSON.stringify(activeProblemOccurrenceOf(submissionLive.current.flowMessages)) === JSON.stringify(target.problem.occurrence), async (prepared, attempt) => {
 			if (prepared.type !== "thinking") return false;
 			if (!prepared.content.text.trim() && !prepared.content.images.length) throw new Error("Thinking text or images are required. Your input has been kept.");
 			const input = { type: "thinking" as const, problemCallId: target.problem.occurrence.toolCallId, occurrence: target.problem.occurrence, text: prepared.content.text, ...(prepared.content.images.length ? { images: prepared.content.images.map(image => ({ ...image })) } : {}) };
@@ -869,7 +865,7 @@ export function Chat({
 		return runSubmission(target, () => {
 			const raw = capture();
 			return { type: "plugin-problem-submission", submission: raw.submission, submissionImages: [], thinking: { text: raw.thinking ?? "", images: [] } };
-		}, () => isCurrent() && !busyRef.current && activeProblemOf(submissionLive.current.nativeMessages)?.pluginProblem?.problemId === original.problemId, async (prepared, attempt) => {
+		}, () => isCurrent() && !busyRef.current && activeProblemOf(submissionLive.current.flowMessages)?.pluginProblem?.problemId === original.problemId, async (prepared, attempt) => {
 			if (prepared.type !== "plugin-problem-submission") return false;
 			const images = { ...(prepared.submissionImages.length ? { submission: prepared.submissionImages } : {}), ...(prepared.thinking.images.length ? { thinking: prepared.thinking.images } : {}) };
 			attempt.deliver();
@@ -893,7 +889,7 @@ export function Chat({
 		return runSubmission(target, () => {
 			const raw = capture();
 			return { type: "plugin-question-answer", answer: raw.answer, answerImages: [], thinking: { text: raw.thinking ?? "", images: [] }, readingThinking: { text: raw.readingThinking ?? "", images: [] } };
-		}, () => isCurrent() && !busyRef.current && pendingPluginQuestionOf(submissionLive.current.nativeMessages)?.questionId === original.questionId, async (prepared, attempt) => {
+		}, () => isCurrent() && !busyRef.current && pendingPluginQuestionOf(submissionLive.current.flowMessages)?.questionId === original.questionId, async (prepared, attempt) => {
 			if (prepared.type !== "plugin-question-answer") return false;
 			const images = submissionImages(prepared, target.channels);
 			attempt.deliver();
@@ -914,7 +910,7 @@ export function Chat({
 			captured = supplied ?? textRef.current.trim();
 			clipboard = captureImages?.();
 			return { type: "text", content: { text: captured, images: await encodeClipboardImages(clipboard?.files ?? [], signal) } };
-		}, () => submissionLive.current.ready && (sideCompose || (!pendingQuestionOf(submissionLive.current.nativeMessages) && !pendingPluginQuestionOf(submissionLive.current.nativeMessages) && !activeProblemOf(submissionLive.current.nativeMessages))), async (prepared, attempt) => {
+		}, () => submissionLive.current.ready && (sideCompose || (!pendingQuestionOf(submissionLive.current.flowMessages) && !pendingPluginQuestionOf(submissionLive.current.flowMessages) && !activeProblemOf(submissionLive.current.flowMessages))), async (prepared, attempt) => {
 			if (prepared.type !== "text") return false;
 			if (!prepared.content.text.trim() && !prepared.content.images.length) throw new Error("Message text or images are required. Your input has been kept.");
 			if (beforePost && !beforePost(captured)) { attempt.cancel(); return false; }
@@ -1320,9 +1316,8 @@ export function Chat({
 	 * kind, nothing active, nothing in flight, and at least one problem
 	 * has ever been posed (the fresh session's opening turn is owed, not
 	 * the move-on). Enter-on-empty and the Next chip both key on it. */
-	const practiceHistory = initialHybrid
-		? projectFlowMessages(nativeMessages, hybrid.ownership ?? {}, "practice", kind === "practice" ? "practice" : "teach")
-		: nativeMessages;
+	const practiceHistory = useMemo(() => activeMode === "practice" ? flowMessages : learningMessages(nativeMessages, hybrid, kind, "practice"),
+		[activeMode, flowMessages, nativeMessages, hybrid, kind]);
 	// Keep the unsent draft with its open attempt even while ILM owns the dock.
 	const openAttempt = activeProblemOccurrenceOf(practiceHistory);
 	const attemptKey = openAttempt ? nativeSubmissionDraftKey(nativeMessages, openAttempt) : undefined;
@@ -1331,13 +1326,12 @@ export function Chat({
 		setPracticeDraft(attemptKey === undefined ? undefined : new PracticeDraft(attemptKey));
 	}
 	const nextReady =
-		(kind === "practice" || (initialHybrid && (hybrid.active === "practice" || hybrid.active === "ilm"))) &&
 		!pending &&
 		!pluginOwnsDock &&
 		!activeProblemOf(practiceHistory) &&
 		!compacting &&
 		!busy &&
-		(initialHybrid ? practiceCanAdvance(practiceHistory) : practiceHistory.some(
+		(hybrid ? practiceCanAdvance(practiceHistory, { active: activeMode, selection: hybrid.selection }) : activeMode === "practice" && practiceHistory.some(
 			(m) => m.role === "assistant" && m.content.some(
 					(b, contentIndex) => b.type === "toolCall" && !!practiceProblemForCall(practiceHistory, { messageId: m.id, contentIndex, toolCallId: b.id, toolName: b.name }),
 				),
@@ -1362,7 +1356,6 @@ export function Chat({
 	const syncFromServer = useCallback(async () => {
 		const record = await readRecord().catch(() => undefined);
 		if (!record) return;
-		if (record.hybrid) setHybrid(record.hybrid);
 		if (Array.isArray(record.turns)) setTurns(record.turns);
 		setPricing(record.pricing);
 		// The continuation seam (contracts.ts protocol §4): a job result
@@ -2273,13 +2266,10 @@ export function Chat({
 							</button>
 						</Hint>
 					)}
-					{activeMode === "teach" && (
-						<>
-							{!initialLearningIsolated && <CoverageRing chatId={chatId} refreshKey={coverageTick} />}
-							<PhaseChip phase={phases.at(-1) ?? "probe"} />
-						</>
-					)}
-					{!initialHybrid && activeMode === "practice" && (
+					{!initialLearningIsolated && kind !== "practice" && activeMode !== "practice" &&
+						<CoverageRing chatId={chatId} refreshKey={coverageTick} />}
+					{activeMode === "teach" && <PhaseChip phase={phases.at(-1) ?? "probe"} />}
+					{!hybrid && activeMode === "practice" && (
 						<span
 							data-testid="phase-chip"
 							data-phase="practice"
@@ -2317,13 +2307,13 @@ export function Chat({
 				    height morph (typing, a question growing the band, the
 				    fold) and NEVER overlaps the composer. */}
 				<DockOverlay
-					learningControls={initialHybrid && <HybridControls value={hybrid} isolated={initialLearningIsolated}
+					learningControls={hybrid && <HybridControls value={hybrid} isolated={initialLearningIsolated}
 						disabled={busy} onChange={saveHybrid} onIsolate={() => { window.location.assign("/chat/new?isolated=1"); }} />}
-					learningNavigation={initialHybrid ? {
+					learningNavigation={hybrid ? {
 						composing: sideCompose,
 						onCompose: () => setSideCompose(true),
 						onClose: () => setSideCompose(false),
-						returnAvailable: !!returnFlow && returnFlow !== hybrid.active,
+						returnAvailable: !!returnFlow && returnFlow !== activeMode,
 						onReturn: () => { if (!busyRef.current) void send({ type: "text", text: "Lernkarte fortsetzen" }); },
 						disabled: busy || compacting,
 					} : undefined}
@@ -2360,7 +2350,7 @@ export function Chat({
 					pluginPractice={activeProblem?.pluginProblem && activeProblemOccurrence ? {
 						snapshot: activeProblem.pluginProblem, occurrence: activeProblemOccurrence, chatId, draft: pluginProblemDraft(activeProblem.pluginProblem),
 						available: pluginProblemAvailability?.problemId === activeProblem.pluginProblem.problemId && pluginProblemAvailability.status === "available",
-						ready: !busy && !compacting && reconciliation === "ready", reconciliation: activeProblemOf(canonicalMessages)?.pluginProblem?.problemId === activeProblem.pluginProblem.problemId ? reconciliation : "syncing",
+						ready: !busy && !compacting && reconciliation === "ready", reconciliation: activeProblemOf(canonicalFlow)?.pluginProblem?.problemId === activeProblem.pluginProblem.problemId ? reconciliation : "syncing",
 						prepareSubmission: preparePluginProblem, send, preparing: submissionRunner.occupied, compactionRunning: compacting, onEscape: dictation.cancel,
 					} : undefined}
 					compactionRunning={compacting}

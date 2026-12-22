@@ -129,10 +129,12 @@ function requiredLines(messages: readonly AgentMessage[], options: AcpHistoryHan
 	const results = new Set(options.requiredResults);
 	const foundIds = new Set<string>();
 	const lines = new Map<number, Line>();
-	for (let index = 0; index < messages.length && (ids.size || occurrences.size || results.size); index++) {
-		const message = messages[index]!;
-		if (message.role === "toolResult" && results.delete(message)) lines.set(index, lineFor(historyEntry(message)!));
-		if (message.role !== "assistant") continue;
+	for (const [index, message] of messages.entries()) {
+		// Reserve the learner's map selection even when older turns do
+		// not fit. It is rendered only once if the full turn also fits.
+		if ((message.role === "custom" && message.customType === "graph-context") ||
+			(message.role === "toolResult" && results.delete(message))) lines.set(index, lineFor(historyEntry(message)!));
+		if (message.role !== "assistant" || (!ids.size && !occurrences.size)) continue;
 		const calls = new Set<number>();
 		for (const [contentIndex, call] of message.content.entries()) {
 			if (call.type !== "toolCall") continue;
@@ -205,7 +207,8 @@ export function selectAcpHistoryHandoff(history: readonly AgentMessage[], option
 	// With the marker in the split input, the runtime omits it from the
 	// current request even when its first-kept entry is index zero.
 	const summaryMarker = active && (cut > 0 || (cut === 0 && !history.includes(active))) ? active : null;
-	const messages = history.slice(Math.max(0, cut)).filter(message =>
+	const messages = history.filter((message, index) =>
+		(index >= cut || (message.role === "custom" && message.customType === "graph-context")) &&
 		message.role !== "system" &&
 		(message.role !== "assistant" || (message.stopReason !== "aborted" && message.stopReason !== "error")) &&
 		(!summaryMarker || message.role !== "custom" || message.customType !== "compaction"));
@@ -232,7 +235,7 @@ export function selectAcpHistoryHandoff(history: readonly AgentMessage[], option
 		remaining -= summary.bytes;
 	}
 
-	// Reserve only the exact calls/results. If their full turns also fit,
+	// Reserve the exact calls/results and selected graph context. If their full turns also fit,
 	// replace the reserved lines with the full entries rather than duplicating.
 	const turns: Line[][] = [];
 	const starts = messages.length ? acpHistoryTurnStarts(messages) : [];

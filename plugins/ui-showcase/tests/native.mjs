@@ -520,10 +520,10 @@ await runPackagedProof(async ({ page, api, base, fixture, evidence, screenshot }
 
   evidence.stage = 'knowledge origin scopes';
   const nativeEnvironment = await page.evaluate(() => ({ className: document.documentElement.className, platform: document.documentElement.getAttribute('data-lh-platform'), style: document.documentElement.getAttribute('style') }));
-  const sidebarOpen = () => page.$eval('aside', node => node.getBoundingClientRect().width > 1);
+  const sidebarOpen = () => page.$eval('aside', node => node.querySelector('[aria-controls="sidebar-sessions"]').ariaExpanded === "true");
   const setSidebar = async open => {
     if ((await sidebarOpen()) !== open) await chord('b');
-    await page.waitForFunction(open => open ? document.querySelector('aside').getBoundingClientRect().width > 250 : document.querySelector('aside').getBoundingClientRect().width < 1, {}, open);
+    await page.waitForFunction(open => open ? document.querySelector('aside').getBoundingClientRect().width > 250 : Math.abs(document.querySelector('aside').getBoundingClientRect().width - 52) < 0.5, {}, open);
     await page.waitForFunction(() => document.querySelector('aside').getAnimations().every(animation => animation.playState !== 'running'));
     await settlePaint();
   };
@@ -895,9 +895,9 @@ await runPackagedProof(async ({ page, api, base, fixture, evidence, screenshot }
       if (entry.rendering !== undefined) await api('/api/settings/graph', 'PUT', { ...matrixSettingsBefore.settings.graph, rendering: entry.rendering });
       assert.equal((await page.goto(base + entry.route, { waitUntil: 'domcontentloaded' })).status(), 200);
       await page.waitForSelector(entry.ready, { visible: true }); await page.waitForSelector('[data-session-surface-region]'); await settleSurface();
-      if (await page.$eval('aside', node => node.getAttribute('aria-hidden') === 'true')) {
-        await page.waitForSelector('header [aria-label="Open sidebar"]', { visible: true });
-        await page.locator('header [aria-label="Open sidebar"]').click();
+      if (!(await sidebarOpen())) {
+        await page.waitForSelector('aside [aria-label="Open sidebar"]', { visible: true });
+        await page.locator('aside [aria-label="Open sidebar"]').click();
       }
       await page.waitForFunction(() => document.querySelector('aside').getBoundingClientRect().width > 250);
       await settleSurface();
@@ -960,14 +960,15 @@ await runPackagedProof(async ({ page, api, base, fixture, evidence, screenshot }
       await fill(`${proofSurface} input`, `Local ${entry.id} Surface draft`);
       await page.locator(`${proofSurface} [data-surface-proof="count"] button`).click();
       await page.locator('aside [aria-label="Close sidebar"]').click();
-      await page.waitForFunction(() => document.querySelector('aside').getBoundingClientRect().width < 1);
+      await page.waitForFunction(() => Math.abs(document.querySelector('aside').getBoundingClientRect().width - 52) < 0.5);
       await settleSurface();
-      const reopen = 'header [aria-label="Open sidebar"]'; await page.waitForSelector(reopen, { visible: true });
+      const reopen = 'aside [aria-label="Open sidebar"]'; await page.waitForSelector(reopen, { visible: true });
       await assertPointerTarget(reopen);
       const chrome = await page.$eval(reopen, node => {
-        const header = node.closest('header').getBoundingClientRect(), frame = document.querySelector('[data-surface-proof="surface"]').closest('[data-plugin-session-surface-frame]').getBoundingClientRect();
-        return { headerBottom: header.bottom, frameTop: frame.y, sidebarToggleVisible: true };
+        const header = document.querySelector('[data-page-frame] header').getBoundingClientRect(), frame = document.querySelector('[data-surface-proof="surface"]').closest('[data-plugin-session-surface-frame]').getBoundingClientRect();
+        return { headerBottom: header.bottom, frameTop: frame.y, sidebarToggleVisible: node.getBoundingClientRect().right <= frame.left };
       });
+      assert.ok(chrome.sidebarToggleVisible, 'Sidebar toggle stays beside the body Surface');
       if (!entry.floating) assert.ok(chrome.headerBottom <= chrome.frameTop + 1, 'Native/plugin top bar stays outside the body Surface');
       await screenshot(`public-surface-${entry.id}`, { fullPage: false });
       await page.locator(reopen).click(); await page.waitForFunction(() => document.querySelector('aside').getBoundingClientRect().width > 250); await settleSurface();

@@ -9,9 +9,9 @@ import type { LhMessage } from "../src/core/native-messages.ts";
 (globalThis as Record<string, unknown>).React = React;
 const pose = { ...fauxAssistantMessage([fauxToolCall("problem", { statement: "Find force", modelSolution: "PRIVATE" }, { id: "p1" })], { stopReason: "toolUse" }), id: "pose" };
 const ack = { id: "ack", role: "toolResult", toolCallId: "p1", toolName: "problem", content: [{ type: "text", text: "posed" }], details: null, isError: false, timestamp: 1 } as LhMessage;
-async function fixture(messages: LhMessage[], active: "practice" | "ilm" | "teach" = "practice") {
+async function fixture(messages: LhMessage[], active: "practice" | "ilm" | "teach" = "practice", isolated = false) {
   const requests: {url: string; body: unknown}[] = [];
-  const f = await mountPluginChrome({ activate() {} }, <Chat chatId="fixture" title="Fixture" initialConfigured initialMessages={messages} initialHybrid={{ selection: "auto", diagnosis: "active", checks: "adaptive", active, ownership: Object.fromEntries(messages.map(m => [m.id, {owner:"practice" as const}])) }} />, {
+  const f = await mountPluginChrome({ activate() {} }, <Chat initialLearningIsolated={isolated} chatId="fixture" title="Fixture" initialConfigured initialMessages={messages} initialHybrid={{ selection: "auto", diagnosis: "active", checks: "adaptive", active, ownership: Object.fromEntries(messages.map(m => [m.id, {owner:"practice" as const}])) }} />, {
     pathname: "/chat/fixture",
     prepareDom(dom) {
       const old = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
@@ -30,8 +30,9 @@ async function fixture(messages: LhMessage[], active: "practice" | "ilm" | "teac
         requests.push({url, body});
         return Response.json({hybrid:body});
       }
+      if (url === "/api/settings") return Response.json({settings:{graph:{enabled:true}}});
       if (url === "/api/models") return Response.json({providers:[{id:"fixture",keyPresent:true}], models:[], slots:{}});
-      if (url === "/api/chats/fixture") return Response.json({ id:"fixture", messages, hybrid: {selection:"auto", diagnosis:"active", checks:"adaptive", active, ownership: Object.fromEntries(messages.map(m => [m.id, {owner:"practice"}]))} });
+      if (url === "/api/chats/fixture") return Response.json({ id:"fixture", messages, coverage:{uncoveredTokens:45,uncoveredCount:1,running:false}, hybrid: {selection:"auto", diagnosis:"active", checks:"adaptive", active, ownership: Object.fromEntries(messages.map(m => [m.id, {owner:"practice"}]))} });
       if (url.includes("/side-chats")) return Response.json({threads:[]});
       if (url.includes("/jobs")) return Response.json({jobs:[],turnInFlight:false});
       return Response.json({});
@@ -161,14 +162,35 @@ test("practice text and image survive an ILM interruption only for the same atte
   } finally { await f.close(); }
 });
 
-test("only Teach displays a teaching phase in the hybrid header", async () => {
+test("Teach and ILM show graph coverage, only Teach shows its teaching phase", async () => {
   for (const active of ["ilm", "practice", "teach"] as const) {
     const f = await fixture([], active);
     try {
+      assert.equal(!!f.document.querySelector('[data-testid="coverage-ring"]'), active !== "practice");
       const phase = f.document.querySelector('[data-testid="phase-chip"]');
       assert.equal(phase?.getAttribute("data-phase"), active === "teach" ? "probe" : undefined);
       const mode = [...f.document.querySelectorAll('button[aria-haspopup="dialog"]')].find(b => b.textContent?.startsWith("Lernmodus"));
       assert.ok(mode?.textContent?.includes(`Auto → ${active.toUpperCase()}`));
     } finally { await f.close(); }
   }
+});
+
+test("an isolated ILM chat hides coverage even when graph settings are enabled", async () => {
+  const f = await fixture([], "ilm", true);
+  try { assert.equal(f.document.querySelector('[data-testid="coverage-ring"]'), null); }
+  finally { await f.close(); }
+});
+
+test("a paused practice card does not block the ordinary ILM composer", async () => {
+  const f = await fixture([pose, ack], "ilm");
+  try {
+    const field = f.document.querySelector<HTMLElement>('[data-attachment-composer] [data-file-path-input]')!;
+    await act(async () => {
+      field.replaceChildren(document.createTextNode("Warum gilt das?"));
+      field.dispatchEvent(new window.Event("input", { bubbles:true }));
+    });
+    await act(async () => { field.closest("form")!.dispatchEvent(new window.Event("submit", { bubbles:true, cancelable:true })); });
+    const request = f.requests.find(r => r.url === "/api/chat")?.body as {input?: unknown};
+    assert.deepEqual(request?.input, {type:"text",text:"Warum gilt das?"});
+  } finally { await f.close(); }
 });

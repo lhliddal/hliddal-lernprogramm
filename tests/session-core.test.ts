@@ -931,6 +931,28 @@ describe("answer submission recovery", () => {
 	} as LhMessage;
 	const answer = buildAnswer({ id: "q1", kind: "quiz", question: "Q?", mode: "single-select", options: [], createdAt: "fixture" }, { dontKnow: true, thinking: "keep my reasoning" });
 
+	it("keeps a paused Teach draft and submits it after returning from an ILM answer", async () => {
+		const hybrid = { selection: "teach", active: "teach", diagnosis: "active", checks: "adaptive" } as const;
+		const posts: unknown[] = [];
+		const m = model({ initialMessages: [question], initialHybrid: hybrid, fetch: async (url, init) => {
+			if (String(url) === "/api/chat") {
+				posts.push(JSON.parse(String(init?.body)).input);
+				return Response.json({ ok: true });
+			}
+			return Response.json({ messages: [question, assistantMsg("side", "A hint")],
+				hybrid: { ...hybrid, active: "ilm", ownership: { side: { owner: "ilm", shareable: true } } } });
+		} });
+		m.saveQuestionDraft("q1", { readingThinking: "my reasoning" });
+		await m.readRecord();
+		assert.equal(m.getState().hybrid?.active, "ilm");
+		assert.equal(m.questionDraft("q1")?.readingThinking, "my reasoning");
+		await m.submitAnswer("quiz", "q1", answer, "q1");
+		assert.equal(posts.length, 0);
+		m.setHybrid({ ...m.getState().hybrid!, active: "teach" });
+		await m.submitAnswer("quiz", "q1", answer, "q1");
+		assert.deepEqual(posts, [{ type: "answer", toolCallId: "q1", answer: JSON.parse(JSON.stringify(answer)) }]);
+	});
+
 	it("restores the question after a failed POST and checks the record before another POST", async () => {
 		const calls: string[] = [];
 		let posts = 0;

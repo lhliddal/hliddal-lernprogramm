@@ -5,6 +5,7 @@ import { renderWithInteractionLayers as renderToStaticMarkup } from "./interacti
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { DraftShell, startDraftSession } from "../components/new-session.tsx";
+import { HYBRID_DEFAULTS } from "../components/hybrid-controls.tsx";
 import { clearOpeningPrompt, readOpeningPrompt, OPENING_PROMPT_FAILURE } from "../components/opening-prompt.ts";
 
 const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
@@ -202,11 +203,21 @@ describe("the practice draft (?mode=practice, 2026-10-04)", () => {
 		);
 		assert.match(picked, /1 node selected/);
 		assert.match(picked, /Clear/);
-		// teach mode with nothing picked renders nothing (home's law)
+		// A non-Practice draft can also pick graph context.
 		const teach = renderToStaticMarkup(
 			<DraftShell busy={false} text="" onChange={() => {}} onSend={() => {}} mode="teach" />,
 		);
-		assert.ok(!teach.includes('data-testid="practice-props-chip"'));
+		assert.match(teach, />Pick nodes<\/button>/);
+	});
+
+	it("isolated drafts hide the picker, overlay and graph prompt even with retained picks", () => {
+		const html = renderToStaticMarkup(
+			<DraftShell busy={false} text="" onChange={() => {}} onSend={() => {}} isolated mode="practice"
+				picks={[{ id: "n_1", name: "Parity", statement: "Odd + odd = even." }]}
+				overlay={<div>Graph picker overlay</div>} />,
+		);
+		assert.doesNotMatch(html, /Pick nodes|node selected|Graph picker overlay/);
+		assert.match(html, /Describe what you want to practice/);
 	});
 
 	it("startDraftSession carries the picks as graphContext (the home practice contract)", async () => {
@@ -252,5 +263,26 @@ describe("the practice draft (?mode=practice, 2026-10-04)", () => {
 		}) as unknown as typeof fetch;
 		await startDraftSession("orbital mechanics", f);
 		assert.deepEqual(body, { title: "orbital mechanics" });
+	});
+
+	it("the chosen mode controls session kind independently of where the draft started", async () => {
+		const picks = [{ id: "n_1", name: "Parity", statement: "Odd + odd = even." }];
+		for (const selection of ["ilm", "teach", "auto", "practice"] as const) {
+			const { f, calls } = fakeFetch(`draft-${selection}`);
+			const hybrid = { ...HYBRID_DEFAULTS, selection };
+			const entryMode = selection === "practice" ? undefined : "practice";
+			await startDraftSession("Parity", f, entryMode, picks, undefined, undefined, [], undefined, hybrid);
+			assert.deepEqual(calls[0]?.body, {
+				title: "Parity", hybrid, graphContext: { propositions: picks },
+				...(selection === "practice" ? { kind: "practice" } : {}),
+			});
+		}
+	});
+
+	it("an isolated draft omits retained graph picks from session creation", async () => {
+		const { f, calls } = fakeFetch("isolated-draft");
+		const picks = [{ id: "n_1", name: "Parity", statement: "Odd + odd = even." }];
+		await startDraftSession("Parity", f, "practice", picks, undefined, undefined, [], undefined, HYBRID_DEFAULTS, true);
+		assert.deepEqual(calls[0]?.body, { title: "Parity", hybrid: HYBRID_DEFAULTS, learningIsolated: true });
 	});
 });

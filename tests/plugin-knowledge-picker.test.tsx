@@ -961,7 +961,7 @@ it("picker-only native clearance tracks real pane position through resize, scrol
 		assert.equal(header.style.getPropertyValue("--lh-header-left"), "0px");
 		assert.equal(header.querySelector('[aria-label="Open sidebar"]'), null);
 		const css = fs.readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
-		assert.match(css, /\[data-lh-platform="darwin"\] \.lh-native-window-clearance\s*\{\s*padding-left: calc\(0\.75rem \+ max\(0px, calc\(92px \/ var\(--lh-zoom\) - var\(--lh-header-left, 0px\)\)\)\);/);
+		assert.match(css, /\.lh-native-window-clearance\s*\{\s*padding-left: .*var\(--lh-traffic-lights-width, 0px\).*var\(--lh-header-left, var\(--lh-sidebar-width, 0px\)\)/);
 		assert.match(css, /--lh-wco-right: max\(0px, calc\(100vw - env\(titlebar-area-x, 0px\) - env\(titlebar-area-width, 100vw\)\)\);/);
 		assert.match(header.className, /lh-wco-gutter/, "Windows/Linux still use the existing CSS-coordinate right gutter");
 	} finally {

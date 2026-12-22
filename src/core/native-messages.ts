@@ -752,8 +752,11 @@ export function toLlmMessages(messages: readonly AgentMessage[]): Message[] {
 	const out: Message[] = [];
 	if (leading) out.push(leading);
 	if (head) out.push(head);
-	for (let i = leading ? Math.max(start, 1) : start; i < messages.length; i++) {
+	for (let i = leading ? 1 : 0; i < messages.length; i++) {
 		const m = messages[i]!;
+		// Selected map propositions are session context, even when the
+		// dialogue around them has already been summarized.
+		if (i < start && !(m.role === "custom" && (m as LhMarkerMessage).customType === "graph-context")) continue;
 		const role = (m as { role?: string }).role;
 		if (role === "custom") {
 			const marker = m as LhMarkerMessage;
@@ -874,8 +877,15 @@ export const danglingPluginQuestionOf = pendingPluginQuestionOf;
 function nativePoseErrorSnapshot(entry: LhMessage): boolean {
 	return entry.role === "assistant" && entry.provider === ANTIGRAVITY_PROVIDER && entry.stopReason === "error" && (entry.errorMessage === ANTIGRAVITY_POSE_UNSYNCHRONIZED || entry.errorMessage === ANTIGRAVITY_POSE_METADATA_UNAVAILABLE);
 }
+/** Host-generated errors can be appended outside a turn and have no
+ * ownership entry. Their exact pose still determines their learning flow. */
+export function nativePoseErrorSource(entry: LhMessage): string | undefined {
+	if (!nativePoseErrorSnapshot(entry)) return undefined;
+	const prefix = antigravityPoseErrorId("");
+	return entry.id.startsWith(prefix) ? entry.id.slice(prefix.length) : undefined;
+}
 export function nativePoseBlocked(message: LhMessage, tail: readonly LhMessage[]): boolean {
-	return message.role === "assistant" && message.provider === ANTIGRAVITY_PROVIDER && tail.some(entry => nativePoseErrorSnapshot(entry) && entry.id === antigravityPoseErrorId(message.id));
+	return message.role === "assistant" && message.provider === ANTIGRAVITY_PROVIDER && tail.some(entry => nativePoseErrorSource(entry) === message.id);
 }
 
 /** Current learner-facing AGY poses, retaining exact historical owner IDs.

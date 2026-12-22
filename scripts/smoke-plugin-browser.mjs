@@ -257,7 +257,7 @@ export async function verifyPluginBrowser(url, options = {}) {
 		assert.deepEqual(evidence.responses.filter(entry => entry.status >= 400 && !expectedFixtureResponse(entry)), [], "The live app received unexpected unsuccessful HTTP responses");
 	};
 	const openPlugins = async (waitForPlugin = true) => {
-		await page.waitForSelector('aside[aria-hidden="false"]', { visible: true });
+		await page.waitForSelector('aside [aria-label="Close sidebar"]', { visible: true });
 		await page.locator('[data-testid="settings-entry"]').click();
 		await page.locator('[data-testid="settings-nav-plugins"]').click();
 		if (waitForPlugin) await page.waitForSelector(`${TOGGLE}:not(:disabled)`, { visible: true });
@@ -809,16 +809,17 @@ export async function verifyPluginBrowser(url, options = {}) {
 		await page.waitForFunction(() => document.querySelector('[data-testid="plugin-graph-actions"]').scrollTop > 0);
 		await page.$eval('[data-testid="plugin-graph-actions"]', element => { element.scrollTop = 0; });
 		await page.locator('aside button[aria-label="Close sidebar"]').click();
-		await page.waitForSelector('aside[aria-hidden="true"]');
+		await page.waitForSelector('aside [aria-label="Open sidebar"]');
 		await page.waitForFunction(() => {
 			const rail = document.querySelector('[data-testid="plugin-graph-actions"] button')?.getBoundingClientRect();
 			const toggle = document.querySelector('button[aria-label="Open sidebar"]')?.getBoundingClientRect();
-			return rail && toggle && rail.top >= toggle.bottom + 7 && rail.left === 8;
+			const sidebar = document.querySelector('aside').getBoundingClientRect();
+			return rail && toggle && Math.abs(sidebar.width - 52) < 0.5 && toggle.right <= sidebar.right && rail.left === sidebar.right + 8;
 		});
 		await screenshot("graph-rail-sidebar-closed");
 		await page.locator('button[aria-label="Open sidebar"]').click();
-		await page.waitForSelector('aside[aria-hidden="false"]');
-		evidence.assertions.push("Graph rail scrolls over its buttons and stays below the sidebar toggle when the sidebar closes");
+		await page.waitForSelector('aside [aria-label="Close sidebar"]');
+		evidence.assertions.push("Graph rail scrolls over its buttons and stays beside the collapsed sidebar");
 		await openProof();
 		for (const asset of ["/plugin-loader.js", `${PLUGIN}/assets/main.js`, `${PLUGIN}/assets/assets/helper.js`, `${PLUGIN}/assets/assets/markdown-proof.js`, "/api/events"]) {
 			assert.equal(evidence.requests.filter(entry => new URL(entry.url).pathname === asset).length, 1, `SPA navigation must not duplicate the loader, activation imports, or standing SSE channel: ${asset}`);

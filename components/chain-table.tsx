@@ -5,10 +5,7 @@
  * every reasoning chain of the graph in one FULL-BLEED surface — the blur
  * + translucent background IS the surface, no inner card. The top bar is
  * THE shared TopBar (standardization ruling: one element, every surface —
- * h-15, lh-drag with carve-outs, select-none, sidebar reopen, traffic-
- * light gutter; born from this overlay's hand-rolled bar breaking every
- * rule at once). The overlay (z-40) covers home's floating header while
- * open, so the TopBar's own SidebarToggle is the reopen path.
+ * h-15, lh-drag with carve-outs, select-none, traffic-light gutter).
  *
  * HIERARCHY (three levels, one click each): CLUSTER (the birth session —
  * a chat or a notes file; a chain lives where its CONCLUSION was born,
@@ -130,10 +127,8 @@ export function ChainTableBody({
 	onToggleFolder = () => {},
 	keyboardActive = true,
 	sourceInventoryPending = false,
-	pickerChrome = false,
 }: {
 	sourceInventoryPending?: boolean;
-	pickerChrome?: boolean;
 	keyboardActive?: boolean;
 	directory?: SourceDirectory;
 	onOrganizationChange?: OrganizationChange;
@@ -313,13 +308,13 @@ export function ChainTableBody({
 	return (
 		<div ref={tableRef} tabIndex={-1} data-testid="chain-table" className="relative flex h-full min-h-0 flex-col outline-none [&_[data-chain-nav-active=true]]:bg-accent/50 [&_[data-chain-nav-row]]:outline-none [&_[data-chain-nav-row]]:scroll-mt-8 [&_[data-chain-nav-row]]:scroll-mb-16">
 			{/* THE shared top bar (standardization ruling): drag mechanics,
-			    sidebar reopen, traffic-light gutter — the same element as every
+			    traffic-light gutter — the same element as every
 			    chat surface. NO TITLE (owner round 11, 2026-10-05): the serif
 			    title register is RESERVED — it always names a session; the
 			    chain table names nothing, so its bar carries counts + search +
 			    close only. Search + close carve out with lh-no-drag (the mask
 			    law: later in the DOM). */}
-			<TopBar sidebarToggle={!pickerChrome}>
+			<TopBar>
 				<span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
 					{chains.length} {chains.length === 1 ? "chain" : "chains"} · {nodes.length} {nodes.length === 1 ? "node" : "nodes"}
 				</span>
@@ -684,11 +679,8 @@ export function ChainTableOverlay({
 	onSelectionChange,
 	keyboardActive = true,
 	registerInteraction = true,
-	pickerChrome = false,
 }: {
 	open: boolean;
-	/** Host knowledge picker has clearance, but no sidebar-reopen action. */
-	pickerChrome?: boolean;
 	/** A host knowledge picker registers once through its pane or modal shell. */
 	registerInteraction?: boolean;
 	/** Internal host ownership; ordinary practice keeps the existing default. */
@@ -819,7 +811,6 @@ export function ChainTableOverlay({
 				zIndex={registerInteraction ? layer.zIndex : undefined}>
 				{directoryFailure && <p role="alert" className="px-3 py-1 text-xs text-error">{directoryFailure}</p>}
 				<ChainTableBody
-					pickerChrome={pickerChrome}
 					keyboardActive={keyboardActive && !deleteOpen}
 					directory={directory}
 					onOrganizationChange={directory ? changeOrganization : undefined}

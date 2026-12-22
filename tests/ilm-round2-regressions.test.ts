@@ -41,6 +41,53 @@ async function fixture() {
   return { chat, chatStore, turn, builds };
 }
 
+test("manual modes ignore ordinary routing suggestions, Auto still follows them", async () => {
+  const { chat, chatStore, turn } = await fixture();
+  for (const [selection, text, expected] of [
+    ["teach", "Warum gilt das?", "teach"],
+    ["practice", "Erkläre mir die Kraft", "practice"],
+    ["ilm", "Bring mir Kräfte bei", "ilm"],
+    ["auto", "Bring mir Kräfte bei", "teach"],
+    ["auto", "Gib mir eine Aufgabe", "practice"],
+    ["auto", "Warum gilt das?", "ilm"],
+  ] as const) {
+    chatStore.saveHybrid(chat.id, { ...chatStore.getChat(chat.id)!.hybrid!, selection });
+    assert.equal((await turn({ type:"text", text })).status, 200);
+    const saved = chatStore.getChat(chat.id)!;
+    assert.equal(saved.hybrid?.selection, selection);
+    assert.equal(saved.hybrid?.active, expected);
+    assert.equal(saved.hybrid?.ownership?.[saved.messages.at(-1)!.id]?.owner, expected);
+  }
+});
+
+test("an explicit TWF request is scoped to the turn and cannot reactivate a paused task in manual ILM", async () => {
+  const { chat, chatStore, turn, builds } = await fixture();
+  const select = (selection: "teach" | "ilm") =>
+    chatStore.saveHybrid(chat.id, { ...chatStore.getChat(chat.id)!.hybrid!, active:selection, selection });
+  select("teach");
+  await turn({type:"text",text:"TWF: Wie fange ich an?"});
+  assert.equal(chatStore.getChat(chat.id)!.hybrid?.active, "ilm");
+  assert.equal(chatStore.getChat(chat.id)!.hybrid?.selection, "teach");
+  await turn({type:"text",text:"Warum ist das so?"});
+  assert.equal(chatStore.getChat(chat.id)!.hybrid?.active, "teach");
+  chatStore.saveHybrid(chat.id, { ...chatStore.getChat(chat.id)!.hybrid!, selection:"auto" });
+  await turn({type:"text",text:"Gib mir eine Aufgabe"}, fauxAssistantMessage([
+    fauxToolCall("problem", {statement:"Berechne die Kraft",mode:"recall",modelSolution:"PRIVATE_FORCE"}, {id:"paused"}),
+  ],{stopReason:"toolUse"}));
+  select("ilm");
+  assert.equal((await turn({type:"text",text:"TWF: Nur ein Tipp zu meiner anderen Aufgabe"})).status, 200);
+  assert.equal(chatStore.getChat(chat.id)!.hybrid?.active, "ilm");
+  assert.doesNotMatch(JSON.stringify(builds.at(-1)?.messages), /PRIVATE_FORCE/);
+  assert.equal((await turn({type:"thinking",problemCallId:"paused",text:"Test"})).status, 400);
+  const count = builds.length;
+  assert.equal((await turn({type:"text",text:"Lernkarte fortsetzen"})).status, 200);
+  assert.equal(builds.length, count);
+  assert.equal(chatStore.getChat(chat.id)!.hybrid?.active, "practice");
+  assert.equal(chatStore.getChat(chat.id)!.hybrid?.selection, "ilm");
+  assert.equal((await turn({type:"thinking",problemCallId:"paused",text:"TWF"})).status, 200);
+  assert.equal(builds.at(-1)?.practiceHelp, "hint");
+});
+
 test("T14/T17: weiter restores the pending teach question", async () => {
   const { chat, chatStore, turn } = await fixture();
   await turn({ type: "text", text: "Bring mir Kräfte bei" }, fauxAssistantMessage([

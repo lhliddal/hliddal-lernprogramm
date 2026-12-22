@@ -176,4 +176,18 @@ describe("SessionRow practice badge (practice sessions, 2026-10-04)", () => {
 		const html = render(item({ kind: "practice", pendingProblem: true }));
 		assert.match(html, /Problem waiting ·/);
 	});
+
+	it("the practice badge and waiting state follow the current hybrid mode", () => {
+		const practice = render(item({ kind: "teach", activeMode: "practice", pendingProblem: true }));
+		assert.match(practice, /aria-label="Practice session"/);
+		assert.match(practice, /Problem waiting ·/);
+		const ilm = render(item({ kind: "practice", activeMode: "ilm" }));
+		assert.doesNotMatch(ilm, /Practice session|Problem waiting/);
+	});
+
+	it("a live turn takes precedence over waiting status", () => {
+		const html = render(item({ activeMode: "practice", pendingProblem: true, busy: true }));
+		assert.match(html, /Working…/);
+		assert.doesNotMatch(html, /Problem waiting/);
+	});
 });

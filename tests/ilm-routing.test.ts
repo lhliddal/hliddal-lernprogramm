@@ -3,9 +3,13 @@ import assert from "node:assert/strict";
 import {learningRequest, isGroupedAssignment, resolveMode, projectFlowMessages, ownsOccurrence} from "../src/core/ilm-routing.ts";
 import type {LhMessage} from "../src/core/native-messages.ts";
 
-test("explicit requests override selection and auto preserves active",()=>{
+test("only Auto follows routing suggestions and otherwise preserves the active mode",()=>{
   assert.equal(resolveMode("auto","teach"),"teach");
-  assert.equal(resolveMode("practice","teach","ilm"),"ilm");
+  assert.equal(resolveMode("auto","teach","ilm"),"ilm");
+  for (const selection of ["teach", "practice", "ilm"] as const) {
+    for (const suggestion of ["teach", "practice", "ilm", undefined] as const)
+      assert.equal(resolveMode(selection, "ilm", suggestion), selection);
+  }
 });
 test("projection excludes foreign tool calls and results even if marked shareable",()=>{
   const messages = [

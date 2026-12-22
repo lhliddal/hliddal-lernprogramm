@@ -17,6 +17,9 @@ import fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
+import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
+import type { HybridSettings } from "../src/core/contracts/chat.ts";
+import type { LhMessage } from "../src/core/native-messages.ts";
 
 // ── the seam, BEFORE any config-loading import ──────────────────────────────
 const TMP_DATA = fs.mkdtempSync(path.join(os.tmpdir(), "lh-dismissal-park-"));
@@ -33,6 +36,7 @@ const {
 	answeredCallIds,
 	danglingQuestionOf,
 	dismissedAnswer,
+	projectFlowMessages,
 } = await import("../src/core/index.ts");
 const newMessageId = (await import("../src/core/native-messages.ts")).newMessageId;
 
@@ -199,4 +203,56 @@ describe("the dismiss route — the park contract (202)", () => {
 		);
 		assert.equal(res.status, 400);
 	});
+
+	for (const owner of ["teach", "practice"] as const) {
+		it(`dismisses a resumed ${owner} card after a newer ILM answer`, async () => {
+			const callId = "resumed-card";
+			const call = owner === "teach" ? fauxToolCall("ask_user_question", { question: "Why?" }, { id: callId })
+				: fauxToolCall("problem", { statement: "Find x", mode: "recall", modelSolution: "2" }, { id: callId });
+			const pose = {
+				...fauxAssistantMessage([call], { stopReason: "toolUse" }), id: newMessageId(),
+			} as LhMessage;
+			const ack: LhMessage = {
+				id: newMessageId(), role: "toolResult", toolCallId: callId, toolName: call.name,
+				content: [{ type: "text", text: "Problem posed" }], details: null, isError: false, timestamp: Date.now(),
+			};
+			const newer: LhMessage = { ...fauxAssistantMessage([fauxText("Answer to a side question")]), id: newMessageId() };
+			const hybrid: HybridSettings = { selection: owner, active: "ilm", diagnosis: "active", checks: "adaptive",
+				ownership: { [pose.id]: { owner }, [ack.id]: { owner }, [newer.id]: { owner: "ilm", shareable: true } },
+			};
+			const kind = owner === "teach" ? "practice" : undefined;
+			const chat = chatStore.createChat("Hybrid card after a detour", kind, hybrid);
+			chatStore.saveMessages(chat.id, owner === "teach" ? [pose, newer] : [pose, ack, newer]);
+			const { POST } = await import("../app/api/chats/[id]/dismiss/route.ts");
+			const input = owner === "teach"
+				? { type: "dismiss", toolCallId: callId, answer: dismissedAnswer("ask", "Why?") }
+				: { type: "dismiss-problem", problemCallId: callId };
+			const post = () => POST(new Request(`http://test/api/chats/${chat.id}/dismiss`, {
+				method: "POST", body: JSON.stringify({ input }),
+			}), { params: Promise.resolve({ id: chat.id }) });
+			assert.equal((await post()).status, 400, "the paused card is outside the visible flow");
+			chatStore.saveHybrid(chat.id, { ...hybrid, active: owner });
+			const projected = () => {
+				const saved = chatStore.getChat(chat.id)!;
+				return projectFlowMessages(saved.messages, saved.hybrid?.ownership ?? {}, owner, kind ?? "teach");
+			};
+			const findCard = owner === "teach" ? danglingQuestionOf : activeProblemOf;
+			assert.equal(findCard(projected())?.toolCallId, callId);
+			if (owner === "practice") {
+				beginTurn(chat.id);
+				try {
+					assert.equal((await post()).status, 202);
+					assert.equal(findCard(projected())?.toolCallId, callId);
+					const settling = chatStore.getChat(chat.id)!.hybrid!;
+					applyParkedDismissal(chatStore, chat.id, { hybrid: settling });
+					const appended = chatStore.getChat(chat.id)!.messages.at(-1)!;
+					assert.equal(settling.ownership?.[appended.id]?.owner, owner);
+				} finally { endTurn(chat.id); }
+			} else assert.equal((await post()).status, 200);
+			assert.equal(findCard(projected()), null);
+			const saved = chatStore.getChat(chat.id)!;
+			assert.equal(saved.hybrid?.ownership?.[saved.messages.at(-1)!.id]?.owner, owner);
+			assert.equal(saved.hybrid?.ownership?.[newer.id]?.owner, "ilm");
+		});
+	}
 });

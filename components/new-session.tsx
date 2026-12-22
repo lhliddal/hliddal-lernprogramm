@@ -10,7 +10,6 @@ import { DictationBar, joinDictation, useDictation } from "@/components/dictatio
 import { useFieldCycle } from "@/components/field-cycle";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
-import { SidebarToggle } from "@/components/sidebar";
 import { SetupDialog } from "@/components/setup-dialog";
 import { useModelSetup, selectedModelUnavailable, openModelPicker, ZeroKeysPill } from "@/components/setup-cta";
 import { StatsBar } from "@/components/stats-bar";
@@ -60,14 +59,12 @@ export async function startDraftSession(
 ): Promise<string | null> {
 	const t = text.trim();
 	if (!t && !files.length) return null;
-	// THE PICKS RIDE THE CREATE (owner round 10): a practice draft seeded
-	// from the pick bar creates its session WITH the graph context — the
-	// same contract as the home screen's practice send (the marker with
-	// [id] name: statement lines, target validation's truth set).
+	const selectedMode = hybrid?.selection ?? mode;
 	return starter.start(
 		{
 			title: t,
-			...(mode === "practice" ? { kind: "practice" as const, ...(picks && picks.length > 0 ? { graphContext: { propositions: picks } } : {}) } : {}),
+			...(selectedMode === "practice" ? { kind: "practice" as const } : {}),
+			...(!learningIsolated && picks?.length ? { graphContext: { propositions: picks } } : {}),
 			...(hybrid ? { hybrid } : {}),
 			...(learningIsolated ? { learningIsolated: true } : {}),
 		},
@@ -92,6 +89,7 @@ export function DraftShell({
 	setupCta,
 	learningControls,
 	mode = "teach",
+	isolated = false,
 	picks = [],
 	onOpenPicker,
 	onClearPicks,
@@ -102,10 +100,9 @@ export function DraftShell({
 	onChange: (v: string) => void;
 	onSend: (captureImages?: CaptureClipboardSubmission) => void;
 	startError?: boolean;
-	/** The practice draft (owner, 2026-10-04): ?mode=practice — the
-	 *  created session carries kind:"practice" and the copy changes
-	 *  (the practice agent opens; no probing). */
+	/** The current mode determines the draft presentation. */
 	mode?: "teach" | "practice";
+	isolated?: boolean;
 	/** The first-run CTA (fix wave chunk B): the same "Set up your models"
 	 *  affordance home carries, rendered above the draft shell — passed by
 	 *  NewSession, which owns the configured state and the SetupDialog. */
@@ -199,7 +196,9 @@ export function DraftShell({
 									title={mode === "practice" ? "New practice session" : "New session"}
 									description={
 										mode === "practice"
-											? "Pick nodes from your knowledge graph, describe what you want to practice, or bring your own problem."
+											? isolated
+												? "Describe what you want to practice or bring your own problem."
+												: "Pick nodes from your knowledge graph, describe what you want to practice, or bring your own problem."
 											: "Ask a question, attach your material, or describe what you want to learn."
 									}
 								/>
@@ -209,7 +208,7 @@ export function DraftShell({
 						<div className="bg-background pb-4">
 							<div className={DOCK}>
 								<ComposerActions
-									picker={(picks.length > 0 || mode === "practice") && (
+									picker={!isolated && (
 										<NodePickerControl count={picks.length} onOpen={onOpenPicker} onClear={onClearPicks} />
 									)}
 									setup={setupCta}
@@ -242,16 +241,11 @@ export function DraftShell({
 							</div>
 						</div>
 					</div>
-					<SurfaceRegion target={surfaceTarget}>{overlay}</SurfaceRegion>
+					<SurfaceRegion target={surfaceTarget}>{!isolated && overlay}</SurfaceRegion>
 				</div>
 			</div>
-			{/* The floating reopen toggle — pointer-events-none except the
-			    toggle itself (home's pattern), painted AFTER the overlay's
-			    column so nothing of it blocks the canvas area. */}
+			{/* Only the right-panel reveal button intercepts pointer input. */}
 			<header style={chromeStyle} className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 px-3 py-2">
-				<div className="pointer-events-auto">
-					<SidebarToggle />
-				</div>
 				<RightPanelRevealButton target={surfaceTarget} floating />
 			</header>
 			</div>
@@ -261,7 +255,14 @@ export function DraftShell({
 }
 
 export function NewSession({ initialConfigured, mode = "teach", isolated = false }: { initialConfigured: boolean; mode?: "teach" | "practice"; isolated?: boolean }) {
-	const [hybrid, setHybrid] = useState<HybridControlsValue>({ ...HYBRID_DEFAULTS, ...(mode === "practice" ? { selection: "practice" } : {}) });
+	const entrySelection = mode === "practice" ? "practice" : "auto";
+	const [previousEntrySelection, setPreviousEntrySelection] = useState(entrySelection);
+	const [hybrid, setHybrid] = useState<HybridControlsValue>({ ...HYBRID_DEFAULTS, selection: entrySelection });
+	if (previousEntrySelection !== entrySelection) {
+		// A sidebar entry can change the query on the same draft page.
+		setPreviousEntrySelection(entrySelection);
+		setHybrid(current => ({ ...current, selection: entrySelection }));
+	}
 	const router = useRouter();
 	const [text, setText] = useState("");
 	/* The draft MIRROR ("nothing gets lost" round, 2026-10-01): the shell's
@@ -341,7 +342,7 @@ export function NewSession({ initialConfigured, mode = "teach", isolated = false
 		startingRef.current = start;
 		setBusy(true);
 		setStartError(false);
-		void startDraftSession(draft, fetch, mode === "practice" ? "practice" : undefined, mode === "practice" ? picksRef.current : undefined,
+		void startDraftSession(draft, fetch, undefined, picksRef.current,
 			starterRef.current, JSON.stringify(catalog?.slots.strong), files, start.signal, hybrid, isolated)
 			.then((target) => {
 				start.signal.throwIfAborted();
@@ -353,7 +354,7 @@ export function NewSession({ initialConfigured, mode = "teach", isolated = false
 				setBusy(false);
 				if (!start.signal.aborted) setStartError(true);
 			});
-	}, [router, configured, zeroKeys, catalog, mode, hybrid, isolated]);
+	}, [router, configured, zeroKeys, catalog, hybrid, isolated]);
 
 	return (
 		<>
@@ -365,7 +366,8 @@ export function NewSession({ initialConfigured, mode = "teach", isolated = false
 				text={text}
 				onChange={applyText}
 				onSend={send}
-				mode={mode}
+				mode={hybrid.selection === "practice" ? "practice" : "teach"}
+				isolated={isolated}
 				picks={picks}
 				onOpenPicker={openPicker}
 				onClearPicks={() => applyPicks([])}

@@ -78,7 +78,7 @@ describe("explicit plugin chrome", () => {
 		assert.equal(renderToStaticMarkup(<PluginTopBarActions context={session} />), "");
 	});
 
-	it("graph actions reserve the folder filter row when shown and stay below the closed sidebar toggle", async () => {
+	it("graph actions reserve the folder filter row when shown and account for native buttons over the collapsed sidebar", async () => {
 		function GraphRail({ filter }: { filter: boolean }) {
 			const { toggle } = useSidebar();
 			return <><button data-testid="toggle-sidebar" onClick={toggle}>Toggle</button><PluginGraphActions folderFilterVisible={filter} /></>;
@@ -212,7 +212,7 @@ describe("explicit plugin chrome", () => {
 			assert.equal(grid().querySelectorAll("button").length, 12);
 			assert.ok(grid().className.includes("max-h-[10.25rem]") && grid().className.includes("overflow-y-auto"));
 			const rail = f.document.querySelector('[data-testid="plugin-graph-actions"]')!;
-			assert.ok(rail.className.includes("top-11") && rail.className.includes("p-2") && rail.className.includes("bottom-0"), "closed sidebar reserves floating toggle and native lights row; inner padding keeps buttons at 8px edges");
+			assert.ok(rail.className.includes("top-0") && rail.className.includes("p-2") && rail.className.includes("bottom-0"), "no floating toggle on the canvas; inner padding keeps buttons at 8px edges");
 			assert.ok(rail.classList.contains("pointer-events-none"), "transparent rail and gaps pass pointer/wheel input through to the canvas");
 			assert.ok(rail.classList.contains("overflow-y-auto"), "bounded rail remains a scroll ancestor for wheel input over buttons");
 			const graphButton = rail.querySelector<HTMLButtonElement>("button")!;

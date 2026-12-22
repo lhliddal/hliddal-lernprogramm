@@ -11,6 +11,7 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { createIlmAgent } from "../src/agent/teacher-agent.ts";
 import { createProberTools } from "../src/agent/tools.ts";
 import { prepareAuditorReview, type AuditorCandidateBatch } from "../src/agent/tools/graph.ts";
 import type { ChatStore, GraphStore, JobStore } from "../src/core/ports.ts";
@@ -104,6 +105,29 @@ describe("prober graph tools — registration", () => {
 			"research",
 		]);
 	});
+});
+
+it("ILM shares the read-only graph tools and limits isolated sessions to their attachments", async () => {
+	const graph = fakeStores([node("n1", "Water cycle", [pt("c1")])]);
+	const ctx = { chatId: "c1", chatStore: graph.chatStore, jobStore: stubJobStore, spawn: () => {} };
+	const opts = {
+		chatId: ctx.chatId,
+		engine: {
+			model: { api: "faux", provider: "faux", id: "faux-model", contextWindow: 8192 } as never,
+			streamFn: (() => { throw new Error("This test runs the tool directly"); }) as never,
+		},
+	};
+	const normal = createIlmAgent({ ...ctx, graph }, opts).state;
+	assert.deepEqual(normal.tools.map(tool => tool.name).sort(), [
+		"demo", "find", "grep", "list_propositions", "list_sessions", "ls", "pdf", "read", "research", "show_image", "visual",
+	]);
+	assert.match(normal.systemPrompt, /## Coverage and current understanding/);
+	const propositions = normal.tools.find(tool => tool.name === "list_propositions");
+	assert.ok(propositions);
+	assert.equal((await propositions.execute("tc", { session: "c1" })).details, "1 proposition(s) covered in this session:\n- Water cycle");
+	const isolated = createIlmAgent({ ...ctx, graph }, { ...opts, isolated: true, isolatedSourceStore: ctx.chatStore });
+	assert.deepEqual(isolated.state.tools.map(tool => tool.name).sort(), ["pdf", "read", "show_image"]);
+	assert.doesNotMatch(isolated.state.systemPrompt, /`list_sessions`|`list_propositions`/);
 });
 
 // ─── output shape + the no-prose rule ──────────────────────────────────────

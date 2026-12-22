@@ -1,5 +1,5 @@
 import { compactionInFlight, deleteChatSession, getChat, isTurnRunning, sessionCoverage, sessionCost, stores, turnFailure, type ChatDeleteMode, pluginQuestionAvailabilityOf, reconcilePluginQuestionCompatibility, type QuestionTypeResolver, getPluginQuestionTypeResolver, getPluginHost, pluginProblemAvailabilityOf, type ProblemTypeResolver, projectNativePoseMessages, sideChats } from "@/src/server";
-import { pendingPluginQuestionOf, activeProblemOf } from "@/src/core";
+import { pendingPluginQuestionOf, activeProblemOf, learningMessages } from "@/src/core";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const { id } = await params;
@@ -10,21 +10,29 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 			: Response.json({ error: "Not found" }, { status: 404 });
 	}
 	await reconcilePluginQuestionCompatibility(stores.chatStore, id);
-	let chat = getChat(id);
-	if (!chat) return Response.json({ error: "Not found" }, { status: 404 });
+	// Derive plugin readiness and the visible transcript from the same
+	// snapshot. Re-read after each asynchronous plugin startup.
+	function snapshot() {
+		const chat = getChat(id);
+		if (!chat) return;
+		const messages = projectNativePoseMessages(chat);
+		return { chat, messages, flow: { messages: learningMessages(messages, chat.hybrid, chat.kind) } };
+	}
+	let current = snapshot();
+	if (!current) return Response.json({ error: "Not found" }, { status: 404 });
 	let questionResolver: QuestionTypeResolver | undefined;
-	if (pendingPluginQuestionOf(projectNativePoseMessages(chat))) {
+	if (pendingPluginQuestionOf(current.flow.messages)) {
 		try { questionResolver = await getPluginQuestionTypeResolver(); } catch { /* unavailable fallback */ }
-		// No awaited plugin startup may separate this read from the response projection.
-		chat = getChat(id);
-		if (!chat) return Response.json({ error: "Not found" }, { status: 404 });
+		current = snapshot();
+		if (!current) return Response.json({ error: "Not found" }, { status: 404 });
 	}
 	let problemResolver: ProblemTypeResolver | undefined;
-	if (activeProblemOf(projectNativePoseMessages(chat))?.pluginProblem) {
+	if (activeProblemOf(current.flow.messages)?.pluginProblem) {
 		try { problemResolver = (await getPluginHost()).resolveProblemType; } catch { /* unavailable fallback */ }
-		chat = getChat(id);
-		if (!chat) return Response.json({ error: "Not found" }, { status: 404 });
+		current = snapshot();
+		if (!current) return Response.json({ error: "Not found" }, { status: 404 });
 	}
+	const { chat, messages, flow } = current;
 	// turnInFlight lets a returning client re-attach to a running turn
 	// (chat-handler write-ahead + registry — see src/server/turn-liveness.ts).
 	// coverage (extraction-UX redesign, 2026-09-24): the chat view's ring
@@ -38,11 +46,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 	// re-attach to a running turn; coverage is the chat view's ring meter.
 	// Snapshot bytes have a session-scoped endpoint; do not resend the whole image pool on every poll.
 	const { imageSnapshots: _imageSnapshots, antigravityResume: _nativeSession, ...record } = chat;
-	const projected = { ...record, messages: projectNativePoseMessages(chat), ...(record.sideChats ? { sideChats: sideChats.projectThreads(chat) } : {}) };
+	const projected = { ...record, messages, ...(record.sideChats ? { sideChats: sideChats.projectThreads(chat) } : {}) };
 	return Response.json({
 		...projected,
-		pluginQuestionAvailability: pluginQuestionAvailabilityOf(projected, questionResolver),
-		pluginProblemAvailability: pluginProblemAvailabilityOf(projected, problemResolver),
+		pluginQuestionAvailability: pluginQuestionAvailabilityOf(flow, questionResolver),
+		pluginProblemAvailability: pluginProblemAvailabilityOf(flow, problemResolver),
 		pricing: sessionCost(chat),
 		turnInFlight: isTurnRunning(id),
 		// Also reaches idle views that missed the failing turn's stream.

@@ -25,10 +25,10 @@ const ctx = await host.call("problem-fixture", "context") as PluginBackendContex
 after(async () => { await host.dispose(); globalThis.fetch = realFetch; fs.rmSync(root, { recursive: true, force: true }); });
 const deferred = <T,>() => { let resolve!: (value: T) => void; const promise = new Promise<T>(yes => { resolve = yes; }); return { resolve, promise }; };
 let serial = 0;
-async function fixture(t: TestContext, processSubmission: (context: PluginProblemProcessingContext<object, string>) => JsonValue | Promise<JsonValue>, conclude = false) {
+async function fixture(t: TestContext, processSubmission: (context: PluginProblemProcessingContext<object, string>) => JsonValue | Promise<JsonValue>, conclude = false, hybrid = false) {
   const id = `code${++serial}`, toolName = `problem_${id}`;
   const off = ctx.registerProblemType({ id, label: "Code", contractVersion: 1, tool: { toolName, description: "Pose code" }, problemSchema: Type.Object({}), submissionSchema: Type.String({ minLength: 1 }), processSubmission }); t.after(off);
-  const chat = chatStore.createChat("Isolated plugin problem", "practice");
+  const chat = chatStore.createChat("Isolated plugin problem", hybrid ? undefined : "practice");
   chatStore.saveSettings(chat.id, { model: { provider: "openrouter", id: "z-ai/glm-5.3-flash" } });
   const input = { statement: "Implement f", mode: "composition", modelSolution: "The committed solution", payload: {} };
   const occurrence = { messageId: `${id}-pose`, contentIndex: 0, toolCallId: `${id}-call`, toolName };
@@ -36,6 +36,8 @@ async function fixture(t: TestContext, processSubmission: (context: PluginProble
     input, problemSchema: { type: "object", properties: {} }, submissionSchema: { type: "string", minLength: 1 }, requiresSubmissionRefinement: false, requiresProcessing: true };
   chatStore.saveMessages(chat.id, [newUserMessage("Start"), { ...fauxAssistantMessage([fauxToolCall(toolName, input, { id: occurrence.toolCallId })], { stopReason: "toolUse" }), id: occurrence.messageId },
     { id: `${id}-ack`, role: "toolResult", toolCallId: occurrence.toolCallId, toolName, content: [{ type: "text", text: "Problem posed" }], details: { pluginProblem: snapshot }, isError: false, timestamp: Date.now() }] as LhMessage[]);
+  if (hybrid) chatStore.saveHybrid(chat.id, {selection:"practice", active:"practice", diagnosis:"active", checks:"adaptive",
+    ownership: Object.fromEntries(chatStore.getChat(chat.id)!.messages.map(message => [message.id,{owner:"practice" as const}]))});
   let factories = 0, modelInput = "";
   const faux = createFauxCore({});
   faux.setResponses([context => {
@@ -51,6 +53,14 @@ async function fixture(t: TestContext, processSubmission: (context: PluginProble
   const wait = async (started: Promise<unknown>, response: Promise<Response>) => { await Promise.race([started, response.then(value => { throw Error(`Processing never started: ${value.status}`); })]); };
   return { chat, saved, submissions, post, settle, wait, off, factories: () => factories, modelInput: () => modelInput, concludeId: `${id}-conclude` };
 }
+
+test("a plugin problem in a teaching-origin session keeps its practice owner through processing", async t => {
+  const f = await fixture(t, () => "processed", false, true);
+  await f.settle(await f.post());
+  assert.equal(f.submissions().length, 1);
+  assert.equal(f.saved().hybrid?.ownership?.[f.submissions()[0]!.id]?.owner, "practice");
+  assert.equal(f.factories(), 1);
+});
 
 test("practice processing owns the turn, rejects concurrent processing and saves observations before one continuation", { timeout: 10000 }, async t => {
   const started = deferred<void>(), release = deferred<JsonValue>(); let calls = 0; t.after(() => release.resolve(false));

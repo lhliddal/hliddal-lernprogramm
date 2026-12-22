@@ -14,7 +14,6 @@ import { DictationBar, joinDictation, useDictation } from "@/components/dictatio
 import { useFieldCycle } from "@/components/field-cycle";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
-import { SidebarToggle, SidebarToggleSpacer } from "@/components/sidebar";
 import { StatsBar } from "@/components/stats-bar";
 import { OPENING_PROMPT_FAILURE } from "@/components/opening-prompt";
 import { Composer } from "@/components/composer";
@@ -188,7 +187,7 @@ export function Home({
 			    header's old inline drag region (after <main>) re-added itself over
 			    the graph chrome row's carve-out and the buttons dragged the window.
 			    Placed first, every carved control (chrome row, node detail card,
-			    the toggle) comes later and subtracts correctly. Pure mask: it
+			    the folder filter) comes later and subtracts correctly. Pure mask: it
 			    never needs to receive events — the mask routes the pixels. */}
 			<div className="lh-drag absolute inset-x-0 top-0 h-13" aria-hidden="true" />
 
@@ -314,8 +313,7 @@ export function Home({
 			{/* Match the header's geometry and paint order over the composer,
 			    without raising the trigger above native graph overlays. */}
 			{rendering && (
-				<div className={TOP_ROW}>
-					<SidebarToggleSpacer />
+				<div className={`${TOP_ROW} lh-native-window-clearance`}>
 					<div ref={setFolderFilterSlot} data-testid="graph-folder-filter-slot" className="pointer-events-auto empty:hidden" />
 				</div>
 			)}
@@ -326,9 +324,6 @@ export function Home({
 			    the region at the same owned-surface rank. The drag mask remains
 			    first so later controls retain their Electron no-drag carve-outs. */}
 			<header style={chromeStyle} className={TOP_ROW}>
-				<div className="pointer-events-auto contents">
-					<SidebarToggle />
-				</div>
 				<RightPanelRevealButton target={surfaceTarget} floating />
 			</header>
 			</div>

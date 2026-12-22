@@ -17,6 +17,8 @@ import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import {
 	ANTIGRAVITY_PROVIDER,
+	learningMessages,
+	type ChatKind, type HybridSettings, type LearningMode,
 	needsContinuation,
 	activeProblemOf,
 	activeProblemOccurrenceOf,
@@ -57,7 +59,7 @@ export interface PluginProblemAvailability { problemId: string; status: "availab
 export interface PluginProblemDraft { submission: PluginProblemSubmissionState; thinking: string }
 export interface PluginQuestionAvailability { questionId: string; status: "available" | "unavailable" }
 export interface SessionRecordSnapshot {
-	hybrid?: import("../src/core/contracts/chat.ts").HybridSettings;
+	hybrid?: HybridSettings;
 	pluginProblemAvailability?: PluginProblemAvailability;
 	messages: LhMessage[];
 	turnError?: string;
@@ -249,6 +251,7 @@ function activeMarkdownPartId(message: LhMessage | undefined, view: readonly LhV
 }
 
 export interface SessionState {
+	hybrid?: HybridSettings;
 	pluginProblemAvailability?: PluginProblemAvailability;
 	messages: LhViewMessage[];
 	/** Inline widget owners may bridge this connection's replay gap. Never transcript data. */
@@ -293,6 +296,8 @@ export function visibleQueuedSteers(
 }
 
 export interface SessionModelOptions extends SessionModelDeps {
+	kind?: ChatKind;
+	initialHybrid?: HybridSettings;
 	chatId: string;
 	initialMessages: LhMessage[];
 	/** Retained, memory-only server failure when reopening a session. */
@@ -305,6 +310,18 @@ export interface SessionModelOptions extends SessionModelDeps {
 }
 
 export class SessionModel {
+	private readonly kind?: ChatKind;
+	private hybrid?: HybridSettings;
+
+	private projectHistory(messages: readonly LhMessage[], mode?: LearningMode) {
+		return learningMessages(messages, this.hybrid, this.kind, mode);
+	}
+
+	setHybrid(hybrid: HybridSettings) {
+		this.invalidateCanonicalReads();
+		this.mutate(() => { this.hybrid = hybrid; });
+	}
+
 	readonly chatId: string;
 	/** Injectable fetch (tests); defaults to the global. */
 	fetch: typeof globalThis.fetch;
@@ -375,9 +392,11 @@ export class SessionModel {
 
 	constructor(opts: SessionModelOptions) {
 		this.chatId = opts.chatId;
+		this.kind = opts.kind;
+		this.hybrid = opts.initialHybrid;
 		this.base = copyImmutableData(opts.initialMessages);
 		this.tail = copyImmutableData(this.tail);
-		if (pluginQuestionCallsOf(this.base).some(call => call.status === "answerable" || call.status === "unreadable")) { this.reconciliationValue = "syncing"; this.readyRef = false; }
+		if (pluginQuestionCallsOf(this.projectHistory(this.base)).some(call => call.status === "answerable" || call.status === "unreadable")) { this.reconciliationValue = "syncing"; this.readyRef = false; }
 		this.errorValue = opts.initialError === undefined ? null : { message: opts.initialError };
 		this.automaticContinuationBlocked = opts.initialError !== undefined;
 		// BOUND: the browser's native fetch is a Window method — storing it
@@ -425,6 +444,7 @@ export class SessionModel {
 		const activeMessage = live && this.streamingMessageId !== null
 			? this.tail.findLast(m => m.id === this.streamingMessageId) : undefined;
 		return {
+			hybrid: this.hybrid,
 			messages: view,
 			replayDemoIds: this.replayDemos?.owner === this.consumeAbort ? this.replayDemos.ids : [],
 			activeMarkdownPartId: activeMarkdownPartId(activeMessage, view),
@@ -517,11 +537,11 @@ export class SessionModel {
 		if (mode !== "none" && this.imagePostOwner) return undefined;
 		if ((mode === "replace" || mode === "replay") && !options.allowInFlight && (this.statusValue === "submitted" || this.statusValue === "streaming")) return undefined;
 		if (mode === "append") {
-			if (this.appendMessages(record.messages, record.pluginQuestionAvailability, true, record.pluginProblemAvailability) !== "full") return undefined;
+			if (this.appendMessages(record.messages, record.pluginQuestionAvailability, true, record.pluginProblemAvailability, record.hybrid) !== "full") return undefined;
 			this.canonicalAcknowledged = Math.max(this.canonicalAcknowledged, ticket);
 		} else if (mode === "replace" || mode === "replay") {
 			this.canonicalAcknowledged = Math.max(this.canonicalAcknowledged, ticket);
-			this.replaceMessages(record.messages, record.turnError, record.pluginQuestionAvailability, record.pluginProblemAvailability, mode === "replay");
+			this.replaceMessages(record.messages, record.turnError, record.pluginQuestionAvailability, record.pluginProblemAvailability, mode === "replay", record.hybrid);
 		}
 		return record;
 	}
@@ -597,7 +617,7 @@ export class SessionModel {
 
 	async dismissPluginQuestion(occurrence: PluginQuestionOccurrence, questionId?: string): Promise<void> {
 		if (!this.readyRef) return;
-		const current = pluginQuestionCallsOf(this.base).find(call => (call.status === "answerable" || call.status === "unreadable") && samePluginQuestionOccurrence(call.occurrence, occurrence));
+		const current = pluginQuestionCallsOf(this.projectHistory(this.base)).find(call => (call.status === "answerable" || call.status === "unreadable") && samePluginQuestionOccurrence(call.occurrence, occurrence));
 		if (!current || (current.snapshot ? current.snapshot.questionId !== questionId : current.annotation.status !== "unreadable" || (questionId !== undefined && (current.annotation.binding?.questionId ?? current.annotation.identity?.questionId) !== questionId))) return;
 		this.setStatus("submitted");
 		try {
@@ -933,19 +953,20 @@ export class SessionModel {
 		const refused = () => { settleDelivery(); return false; };
 		const recovering = this.statusValue === "error";
 		if (this.reconciliationValue !== "ready" || (!this.readyRef && !recovering)) return refused();
-		const pluginPending = pendingPluginQuestionOf(this.base);
-		if (!pluginPending && pluginQuestionCallsOf(this.base).some(call => call.status === "unreadable")) return refused();
+		const currentFlow = this.projectHistory(this.base);
+		const pluginPending = pendingPluginQuestionOf(currentFlow);
+		if (!pluginPending && pluginQuestionCallsOf(currentFlow).some(call => call.status === "unreadable")) return refused();
 		if (pluginPending) {
 			if (this.pluginQuestionAvailability?.questionId !== pluginPending.questionId || this.pluginQuestionAvailability.status !== "available") return refused();
 			if (input.type !== "plugin-question-answer" || input.questionId !== pluginPending.questionId || !samePluginQuestionOccurrence(input.occurrence, pluginPending.occurrence)) return refused();
 		} else if (input.type === "plugin-question-answer") return refused();
 		if (input.type === "plugin-problem-submission") {
-			const active = activeProblemOf(this.base)?.pluginProblem, occurrence = activeProblemOccurrenceOf(this.base);
+			const active = activeProblemOf(currentFlow)?.pluginProblem, occurrence = activeProblemOccurrenceOf(currentFlow);
 			if (!active || active.problemId !== input.problemId || !occurrence || !samePluginQuestionOccurrence(occurrence, input.occurrence) ||
 				this.pluginProblemAvailability?.problemId !== active.problemId || this.pluginProblemAvailability.status !== "available") return refused();
 		}
-		if (input.type === "thinking" && activeProblemOf(this.base)?.pluginProblem) return refused();
-		const subject = input.type === "answer" ? pendingQuestionOf(this.nativeHistory()) : null;
+		if (input.type === "thinking" && activeProblemOf(currentFlow)?.pluginProblem) return refused();
+		const subject = input.type === "answer" ? pendingQuestionOf(this.projectHistory(this.nativeHistory())) : null;
 		// A render-scoped answer must not move to another occurrence sharing
 		// its id. This identity is local only; the server's wire is unchanged.
 		if (input.type === "answer" && questionKey !== undefined &&
@@ -961,7 +982,7 @@ export class SessionModel {
 		this.consumeAbort = controller;
 		this.latestRequest = controller;
 		this.evaluationOwner = (input.type === "plugin-question-answer" && pluginPending?.requiresGrading) ||
-			(input.type === "plugin-problem-submission" && activeProblemOf(this.base)?.pluginProblem?.requiresProcessing) ? controller : null;
+			(input.type === "plugin-problem-submission" && activeProblemOf(currentFlow)?.pluginProblem?.requiresProcessing) ? controller : null;
 		this.setError(null);
 		this.setStatus("submitted");
 		if (recovering && input.type === "answer") {
@@ -976,7 +997,7 @@ export class SessionModel {
 					await this.resumeStream(false);
 					return false;
 				}
-				const current = pendingQuestionOf(record.messages);
+				const current = pendingQuestionOf(this.projectHistory(record.messages));
 				if (current?.toolCallId !== input.toolCallId || (expectedKey !== undefined && current.key !== expectedKey)) {
 					// The call already resolved, or no longer owns the dock. Adopt
 					// truth, never POST that answer a second time.
@@ -1178,8 +1199,8 @@ export class SessionModel {
 	 * durable record wins: the error surfaces, the record-changed sync
 	 * (or any later refetch) replaces the optimistic append with truth. */
 	async dismissQuestion(toolCallId: string, answer: QuestionAnswerData, questionKey?: string): Promise<void> {
-		if (!this.readyRef || pluginQuestionCallsOf(this.base).some(call => call.status === "answerable" || call.status === "unreadable")) return;
-		const subject = pendingQuestionOf(this.nativeHistory());
+		if (!this.readyRef || pluginQuestionCallsOf(this.projectHistory(this.base)).some(call => call.status === "answerable" || call.status === "unreadable")) return;
+		const subject = pendingQuestionOf(this.projectHistory(this.nativeHistory()));
 		if (questionKey !== undefined && (subject?.key !== questionKey || subject.toolCallId !== toolCallId)) return;
 		const tool = pendingCallTool(this.nativeHistory(), toolCallId) ?? "quiz";
 		this.invalidateCanonicalReads();
@@ -1256,7 +1277,7 @@ export class SessionModel {
 	}
 
 	private forgetResolvedDrafts(record: readonly LhMessage[], livePendingKey?: string): void {
-		const pendingKey = pendingQuestionOf(record)?.key;
+		const pendingKey = pendingQuestionOf(this.projectHistory(record, "teach"))?.key;
 		for (const key of this.questionDrafts.keys()) {
 			if (key !== pendingKey && key !== livePendingKey) this.questionDrafts.delete(key);
 		}
@@ -1271,7 +1292,7 @@ export class SessionModel {
 		this.replaceMessages(record, turnError, availability, problemAvailability);
 	}
 
-	private replaceMessages(record: LhMessage[], turnError?: string, availability?: PluginQuestionAvailability, problemAvailability?: PluginProblemAvailability, preparingReplay = false): void {
+	private replaceMessages(record: LhMessage[], turnError?: string, availability?: PluginQuestionAvailability, problemAvailability?: PluginProblemAvailability, preparingReplay = false, hybrid?: HybridSettings): void {
 		if (this.imagePostOwner) return;
 		record = copyImmutableData(record);
 		const liveAssistants = preparingReplay ? [] : this.tail.filter(message => message.role === "assistant");
@@ -1281,9 +1302,10 @@ export class SessionModel {
 		keepAssistantTranscriptMounts(this.base, record, complete ? liveAssistants : []);
 		this.mutate(() => {
 			this.base = record;
+			if (hybrid) this.hybrid = hybrid;
 			this.pluginQuestionAvailability = availability;
 			this.pluginProblemAvailability = problemAvailability;
-			const problemId = activeProblemOf(record)?.pluginProblem?.problemId;
+			const problemId = activeProblemOf(this.projectHistory(record, "practice"))?.pluginProblem?.problemId;
 			for (const key of this.pluginProblemDrafts.keys()) if (key !== problemId) this.pluginProblemDrafts.delete(key);
 			if (turnError !== undefined) {
 				this.errorValue = { message: turnError };
@@ -1315,7 +1337,7 @@ export class SessionModel {
 		this.appendMessages(record);
 	}
 
-	private appendMessages(record: LhMessage[], availability?: PluginQuestionAvailability, updateAvailability = false, problemAvailability?: PluginProblemAvailability): "full" | "prefix" | undefined {
+	private appendMessages(record: LhMessage[], availability?: PluginQuestionAvailability, updateAvailability = false, problemAvailability?: PluginProblemAvailability, hybrid?: HybridSettings): "full" | "prefix" | undefined {
 		if (this.imagePostOwner) return;
 		const unsettled = this.statusValue === "submitted" || this.statusValue === "streaming" || this.tail.some(m => m.role === "assistant");
 		if (unsettled) {
@@ -1336,10 +1358,11 @@ export class SessionModel {
 		keepAssistantTranscriptMounts(this.base, record);
 		this.mutate(() => {
 			this.base = record;
+			if (updateAvailability && hybrid) this.hybrid = hybrid;
 			if (updateAvailability) { this.pluginQuestionAvailability = availability; this.pluginProblemAvailability = problemAvailability; }
 			this.tail = this.tail.filter((m) => !(typeof m.id === "string" && recordIds.has(m.id)) && !absorbed(m, record));
 			// Append-only refreshes can precede a live question's durable pose.
-			this.forgetResolvedDrafts(record, pendingQuestionOf(this.nativeHistory())?.key);
+			this.forgetResolvedDrafts(record, pendingQuestionOf(this.projectHistory(this.nativeHistory(), "teach"))?.key);
 		});
 		// Even an unclipped mid-turn GET can carry a pre-settle snapshot. It
 		// must not acknowledge or supersede an in-flight terminal full read.

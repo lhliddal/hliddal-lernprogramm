@@ -14,6 +14,8 @@ import fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
+import { assistedPractice, legacyRecall } from "./helpers/session-query-fixtures.ts";
+import type { ChatListItem } from "../src/core/contracts/chat.ts";
 
 // ── the seam, BEFORE any config-loading import ──────────────────────────────
 const TMP_DATA = fs.mkdtempSync(path.join(os.tmpdir(), "lh-chat-store-events-"));
@@ -21,6 +23,8 @@ process.env.LH_DATA_DIR = TMP_DATA;
 
 const { chatStore } = await import("../src/store/chats.ts");
 const { subscribe } = await import("../src/core/events.ts");
+const { GET: listChatsRoute } = await import("../app/api/chats/route.ts");
+const { PATCH: patchHybrid } = await import("../app/api/chats/[id]/hybrid/route.ts");
 
 after(() => {
 	fs.rmSync(TMP_DATA, { recursive: true, force: true });
@@ -74,4 +78,70 @@ describe("chat store events (S6: the silence law)", () => {
 		off();
 		chatStore.deleteChat(chat.id);
 	});
+});
+
+it("the session list follows the active hybrid mode and restores each mode's pending card", async () => {
+	const practiceMessages = assistedPractice.messages.slice(0, 2);
+	const teachMessages = legacyRecall.messages.slice(0, 2);
+	const history = [...teachMessages, ...practiceMessages];
+	const chat = chatStore.createChat("Hybrid practice start", "practice", {
+		selection: "practice", diagnosis: "active", checks: "adaptive",
+		ownership: Object.fromEntries(teachMessages.map(message => [message.id, { owner: "teach" }])),
+	});
+	chatStore.saveMessages(chat.id, history);
+	const legacyTeach = chatStore.createChat("Legacy teach");
+	chatStore.saveMessages(legacyTeach.id, teachMessages);
+	const legacyPractice = chatStore.createChat("Legacy practice", "practice");
+	chatStore.saveMessages(legacyPractice.id, practiceMessages);
+	const freshAuto = chatStore.createChat("Fresh Auto", undefined, { selection: "auto", diagnosis: "active", checks: "adaptive" });
+
+	async function row(id = chat.id): Promise<ChatListItem> {
+		const { chats } = await (await listChatsRoute()).json() as { chats: ChatListItem[] };
+		return chats.find(item => item.id === id)!;
+	}
+	async function mode(selection: "auto" | "ilm" | "teach" | "practice") {
+		const response = await patchHybrid(new Request(`http://localhost/api/chats/${chat.id}/hybrid`, {
+			method: "PATCH", body: JSON.stringify({ selection }),
+		}), { params: Promise.resolve({ id: chat.id }) });
+		assert.equal(response.status, 200);
+		return row();
+	}
+	let announcements = 0;
+	const unsubscribe = subscribe(event => { if (event.type === "chats-changed") announcements++; });
+	try {
+		const initial = await row();
+		assert.equal(initial.activeMode, "practice");
+		assert.equal(initial.pendingProblem, true);
+		assert.equal(initial.pendingQuestion, false);
+
+		const teach = await mode("teach");
+		assert.equal(teach.activeMode, "teach");
+		assert.equal(teach.pendingQuestion, true);
+		assert.equal(teach.pendingProblem, false);
+
+		const ilm = await mode("ilm");
+		assert.equal(ilm.activeMode, "ilm");
+		assert.equal(ilm.kind, "practice");
+		assert.equal(ilm.pendingQuestion, false);
+		assert.equal(ilm.pendingProblem, false);
+
+		assert.equal((await mode("practice")).pendingProblem, true);
+		const auto = await mode("auto");
+		assert.equal(auto.activeMode, "practice");
+		assert.equal(auto.updatedAt, initial.updatedAt);
+		assert.deepEqual(chatStore.getChat(chat.id)?.messages, history);
+		assert.equal(announcements, 3);
+
+		assert.equal((await row(freshAuto.id)).activeMode, "ilm");
+		const oldTeach = await row(legacyTeach.id);
+		assert.equal(oldTeach.activeMode, undefined);
+		assert.equal(oldTeach.kind, "teach");
+		assert.equal(oldTeach.pendingQuestion, true);
+		const oldPractice = await row(legacyPractice.id);
+		assert.equal(oldPractice.activeMode, undefined);
+		assert.equal(oldPractice.kind, "practice");
+		assert.equal(oldPractice.pendingProblem, true);
+	} finally {
+		unsubscribe();
+	}
 });

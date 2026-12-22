@@ -21,6 +21,7 @@ function windowOptions(platform: string, env: Record<string, string> = {}, repor
 		webContents = { on() {}, setWindowOpenHandler() {} };
 		loadURL() {}
 		once() {}
+		on() {}
 	}
 	const electron = {
 		app: { setName() {}, getPath: () => "/fixture/LearnHarness", setPath() {}, requestSingleInstanceLock: () => false, quit() {} },

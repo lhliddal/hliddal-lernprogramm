@@ -794,7 +794,7 @@ export function activate(ctx) {
 	});
 	const search = '[aria-label="Search nodes"]';
 	await visible(search);
-	await delay(250); // The synthetic gutter animates in with the toggle's margin.
+	await delay(250); // Let the synthetic native gutter settle.
 	const searchWins = await triggerHits(search);
 	assert.deepEqual({ cardWins, searchWins }, { cardWins: true, searchWins: true }, 'the filter trigger yields hits to the node card and narrow graph search');
 	await page.evaluate(() => {
@@ -980,10 +980,10 @@ export function activate(ctx) {
 	const minimum = await bounds(); assert.ok(minimum.main.width >= 319 && minimum.panel.width >= 407);
 	await assertPanelChromeClear(184, ['[aria-label="Hide right panel"]', '[aria-label="Close Showcase reader"]', '[aria-label="Close side conversation"]']);
 	await syntheticWco(69); await page.setViewport({ width: 320, height: 600 }); await waitHidden(); await delay(500);
-	assert.ok(await page.$eval('[data-page-frame]', e => Math.abs(e.clientWidth - 320) < 2), 'Electron sidebar auto-collapses');
+	assert.ok(await page.$eval('[data-page-frame]', e => Math.abs(e.clientWidth - (320 - 52)) < 2), 'Electron sidebar auto-collapses to the icon rail');
 	assert.equal(await page.$eval('[data-right-panel-wco-probe]', e => e.getBoundingClientRect().width), 69, 'overlay stays measured even while hidden');
-	await click('[aria-label="Show right panel"]'); assert.deepEqual(await requests(), [1020, 617]); await waitHidden();
-	await page.setViewport({ width: 617, height: 600 }); await check('Desktop zoomed minimum without sidebar');
+	await click('[aria-label="Show right panel"]'); assert.deepEqual(await requests(), [1020, 617 + 52]); await waitHidden();
+	await page.setViewport({ width: 617 + 52, height: 600 }); await check('Desktop zoomed minimum with icon rail');
 	const narrow = await bounds(); assert.ok(narrow.main.width >= 319 && narrow.panel.width >= 292);
 	await selectOther(); await visible(helper);
 	assert.equal(await page.$eval(helper, e => e.value), 'Retained at narrow desktop');
@@ -991,7 +991,7 @@ export function activate(ctx) {
 	await page.setViewport({ width: 320, height: 600 }); await delay(350);
 	await page.setViewport({ width: 1440, height: 900 }); await delay(500); await waitHidden();
 	await click('[aria-label="Show right panel"]'); await check('Explicit reopen after resize');
-	assert.deepEqual(await requests(), [1020, 617], 'no autoresize loop or expansion when already ample');
+	assert.deepEqual(await requests(), [1020, 617 + 52], 'no autoresize loop or expansion when already ample');
 	console.log('Desktop suppression retains content, user intent, focus and actual width minima');
 	// At the same cramped geometry verify actual pointer hit priority, not
 	// merely the rail's parent rect: its nonwrapping children may overflow.

@@ -381,8 +381,7 @@ function createWindow(url, beforeLoad) {
 		backgroundColor: chromeColors(appearance).color,
 		show: false,
 		// Narrow-window behavior (owner, 2026-09-17): 640px is the floor —
-		// below it even a wrapped chrome row gets cramped and the chat header
-		// (lights gutter 92 + toggle + title) runs out of room. The sidebar
+		// below it even a wrapped chrome row gets cramped. The sidebar
 		// auto-closes below 928 = 640 + 288 (sidebar) in the renderer
 		// (components/sidebar.tsx, SIDEBAR_AUTOCLOSE); its "lh:expand-window"
 		// IPC widens the window back to that threshold.
@@ -423,6 +422,15 @@ function createWindow(url, beforeLoad) {
 		return { action: "deny" };
 	});
 	attachContextMenu(win, { Menu });
+
+	// Native macOS fullscreen is separate from the page's Fullscreen API.
+	// Send the current state again for each new renderer (including reload).
+	if (process.platform === "darwin") {
+		const syncFullscreen = () => win.webContents.send("lh:fullscreen", win.isFullScreen());
+		win.on("enter-full-screen", syncFullscreen);
+		win.on("leave-full-screen", syncFullscreen);
+		win.webContents.on("did-finish-load", syncFullscreen);
+	}
 
 	beforeLoad?.(win);
 	void win.loadURL(url);

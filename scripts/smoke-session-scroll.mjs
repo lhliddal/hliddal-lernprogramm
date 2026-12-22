@@ -252,7 +252,7 @@ test("session scroll during submit (real Chrome)", { timeout: 180_000 }, async t
 				page.on("request", req => req.url().startsWith(base + "/") || /^(data|blob):/.test(req.url()) ? req.continue() : req.abort());
 				const response = await page.goto(`${base}/chat/${id}`, { timeout: 45_000, waitUntil: "domcontentloaded" });
 				assert.equal(response?.status(), 200, serverOutput);
-				await page.waitForSelector('aside[aria-hidden="false"] [aria-label="Close sidebar"]', { visible: true });
+				await page.waitForSelector('aside [aria-label="Close sidebar"]', { visible: true });
 				await page.waitForSelector('[data-testid="question-dock"] button[role="radio"]', { visible: true });
 				await page.evaluate(() => document.fonts.ready.then(() => undefined));
 				await waitForOpacity(1);
@@ -608,7 +608,7 @@ test("session scroll during submit (real Chrome)", { timeout: 180_000 }, async t
 				await page.waitForFunction(() => {
 					const sidebar = document.querySelector('aside.sidebar-motion');
 					const width = sidebar.getBoundingClientRect().width;
-					return sidebar.getAttribute('aria-hidden') === 'true' ? width < 0.1 : width >= 288;
+					return sidebar.querySelector('[aria-controls="sidebar-sessions"]').ariaExpanded === 'true' ? width >= 288 : Math.abs(width - 52) < 0.5;
 				});
 			};
 			const assertSpeakerRan = async () => {
@@ -1322,7 +1322,7 @@ test("session scroll during submit (real Chrome)", { timeout: 180_000 }, async t
 				await request(base, "/api/settings/appearance", "PUT", {});
 				await page.setViewport({ width: 640, height: 1100 });
 				assert.equal((await page.goto(`${base}/chat/${id}`, { waitUntil: "domcontentloaded" }))?.status(), 200);
-				await page.waitForFunction(() => document.querySelector('aside.sidebar-motion[aria-hidden="false"]')?.getBoundingClientRect().width >= 288, { timeout: 5000 });
+				await page.waitForFunction(() => document.querySelector('aside.sidebar-motion:has([aria-label="Close sidebar"])')?.getBoundingClientRect().width >= 288, { timeout: 5000 });
 				const sizes = await page.$eval(columnSelector, async (column, word) => {
 					await document.fonts.ready;
 					const scroller = column.parentElement.parentElement;
@@ -1488,7 +1488,7 @@ test("session scroll during submit (real Chrome)", { timeout: 180_000 }, async t
 					// This fixture uses the browser's default open sidebar. Its
 					// server-rendered closed shell is not the settled layout.
 					await page.waitForFunction(() => {
-						const sidebar = document.querySelector('aside.sidebar-motion[aria-hidden="false"]');
+						const sidebar = document.querySelector('aside.sidebar-motion:has([aria-label="Close sidebar"])');
 						return sidebar?.getBoundingClientRect().width >= 288;
 					}, { timeout: 5000 });
 					// The previous test exercises real pointer and keyboard activation.

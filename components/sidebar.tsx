@@ -43,22 +43,7 @@ import { StartupMessage, type StartupMessageOffer } from "@/components/startup-m
 
 const STORAGE_KEY = "lh:sidebar-open";
 
-/*
- * Narrow-window behavior (owner, 2026-09-17): below SIDEBAR_AUTOCLOSE the
- * sidebar would squeeze the page below the 640px window floor (the two
- * numbers compose: 640 + 288 sidebar = 928), so it auto-closes — and
- * auto-RESTORES when the window widens again (owner choice: the sidebar
- * pops back, not a manual re-open). The whole behavior is one expression:
- * rendered = pref && !narrow, where pref is the persisted user choice.
- * Manual closes persist and stay closed; auto-close does not touch the
- * preference. Opening the sidebar while narrow asks the Electron shell to
- * widen the window to the threshold (window.lh.expandWindow, IPC in
- * electron/main.cjs) — the resize listener flips `narrow` and the sidebar
- * appears. In the plain browser there is no window to widen and no
- * suppression — a narrow tab opens the sidebar if the user says so.
- *
- * Mirrors SIDEBAR_AUTOCLOSE in electron/main.cjs — keep in sync.
- */
+// 640px page + 288px sidebar. Suppression never changes the stored preference.
 import type { ChatGPTControlBridge, NativeSubscriptionControlBridge } from "@/src/core";
 import type { UpdateState } from "@/components/settings/update-settings.tsx";
 import { FilePathDropZone } from "@/components/file-path-drop-zone";
@@ -131,7 +116,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	// Start closed so server and client first-render agree (no hydration
 	// mismatch); the stored value is applied after mount.
 	const [open, setOpen] = useState(false);
-	const [narrow, setNarrow] = useState(false);
+	const [autoCollapsed, setAutoCollapsed] = useState(false);
 	const [mounted, setMounted] = useState(false);
 
 	useEffect(() => {
@@ -162,35 +147,25 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 		return () => off?.();
 	}, []);
 
-	// Narrow-window auto-close/auto-restore (see SIDEBAR_AUTOCLOSE note):
-	// fires only on actual resizes — a boolean compare, no layout work.
-	// Both this and the mount effect land before the first paint, so a
-	// narrow window never flashes the open sidebar on load.
+	// Only crossing the threshold changes automatic suppression. A manual
+	// open must still work when fullscreen or zoom caps the window width.
 	useEffect(() => {
-		if (!IS_ELECTRON) return; // plain-browser tabs open freely
-		const onResize = () => setNarrow(window.innerWidth < SIDEBAR_AUTOCLOSE);
-		onResize();
-		window.addEventListener("resize", onResize);
-		return () => window.removeEventListener("resize", onResize);
+		if (!IS_ELECTRON) return;
+		const narrow = window.matchMedia(`(width < ${SIDEBAR_AUTOCLOSE}px)`);
+		const sync = () => setAutoCollapsed(narrow.matches);
+		sync();
+		narrow.addEventListener("change", sync);
+		return () => narrow.removeEventListener("change", sync);
 	}, []);
 
+	const expanded = open && !autoCollapsed;
 	const toggle = useCallback(() => {
-		// Opening while narrow (auto-closed, or the user's own closed-at-
-		// narrow): ask the shell to widen to the threshold — the resize
-		// listener flips `narrow` and the sidebar appears. The preference
-		// persists like any other open, so a restart at a narrow width
-		// still auto-restores when widened.
-		if (narrow && !open) {
-			localStorage.setItem(STORAGE_KEY, "0");
-			setOpen(true);
-			window.lh?.expandWindow();
-			return;
-		}
-		setOpen((v) => {
-			localStorage.setItem(STORAGE_KEY, v ? "0" : "1");
-			return !v;
-		});
-	}, [narrow, open]);
+		localStorage.setItem(STORAGE_KEY, expanded ? "0" : "1");
+		setOpen(!expanded);
+		setAutoCollapsed(false);
+		if (!expanded && IS_ELECTRON && window.innerWidth < SIDEBAR_AUTOCLOSE)
+			window.lh?.expandWindow(SIDEBAR_AUTOCLOSE);
+	}, [expanded]);
 
 	// ⌘B: the global shortcut dispatches kbdEventForAction("toggle-sidebar")
 	// and the context answers on exactly that name — the shared spelling
@@ -206,58 +181,15 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	}, [toggle]);
 
 	return (
-		<SidebarContext.Provider value={{ open: open && !narrow, requestedOpen: open, toggle }}>
+		<SidebarContext.Provider value={{ open: expanded, requestedOpen: open, toggle }}>
 			{/* transitions gated on mount: no slide-in flash on page load */}
-			<div className={cn("flex h-dvh", mounted && "[&_.sidebar-motion]:transition-[width,margin,opacity]")}>{children}</div>
+			<div className={cn("flex h-dvh", expanded ? "[--lh-sidebar-width:18rem]" : "[--lh-sidebar-width:3.25rem]", mounted && "motion-safe:[&_.sidebar-motion]:transition-[width]")}>{children}</div>
 		</SidebarContext.Provider>
 	);
 }
 
-const sidebarToggleFootprint = (open: boolean) => cn("sidebar-motion h-9 shrink-0 duration-200",
-	open ? "w-0 -mr-3" : "w-9 mr-0 lh-closed-toggle");
-
-/** Reserve the toggle's animated width and native traffic-light gutter
- * in a separate paint layer without adding a second control or drag mask. */
-export function SidebarToggleSpacer() {
-	const { open } = useSidebar();
-	return <span aria-hidden="true" className={sidebarToggleFootprint(open)} />;
-}
-
-/** Hamburger for page headers — only visible when the sidebar is closed.
- *
- *  Owner, round 6c: the toggle is ALWAYS MOUNTED, owning a slot whose
- *  width+margin animate in LOCKSTEP with the sidebar's own width
- *  transition (same duration-200, same easing, both gated on mount) —
- *  before, it mounted/unmounted in one frame, so its 48px footprint
- *  (button + gap) popped and dragged the title and chips sideways while
- *  the sidebar was still mid-slide. When open the slot is exactly zero
- *  (w-0 -mr-3: width 0, the negative margin cancels the header's gap-3),
- *  so resting layouts are pixel-identical to the old conditional render.
- *  The icon fades with the slot and is clipped by it as it collapses —
- *  no popping in either direction. */
-export function SidebarToggle() {
-	const { open, toggle } = useSidebar();
-	return (
-		<span className={cn(sidebarToggleFootprint(open), "lh-no-drag relative flex overflow-hidden")}>
-			<Hint label="Open sidebar" action="toggle-sidebar">
-			<Button
-				variant="ghost"
-				size="icon"
-				aria-label="Open sidebar"
-				aria-hidden={open}
-				tabIndex={open ? -1 : 0}
-				onClick={toggle}
-				className={cn("sidebar-motion duration-200", open ? "pointer-events-none opacity-0" : "opacity-100")}
-			>
-				{/* Owner, round 6: size-4, SAME as the close glyph — the toggle
-				    must not grow when the sidebar is closed (it did: size-5 here).
-				    The small look is the standard, both directions. */}
-				<PanelLeftOpenIcon className="size-4" />
-			</Button>
-			</Hint>
-		</span>
-	);
-}
+// A 36px target inset by 8px keeps icons at x=26 in both sidebar widths.
+const sidebarAction = "flex h-9 min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
 /**
  * The row's status indicator (owner, minimal-color round): the braille
@@ -304,12 +236,16 @@ export function timeAgo(iso: string, now = new Date()): string {
  *  ever wanted. */
 function sessionMeta(chat: ChatListItem): string {
 	if (chat.compacting) return `Compacting context · ${timeAgo(chat.updatedAt)}`;
+	if (chat.busy) return "Working…";
 	if (chat.pendingQuestion) return `Waiting for input · ${timeAgo(chat.updatedAt)}`;
-	if ((chat.kind ?? "teach") === "practice" && chat.pendingProblem) {
+	if (sessionMode(chat) === "practice" && chat.pendingProblem) {
 		return `Problem waiting · ${timeAgo(chat.updatedAt)}`;
 	}
-	if (chat.busy) return "Working…";
 	return timeAgo(chat.updatedAt);
+}
+
+function sessionMode(chat: ChatListItem) {
+	return chat.activeMode ?? chat.kind ?? "teach";
 }
 
 /**
@@ -361,7 +297,7 @@ export function SessionRow({
 			{/* The dumbbell rides the FAR RIGHT (owner round 6, 2026-10-05) —
 			    was left of the name; right-aligned keeps the titles flush with
 			    the teaching rows and reads cleaner. */}
-			{(chat.kind ?? "teach") === "practice" && (
+			{sessionMode(chat) === "practice" && (
 				<DumbbellIcon className="size-3.5 shrink-0 text-muted-foreground/70" aria-label="Practice session" />
 			)}
 		</button>
@@ -422,10 +358,8 @@ export function RenameRow({ chat, onCommit, onCancel, depth = 0, compact = false
 	);
 }
 
-/** The three-way kind filter (practice sessions, owner 2026-10-04):
- *  Teaching / All / Practice — a client-side filter over the same
- *  snapshot, persisted in localStorage, defaulting to All. */
-export type SessionKindFilter = "teach" | "all" | "practice";
+const SESSION_FILTER_LABELS = { teach: "Teaching", practice: "Practice", ilm: "ILM", all: "All" } as const;
+export type SessionKindFilter = keyof typeof SESSION_FILTER_LABELS;
 const KIND_FILTER_KEY = "lh:session-kind-filter";
 
 function SessionsSidebar() {
@@ -437,7 +371,7 @@ function SessionsSidebar() {
 	const [kindFilter, setKindFilter] = useState<SessionKindFilter>("all");
 	useEffect(() => {
 		const stored = window.localStorage.getItem(KIND_FILTER_KEY);
-		if (stored === "teach" || stored === "all" || stored === "practice") setKindFilter(stored);
+		if (stored && Object.hasOwn(SESSION_FILTER_LABELS, stored)) setKindFilter(stored as SessionKindFilter);
 	}, []);
 	const setFilter = useCallback((f: SessionKindFilter) => {
 		setKindFilter(f);
@@ -484,30 +418,32 @@ function SessionsSidebar() {
 	}, [searching, query, openFolders, setFolderOpen]);
 	const tree = useMemo(() => {
 		if (!chats) return null;
-		const include = kindFilter === "all" ? undefined : (c: ChatListItem) => (c.kind ?? "teach") === kindFilter;
+		const include = kindFilter === "all" ? undefined : (chat: ChatListItem) => sessionMode(chat) === kindFilter;
 		return buildSessionTree(chats, organization, { query, include });
 	}, [chats, kindFilter, organization, query]);
 	const rows = useMemo(() => tree && flattenSessionTree(tree, isFolderOpen), [tree, isFolderOpen]);
 	// The keyboard walk follows the visible session rows in tree order.
 	const shown = useMemo(() => rows?.flatMap((r) => r.type === "session" ? [r.session] : []) ?? null, [rows]);
 
-	const refreshInFlightRef = useRef(false);
+	const listRefresh = useRef({ running: false, requested: false });
 	const refresh = useCallback(async () => {
-		// In-flight coalesce (S6): event bursts may land several refresh
-		// calls at once — one fetch serves them all; anything newer arrives
-		// with the next event's fetch.
-		if (refreshInFlightRef.current) return;
-		refreshInFlightRef.current = true;
-		try {
-			const res = await fetch("/api/chats", { cache: "no-store" });
-			const d = (await res.json()) as { chats: ChatListItem[] };
-			setChats(d.chats);
-		} catch {
-			// a transient failure keeps the last snapshot
-			setChats((prev) => prev ?? []);
-		} finally {
-			refreshInFlightRef.current = false;
-		}
+		const state = listRefresh.current;
+		state.requested = true;
+		if (state.running) return;
+		state.running = true;
+		// A change during a fetch may be newer than its snapshot.
+		do {
+			state.requested = false;
+			try {
+				const res = await fetch("/api/chats", { cache: "no-store" });
+				const d = (await res.json()) as { chats: ChatListItem[] };
+				setChats(d.chats);
+			} catch {
+				// a transient failure keeps the last snapshot
+				setChats((prev) => prev ?? []);
+			}
+		} while (state.requested);
+		state.running = false;
 	}, []);
 
 	/* Instant rename propagation (2026-09-17): the chat header's rename
@@ -554,9 +490,9 @@ function SessionsSidebar() {
 
 	/* PUSH (architecture S6, 2026-10-02): the 2.5s poll is RETIRED — the
 	   last standing network poll in the app. List truth arrives as
-	   events: chats-changed (create/rename/delete — the list-SHAPE
-	   writes), and turn-started/turn-settled for EVERY chat (unfiltered:
-	   any chat's turn flips busy/order/phase in this list). Announced
+	   events: chats-changed (create/rename/delete/mode), record-changed
+	   (e.g. dismissal or card resumption), and turn-started/turn-settled
+	   for every chat (any turn can change busy/order/phase). Announced
 	   fetches ride the 250ms trailing debounce (the S4/S5 law); resync
 	   (reconnect / dev-restart) is immediate. lh:turn-state +
 	   lh:chat-renamed stay for same-tab INSTANTS — local beats any
@@ -572,6 +508,7 @@ function SessionsSidebar() {
 		}, 250);
 	};
 	useServerEvent("chats-changed", scheduleEventRefresh);
+	useServerEvent("record-changed", scheduleEventRefresh);
 	useServerEvent("turn-started", scheduleEventRefresh);
 	useServerEvent("turn-settled", scheduleEventRefresh);
 	useServerEvent("compaction-changed", scheduleEventRefresh);
@@ -672,17 +609,27 @@ function SessionsSidebar() {
 		[pathname, router],
 	);
 
-	useEffect(() => {
-		const onFocusSearch = () => {
-			if (interactions.getActiveModal() || interactions.getTopLayer()?.kind === "popup") return;
-			if (!open) toggle();
-			// A clipped (overflow-hidden) input still focuses — the sidebar's
-			// slide-in doesn't gate the keystroke.
-			requestAnimationFrame(() => { if (isInteractionScopeEligible(searchRef.current, interactions)) searchRef.current?.focus(); });
-		};
-		window.addEventListener("lh:kbd-sessions-search", onFocusSearch);
-		return () => window.removeEventListener("lh:kbd-sessions-search", onFocusSearch);
+	// Focus only after the search field has become visible.
+	const focusOnOpen = useRef(false);
+	const focusSearch = useCallback(() => {
+		if (interactions.getActiveModal() || interactions.getTopLayer()?.kind === "popup") return;
+		if (open) {
+			if (isInteractionScopeEligible(searchRef.current, interactions)) searchRef.current?.focus({ preventScroll: true });
+		} else {
+			focusOnOpen.current = true;
+			toggle();
+		}
 	}, [open, toggle, interactions]);
+
+	useEffect(() => {
+		if (open && focusOnOpen.current) {
+			focusOnOpen.current = false;
+			focusSearch();
+		}
+		const event = kbdEventForAction("sessions-search");
+		window.addEventListener(event, focusSearch);
+		return () => window.removeEventListener(event, focusSearch);
+	}, [open, focusSearch]);
 
 	// Keep the kbd-selected row in view.
 	const kbdId = kbdIndex === null ? null : shown?.[kbdIndex]?.id ?? null;
@@ -835,82 +782,59 @@ function SessionsSidebar() {
 		);
 	});
 
+	const toggleLabel = open ? "Close sidebar" : "Open sidebar";
 	return (
 		<aside
-			className={cn("sidebar-motion shrink-0 overflow-hidden duration-200", open ? "w-72" : "w-0")}
-			aria-hidden={!open}
+			aria-label="Learning"
+			className="sidebar-motion flex w-[var(--lh-sidebar-width)] shrink-0 flex-col overflow-x-hidden overflow-y-auto border-r bg-background motion-safe:duration-200"
 		>
-			<div className="flex h-full w-72 flex-col border-r bg-background">
-				{/* LH wordmark — the owner's header; close toggle sits at the edge.
-				    Merged chrome (2026-09-17): in Electron this band is the
-				    window's drag surface and starts after the traffic lights
-				    (.lh-lights-gutter); in the browser those classes are inert. */}
-				<div className="lh-drag lh-lights-gutter flex items-center justify-between px-4 py-3">
-					{/* The owner's mark (2026-09-17) replaces the "LH" text — still the
-					    home link, still vertically centered by the band's items-center.
-					    The 92px .lh-lights-gutter keeps it clear of the traffic lights
-					    with the lights' own edge-inset as the gap. */}
-					{/* Hover mirrors the ghost toggle buttons (owner ask, 2026-09-17):
-					    same size-9 chip geometry, same hover:bg-accent treatment. */}
-					<Hint
-						// Kept (owner, subtlety round 2026-09-25) but to the RIGHT
-						// of the logo, carrying its real shortcut: ⌘G jumps to
-						// the graph view (keyboard-shortcuts routes it to "/",
-						// the same destination as this logo).
-						label="Home"
-						action="jump-graph"
-						side="right"
-					>
-						<Link
-							href="/"
-							aria-label="Home"
-							className="lh-no-drag flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50"
-						>
-							{/* eslint-disable-next-line @next/next/no-img-element -- Local asset is pre-sized. */}
-							<img src="/branding/mark.png" alt="" width={28} height={28} />
-						</Link>
-					</Hint>
-					<Hint label="Close sidebar" action="toggle-sidebar">
-						<Button
-							variant="ghost"
-							size="icon"
-							aria-label="Close sidebar"
-							onClick={toggle}
-							className="lh-no-drag"
-						>
-							<PanelLeftCloseIcon className="size-4" />
-						</Button>
-					</Hint>
-				</div>
+			<div className="lh-sidebar-band lh-drag shrink-0 px-2 pb-2 pt-3">
+				<Hint label="Knowledge graph" action="jump-graph" side="right">
+					<Link href="/" aria-label="Home" aria-description="Knowledge graph" aria-current={pathname === "/" ? "page" : undefined}
+						className="flex h-9 w-fit items-center gap-2 whitespace-nowrap rounded-lg px-1 text-sm font-medium hover:bg-accent">
+						{/* eslint-disable-next-line @next/next/no-img-element -- Local asset is pre-sized. */}
+						<img src="/branding/mark.png" alt="" width={28} height={28} className="size-7 max-w-none shrink-0" />
+						{open && <span className="pr-2">Knowledge graph</span>}
+					</Link>
+				</Hint>
+			</div>
+			<div className="mx-2 mb-1 flex shrink-0 items-center gap-2.5">
+				<Hint label={toggleLabel} action="toggle-sidebar" side="right">
+					<Button type="button" variant="ghost" size="icon" aria-label={toggleLabel} aria-expanded={open}
+						aria-controls="sidebar-sessions" onClick={toggle} className="rounded-lg text-muted-foreground">
+						{open ? <PanelLeftCloseIcon /> : <PanelLeftOpenIcon />}
+					</Button>
+				</Hint>
+				{open && <span className="text-xs uppercase tracking-widest text-muted-foreground/80">Sessions</span>}
+			</div>
 
-				{/* Core doors always lead explicit plugin sidebar placements. */}
-				<PluginSidebarActions>
-					<button
-						type="button"
-						data-testid="new-session"
-						title="Teaching"
-						onClick={() => void newSession()}
-						className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-					>
-						<PlusIcon className="size-3 shrink-0" />
-						<span className="min-w-0 truncate">Teaching</span>
-						<span className="sr-only">create a new teaching session</span>
+			<PluginSidebarActions collapsed={!open}>
+				<Hint label="Teaching" action="new-session" side="right">
+					<button type="button" data-testid="new-session" aria-label="New teaching session" onClick={newSession} className={sidebarAction}>
+						<PlusIcon className="size-4 shrink-0" />
+						{open && <span className="truncate">Teaching</span>}
 					</button>
-					<button
-						type="button"
-						data-testid="new-session-practice"
-						title="Practice"
-						onClick={() => router.push("/chat/new?mode=practice")}
-						className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-					>
-						<DumbbellIcon className="size-3 shrink-0" />
-						<span className="min-w-0 truncate">Practice</span>
-						<span className="sr-only">create a new practice session</span>
+				</Hint>
+				<Hint label="Practice" side="right">
+					<button type="button" data-testid="new-session-practice" aria-label="New practice session"
+						onClick={() => router.push("/chat/new?mode=practice")} className={sidebarAction}>
+						<DumbbellIcon className="size-4 shrink-0" />
+						{open && <span className="truncate">Practice</span>}
 					</button>
-				</PluginSidebarActions>
+				</Hint>
+			</PluginSidebarActions>
 
-				<div className="mx-3 mb-2 flex items-center gap-2">
-					<span className="text-xs uppercase tracking-widest text-muted-foreground/70">Sessions</span>
+			{!open && (
+				<Hint label="Search sessions" action="sessions-search" side="right">
+					<Button type="button" variant="ghost" size="icon" aria-label="Search sessions" onClick={focusSearch}
+						className="ml-2 rounded-lg text-muted-foreground">
+						<SearchIcon />
+					</Button>
+				</Hint>
+			)}
+			{/* Preserve search, scroll position and activity state without focusable offscreen rows. */}
+			<div id="sidebar-sessions" hidden={!open} className="flex min-h-40 w-72 flex-1 flex-col pr-px">
+				<div className="mx-2 mb-2 flex shrink-0 items-center gap-2">
 					<Hint label="Search sessions" action="sessions-search" side="bottom">
 					<span className="relative flex-1">
 						<Input
@@ -965,9 +889,9 @@ function SessionsSidebar() {
 							}}
 							placeholder="Search…"
 							aria-label="Search sessions"
-							className="h-6 rounded-sm border-border bg-background pl-6 text-xs placeholder:text-muted-foreground/60"
+							className="h-9 rounded-lg border-border bg-background pl-9 text-xs placeholder:text-muted-foreground/60"
 						/>
-						<SearchIcon className="pointer-events-none absolute left-1.5 top-1/2 size-3 -translate-y-1/2 text-muted-foreground/70" />
+						<SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
 					</span>
 					</Hint>
 					{organization && (
@@ -985,21 +909,16 @@ function SessionsSidebar() {
 					)}
 				</div>
 
-				{/* The three-way filter, HEADING THE LIST (owner round 8b,
-				    2026-10-05 — moved below the search): it scopes what the
-				    list shows, so it sits directly above it as a caption row;
-				    search stays the top muscle-memory target. Order: Teaching /
-				    Practice / All — the real modes first, "All" as the escape
-				    hatch on the right, mirroring the create-buttons above.
-				    Persisted client-side. */}
+				{/* The mode filter scopes session search and the folder tree. */}
 				<div data-testid="session-kind-filter-band" className="pb-2">
 				<div className="mx-3 flex items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5" data-testid="session-kind-filter">
-					{(["teach", "practice", "all"] as const).map((f) => (
+					{(Object.keys(SESSION_FILTER_LABELS) as SessionKindFilter[]).map((f) => (
 						<button
 							key={f}
 							type="button"
 							data-testid={`kind-filter-${f}`}
-							onClick={() => setFilter(f)}
+							aria-pressed={kindFilter === f}
+							onClick={() => { setFilter(f); setKbdIndex(null); }}
 							className={cn(
 								"flex-1 rounded-sm px-2 py-1 text-[11px] uppercase tracking-wider transition-colors",
 								kindFilter === f
@@ -1007,7 +926,7 @@ function SessionsSidebar() {
 									: "text-muted-foreground hover:text-foreground",
 							)}
 						>
-							{f === "teach" ? "Teaching" : f === "all" ? "All" : "Practice"}
+							{SESSION_FILTER_LABELS[f]}
 						</button>
 					))}
 				</div>
@@ -1050,30 +969,18 @@ function SessionsSidebar() {
 					)}
 				</OverlayScrollArea>
 
-					{/* Background agents (owner, sidebar round): the section is
-					    ALWAYS here — empty means empty (the header sits alone); it
-					    populates and grows when processes run. The session list is
-					    flex-1, so this pins to the bottom. Sidebar closed = the
-					    learner opted out (no ambient signal, user decision). */}
-					<ActivitySection />
+				<ActivitySection />
+			</div>
 
-					{/* Settings entry (settings-app wave): same row language as
-					    New session — quiet, bottom-pinned, opens the centered
-					    dialog (also mod+, in the keyboard registry). */}
-					<div className="px-3 pb-3 pt-1">
-						<Hint label="Settings" action="open-settings" side="right">
-							<button
-								type="button"
-								onClick={() => openSettings()}
-								data-testid="settings-entry"
-								className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-							>
-								<SettingsIcon className="size-3" />
-								Settings
-							</button>
-						</Hint>
-					</div>
-				</div>
+			<div className="mt-auto shrink-0 px-2 pb-3 pt-1">
+				<Hint label="Settings" action="open-settings" side="right">
+					<button type="button" aria-label="Settings" onClick={() => openSettings()} data-testid="settings-entry"
+						className={sidebarAction}>
+						<SettingsIcon className="size-4 shrink-0" />
+						{open && "Settings"}
+					</button>
+				</Hint>
+			</div>
 
 				{/* The context menu (wave 6 + the extraction-UX redesign): the
 				    coverage block above, then exactly two management actions
@@ -1137,7 +1044,7 @@ function SessionsSidebar() {
 						>
 							Delete…
 						</button>
-						{chats?.some((c) => c.id === ctxChatId && c.kind !== "practice") && (
+						{chats?.some((c) => c.id === ctxChatId && !c.learningIsolated && c.kind !== "practice" && sessionMode(c) !== "practice") && (
 							<>
 								<div className="my-0.5 border-t border-border/60" aria-hidden="true" />
 								<CoverageMenuBlock chatId={ctxChatId} />
