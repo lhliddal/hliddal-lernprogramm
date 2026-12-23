@@ -156,7 +156,6 @@ export function ReadEvidence({ accesses }: { accesses: Access[] }) {
 				<TranscriptChevron /> Quellenzugriffe · {accesses.length}
 			</TranscriptSummary>
 			<ul className="ml-5 mt-2 space-y-1.5">{accesses.map((access, index) => <AccessRow key={index} access={access} />)}</ul>
-			<p className="ml-5 mt-2">Das Protokoll zeigt die Abrufe. Welche Inhalte in die Antwort eingeflossen sind, lässt sich daraus nicht ableiten.</p>
 		</details>
 	</div>;
 }

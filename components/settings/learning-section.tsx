@@ -24,18 +24,15 @@ export function LearningSection({ record, write }: {
 	}
 
 	return <SettingsSection title="Lernen & ILM" testid="section-learning">
-		<SettingsRow label="Quellenreferenzen" hint={formats[mode].hint}>
+		<SettingsRow label="Quellenreferenzen" hint={`Für neue Antworten. ${formats[mode].hint}`}>
 			<select className="shrink-0 rounded-md border bg-background px-2 py-1 text-sm" aria-label="Quellenreferenzen"
 				value={mode} disabled={saving} onChange={event => void save("agent", { ...record.agent, referenceMode: event.target.value })}>
 				{Object.entries(formats).map(([id, option]) => <option key={id} value={id}>{option.label}</option>)}
 			</select>
 		</SettingsRow>
-		<SettingsRow label="Referenzen standardmässig einklappen" hint="Du kannst sie in der Antwort jederzeit öffnen.">
+		<SettingsRow label="Referenzen standardmässig einklappen">
 			<Toggle label="Referenzen standardmässig einklappen" checked={collapsed} disabled={saving}
 				onChange={collapseReferences => void save("appearance", { ...record.appearance, collapseReferences })} />
 		</SettingsRow>
-		<p className="border-t pt-3 text-xs text-muted-foreground">
-			Das Format gilt für neue Antworten. Der separate Nachweis unter der Antwort zeigt unabhängig davon, welche Dokumente die App gelesen hat.
-		</p>
 	</SettingsSection>;
 }

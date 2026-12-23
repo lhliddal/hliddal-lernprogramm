@@ -16,7 +16,7 @@ export type SourceExamStatus = (typeof SOURCE_EXAM_STATUSES)[number];
 export const SOURCE_EXAM_LABELS: Record<SourceExamStatus, string> = {
 	allowed: "An der Prüfung erlaubt",
 	provided: "Wird an der Prüfung abgegeben",
-	forbidden: "Nur zur Vorbereitung",
+	forbidden: "An der Prüfung verboten (nur zur Vorbereitung)",
 	unknown: "Prüfungszulassung unbekannt",
 };
 

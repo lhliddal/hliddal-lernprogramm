@@ -69,7 +69,8 @@ test("the profile catalog preserves legacy subjects and protects writes and sour
 
 	const updated = await subjectContext("control-26");
 	assert.match(updated.prompt, /Wird an der Prüfung abgegeben, keine Bearbeitungsvorschläge/);
-	assert.match(updated.prompt, /Nur zur Vorbereitung, selbst bearbeitbar/);
+	assert.match(updated.prompt, /"Skript".*Prüfungsstatus laut Facheinstellungen: An der Prüfung verboten .*selbst bearbeitbar/);
+	assert.match(updated.prompt, /"Alte Sammlung".*Prüfungszulassung unbekannt/);
 	assert.match(updated.prompt, /Verwende die Vorlesungsnotation/);
 	assert.equal(updated.prompt.includes(protectedFile), false);
 
