@@ -30,9 +30,9 @@ export function LearningSection({ record, write }: {
 				{Object.entries(formats).map(([id, option]) => <option key={id} value={id}>{option.label}</option>)}
 			</select>
 		</SettingsRow>
-		<SettingsRow label="Referenzen standardmässig einklappen">
-			<Toggle label="Referenzen standardmässig einklappen" checked={collapsed} disabled={saving}
-				onChange={collapseReferences => void save("appearance", { ...record.appearance, collapseReferences })} />
+		<SettingsRow label="ZSF-Referenzen aufgeklappt anzeigen">
+			<Toggle label="ZSF-Referenzen aufgeklappt anzeigen" checked={!collapsed} disabled={saving}
+				onChange={open => void save("appearance", { ...record.appearance, collapseReferences: !open })} />
 		</SettingsRow>
 	</SettingsSection>;
 }

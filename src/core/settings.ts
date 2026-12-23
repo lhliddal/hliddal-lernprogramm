@@ -633,7 +633,7 @@ export const FACTORY_SETTINGS: FactorySettings = {
 		compactSessionList: false,
 		transcriptMaxWidth: null, // Full
 		adaptiveQuestions: true,
-		collapseReferences: true,
+		collapseReferences: false,
 		mdRendering: { headingWeight: 900, boldColor: null, italicColor: null },
 		expandByDefault: Object.fromEntries(
 			DISCLOSURE_KINDS.map((kind) => [kind, DISCLOSURES[kind].expandByDefault]),

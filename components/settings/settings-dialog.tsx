@@ -157,6 +157,72 @@ export function useSettingsDialog() {
 	return useContext(DialogContext);
 }
 
+export function useSettingsWriter() {
+	const { onAppearanceChange } = useAppearance();
+	const inheritedWriteOrder = useContext(WriteOrderContext);
+	const standaloneWriteOrder = useRef(newWriteOrder());
+	const writeOrder = inheritedWriteOrder ?? standaloneWriteOrder;
+	const [error, setError] = useState<string | null>(null);
+	/** ONE writer for the whole dialog: PUT the whole section, keep the
+	 *  record mirror in sync, surface route errors inline (a 400 is a
+	 *  schema mistake caught by the validation surface). */
+	const write = useCallback(
+		async (
+			section: "general" | "agent" | "models" | "appearance" | "graph" | "compaction",
+			body: object,
+			confirms?: (stored: UserSettings) => boolean,
+		): Promise<boolean> => {
+			const authority = writeOrder.current;
+			while (authority.promptDeletion) await authority.promptDeletion;
+			const ticket = ++authority.issued;
+			authority.pendingWrites++;
+			setError(null);
+			try {
+				const res = await fetch(`/api/settings/${section}`, {
+					method: "PUT",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify(body),
+				});
+				if (!res.ok) {
+					const detail = (await res.json().catch(() => ({}))) as {
+						error?: string;
+					};
+					if (ticket === writeOrder.current.issued) setError(`${section}: ${detail.error ?? res.status}`);
+					return false;
+				}
+				// Only the acknowledged record is canonical: never substitute the
+				// request body, including when normalization leaves the old value.
+				const reply = (await res.json().catch(() => null)) as { settings?: UserSettings; fileAccessError?: string } | null;
+				const stored = reply?.settings;
+				if (!stored || typeof stored !== "object" || Array.isArray(stored) || stored.version !== 1 ||
+					!stored[section] || typeof stored[section] !== "object" || Array.isArray(stored[section])) {
+					if (ticket === writeOrder.current.issued) setError(`${section}: Could not confirm saved settings. Your input has been kept.`);
+					return false;
+				}
+				if (ticket >= writeOrder.current.acknowledged) {
+					writeOrder.current.acknowledged = ticket;
+					writeOrder.current.record = stored;
+					writeOrder.current.fileAccessError = reply?.fileAccessError ?? null;
+					for (const apply of writeOrder.current.listeners) apply(stored, writeOrder.current.fileAccessError);
+					// Every accepted response is a full canonical record, including
+					// appearance saved by an earlier, still-pending section request.
+					onAppearanceChange(stored.appearance);
+				}
+				notifySettingsSaved(section);
+				return confirms?.(stored) ?? true;
+			} catch (error) {
+				if (ticket === writeOrder.current.issued) setError(`${section}: ${error instanceof Error ? error.message : String(error)}`);
+				return false;
+			} finally {
+				authority.pendingWrites--;
+			}
+		},
+		[onAppearanceChange, writeOrder],
+	);
+
+	return { writeOrder, write, error, setError };
+}
+
 function SettingsDialog({
 	onClose,
 	initialSection,
@@ -202,15 +268,11 @@ export function SettingsDialogBody({
 	 *  retargets follow it exactly like initialSection below. */
 	initialRow?: string | null;
 }) {
-	const { onAppearanceChange } = useAppearance();
-	const inheritedWriteOrder = useContext(WriteOrderContext);
-	const standaloneWriteOrder = useRef(newWriteOrder());
-	const writeOrder = inheritedWriteOrder ?? standaloneWriteOrder;
+	const { writeOrder, write, error, setError } = useSettingsWriter();
 	const { snapshot } = usePlugins();
 	const [record, setRecord] = useState<UserSettings | null | undefined>(
 		undefined,
 	);
-	const [error, setError] = useState<string | null>(null);
 	const [fileAccessError, setFileAccessError] = useState<string | null>(null);
 	// MenuShell open-count — drives the content column's scroll lock.
 	const [openMenus, setOpenMenus] = useState(0);
@@ -312,63 +374,6 @@ export function SettingsDialogBody({
 			.catch(() => applyLoaded(null));
 		return () => { alive = false; };
 	}, [writeOrder]);
-
-	/** ONE writer for the whole dialog: PUT the whole section, keep the
-	 *  record mirror in sync, surface route errors inline (a 400 is a
-	 *  schema mistake caught by the validation surface). */
-	const write = useCallback(
-		async (
-			section: "general" | "agent" | "models" | "appearance" | "graph" | "compaction",
-			body: object,
-			confirms?: (stored: UserSettings) => boolean,
-		): Promise<boolean> => {
-			const authority = writeOrder.current;
-			while (authority.promptDeletion) await authority.promptDeletion;
-			const ticket = ++authority.issued;
-			authority.pendingWrites++;
-			setError(null);
-			try {
-				const res = await fetch(`/api/settings/${section}`, {
-					method: "PUT",
-					headers: { "content-type": "application/json" },
-					body: JSON.stringify(body),
-				});
-				if (!res.ok) {
-					const detail = (await res.json().catch(() => ({}))) as {
-						error?: string;
-					};
-					if (ticket === writeOrder.current.issued) setError(`${section}: ${detail.error ?? res.status}`);
-					return false;
-				}
-				// Only the acknowledged record is canonical: never substitute the
-				// request body, including when normalization leaves the old value.
-				const reply = (await res.json().catch(() => null)) as { settings?: UserSettings; fileAccessError?: string } | null;
-				const stored = reply?.settings;
-				if (!stored || typeof stored !== "object" || Array.isArray(stored) || stored.version !== 1 ||
-					!stored[section] || typeof stored[section] !== "object" || Array.isArray(stored[section])) {
-					if (ticket === writeOrder.current.issued) setError(`${section}: Could not confirm saved settings. Your input has been kept.`);
-					return false;
-				}
-				if (ticket >= writeOrder.current.acknowledged) {
-					writeOrder.current.acknowledged = ticket;
-					writeOrder.current.record = stored;
-					writeOrder.current.fileAccessError = reply?.fileAccessError ?? null;
-					for (const apply of writeOrder.current.listeners) apply(stored, writeOrder.current.fileAccessError);
-					// Every accepted response is a full canonical record, including
-					// appearance saved by an earlier, still-pending section request.
-					onAppearanceChange(stored.appearance);
-				}
-				notifySettingsSaved(section);
-				return confirms?.(stored) ?? true;
-			} catch (error) {
-				if (ticket === writeOrder.current.issued) setError(`${section}: ${error instanceof Error ? error.message : String(error)}`);
-				return false;
-			} finally {
-				authority.pendingWrites--;
-			}
-		},
-		[onAppearanceChange, writeOrder],
-	);
 
 	async function deletePromptOverride(path: string, remove: () => Promise<boolean>) {
 		const authority = writeOrder.current;

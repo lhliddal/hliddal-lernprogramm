@@ -155,7 +155,7 @@ export function composeFontFamily(
 /** The Colors grid's labels and the one hint that explains a key. */
 const COLOR_LABELS: Record<ThemeColorKey, { label: string; note?: string }> = {
 	background: { label: "Background" },
-	accent: { label: "Accent", note: "Focus rings, toggles, selection" },
+	accent: { label: "Accent", note: "Focus rings and selection" },
 	surface: { label: "Surface", note: "Cards, inputs, sidebar" },
 	bold: { label: "Bold" },
 	border: { label: "Border" },

@@ -255,7 +255,7 @@ export function Home({
 							)
 						)}
 					/>
-					<div className="flex flex-wrap items-center justify-end gap-1 [&:not(:empty)]:mb-2">
+					<div className="mb-1 flex items-center gap-1 px-1">
 						<SubjectPicker catalog={subjects} disabled={busy} onChange={setSubject} />
 					</div>
 					{startError && <p role="alert" className="mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}

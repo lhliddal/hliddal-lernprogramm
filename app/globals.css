@@ -301,11 +301,11 @@ body {
 .lh-composer-dictation .lh-dictate-error { display: none; }
 .lh-composer-dictation .lh-dictate-retry { display: inline; }
 
-.lh-composer-stats { flex: none; }
-.lh-composer-summary { display: block; }
+.lh-composer-stats { flex: 0 1 auto; min-width: 0; }
+.lh-composer-summary { display: block; max-width: 100%; }
 .lh-composer-stats-full {
 	display: block;
-	max-width: calc(20ch + 0.75rem);
+	max-width: 100%;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
