@@ -8,7 +8,7 @@ import { TRANSCRIPT_WIDTH_MIN_REM, type HybridSettings, type SubjectChoice } fro
 
 import { useAppearance } from "./settings/appearance";
 import { useSettingsDialog, useSettingsWriter } from "./settings/settings-dialog";
-import { SUBJECTS_CHANGED, NEW_SUBJECT, examLabels } from "./subject-catalog-ui";
+import { SUBJECTS_CHANGED, NEW_SUBJECT } from "./subject-catalog-ui";
 
 export type HybridControlsValue = HybridSettings;
 
@@ -73,7 +73,7 @@ export function SubjectPicker({ catalog, disabled, onChange }: {
 			<BookOpen size={15} className="pointer-events-none absolute left-2 text-muted-foreground"/>
 			<select aria-label="Fach" className="h-8 min-w-0 max-w-full cursor-pointer appearance-none truncate rounded-lg bg-transparent pr-6 pl-7 text-xs [field-sizing:content] [&>option]:bg-background"
 			disabled={disabled} value={subject ?? ""}
-			title={["Fach wählen, um die zugehörigen Quellen zu nutzen. Ohne Fach geht es auch.", ...(current?.sources ?? []).map(s => (s.available ? "✓ " : "⚠ ") + s.label)].join("\n")}
+			title={current?.title ?? "Fach wählen"}
 			onChange={e => e.target.value === NEW_SUBJECT ? settings.open("subjects", NEW_SUBJECT) : onChange(e.target.value)}>
 			<option value="">{failed ? "Fächer nicht ladbar" : "Ohne Fach"}</option>
 			{subject && !current && <option value={subject}>Fach nicht verfügbar</option>}
@@ -82,9 +82,14 @@ export function SubjectPicker({ catalog, disabled, onChange }: {
 		</select>
 			<ChevronDown size={13} className="pointer-events-none absolute right-2 text-muted-foreground"/>
 		</div>
-		{current && <LearningMenu title="Quellen" hint="Zeigt die Quellen und ihre Prüfungszulassung." label={`Quellen (${current.sources.length})`}>
+		{current && <LearningMenu title="Quellen" hint="Quellen anzeigen" label={`Quellen (${current.sources.length})`}>
 			<strong>{current.title}</strong>
-			{current.sources.map((s, index) => <span key={index}>{s.available ? "✓" : "Nicht verfügbar ·"} {s.label}<small className="block text-muted-foreground">{examLabels[s.exam ?? "unknown"]}</small></span>)}
+			<ul className="grid gap-1">
+				{current.sources.map((s, index) => <li key={index}>
+					{s.label.replace(/ · zusätzlich zur eigenen ZSF abgegeben$/, "")}
+					{!s.available && <span className="text-error"> · Nicht verfügbar</span>}
+				</li>)}
+			</ul>
 			<button type="button" className="border-t pt-2 text-left underline" onClick={() => settings.open("subjects", current.id)}>Fach und Quellen bearbeiten</button>
 		</LearningMenu>}
 	</>;
