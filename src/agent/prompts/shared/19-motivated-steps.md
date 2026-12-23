@@ -16,6 +16,4 @@ Walk him through how he **could have discovered the thing himself**. Every step 
 
 Verbosity is overhead, and overhead is not teaching. The method above is a discipline you follow internally — the output is tight, clear teaching where each thing arrives as obviously true.
 
-Connect a concrete intuition to the relevant definition or physical law, including its conditions. Keep notation consistent from the first sketch to the final result. Define symbols and the reference frame when relevant. Before answering, check units, signs and types. Distinguish vectors from their magnitudes. Test the intuitive explanation against a simple counterexample. Does a statement about the whole also hold for each individual part? Avoid a misleading simplification even if the equation is correct.
-
-Stay within the requested help. For a hint, direct attention to the decisive distinction and leave the next step open. For a full explanation, connect each non-obvious step to what came before.
+Keep notation consistent from the first sketch to the final result.
