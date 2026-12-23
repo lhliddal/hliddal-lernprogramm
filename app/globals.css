@@ -535,8 +535,28 @@ blockquote[data-streamdown="blockquote"] { padding-left: var(--lh-md-quote-inset
 	> * + h3 { margin-block-start: 2rem; }
 	> * + h4 { margin-block-start: 1.5rem; }
 	> h3 + h4 { margin-block-start: 1rem; }
-	> h4 + p, > h4 + p:has(> em:only-child) + p { margin-block-start: 0.25rem; }
-	> h4 + p:has(> em:only-child) { margin-block-start: 0.125rem; }
+	/* Keep the title and optional subtitle outside the rule. Use padding
+	   between body blocks so the line stays continuous even while streaming. */
+	> h4 ~ :not(h3, h4) {
+		margin-block: 0;
+		border-inline-start: 3px solid var(--border);
+		padding-inline-start: 1rem;
+		padding-block-start: 0.5rem;
+	}
+	> h4 + :not(h3, h4),
+	> h4 + p:has(> em:only-child) + :not(h3, h4) {
+		margin-block-start: 0.25rem;
+		padding-block-start: 0;
+	}
+	> h4 + p:has(> em:only-child) {
+		margin-block-start: 0.125rem;
+		border: 0;
+		padding: 0;
+	}
+	> blockquote[data-streamdown="blockquote"] {
+		color: inherit;
+		font-style: normal;
+	}
 	.katex-display { margin-block: 0; }
 }
 

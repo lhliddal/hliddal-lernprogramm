@@ -48,15 +48,22 @@ test("settings accept only valid preferences and show resolved defaults", () => 
 	assert.equal(document.querySelector('[role=switch]')?.getAttribute("aria-checked"), "true");
 });
 
-test("the detailed ILM example renders as a document, entry and display equation", () => {
+test("the detailed example keeps two entries together and both local formulas visible when folded", () => {
 	const rules = composeIlmSourceInstructions("detailed");
-	const example = rules.slice(rules.indexOf("**ZSF-Referenzen**"), rules.indexOf("Je Dokument"));
+	const example = rules.slice(rules.indexOf("**ZSF-Referenzen**\n"));
 	for (const streaming of [true, false]) {
-		const { document } = parseHTML(renderToStaticMarkup(<AnswerText text={example} streaming={streaming} />));
-		assert.equal(document.querySelector(".lh-references > h3")?.textContent, "Dokumentname");
-		assert.match(document.querySelector(".lh-references > h4")?.textContent ?? "", /^R1 — 2.1/);
-		assert.equal(document.querySelector(".lh-references h4 em")?.textContent, "PDF-S. 4");
-		assert.ok(document.querySelector(".lh-references .katex-display"));
-		assert.ok(document.querySelector("details + .lh-prose .katex"));
+		const { document } = parseHTML(renderToStaticMarkup(
+			<AppearanceProvider initialTheme={resolveTheme(undefined)} initialAppearance={{ collapseReferences: true }}>
+				<AnswerText text={example} streaming={streaming} />
+			</AppearanceProvider>,
+		));
+		assert.equal(document.querySelector("details")?.hasAttribute("open"), false);
+		assert.equal(document.querySelectorAll(".lh-references > h3").length, 1);
+		assert.deepEqual([...document.querySelectorAll(".lh-references > h4")].map(h => h.textContent?.slice(0, 2)), ["R1", "R2"]);
+		assert.equal(document.querySelectorAll(".lh-references .katex-display").length, 2);
+		const explanation = document.querySelector("details + .lh-prose")!;
+		assert.deepEqual([...explanation.querySelectorAll("strong")].map(s => s.textContent), ["R2", "R1"]);
+		assert.deepEqual([...explanation.querySelectorAll("strong + span .katex")].map(s => s.getAttribute("data-tex")), ["E_p=mgh", "E_k=\\frac12 mv^2"]);
+		assert.ok(explanation.querySelector(".katex-display"));
 	}
 });

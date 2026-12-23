@@ -77,7 +77,7 @@ function withPayload(test: (fixture: {
 		for (const file of [
 			"src/agent/prompts/teacher/20-teaching.md", "src/agent/prompts/prober/10-probe-doctrine.md",
 			"src/agent/prompts/practice/00-base.md", "src/agent/prompts/shared/10-voice.md",
-			"src/agent/prompts/ilm/10-lernen.md", "src/agent/prompts/ilm/20-quellen.md", "src/agent/prompts/ilm/25-wegpruefung.md", "src/agent/prompts/ilm/30-aufgaben.md",
+			"src/agent/prompts/ilm/10-lernen.md", "src/agent/prompts/ilm/20-quellen.md", "src/agent/prompts/ilm/21-referenzen.md", "src/agent/prompts/ilm/25-wegpruefung.md", "src/agent/prompts/ilm/30-aufgaben.md",
 			"src/agent/prompts/side-chat/00-base.md", "src/agent/prompts/side-chat/90-style.md",
 			"src/agent/image-processing/resize-worker.mjs", "src/agent/image-processing/learner-image-worker.mjs",
 			"node_modules/pdfjs-dist/standard_fonts/FoxitFixed.pfb",

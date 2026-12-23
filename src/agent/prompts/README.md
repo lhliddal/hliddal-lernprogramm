@@ -16,7 +16,7 @@ All four main roles pick up new `shared/` fragments by default. Keep exceptions 
 
 The live registry controls access to instructions for graph readers, saved sessions, local search, research, PDF reading, interactive demos and annotated figures. The teacher fragments in `TOOL_REQUIREMENTS` also serve ILM. Disabled tools cannot be reintroduced by an override. Research and PDF reading have independent switches. The PDF section formerly in `teacher/40-jobs.md` now lives in `teacher/45-pdf.md`. The explanation method formerly in `teacher/05-method.md` now has its own shared key. Check custom overrides for overlapping text when upgrading.
 
-ILM uses the teacher engine without the probe, plan or mandatory quiz sequence. Its personal instructions set help limits, language and source rules. Hybrid native roles also receive the same language preference and [ZSF rules](ilm/20-quellen.md). The subject context remains session-specific.
+ILM uses the teacher engine without the probe, plan or mandatory quiz sequence. Its personal instructions set help limits, language and source rules. Hybrid native roles also receive the same language preference and [ZSF rules](ilm/20-quellen.md), including the [detailed reference format](ilm/21-referenzen.md) when selected. The subject context remains session-specific.
 
 ILM and Practice share [help with the learner’s own work](ilm/25-wegpruefung.md). When the learner asks for limited help or assessment on the open Practice card, the native registry omits `problem` and `conclude`. This also drops the normal Practice progression instructions. A retry or background result takes its help scope from the most recent submission on that card.
 
