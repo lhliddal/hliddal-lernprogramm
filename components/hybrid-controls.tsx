@@ -86,7 +86,7 @@ export function SubjectPicker({ catalog, disabled, onChange }: {
 			<strong>{current.title}</strong>
 			<ul className="grid gap-1">
 				{current.sources.map((s, index) => <li key={index}>
-					{s.label.replace(/ · zusätzlich zur eigenen ZSF abgegeben$/, "")}
+					{s.available && "✓ "}{s.label.replace(/ · zusätzlich zur eigenen ZSF abgegeben$/, "")}
 					{!s.available && <span className="text-error"> · Nicht verfügbar</span>}
 				</li>)}
 			</ul>
