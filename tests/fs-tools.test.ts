@@ -302,11 +302,11 @@ describe("ls (pi port)", () => {
 });
 
 describe("find (pi port)", () => {
-	it("finds by glob, relativized to the search root", async () => {
+	it("finds by glob with reusable paths", async () => {
 		const out = await runText(findTool, { pattern: "*.md", path: FIXTURE });
 		assert.ok(out.includes("notes/calculus.md"));
 		assert.ok(out.includes("notes/sub/hidden.md"));
-		assert.ok(!out.includes(FIXTURE), "paths are relative, not absolute");
+		for (const file of out.split("\n")) assert.ok((await runText(readTool, { path: file })).length);
 	});
 
 	it("never enters node_modules or Library", async () => {
@@ -338,7 +338,7 @@ describe("grep (pi port)", () => {
 		// case-sensitive: the lowercase "eigenvector" hits main.ts but NOT
 		// linear.txt's capital-E "Eigenvectors" (that case lives below).
 		const out = await runText(grepTool, { pattern: "eigenvector", path: FIXTURE });
-		assert.equal(out, "code/main.ts:2: const eigenvector = 'here';");
+		assert.equal(out, `${resolveSourcePath(FIXTURE)}/code/main.ts:2: const eigenvector = 'here';`);
 		assert.ok(!out.includes("node_modules"), "excluded dirs are not searched");
 		assert.ok(!out.includes("Library"));
 		assert.ok(!out.includes("binary.bin"), "binary files are skipped");
@@ -367,7 +367,7 @@ describe("grep (pi port)", () => {
 	it("single-file search prints basename; match limit notices pi-style", async () => {
 		const file = path.join(FIXTURE, "notes", "calculus.md");
 		const out = await runText(grepTool, { pattern: "e", path: file });
-		assert.match(out, /^calculus\.md:1: /, "basename for a single-file search");
+		assert.ok(out.startsWith(`${resolveSourcePath(FIXTURE)}/notes/calculus.md:1: `));
 		const limited = await runText(grepTool, { pattern: "e", path: file, limit: 1 });
 		assert.match(limited, /\[1 matches limit reached\]/);
 	});

@@ -1,3 +1,4 @@
+import { resultPath } from "./source-refs.ts";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { Type } from "typebox";
@@ -55,7 +56,7 @@ export const grepTool: AgentTool<typeof grepInput> = {
 	execute: serverExecute("grep", grepInput, async (input, ctx) => {
 		if (ctx?.signal?.aborted) return "Operation aborted";
 		const policy = resolvePolicy();
-		const { roots, notices, multiRoot } = sourceSearchRoots(input.path, policy);
+		const { roots, notices } = sourceSearchRoots(input.path, policy);
 
 		const regex = new RegExp(
 			input.literal ? input.pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : input.pattern,
@@ -65,7 +66,7 @@ export const grepTool: AgentTool<typeof grepInput> = {
 		const effectiveLimit = Math.max(1, input.limit ?? DEFAULT_LIMIT);
 
 		// One collection budget for the entire union, not 10s per root.
-		const files: { filePath: string; searchPath: string; isDirectory: boolean }[] = [];
+		const files: string[] = [];
 		const deadline = Date.now() + WALK_TIMEOUT_MS;
 		let timedOut = false;
 		let aborted = false;
@@ -73,12 +74,11 @@ export const grepTool: AgentTool<typeof grepInput> = {
 			let stat;
 			try { stat = await fs.stat(searchPath); }
 			catch { throw new Error(`Path not found: ${searchPath}`); }
-			const isDirectory = stat.isDirectory();
-			if (!isDirectory) files.push({ filePath: searchPath, searchPath, isDirectory });
+			if (!stat.isDirectory()) files.push(searchPath);
 			else {
 				const result = await walkFiles(searchPath, (filePath) => {
 					if (input.glob && !matchGlob(path.relative(searchPath, filePath).split(path.sep).join("/"), input.glob)) return false;
-					files.push({ filePath, searchPath, isDirectory });
+					files.push(filePath);
 					return false;
 				}, ctx?.signal, { policy, deadline });
 				timedOut ||= result.timedOut;
@@ -98,7 +98,7 @@ export const grepTool: AgentTool<typeof grepInput> = {
 		const scanDeadline = Date.now() + WALK_TIMEOUT_MS;
 		let scanTimedOut = false;
 
-		for (const { filePath, searchPath, isDirectory } of files) {
+		for (const filePath of files) {
 			if (ctx?.signal?.aborted) {
 				aborted = true;
 				break;
@@ -127,9 +127,7 @@ export const grepTool: AgentTool<typeof grepInput> = {
 				continue;
 			}
 			const lines = content.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
-			const rel = multiRoot ? filePath : isDirectory
-				? path.relative(searchPath, filePath).split(path.sep).join("/")
-				: path.basename(filePath);
+			const name = resultPath(input, filePath);
 
 			for (let i = 0; i < lines.length; i++) {
 				if (regex.test(lines[i]!)) {
@@ -144,7 +142,7 @@ export const grepTool: AgentTool<typeof grepInput> = {
 						const { text, wasTruncated } = truncateGrepLine(lines[current - 1] ?? "");
 						if (wasTruncated) linesTruncated = true;
 						// pi's format: ':' for match lines, '-' for context lines.
-						outLines.push(current === i + 1 ? `${rel}:${current}: ${text}` : `${rel}-${current}- ${text}`);
+						outLines.push(current === i + 1 ? `${name}:${current}: ${text}` : `${name}-${current}- ${text}`);
 					}
 				}
 			}

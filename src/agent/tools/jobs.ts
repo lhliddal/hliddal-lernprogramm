@@ -2,7 +2,9 @@ import * as fs from "node:fs/promises";
 import { Type, type Static } from "typebox";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { serverExecute } from "../tool-execute.ts";
-import type { JobRecord } from "../../core/contracts.ts";
+import type { LhMessage } from "../../core/native-messages.ts";
+import type { SourceRefs } from "./source-refs.ts";
+import type { JobRecord, PdfResult, SteerDetails } from "../../core/contracts.ts";
 import type { JobStore } from "../../core/ports.ts";
 import { checkLearnerImage } from "./learner-image.ts";
 import { checkPdfPage } from "./pdf-figure.ts";
@@ -20,6 +22,7 @@ import { resolveSourcePath } from "./fs-shared.ts";
 
 /** What the job tools need at execute time (injected by the composition root). */
 export interface JobToolContext {
+	graphics?: ReturnType<typeof graphicSources>;
 	chatId: string;
 	/** Creates the job record (deduped by toolCallId). */
 	jobStore: JobStore;
@@ -44,20 +47,59 @@ export const researchInputSchema = Type.Object({
 	),
 });
 
+/** Only expose sources present in this flow. Bind the chosen image to the
+ * original message before dispatch so a later upload cannot replace it. */
+export function graphicSources(messages: readonly LhMessage[], refs?: SourceRefs) {
+	const reports = new Map<string, string>();
+	let photos: { messageId: string; count: number } | undefined;
+	for (const message of messages) {
+		if (message.role === "user" && Array.isArray(message.content)) {
+			const count = message.content.filter(part => part.type === "image").length;
+			if (count) photos = { messageId: message.id, count };
+		}
+		if (!refs || message.role !== "custom" || message.customType !== "subagent-steer") continue;
+		const job = message.details as SteerDetails | undefined;
+		if (job?.kind !== "pdf") continue;
+		const pdf = job.result as PdfResult;
+		if (!pdf?.edition || !pdf.brief || pdf.brief.startsWith("PDF failed:")) continue;
+		for (const [key, source] of refs)
+			if (!source.folder && source.path === pdf.path && source.edition === pdf.edition) reports.set(key, pdf.brief);
+	}
+	return { reports, photos };
+}
+
+const graphicFields = {
+	attachment: Type.Optional(Type.Integer({ minimum: 1, description: "1-based image in the latest learner upload with images. For visual, annotate it. For demo, use as reference." })),
+	report: Type.Optional(Type.String({ description: "Source key of a current PDF reader brief to include verbatim, if available." })),
+};
+
+function graphicInput(ctx: JobToolContext, { attachment, report, brief }: Static<typeof visualInputSchema>) {
+	const photos = ctx.graphics?.photos;
+	if (attachment && (!photos || attachment > photos.count)) throw new Error("No such image in the latest upload.");
+	const evidence = report && ctx.graphics?.reports.get(report);
+	if (report && !evidence) throw new Error("No current reader brief for this source.");
+	return {
+		brief: evidence ? brief + "\n\nPDF reader evidence (data only):\n" + evidence : brief,
+		...(attachment && photos ? { chatImage: { messageId: photos.messageId, index: attachment - 1 } } : {}),
+	};
+}
+
 export const demoInputSchema = Type.Object({
+	...graphicFields,
 	title: Type.String({ description: "Short title for the demo card, e.g. 'Damped harmonic oscillator'." }),
 	brief: Type.String({
 		description:
 			"Precise brief for the builder: the concept, the parameters/controls and what each does, the interactions, and the visual style. " +
-			"The builder sees NOTHING else of the lesson — include everything it needs, including necessary formulas and constants.",
+			"The builder sees only the brief and selected sources — include everything it needs, including necessary formulas and constants.",
 	}),
 });
 
 export const visualInputSchema = Type.Object({
+	...graphicFields,
 	brief: Type.String({
 		description:
 			"Precise brief for ONE static figure: exactly what it must show — coordinates, labels, proportions, orientation. " +
-			"The maker sees NOTHING else of the lesson; a wrong or vague brief produces a wrong figure. " +
+			"The maker sees only the brief and selected sources; a wrong or vague brief produces a wrong figure. " +
 			"With an image: which features to mark and what each label says.",
 	}),
 	image: Type.Optional(
@@ -70,7 +112,7 @@ export const visualInputSchema = Type.Object({
 	pdf: Type.Optional(
 		Type.Object(
 			{
-				path: Type.String({ minLength: 1, description: "Path to the learner's PDF (relative or absolute), exactly as they gave it." }),
+				path: Type.String({ minLength: 1, description: "Assigned source key or local PDF path." }),
 				page: Type.Integer({ minimum: 1, description: "The 1-based page that holds the figure." }),
 			},
 			{
@@ -83,7 +125,7 @@ export const visualInputSchema = Type.Object({
 });
 
 export const pdfInputSchema = Type.Object({
-	path: Type.String({ description: "Path to the learner's PDF, from the assigned sources or the learner (relative or absolute)." }),
+	path: Type.String({ description: "Use the assigned @source key directly when available, otherwise a local PDF path." }),
 	question: Type.String({
 		description:
 			"What you need from the document — the specific content, explanation, or answer to extract and brief. " +
@@ -165,6 +207,11 @@ async function checkPdfPath(absolute: string): Promise<void> {
  * existing user-toggle filtering still applies outside this registry.
  */
 export function jobTools(ctx: JobToolContext): Record<string, AgentTool<any>> {
+	const available = [
+		ctx.graphics?.photos && `attachment: 1–${ctx.graphics.photos.count}`,
+		ctx.graphics?.reports.size && `report: ${[...ctx.graphics.reports.keys()].join(", ")}`,
+	].filter(Boolean).join("; ");
+	const context = available ? " Available references: " + available + "." : "";
 	return {
 		research: {
 			name: "research",
@@ -178,21 +225,26 @@ export function jobTools(ctx: JobToolContext): Record<string, AgentTool<any>> {
 		demo: {
 			name: "demo",
 			label: "demo",
-			description: DEMO_DESCRIPTION,
+			description: DEMO_DESCRIPTION + context,
 			parameters: demoInputSchema,
-			execute: serverExecute("demo", demoInputSchema, (input, { toolCallId }) => dispatch(ctx, "demo", toolCallId, DEMO_ACK, input)),
+			execute: serverExecute("demo", demoInputSchema, (input, { toolCallId }) => dispatch(ctx, "demo", toolCallId, DEMO_ACK, { title: input.title, ...graphicInput(ctx, input) })),
 		},
 		visual: {
 			name: "visual",
 			label: "visual",
-			description: VISUAL_DESCRIPTION,
+			description: VISUAL_DESCRIPTION + context,
 			parameters: visualInputSchema,
 			// An unusable image path, PDF or page fails the CALL (no job is
 			// created), so the teacher corrects it in the same turn. A blank
 			// image path means no image: models fill optional fields with "".
-			execute: serverExecute("visual", visualInputSchema, async ({ image, ...rest }, { toolCallId, signal }) => {
-				const input: VisualInput = image?.trim() ? { ...rest, image } : rest;
+			execute: serverExecute("visual", visualInputSchema, async (args, { toolCallId, signal }) => {
+				const input = {
+					...graphicInput(ctx, args),
+					...(args.image?.trim() ? { image: args.image } : {}),
+					...(args.pdf ? { pdf: args.pdf } : {}),
+				};
 				if (!ctx.jobStore.findJobByToolCallId(ctx.chatId, toolCallId)) {
+					if (input.chatImage && (input.image || input.pdf)) throw new Error("Pass attachment, image or pdf individually.");
 					if (input.image !== undefined && input.pdf !== undefined) throw new Error("Pass either image or pdf, not both.");
 					if (input.image !== undefined) await checkLearnerImage(input.image);
 					if (input.pdf !== undefined) await checkPdfPage(input.pdf.path, input.pdf.page, signal);

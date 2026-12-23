@@ -203,8 +203,8 @@ export function resolveSourcePath(p?: string, policy?: ResolvedFileAccessPolicy)
 
 /** Explicit paths retain their HOME meaning. Only an omitted directory in
  * restricted mode selects the union of available roots, never home. */
-export function sourceSearchRoots(p?: string, policy: ResolvedFileAccessPolicy = resolvePolicy()): { roots: string[]; notices: string[]; multiRoot: boolean } {
-	if (p || !policy.restricted) return { roots: [resolveSourcePath(p, policy)], notices: [], multiRoot: false };
+export function sourceSearchRoots(p?: string, policy: ResolvedFileAccessPolicy = resolvePolicy()): { roots: string[]; notices: string[] } {
+	if (p || !policy.restricted) return { roots: [resolveSourcePath(p, policy)], notices: [] };
 	const notices = policy.unavailable.length ? [`Skipped ${policy.unavailable.length} unavailable allowed folder(s). Check File access settings`] : [];
 	const roots: string[] = [];
 	let protectedRoots = 0;
@@ -214,7 +214,7 @@ export function sourceSearchRoots(p?: string, policy: ResolvedFileAccessPolicy =
 	}
 	if (protectedRoots) notices.push(`Skipped ${protectedRoots} protected allowed folder(s); sensitive-location denials cannot be overridden`);
 	if (!roots.length) throw new Error("Access denied: no accessible allowed folders. Add or repair folders in Settings → Agent → Tools → File access.");
-	return { roots, notices, multiRoot: true };
+	return { roots, notices };
 }
 
 /** pi's formatSize idiom (50KB prints as "50.0KB"). */

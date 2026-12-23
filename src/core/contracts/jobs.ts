@@ -227,7 +227,12 @@ export function isWebSourceUrl(url: string): boolean {
 	}
 }
 
-export interface DemoToolInput {
+interface GraphicInput {
+	/** Bound at dispatch to a learner image in this chat. */
+	chatImage?: { messageId: string; index: number };
+}
+
+export interface DemoToolInput extends GraphicInput {
 	title: string;
 	/** Precise brief: concept, parameters/interactions, visual style. */
 	brief: string;
@@ -242,7 +247,7 @@ export interface DemoResult {
 	notes?: string;
 }
 
-export interface VisualToolInput {
+export interface VisualToolInput extends GraphicInput {
 	/** Precise brief for ONE visual (what it must show, exactly). */
 	brief: string;
 	/** A learner image file to annotate (issue #363): the maker draws its

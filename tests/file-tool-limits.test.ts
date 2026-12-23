@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { it } from "node:test";
@@ -26,7 +26,7 @@ for (const tool of [lsTool, findTool]) {
 			const result = await tool.execute!("valid-limit", args);
 			const part = result.content[0]!;
 			assert.ok(part.type === "text");
-			assert.match(part.text, /^lesson\.md(?:\n|$)/);
+			assert.equal(part.text.split("\n")[0], await realpath(path.join(root, "lesson.md")));
 		}
 	});
 }

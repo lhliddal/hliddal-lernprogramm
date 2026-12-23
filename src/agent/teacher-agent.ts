@@ -1,3 +1,4 @@
+import { bindSourcePaths, type SourceRefs } from "./tools/source-refs.ts";
 import { composeIlmInstructions, composeIlmSourceInstructions, composePracticeHelpGuidance } from "./ilm/instructions.ts";
 import { composeProbeGuidance, composeTeachGuidance, LEARNER_PRESENTATION_GUIDANCE, type TeachGuidanceOptions } from "./ilm-teach-settings.ts";
 import { createAppAgent } from "./app-agent.ts";
@@ -94,6 +95,7 @@ export interface AgentBuildOptions {
 	practiceHelp?: boolean;
 	personalSources?: boolean;
 	subjectContext?: string;
+	sourceRefs?: SourceRefs;
 	referenceMode?: ReferenceMode;
 	staleBriefs?: ReadonlyMap<string, string>;
 	revealedSolution?: string;
@@ -317,15 +319,16 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 	// before resolving additive plugins. Explicit registries remain caller-owned.
 	const memory = !opts.isolated && opts.tools === undefined && opts.chatId && opts.toolToggles?.[QUERY_SESSIONS_TOOL] !== false
 		? opts.sessionMemory : undefined;
-	const builtinTools = [
-		...tools.filter(tool => !opts.isolated || ["quiz", "explain", "ask_user_question", "probe_done", "plan_init", "plan_position", "problem", "conclude"].includes(tool.name)).map((tool) => tool.name === "read" && tool.execute === readTool.execute
+	const nativeTools = tools.map(tool => {
+		const bound = tool.name === "read" && tool.execute === readTool.execute
 			? { ...tool, execute: createReadTool(engine.model).execute as AgentTool<any>["execute"] }
-			: tool),
+			: tool;
+		return !opts.isolated && !opts.tools && opts.sourceRefs ? bindSourcePaths(bound, opts.sourceRefs) : bound;
+	});
+	const builtinTools = [
+		...nativeTools.filter(tool => !opts.isolated || ["quiz", "explain", "ask_user_question", "probe_done", "plan_init", "plan_position", "problem", "conclude"].includes(tool.name)),
 		...(opts.isolated && opts.chatId && opts.isolatedSourceStore
-			? Object.values(isolatedSourceTools(Object.fromEntries(tools.map(tool => [tool.name,
-				tool.name === "read" && tool.execute === readTool.execute
-					? { ...tool, execute: createReadTool(engine.model).execute as AgentTool<any>["execute"] } : tool,
-			])), opts.chatId, opts.isolatedSourceStore))
+			? Object.values(isolatedSourceTools(Object.fromEntries(nativeTools.map(tool => [tool.name, tool])), opts.chatId, opts.isolatedSourceStore))
 			: []),
 		...(!opts.isolated && sendToUserApplies(kind, engine.model, opts.tools !== undefined)
 			? [withArgumentHeal(sendToUserTool)]

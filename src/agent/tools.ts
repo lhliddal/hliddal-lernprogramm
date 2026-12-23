@@ -13,9 +13,7 @@ import {
 	quizInputProblems,
 } from "../core/question-core.ts";
 import { filterEnabledTools, type EnabledTools } from "../core/pending.ts";
-import type { JobRecord } from "../core/contracts.ts";
-import type { JobStore } from "../core/ports.ts";
-import { jobTools, type DemoInput, type PdfInput, type ResearchInput, type VisualInput } from "./tools/jobs.ts";
+import { jobTools, type JobToolContext } from "./tools/jobs.ts";
 import { planTools, type PlanToolContext } from "./tools/plan.ts";
 import { probeDoneTool, type ProbeDoneContext } from "./tools/probe.ts";
 import { proberGraphTools } from "./tools/graph.ts";
@@ -259,13 +257,7 @@ export const probeExplainTool: AgentTool<typeof explainInputBase> = {
 };
 
 /** The prober's registry context: probe completion and shared job dispatch. */
-export interface ProberToolContext extends ProbeDoneContext {
-	/** Creates the job record (deduped by toolCallId). */
-	jobStore: JobStore;
-	/** Fire the background runner for a freshly created job. */
-	spawn: (job: JobRecord, input: ResearchInput | DemoInput | VisualInput | PdfInput) => void;
-	/** Retained search-status seam; research dispatch is available keylessly. */
-	searchAvailable?: () => boolean;
+export interface ProberToolContext extends ProbeDoneContext, JobToolContext {
 	/** The prober's graph-map reader (wave 7): present = the two map tools
 	 *  (list_sessions / list_propositions) are registered. The composition
 	 *  root passes it only when graphToolsEnabled(effective) — the graph
@@ -289,12 +281,7 @@ export function createProberTools(
 	const done = probeDoneTool(ctx);
 	// The job tools build over the SAME context/gates as the teacher's
 	// (one builder, one gating semantic).
-	const jobs = jobTools({
-		chatId: ctx.chatId,
-		jobStore: ctx.jobStore,
-		spawn: ctx.spawn,
-		searchAvailable: ctx.searchAvailable,
-	});
+	const jobs = jobTools(ctx);
 	// Quizzing mechanics (owner 2026-09-27): free-recall swaps the probe
 	// quiz for the probe explain — one quizzing tool at a time, whichever
 	// the settings arm. ask stays always-on. The registry keys are the
@@ -379,17 +366,7 @@ export function teachQuizToolFor(ctx: Pick<PlanToolContext, "chatId" | "chatStor
 	};
 }
 
-export interface TeacherToolContext extends PlanToolContext {
-	/** Job-tool wiring (sub-agent dispatch): the job store + the runner's
-	 *  spawn seam. The composition root injects both. */
-	jobStore: JobStore;
-	/** Fire the background runner for a freshly created job. The tool input
-	 *  rides along — the spawn fires mid-stream, before the tool part is
-	 *  persisted to the transcript (a transcript scan would race it). */
-	spawn: (job: JobRecord, input: ResearchInput | DemoInput | VisualInput | PdfInput) => void;
-	/** Retained search-status seam; research dispatch is available keylessly. */
-	searchAvailable?: () => boolean;
-}
+export type TeacherToolContext = PlanToolContext & JobToolContext;
 
 /**
  * Per-request teacher tool registry: teach questions (validated nodeId) +
@@ -450,7 +427,7 @@ export function createTeacherTools(
 			// with practice and always on — it shows the learner their own file.
 			show_image: createShowImageTool({ ...ctx, canAnnotate: enabled?.visual !== false }),
 			...planTools(ctx),
-			...jobTools({ chatId: ctx.chatId, jobStore: ctx.jobStore, spawn: ctx.spawn, searchAvailable: ctx.searchAvailable }),
+			...jobTools(ctx),
 		},
 		withoutMechanics(enabled),
 		),

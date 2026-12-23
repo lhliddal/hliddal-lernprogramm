@@ -2,7 +2,9 @@ import { Type } from "typebox";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { Usage } from "@earendil-works/pi-ai";
 import { serverExecute } from "../tool-execute.ts";
-import type { PiEngine } from "../models.ts";
+import { processImage } from "../image-processing/index.ts";
+import type { LearnerImage } from "../tools/learner-image.ts";
+import { piEngineFor, type PiEngine } from "../models.ts";
 import { runSubagent } from "./pi-run.ts";
 import type { DemoResult } from "../../core/contracts.ts";
 import { getHeadless, type DemoRunResult, type HeadlessApi } from "./headless.ts";
@@ -26,6 +28,7 @@ import { healToolRecord } from "../tools/heal.ts";
  */
 
 export interface DemoBuilderInput {
+	image?: LearnerImage;
 	title: string;
 	brief: string;
 }
@@ -48,7 +51,7 @@ export interface DemoBuilderOptions {
 
 const INSTRUCTIONS = `You are a demo builder — a specialist sub-agent inside a learning application. You
 receive a brief for ONE interactive teaching instrument and deliver a single self-contained HTML document
-that runs it. You never see the lesson; the brief is everything you know.
+that runs it. You receive the brief and any selected reference image.
 
 Runtime contract (the document runs in a sandboxed iframe, sandbox="allow-scripts", opaque origin):
 - Single file. Vanilla JS + Canvas 2D or SVG. CDN imports (e.g. a plotting or math library) are allowed
@@ -196,7 +199,7 @@ export async function runDemoBuilder(input: DemoBuilderInput, opts: DemoBuilderO
 
 	const prompt = [
 		`Demo title: ${title}`,
-		`Brief (all you know about the lesson — this comes from the teacher, verbatim):`,
+		`Brief from the teacher:`,
 		brief,
 		"",
 		"Build the demo, test it with run_demo, iterate until PASSED, then finish with your notes.",
@@ -204,11 +207,19 @@ export async function runDemoBuilder(input: DemoBuilderInput, opts: DemoBuilderO
 
 	let finalText = "";
 	try {
+		const engine = opts.engine ?? piEngineFor("demoBuilder");
+		const image = input.image && await processImage(Buffer.from(input.image.data, "base64"), input.image.mimeType, {
+			resizeOptions: engine.model.inputLimits?.images?.resize,
+		});
+		if (image && !image.ok) throw new Error(image.message);
 		const result = await runSubagent(Object.values(createDemoBuilderTools(state, headless, opts.onActivity)), {
 			role: "demoBuilder",
-			engine: opts.engine,
+			engine,
 			systemPrompt: INSTRUCTIONS,
-			prompt,
+			prompt: image ? [
+				{ type: "text", text: [prompt, ...image.hints].join("\n") },
+				{ type: "image", data: image.data, mimeType: image.mimeType },
+			] : prompt,
 			maxTurns: opts.maxSteps,
 			abortSignal: opts.abortSignal,
 			onUsage: (usage) => opts.onUsage?.(usage),

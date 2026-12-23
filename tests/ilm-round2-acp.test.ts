@@ -450,7 +450,7 @@ test("S4 A–F: synthetic help, correction, lesson, series and source handoffs",
   const configs = readFileSync(configLog,"utf8").slice(configStart);
   assert.match(configs,/TWF/);
   assert.match(configs,/Abschnitt/);
-  assert.match(configs,/native minimal plan/);
+  assert.match(configs,/You write the map with .plan_init./);
   assert.match(configs,/Fundstelle und Auswirkung im geprüften Bereich/);
  } finally {
   discardChatDeliveries(id);

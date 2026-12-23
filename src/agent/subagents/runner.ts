@@ -32,7 +32,7 @@ import { runDemoBuilder } from "./demo-builder.ts";
 import { runPdfReaderAgent } from "./pdf-reader.ts";
 import { runResearcherAgent } from "./researcher.ts";
 import { runVisualMaker } from "./visual-maker.ts";
-import { loadLearnerImage, type LearnerImage } from "../tools/learner-image.ts";
+import { learnerImageFromBytes, loadLearnerImage, type LearnerImage } from "../tools/learner-image.ts";
 import { loadPdfFigureSource, type PdfFigureSource } from "../tools/pdf-figure.ts";
 import { isolatedSourcePath } from "../tools/isolated-sources.ts";
 
@@ -451,6 +451,14 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 
 	// ─── demo + visual ──────────────────────────────────────────────────────
 
+	async function chatImage(chatId: string, ref: NonNullable<DemoToolInput["chatImage"]>, signal: AbortSignal) {
+		const message = chatStore.getChat(chatId)?.messages.find(m => m.id === ref.messageId);
+		const image = message?.role === "user" && Array.isArray(message.content)
+			? message.content.filter(part => part.type === "image")[ref.index] : undefined;
+		if (!image) throw new Error("The selected learner image is no longer available.");
+		return learnerImageFromBytes(Buffer.from(image.data, "base64"), `attachment-${ref.index + 1}`, signal);
+	}
+
 	async function runDemoJob(
 		jobId: string,
 		model: PiEngine | undefined,
@@ -468,7 +476,7 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 		try {
 			jobStore.updateJob(jobId, { activity: "building demo" });
 			const result = await runDemoBuilder(
-				{ title, brief },
+				{ title, brief, image: input?.chatImage ? await chatImage(job.chatId, input.chatImage, loop.abortSignal) : undefined },
 				{
 					engine: model,
 					abortSignal: loop.abortSignal,
@@ -506,7 +514,7 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 		try {
 			// Annotation (issue #363): the learner image is read once, here,
 			// and rides into the maker bounded for storage.
-			let image: LearnerImage | undefined;
+			let image = input?.chatImage ? await chatImage(job.chatId, input.chatImage, loop.abortSignal) : undefined;
 			if (imagePath !== undefined) {
 				jobStore.updateJob(jobId, { activity: "loading image" });
 				image = await loadLearnerImage(imagePath, loop.abortSignal);

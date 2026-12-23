@@ -73,6 +73,11 @@ test("the profile catalog preserves legacy subjects and protects writes and sour
 	assert.match(updated.prompt, /"Alte Sammlung".*Prüfungszulassung unbekannt/);
 	assert.match(updated.prompt, /Verwende die Vorlesungsnotation/);
 	assert.equal(updated.prompt.includes(protectedFile), false);
+	assert.equal(updated.prompt.includes(formula), false);
+	assert.equal(updated.refs.get("@pdf")?.path, formula);
+	assert.equal(updated.refs.get("@pdf-2")?.path, script);
+	assert.equal(updated.refs.get("@serien")?.path, notes);
+	assert.equal(updated.refs.size, 3);
 
 	const missingId = await updateSubjectCatalog({ revision: saved.catalog.revision, subjects: [] });
 	assert.deepEqual(missingId.ok ? null : missingId.status, 400);
@@ -86,6 +91,7 @@ test("the profile catalog preserves legacy subjects and protects writes and sour
 	t.after(() => setFileAccessPolicy(() => ({ restricted: false, folders: [] })));
 	const restricted = await subjectContext("control-26");
 	assert.equal(restricted.prompt.includes(formula), false);
+	assert.equal(restricted.refs.size, 0);
 	assert.equal((await subjectCatalog()).availability[formula], false);
 	assert.equal((await subjectCatalog()).availability[notes], false);
 });

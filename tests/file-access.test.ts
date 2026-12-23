@@ -134,15 +134,47 @@ describe("optional folder policy (finishing lickbot #157)", () => {
 });
 
 describe("default multi-root discovery", () => {
-	it("searches ALL roots with absolute unambiguous results; explicit searches stay relative", async () => {
+	it("passes search hits directly to readers and binds jobs before the active subject changes", async () => {
+		const { bindSourcePaths } = await import("../src/agent/tools/source-refs.ts");
+		const { jobTools } = await import("../src/agent/tools/jobs.ts");
+		const { jobStore } = await import("../src/store/jobs.ts");
+		const { chatStore } = await import("../src/store/chats.ts");
+		const file = path.join(a, "sample.pdf");
+		const refs = new Map<string, import("../src/agent/tools/source-refs.ts").SourceRef>([
+			["@zsf", { path: file, folder: false, edition: "test" }],
+			["@serien", { path: a, folder: true }],
+		]);
+		const bind = (tool: AgentTool<any>) => bindSourcePaths(tool, refs);
+		policy = { restricted: true, folders: [a] };
+		assert.equal(await text(bind(findTool), { pattern: "sample.pdf" }), "@zsf");
+		const hit = await text(bind(findTool), { path: "@serien", pattern: "notes.md" });
+		assert.equal(hit, "@serien/notes.md");
+		assert.match(await text(bind(lsTool), { path: "@serien" }), /@serien\/notes.md/);
+		assert.match(await text(bind(readTool), { path: hit }), /shared course marker A/);
+		assert.equal(await text(bind(grepTool), { path: hit, pattern: "marker A" }), hit + ":1: shared course marker A");
+		const chatId = chatStore.createChat("synthetic aliases").id;
+		const tools = jobTools({ chatId, jobStore, spawn: () => {} });
+		await bind(tools.pdf!).execute("short", { path: "@zsf", question: "?" });
+		await bind(tools.visual!).execute("page", { pdf: { path: "@zsf", page: 1 }, brief: "mark" });
+		refs.delete("@zsf");
+		assert.deepEqual(jobStore.findJobByToolCallId(chatId, "short")?.input, { path: file, question: "?" });
+		assert.deepEqual(jobStore.findJobByToolCallId(chatId, "page")?.input, { pdf: { path: file, page: 1 }, brief: "mark" });
+		await assert.rejects(text(bind(readTool), { path: "@zsf" }), /Unknown source/);
+		await assert.rejects(text(bind(readTool), { path: "@serien/../StudyA/notes.md" }), /Invalid source/);
+		policy = { restricted: true, folders: [a, b] };
+		await assert.rejects(text(bind(readTool), { path: "@serien/other-root/notes.md" }), /outside/);
+		policy = { restricted: true, folders: [b] };
+		await assert.rejects(text(bind(readTool), { path: hit }), boundary);
+	});
+	it("returns reusable paths for both default and explicit searches", async () => {
 		policy = { restricted: true, folders: [a, b] };
 		const found = await text(findTool, { pattern: "notes.md" });
 		assert.deepEqual(new Set(found.split("\n")), new Set([notesA, notesB]));
 		const matches = await text(grepTool, { pattern: "shared course marker", glob: "notes.md" });
 		assert.ok(matches.includes(`${notesA}:1: shared course marker A`));
 		assert.ok(matches.includes(`${notesB}:1: shared course marker B`));
-		assert.equal(await text(findTool, { path: "StudyA", pattern: "notes.md" }), "notes.md");
-		assert.equal(await text(grepTool, { path: a, pattern: "marker A" }), "notes.md:1: shared course marker A");
+		assert.equal(await text(findTool, { path: "StudyA", pattern: "notes.md" }), notesA);
+		assert.equal(await text(grepTool, { path: a, pattern: "marker A" }), `${notesA}:1: shared course marker A`);
 	});
 	it("ls without a path lists ROOTS, not their contents", async () => {
 		policy = { restricted: true, folders: [a, b] };

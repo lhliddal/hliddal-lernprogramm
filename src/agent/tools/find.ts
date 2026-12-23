@@ -1,3 +1,4 @@
+import { resultPath } from "./source-refs.ts";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { Type } from "typebox";
@@ -19,12 +20,12 @@ const findInput = Type.Object({
 export const findTool: AgentTool<typeof findInput> = {
 	name: "find",
 	label: "find",
-	description: `Search for files by glob pattern. Returns paths relative to an explicit search directory, or absolute paths when searching the allowed folders by default. Use ls without a path to discover allowed roots. Ignores node_modules, .git, and Library directories, and skips known sensitive locations (including agent transcripts, credential stores and browser profiles), plus .env/.env.* files. Output is truncated to ${DEFAULT_LIMIT} total results or ${formatSize(MAX_OUTPUT_BYTES)} (whichever is hit first).`,
+	description: `Search for files by glob pattern. Returns directly reusable file paths. Use ls without a path to discover allowed roots. Ignores node_modules, .git, and Library directories, and skips known sensitive locations (including agent transcripts, credential stores and browser profiles), plus .env/.env.* files. Output is truncated to ${DEFAULT_LIMIT} total results or ${formatSize(MAX_OUTPUT_BYTES)} (whichever is hit first).`,
 	parameters: findInput,
 	execute: serverExecute("find", findInput, async (input, ctx) => {
 		if (ctx?.signal?.aborted) return "Operation aborted";
 		const policy = resolvePolicy();
-		const { roots, notices, multiRoot } = sourceSearchRoots(input.path, policy);
+		const { roots, notices } = sourceSearchRoots(input.path, policy);
 		for (const root of roots) {
 			let stat;
 			try { stat = await fs.stat(root); }
@@ -42,7 +43,7 @@ export const findTool: AgentTool<typeof findInput> = {
 				const rel = path.relative(root, filePath).split(path.sep).join("/");
 				if (!matchGlob(rel, input.pattern)) return false;
 				if (matches.length >= effectiveLimit) { limitReached = true; return true; }
-				matches.push(multiRoot ? filePath : rel);
+				matches.push(resultPath(input, filePath));
 				return false;
 			}, ctx?.signal, { policy, deadline });
 			timedOut ||= result.timedOut;

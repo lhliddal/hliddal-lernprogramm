@@ -35,6 +35,7 @@ import {
 import { runPiTurn } from "./pi/ui-stream.ts";
 import { NativeConfirmedInputs } from "./pi/native-confirmed-inputs.ts";
 import { setFileAccessPolicy } from "../agent/tools/file-access.ts";
+import { graphicSources, type JobToolContext } from "../agent/tools/jobs.ts";
 import { subjectContext } from "../agent/subjects.ts";
 import { fileAccessPolicy } from "./file-access.ts";
 import { collectToolCallIds } from "./pi/call-ids.ts";
@@ -1041,6 +1042,7 @@ export async function handleChatInput(
 		personalSources: !!hybrid,
 		referenceMode: effective.agent.referenceMode,
 		subjectContext: subject?.prompt,
+		sourceRefs: subject?.refs,
 		staleBriefs: subject?.staleBriefs,
 		practiceHelp,
 		revealedSolution: revealProblem && typeof revealProblem.input === "object" && revealProblem.input !== null
@@ -1070,12 +1072,16 @@ export async function handleChatInput(
 			return saved && id === chatId ? { ...saved, messages: projectNative(saved.messages) } : saved;
 		},
 	} : stores.chatStore;
+	const jobs: JobToolContext = {
+		chatId, jobStore: stores.jobStore, searchAvailable,
+		spawn: (job, input) => void jobRunner.runJob(job.id, input),
+		graphics: record.learningIsolated ? undefined : graphicSources(agentMessages, subject?.refs),
+	};
 	const constructed: TeachingAgent = buildAgent
 		? buildAgent({ ...agentOpts, teaching })
 		: hybrid && mode === "ilm"
 			? createIlmAgent({
-				chatId, chatStore: flowStore, jobStore: stores.jobStore,
-				spawn: (job, input) => void jobRunner.runJob(job.id, input), searchAvailable,
+				...jobs, chatStore: flowStore,
 				...(!record.learningIsolated && graphToolsEnabled(effective)
 					? { graph: { chatStore: stores.chatStore, graphStore: stores.graphStore } }
 					: {}),
@@ -1090,12 +1096,7 @@ export async function handleChatInput(
 						// proposition, not just the session's picks (pickless sessions
 						// and future graph-tools poses stay valid).
 						graphNodes: () => stores.graphStore.readNodes(),
-						jobs: {
-							chatId,
-							jobStore: stores.jobStore,
-							spawn: (job, input) => void jobRunner.runJob(job.id, input),
-							searchAvailable,
-						},
+						jobs,
 						...(graphToolsEnabled(effective) ? { graph: { chatStore: stores.chatStore, graphStore: stores.graphStore } } : {}),
 					},
 					agentOpts,
@@ -1103,24 +1104,14 @@ export async function handleChatInput(
 			: teaching
 			? createTeacherAgent(
 					{
-						chatId,
-						chatStore: flowStore,
-						jobStore: stores.jobStore,
-						spawn: (job, input) => void jobRunner.runJob(job.id, input),
-						// The registry drop's signal (2026-09-20): no live engine
-						// = no research tool in the teacher's registry.
-						searchAvailable,
+						...jobs, chatStore: flowStore,
 					},
 					agentOpts,
 				)
 			: createProberAgent(
 					{
-						chatId,
-						chatStore: flowStore,
+						...jobs, chatStore: flowStore,
 						deliver: (steer) => void deliverJobResult(steer),
-						jobStore: stores.jobStore,
-						spawn: (job, input) => void jobRunner.runJob(job.id, input),
-						searchAvailable,
 						// The map reader (wave 7): the prober reads the learner's
 						// knowledge graph through tools when the gate opens —
 						// graph master switch AND the agent.graphTools toggle.

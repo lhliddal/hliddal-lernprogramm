@@ -1,3 +1,4 @@
+import { resultPath } from "./source-refs.ts";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { Type } from "typebox";
@@ -35,7 +36,7 @@ export const lsTool: AgentTool<typeof lsInput> = {
 		if (!input.path && policy.restricted) {
 			const { roots, notices } = sourceSearchRoots(undefined, policy);
 			const limit = Math.max(0, input.limit ?? DEFAULT_LIMIT);
-			const { content, truncated } = capOutput(["Allowed folders:", ...roots.slice(0, limit)]);
+			const { content, truncated } = capOutput(["Allowed folders:", ...roots.slice(0, limit).map(root => resultPath(input, root))]);
 			if (roots.length > limit) notices.push(`${limit} entries limit`);
 			if (truncated) notices.push(`${formatSize(MAX_OUTPUT_BYTES)} limit`);
 			return notices.length ? `${content}\n\n[${notices.join(". ")}]` : content;
@@ -71,7 +72,7 @@ export const lsTool: AgentTool<typeof lsInput> = {
 			try {
 				const fullPath = policy.restricted ? resolveSourcePath(path.join(dirPath, entry), policy) : path.join(dirPath, entry);
 				const entryStat = await fs.stat(fullPath);
-				lines.push(entryStat.isDirectory() ? `${entry}/` : entry);
+				lines.push(resultPath(input, fullPath) + (entryStat.isDirectory() ? "/" : ""));
 			} catch {
 				// pi: skip entries it cannot stat
 			}
