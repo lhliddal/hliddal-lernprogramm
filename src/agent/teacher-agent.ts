@@ -1,5 +1,5 @@
-import { composeIlmInstructions, composeIlmSourceInstructions } from "./ilm/instructions.ts";
-import { composeProbeGuidance, composeTeachGuidance, composePracticeHelpGuidance, LEARNER_PRESENTATION_GUIDANCE, type TeachGuidanceOptions } from "./ilm-teach-settings.ts";
+import { composeIlmInstructions, composeIlmSourceInstructions, composePracticeHelpGuidance } from "./ilm/instructions.ts";
+import { composeProbeGuidance, composeTeachGuidance, LEARNER_PRESENTATION_GUIDANCE, type TeachGuidanceOptions } from "./ilm-teach-settings.ts";
 import { createAppAgent } from "./app-agent.ts";
 import { ANTIGRAVITY_PROVIDER } from "./antigravity/constants.ts";
 import type { AcpFrontendOptions } from "./antigravity/acp-agent.ts";
@@ -68,7 +68,7 @@ export type AgentKind = "prober" | "teacher" | "practice";
  * New builtin names must join this catalog; actual turn tools are reserved too. */
 export const CONVERSATION_TOOL_NAMES = Object.freeze([
 	...QUESTION_TOOLS, ...TOGGLEABLE_TOOLS, QUERY_SESSIONS_TOOL, GREP_SESSIONS_TOOL, "probe_done", "read", "ls", "find", "grep",
-	"plan_init", "list_sessions", "list_propositions", "problem", "conclude", sendToUserTool.name,
+	"plan_init", "plan_position", "list_sessions", "list_propositions", "problem", "conclude", sendToUserTool.name,
 ] as const);
 
 /** Tool guidance and its overrides follow the registered capabilities. Bare
@@ -85,8 +85,9 @@ export function composeInstructions(kind: PromptRole, switches?: Record<string, 
 		const demo = names.has("demo");
 		if (demo && !visual) guidance.push("Use `demo` for interactive simulations and parameter changes.");
 		if (visual && !demo) guidance.push("Use `visual` for precise function plots, vectors and technical sketches.");
-		if (!visual && names.has("show_image")) guidance.push("Use `show_image` to show relevant learner images that are not already visible.");
 	}
+	if (kind === "practice" && names?.has("pdf")) guidance.push("Use `pdf` for learner PDFs. Wait for the page references before using them.");
+	if (names?.has("show_image") && !names.has("visual")) guidance.push("Use `show_image` to show relevant learner images that are not already visible.");
 	if (kind === "ilm") guidance.push(composeIlmInstructions());
 	return guidance.filter(Boolean).join("\n\n---\n\n");
 }
@@ -112,9 +113,10 @@ export type StepUsageCollector = (usage: Usage) => void;
 export interface AgentBuildOptions {
 	/** Personal hybrid strategy settings, applied only to new hybrid sessions. */
 	teachGuidance?: TeachGuidanceOptions;
-	practiceHelp?: "entry" | "hint" | "correct";
+	practiceHelp?: boolean;
 	personalSources?: boolean;
 	subjectContext?: string;
+	staleBriefs?: ReadonlyMap<string, string>;
 	revealedSolution?: string;
 	isolated?: boolean;
 	isolatedSourceStore?: Pick<ChatStore, "getChat">;
@@ -351,19 +353,19 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 			: []),
 		...(memory ? [createQuerySessionsTool(memory.query), createGrepSessionsTool(memory.grep)] : []),
 	];
-	const basePrompt = opts.ilm || opts.isolated || opts.promptSwitches || memory || opts.toolToggles
+	const basePrompt = opts.ilm || opts.isolated || opts.practiceHelp || opts.promptSwitches || memory || opts.toolToggles
 		? composeInstructions(opts.ilm ? "ilm" : kind, opts.promptSwitches, !!memory, new Set(builtinTools.map(tool => tool.name)))
 		: composedInstructions[kind];
-	const roleGuidance = opts.ilm || !opts.teachGuidance ? undefined
-		: kind === "prober" ? composeProbeGuidance(opts.teachGuidance)
-		: kind === "teacher" ? composeTeachGuidance(opts.teachGuidance) : undefined;
-	const composedPrompt = roleGuidance ? basePrompt + "\n\n---\n\n" + roleGuidance : basePrompt;
-	const guidedPrompt = kind === "practice" && opts.practiceHelp ? composedPrompt + "\n\n---\n\n" + composePracticeHelpGuidance(opts.practiceHelp) : composedPrompt;
-	const revealedPrompt = opts.revealedSolution ? guidedPrompt + "\n\nLearner explicitly requested the committed practice solution. Explain this solution fully:\n" + opts.revealedSolution : guidedPrompt;
-	const sourcedPrompt = opts.personalSources && !opts.ilm
-		? [revealedPrompt, LEARNER_PRESENTATION_GUIDANCE, composeIlmSourceInstructions()].join("\n\n---\n\n") : revealedPrompt;
-	const subjectPrompt = !opts.isolated && opts.subjectContext ? sourcedPrompt + "\n\n" + opts.subjectContext : sourcedPrompt;
-	const builtinPrompt = narrationGuard ? `${subjectPrompt}\n\n---\n\n${SEND_TO_USER_DELIVERY_RULE}` : subjectPrompt;
+	const prompt = [basePrompt];
+	if (opts.teachGuidance && !opts.ilm) {
+		if (kind === "prober") prompt.push(composeProbeGuidance(opts.teachGuidance));
+		if (kind === "teacher") prompt.push(composeTeachGuidance(opts.teachGuidance));
+	}
+	if (kind === "practice" && opts.practiceHelp) prompt.push(composePracticeHelpGuidance());
+	if (opts.revealedSolution) prompt.push("Learner explicitly requested the committed practice solution. Explain this solution fully:\n" + opts.revealedSolution);
+	if (opts.personalSources && !opts.ilm) prompt.push(LEARNER_PRESENTATION_GUIDANCE, composeIlmSourceInstructions());
+	if (!opts.isolated && opts.subjectContext) prompt.push(opts.subjectContext);
+	if (narrationGuard) prompt.push(SEND_TO_USER_DELIVERY_RULE);
 	const contributions = !opts.isolated && opts.tools === undefined && opts.chatId && opts.pluginContributions
 		? opts.pluginContributions({ chatId: opts.chatId, agent: kind }, [...CONVERSATION_TOOL_NAMES, ...builtinTools.map(tool => tool.name)])
 		: undefined;
@@ -372,9 +374,8 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 	const problemTools = kind === "practice" && practice && opts.chatId && !opts.practiceHelp
 		? pluginProblemTools(contributions?.problemTypes ?? [], opts.chatId, practice.gate, practice.graphNodes) : [];
 	// Never replace the builtin prompt or tools, or mutate an already-running Agent.
-	const systemPrompt = contributions?.instructions.length
-		? [builtinPrompt, ...contributions.instructions].join("\n\n---\n\n")
-		: builtinPrompt;
+	if (contributions) prompt.push(...contributions.instructions);
+	const systemPrompt = prompt.join("\n\n---\n\n");
 	// Debug recorder (owner, 2026-10-04): raw provider events when
 	// LH_PROVIDER_EVENTS=1 and the caller handed a chatId; undefined is
 	// the normal no-observer path (tests, env-off).
@@ -429,7 +430,13 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 		// UI-only markers (plan-block) drop, the app's id fields strip, and
 		// an abort's dangling question call gets its INTERRUPTED result. It
 		// must never throw (pi's convertToLlm contract).
-		convertToLlm: toLlmMessages,
+		// Invalidate obsolete PDF evidence on the wire only. Saved history and
+		// the visible PDF cards retain their original contents and identifiers.
+		convertToLlm: opts.staleBriefs?.size ? messages => toLlmMessages(messages.map(message => {
+			if (message.role !== "custom" || message.customType !== "subagent-steer") return message;
+			const path = opts.staleBriefs?.get(message.id);
+			return path ? { ...message, content: `PDF edition changed or could not be verified: ${path}. This brief and earlier answers are unverified. Check the current file with pdf if available. Otherwise flag the missing source.` } : message;
+		})) : toLlmMessages,
 		...(opts.contextUpdates ? { prepareNextTurnWithContext: ({ context }: { context: { messages: AgentMessage[] } }) => {
 			const messages = opts.contextUpdates!(context.messages);
 			return messages.length ? { messages } : undefined;
@@ -512,7 +519,7 @@ export function createTeacherAgent(
 ) {
 	const tools = opts.tools ?? (ctx ? {
 		...createTeacherTools(ctx, opts.toolToggles),
-		...(opts.teachGuidance?.checks === "off" ? { plan_position: planPositionTool(ctx) } : {}),
+		...(opts.teachGuidance ? { plan_position: planPositionTool(ctx) } : {}),
 	} : bareQuestionTools());
 	return baseAgentOptions("teacher", opts, Object.values(tools), ctx
 		? nodeId => ctx.chatStore.getChat(ctx.chatId)?.tree?.nodes.some(node => node.id === nodeId) ?? false

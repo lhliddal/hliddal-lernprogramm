@@ -9,9 +9,9 @@ import type { LhMessage } from "../src/core/native-messages.ts";
 (globalThis as Record<string, unknown>).React = React;
 const pose = { ...fauxAssistantMessage([fauxToolCall("problem", { statement: "Find force", modelSolution: "PRIVATE" }, { id: "p1" })], { stopReason: "toolUse" }), id: "pose" };
 const ack = { id: "ack", role: "toolResult", toolCallId: "p1", toolName: "problem", content: [{ type: "text", text: "posed" }], details: null, isError: false, timestamp: 1 } as LhMessage;
-async function fixture(messages: LhMessage[], active: "practice" | "ilm" | "teach" = "practice", isolated = false) {
+async function fixture(messages: LhMessage[], active: "practice" | "ilm" | "teach" = "practice", isolated = false, kind: "teach" | "practice" = "teach") {
   const requests: {url: string; body: unknown}[] = [];
-  const f = await mountPluginChrome({ activate() {} }, <Chat initialLearningIsolated={isolated} chatId="fixture" title="Fixture" initialConfigured initialMessages={messages} initialHybrid={{ selection: "auto", diagnosis: "active", checks: "adaptive", active, ownership: Object.fromEntries(messages.map(m => [m.id, {owner:"practice" as const}])) }} />, {
+  const f = await mountPluginChrome({ activate() {} }, <Chat kind={kind} initialLearningIsolated={isolated} chatId="fixture" title="Fixture" initialConfigured initialMessages={messages} initialHybrid={{ selection: "auto", diagnosis: "active", checks: "adaptive", active, ownership: Object.fromEntries(messages.map(m => [m.id, {owner:"practice" as const}])) }} />, {
     pathname: "/chat/fixture",
     prepareDom(dom) {
       const old = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
@@ -164,7 +164,7 @@ test("practice text and image survive an ILM interruption only for the same atte
 
 test("Teach and ILM show graph coverage, only Teach shows its teaching phase", async () => {
   for (const active of ["ilm", "practice", "teach"] as const) {
-    const f = await fixture([], active);
+    const f = await fixture([], active, false, "practice");
     try {
       assert.equal(!!f.document.querySelector('[data-testid="coverage-ring"]'), active !== "practice");
       const phase = f.document.querySelector('[data-testid="phase-chip"]');

@@ -1,6 +1,7 @@
-import { newMessageId, newUserMessage, activeProblemOf, activeProblemOccurrenceOf, danglingQuestionOf, concludedByDismissalPair } from "../core/native-messages.ts";
+import { newMessageId, newUserMessage, activeProblemCallOf, practiceConclusionPair } from "../core/native-messages.ts";
 import { activeLearningMode } from "../core/hybrid-settings.ts";
-import { resolveMode, projectFlowMessages, learningRequest, helpIntent, isGroupedAssignment, pendingFlow, practiceCanAdvance, type LearningMode, type OwnershipMap } from "../core/ilm-routing.ts";
+import { inferLearningMode } from "../agent/learning-intent.ts";
+import { continuationFlow, resolveMode, projectFlowMessages, learningRequest, learnerText, pendingActions, practiceHelpOf, practiceCanAdvance, type LearningMode, type OwnershipMap } from "../core/ilm-routing.ts";
 import type { Usage } from "@earendil-works/pi-ai";
 import {
 	createPracticeAgent,
@@ -68,7 +69,7 @@ import { persistTurn, triggerExtraction, TurnPersistenceError } from "./turn-ser
 import { hasProbeDone, hasUnresolvedQuestion, isNeutralTailMarker, pendingPluginQuestionOf, pluginQuestionCallsOf, pluginQuestionResultMatches, questionCallsOf } from "../core/native-messages.ts";
 import { readPluginQuestionMessageAnnotation, samePluginQuestionOccurrence, type PluginQuestionOccurrence } from "../core/plugin-questions.ts";
 import { composeInstructions } from "../agent/teacher-agent.ts";
-import { ensureCompacted, kickCompaction, effectiveThresholdTokens, projectedContextTokens, compactionInFlight } from "./compaction.ts";
+import { awaitCompaction, ensureCompacted, kickCompaction, effectiveThresholdTokens, projectedContextTokens, compactionInFlight } from "./compaction.ts";
 import { COMPACTION_RESERVE_TOKENS } from "../core/compaction.ts";
 import { catalogContextLimits, refreshConnectionCatalog } from "./model-catalog.ts";
 import { emit } from "../core/events.ts";
@@ -307,33 +308,16 @@ export async function handleChatInput(
 	let record = initialRecord;
 	const hybrid = record.hybrid;
 	const active = activeLearningMode(hybrid, record.kind);
-	const help = input.type === "text" || input.type === "thinking" ? helpIntent(input.text) : undefined;
-	const request = input.type === "text" || input.type === "thinking"
-		? learningRequest(input.text) : undefined;
+	const request = learningRequest(input.type === "text" || input.type === "thinking" ? input.text : "");
+	const { help } = request;
 	const explicitInterruption = input.type === "text" && input.learningInterruption;
-	const revealFromDock = input.type === "thinking" && request === "reveal";
-	const legacyMode: LearningMode = record.kind === "practice" ? "practice" : "teach";
-	const pending = hybrid ? pendingFlow(record.messages, hybrid.ownership ?? {}, legacyMode) : undefined;
-	const openPractice = hybrid ? activeProblemOf(projectFlowMessages(record.messages, hybrid.ownership ?? {}, "practice", legacyMode)) : null;
-	// Resume the owner of an open action before considering a newer flow.
-	const resumedMode = record.messages.findLast(m => {
-		const owner = hybrid?.ownership?.[m.id]?.owner;
-		return owner === "teach" || owner === "practice";
-	});
-	const previousFlow = resumedMode ? hybrid?.ownership?.[resumedMode.id]?.owner : undefined;
-	// A later grouped ILM assignment takes precedence over an older paused
-	// native card. An intervening native pose still owns its own continuation.
-	const learnerText = (content: import("@earendil-works/pi-ai").UserMessage["content"]) => typeof content === "string"
-		? content : content.filter(part => part.type === "text").map(part => part.text).join(" ");
-	const groupIndex = record.messages.findLastIndex(message => message.role === "user" &&
-		hybrid?.ownership?.[message.id]?.owner === "ilm" && isGroupedAssignment(learnerText(message.content)));
-	const lastPoseIndex = record.messages.findLastIndex(message => message.role === "assistant" &&
-		message.content.some(part => part.type === "toolCall" && ["problem", "quiz", "ask_user_question", "explain"].includes(part.name)));
-	const lastNativeRequest = record.messages.findLastIndex(message => message.role === "user" &&
-		["teach", "practice"].includes(learningRequest(learnerText(message.content)) ?? ""));
-	const explicitCardResume = input.type === "text" && /^(?:bitte\s+)?lernkarte fortsetzen[.!]?$/i.test(input.text.trim());
-	const groupedContinuation = !explicitCardResume && active === "ilm" &&
-		groupIndex > Math.max(lastPoseIndex, lastNativeRequest) && groupIndex >= 0;
+	const resume = input.type === "text" && !explicitInterruption && request.resume;
+	const revealFromDock = input.type === "thinking" && help === "reveal";
+	const legacyMode: LearningMode = record.kind ?? "teach";
+	const { pending, openPractice, openTeach } = hybrid ? pendingActions(record.messages, hybrid.ownership ?? {}, legacyMode) : {};
+	const previousFlow = hybrid && (resume || request.candidate) ? continuationFlow(record.messages, hybrid.ownership ?? {}) : undefined;
+	const groupedContinuation = active === "ilm" && resume !== "card" && previousFlow === "ilm";
+	const bounded = help === "hint" || help === "entry";
 	const pluginQuestionOwner = input.type === "plugin-question-answer"
 		? hybrid?.ownership?.[input.occurrence.messageId]?.owner ?? legacyMode : undefined;
 	function turnMode(): LearningMode | undefined {
@@ -345,16 +329,15 @@ export async function handleChatInput(
 		if (revealFromDock) return "ilm";
 		if (input.type === "thinking" || input.type === "plugin-problem-submission" || input.type === "next") return "practice";
 		if (input.type !== "text") return active;
-		if (explicitInterruption || request === "reveal") return "ilm";
-		if (request === "resume") return groupedContinuation ? "ilm" : pending ?? resolveMode(hybrid.selection, active, previousFlow);
-		if (request === "twf") return openPractice && (active === "practice" || hybrid.selection === "auto") ? "practice" : "ilm";
+		if (explicitInterruption || help === "reveal") return "ilm";
+		if (resume) return groupedContinuation ? "ilm" : pending ?? resolveMode(hybrid.selection, active, previousFlow);
+		if (bounded) return openPractice && active === "practice" ? "practice" : "ilm";
 		if (help === "correct" && active === "practice" && openPractice) return "ilm";
 		// Follow-ups to a side question must leave the paused card intact.
 		if (active === "ilm" && pending && hybrid.selection === pending) return "ilm";
-		return resolveMode(hybrid.selection, active, request);
+		return resolveMode(hybrid.selection, active, request.mode);
 	}
-	const mode = turnMode();
-	const practiceTurn = (mode ?? legacyMode) === "practice";
+	let mode = turnMode();
 	const ownership: OwnershipMap = { ...hybrid?.ownership };
 	const own = (messages: readonly LhMessage[], owner: LearningMode) => {
 		for (const message of messages) {
@@ -364,46 +347,20 @@ export async function handleChatInput(
 		}
 	};
 	const flowRecord = (candidate: typeof record) => hybrid && mode
-		? { ...candidate, kind: practiceTurn || revealFromDock ? "practice" as const : "teach" as const, messages: projectFlowMessages(candidate.messages, ownership, revealFromDock ? "practice" : mode, legacyMode) }
+		? { ...candidate, kind: mode === "practice" || revealFromDock ? "practice" as const : "teach" as const, messages: projectFlowMessages(candidate.messages, ownership, revealFromDock ? "practice" : mode, legacyMode) }
 		: candidate;
 	// Bind a conversational reveal to an actual practice occurrence. A paused
 	// card alone cannot authorize disclosure in a different ILM task.
-	const practiceOccurrence = (candidate: typeof record) => activeProblemOccurrenceOf(
-		projectFlowMessages(candidate.messages, candidate.hybrid?.ownership ?? ownership, "practice", legacyMode));
-	const correctionGroup = (candidate: typeof record) => {
-		const occurrence = practiceOccurrence(candidate);
-		return occurrence ? `practice-correction:${JSON.stringify(occurrence)}` : undefined;
-	};
-	const revealTarget = (candidate: typeof record) => {
-		if (!hybrid || mode !== "ilm" || request !== "reveal" || explicitInterruption) return null;
-		const occurrence = practiceOccurrence(candidate);
-		if (!occurrence) return null;
-		const currentOwnership = candidate.hybrid?.ownership ?? ownership;
-		const currentPractice = activeProblemOf(projectFlowMessages(candidate.messages, currentOwnership, "practice", legacyMode));
-		if (input.type === "thinking") return input.problemCallId === occurrence.toolCallId ? currentPractice : null;
-		const lastUser = candidate.messages.findLast(message => message.role === "user");
-		const linked = !!lastUser && currentOwnership[lastUser.id]?.group === correctionGroup(candidate);
-		return activeLearningMode(candidate.hybrid, candidate.kind) === "practice" || linked ? currentPractice : null;
-	};
-	const revealProblem = revealTarget(record);
-	// An unbound correction after an interruption could refer to the paused
-	// attempt or to a separate ILM task. Leave both intact until the learner
-	// selects the card or names the intended task.
-	if (hybrid && mode === "ilm" && request === "reveal" && input.type === "text" &&
-		!explicitInterruption && openPractice && !revealProblem) {
-		const lastUser = record.messages.findLast(message => message.role === "user");
-		if (lastUser?.role === "user" && helpIntent(learnerText(lastUser.content)) === "correct")
-			return Response.json({ error: "Welche Aufgabe soll ich vollständig lösen? Bitte die Lernkarte fortsetzen oder die andere Aufgabe ausdrücklich nennen." }, { status: 409 });
-	}
-	const revealPair = revealProblem ? concludedByDismissalPair(revealProblem.toolCallId) : [];
-	if (revealProblem && revealPair.length) {
-		const call = revealPair[0]!.content[0];
-		if (call?.type === "toolCall") call.arguments = { outcome: "surrendered", verdict: "Full solution requested by the learner.", rung: null, missClass: null, retest: false };
-		revealPair[1]!.details = { outcome: "surrendered", problemCallId: revealProblem.toolCallId };
-	}
-
-
-
+	const correctionGroup = openPractice && `practice-correction:${JSON.stringify(openPractice.occurrence)}`;
+	const lastUser = help === "reveal" ? record.messages.findLast(message => message.role === "user") : undefined;
+	const linked = correctionGroup && lastUser && ownership[lastUser.id]?.group === correctionGroup;
+	const revealProblem = !explicitInterruption && help === "reveal" && openPractice &&
+		(input.type === "thinking" ? input.problemCallId === openPractice.occurrence.toolCallId : active === "practice" || linked)
+		? openPractice : undefined;
+	if (input.type === "text" && !explicitInterruption && help === "reveal" && openPractice && !revealProblem &&
+		lastUser?.role === "user" && learningRequest(learnerText(lastUser)).help === "correct")
+		return Response.json({ error: "Welche Aufgabe soll ich vollständig lösen? Bitte die Lernkarte fortsetzen oder die andere Aufgabe ausdrücklich nennen." }, { status: 409 });
+	const revealPair = revealProblem ? practiceConclusionPair(revealProblem.occurrence.toolCallId, "surrendered") : [];
 
 	const capturedSession = { createdAt: record.createdAt, kind: record.kind };
 	const freshSubmission = input.type === "text" || input.type === "thinking" || input.type === "answer" || input.type === "plugin-question-answer" || input.type === "plugin-problem-submission";
@@ -417,7 +374,7 @@ export async function handleChatInput(
 	if (preliminaryPoseError) return Response.json({ error: preliminaryPoseError }, { status: 409 });
 	// Returning to a still-open native card only changes the visible flow.
 	// No model turn may replace the card or manufacture an answer to it.
-	if (hybrid && input.type === "text" && !explicitInterruption && request === "resume" && pending && !groupedContinuation && !input.images?.length) {
+	if (hybrid && input.type === "text" && resume && pending && !groupedContinuation && !input.images?.length) {
 		if (isTurnRunning(chatId)) return Response.json({ error: "A turn is already running for this session" }, { status: 409 });
 		const marker = newUserMessage(input.text, input.images);
 		ownership[marker.id] = { owner: "ilm" };
@@ -428,9 +385,7 @@ export async function handleChatInput(
 	if (hybrid && input.type === "text") {
 		// Protect the destination card, including when a manual selection
 		// disagrees with the wording that would have triggered Auto.
-		const teachMessages = mode === "teach" ? projectFlowMessages(record.messages, ownership, "teach", legacyMode) : [];
-		if (danglingQuestionOf(teachMessages) || pendingPluginQuestionOf(teachMessages) ||
-			(mode === "practice" && openPractice && request !== "twf")) {
+		if ((mode === "teach" && openTeach) || (mode === "practice" && openPractice && !bounded)) {
 			return Response.json({ error: "Es ist noch eine Lernfrage oder Aufgabe offen. Bitte zuerst mit «weiter» zurückkehren und sie beantworten oder verwerfen." }, { status: 409 });
 		}
 	}
@@ -441,7 +396,7 @@ export async function handleChatInput(
 		(input.type === "next" && hybrid && !practiceCanAdvance(projectFlowMessages(record.messages, ownership, "practice", legacyMode), { active, selection: hybrid.selection }));
 	if (hybrid && staleFlowAction)
 		return Response.json({ error: "This action belongs to a different learning flow. Refresh the session." }, { status: 400 });
-	if (hybrid && input.type === "text" && !explicitInterruption && request === "resume" && groupedContinuation && pending)
+	if (resume && groupedContinuation && pending)
 		return Response.json({ error: "Es gibt eine offene Lernkarte und eine laufende Gruppe. Bitte «Lernkarte fortsetzen» oder «nächste Gruppe» wählen." }, { status: 409 });
 	try {
 		assertPluginQuestionInputAllowed(flowRecord(record).messages, input);
@@ -582,17 +537,92 @@ export async function handleChatInput(
 		if (err instanceof ChatInputError) return Response.json({ error: err.message }, { status: 400 });
 		throw err;
 	}
-	const modelIdForCompaction = `${conversationEngine.model.provider}:${conversationEngine.model.id}`;
-	const contextWindow = catalogContextLimits().get(modelIdForCompaction);
-	const thresholdTokens = effectiveThresholdTokens(effective.compaction?.thresholdTokens, contextWindow);
-	const subject = hybrid?.subject && !record.learningIsolated ? await subjectContext(hybrid.subject) : "";
-	const systemPromptTokens = Math.ceil(subject.length / 4) + Math.ceil(composeInstructions(mode === "ilm" ? "ilm" : practiceTurn ? "practice" : "teacher",
-		effective.agent.prompts, !record.learningIsolated && effective.agent.tools[QUERY_SESSIONS_TOOL] !== false).length / 4);
-	const estimateModel = effective.compaction.includeReasoning ? conversationEngine.model : undefined;
 	const nativeConversation = !buildAgent && conversation.provider === ANTIGRAVITY_PROVIDER;
 	const projectNative = (messages: LhMessage[]) => hybrid && mode
 		? projectFlowMessages(messages, ownership, mode, legacyMode) : messages;
 	const writeOptions: import("../core/ports.ts").ChatWriteOptions = { ...(nativeConversation ? { nativeSettlement: true } : {}) };
+	const staleSubmission = () => Response.json({ code: "submission-stale", error: "The submission target or selected model changed. Your input has been kept." }, { status: 412 });
+	const submissionIsCurrent = (checkModel = true) => {
+		// A preference change while preparing this turn must never be
+		// overwritten by the old routing decision or the old subject.
+		if (record.hybrid?.selection !== hybrid?.selection || record.hybrid?.active !== hybrid?.active ||
+			record.hybrid?.subject !== hybrid?.subject || record.hybrid?.diagnosis !== hybrid?.diagnosis ||
+			record.hybrid?.checks !== hybrid?.checks) return false;
+		if (!freshSubmission) return true;
+		if (record.createdAt !== capturedSession.createdAt || record.kind !== capturedSession.kind || nativePoseAdmission(record)) return false;
+		try {
+			if (checkModel) {
+				const spec = resolveConversationSpec(record.settings, effectiveSettings().models.strong);
+				if (!spec || JSON.stringify(spec) !== capturedConversation) return false;
+				const checked = piEngineForSpec(spec, () => callPurpose.background, lifecycle, retentionForSlot("strong"));
+				if (submissionImagePolicyKey(checked) !== capturedPolicy || checked.level !== conversationEngine.level) return false;
+			}
+			assertPluginQuestionInputAllowed(flowRecord(record).messages, input);
+			if (input.type !== "steers") assertNativeSubmissionTarget(flowRecord(record).messages, input);
+			if (input.type === "plugin-problem-submission") requirePluginProblemTarget(flowRecord(record), input);
+			if (input.type === "plugin-question-answer") {
+				const pending = pendingPluginQuestionOf(flowRecord(record).messages);
+				if (!pending || pending.questionId !== input.questionId || !samePluginQuestionOccurrence(pending.occurrence, input.occurrence)) return false;
+			}
+		} catch { return false; }
+		return true;
+	};
+	// The optional Auto classification and the reply share one usage log entry.
+	const turnUsageId = crypto.randomUUID();
+	const steps: CallUsage[] = [];
+	const collectUsage = (usage: Usage) => {
+		steps.push({
+			inputTokens: usage.input,
+			outputTokens: usage.output,
+			cacheReadTokens: usage.cacheRead,
+			cacheWriteTokens: usage.cacheWrite,
+			cacheWrite1hTokens: usage.cacheWrite1h ?? 0,
+			// Optional in pi's Usage — persisted as 0, never dropped.
+			reasoningTokens: usage.reasoning ?? 0,
+		});
+	};
+
+	let preparation: TurnPreparation | undefined;
+	let turnClaimed = false;
+	let handedOff = false;
+	let inputSaved = false;
+	const releaseOwnership = () => {
+		if (preparation) preparation.finish();
+		else { endTurn(chatId); unregisterTurn(chatId); }
+	};
+	// The owned region includes Auto routing, grading, persistence and construction.
+	// Every pre-handoff exit closes waiting views and releases its own claim.
+	try {
+	// Only an unbound Auto request can use an advisory classification. Route
+	// before compaction so that projection, tools and persistence agree.
+	const candidate = !buildAgent && hybrid?.selection === "auto" && input.type === "text" &&
+		!explicitInterruption && !pending && !groupedContinuation &&
+		conversation.provider !== ANTIGRAVITY_PROVIDER && conversation.provider !== CLAUDE_CODE_PROVIDER
+		? request.candidate : undefined;
+	if (candidate) {
+		while (compactionInFlight(chatId)) await awaitCompaction(chatId);
+		const current = stores.chatStore.getChat(chatId);
+		if (!current || current.messages.at(-1)?.id !== initialRecord.messages.at(-1)?.id) return staleSubmission();
+		record = current;
+		if (!submissionIsCurrent()) return staleSubmission();
+		const claim = claimPreparingTurn(chatId);
+		if (!claim) return Response.json({ error: "A turn is already running for this session" }, { status: 409 });
+		preparation = claim;
+		turnClaimed = true;
+		const router = piEngineForSpec({ ...conversation, thinkingLevel: "off" }, false);
+		mode = await inferLearningMode(candidate, router, claim.signal, collectUsage) ?? mode;
+		claim.signal.throwIfAborted();
+	}
+	const practiceTurn = (mode ?? legacyMode) === "practice";
+	const modelIdForCompaction = `${conversationEngine.model.provider}:${conversationEngine.model.id}`;
+	const contextWindow = catalogContextLimits().get(modelIdForCompaction);
+	const thresholdTokens = effectiveThresholdTokens(effective.compaction?.thresholdTokens, contextWindow);
+	const subject = hybrid?.subject && !record.learningIsolated
+		? await subjectContext(hybrid.subject, input.type === "steers" ? [...record.messages, ...input.steers] : record.messages)
+		: undefined;
+	const systemPromptTokens = Math.ceil((subject?.prompt.length ?? 0) / 4) + Math.ceil(composeInstructions(mode === "ilm" ? "ilm" : practiceTurn ? "practice" : "teacher",
+		effective.agent.prompts, !record.learningIsolated && effective.agent.tools[QUERY_SESSIONS_TOOL] !== false).length / 4);
+	const estimateModel = effective.compaction.includeReasoning ? conversationEngine.model : undefined;
 	let nativePromptAdmitted = false;
 	const nativeBudget = (messages: readonly LhMessage[]) => {
 		const live = messages.filter(message => (message as { role: string }).role !== "system");
@@ -629,7 +659,8 @@ export async function handleChatInput(
 			chatStore: stores.chatStore,
 			...(hybrid && mode ? { flow: mode } : {}),
 			engine: compactionEngine,
-			canStart: () => !isTurnRunning(chatId) && connectionBackgroundAllowed(conversation.provider),
+			preparation,
+			canStart: () => connectionBackgroundAllowed(conversation.provider),
 			modelId: modelIdForCompaction,
 			kind: practiceTurn ? "practice" : hasProbeDone(projectNative(record.messages)) ? "teach" : "probe",
 			includeReasoning: effective.compaction.includeReasoning,
@@ -684,39 +715,19 @@ export async function handleChatInput(
 	Object.assign(ownership, record.hybrid?.ownership);
 	// Awaited preflight may have changed the open occurrence or its owner.
 	// Reject an obsolete authorization before any conclude or solution is used.
-	if (revealProblem && (!revealTarget(record) ||
-		JSON.stringify(practiceOccurrence(record)) !== JSON.stringify(practiceOccurrence(initialRecord))))
-		return Response.json({ error: "The practice target changed. Please select the current task." }, { status: 412 });
+	if (revealProblem) {
+		const current = activeProblemCallOf(projectFlowMessages(record.messages, ownership, "practice", legacyMode));
+		if (JSON.stringify(current?.occurrence) !== JSON.stringify(revealProblem.occurrence) ||
+			(linked && record.messages.findLast(message => message.role === "user")?.id !== lastUser?.id)) return staleSubmission();
+	}
 	// Final admission seam: every image/preflight await is over. Resolve via
 	// the SAME conversation chain, never a parallel role catalog. No await
 	// may intervene before the save-only write or beginTurn/write below.
-	const staleSubmission = () => Response.json({ code: "submission-stale", error: "The submission target or selected model changed. Your input has been kept." }, { status: 412 });
-	const submissionIsCurrent = (checkModel = true) => {
-		// A preference change while preparing this turn must never be
-		// overwritten by the old routing decision or the old subject.
-		if (record.hybrid?.selection !== hybrid?.selection || record.hybrid?.active !== hybrid?.active ||
-			record.hybrid?.subject !== hybrid?.subject || record.hybrid?.diagnosis !== hybrid?.diagnosis ||
-			record.hybrid?.checks !== hybrid?.checks) return false;
-		if (!freshSubmission) return true;
-		if (record.createdAt !== capturedSession.createdAt || record.kind !== capturedSession.kind || nativePoseAdmission(record)) return false;
-		try {
-			if (checkModel) {
-				const spec = resolveConversationSpec(record.settings, effectiveSettings().models.strong);
-				if (!spec || JSON.stringify(spec) !== capturedConversation) return false;
-				const checked = piEngineForSpec(spec, () => callPurpose.background, lifecycle, retentionForSlot("strong"));
-				if (submissionImagePolicyKey(checked) !== capturedPolicy || checked.level !== conversationEngine.level) return false;
-			}
-			assertPluginQuestionInputAllowed(flowRecord(record).messages, input);
-			if (input.type !== "steers") assertNativeSubmissionTarget(flowRecord(record).messages, input);
-			if (input.type === "plugin-problem-submission") requirePluginProblemTarget(flowRecord(record), input);
-			if (input.type === "plugin-question-answer") {
-				const pending = pendingPluginQuestionOf(flowRecord(record).messages);
-				if (!pending || pending.questionId !== input.questionId || !samePluginQuestionOccurrence(pending.occurrence, input.occurrence)) return false;
-			}
-		} catch { return false; }
-		return true;
-	};
 	if (!submissionIsCurrent()) return staleSubmission();
+	if (preparation) {
+		preparation.signal.throwIfAborted();
+		if (!preparation.isCurrent() || pendingActions(record.messages, ownership, legacyMode).pending) return staleSubmission();
+	}
 	// Recompute Retry eligibility on current truth, still before beginTurn.
 	// A compaction marker or another writer may have landed during awaits.
 	// These omissions affect ONLY the agent context, never the saved record.
@@ -737,17 +748,6 @@ export async function handleChatInput(
 	// re-fire of an already-landed one) - with claimSteers gone, this wake
 	// input is the only steer appender; in-run delivery rides pi's own
 	// follow-up queue and never builds an input event at all.
-	let preparation: TurnPreparation | undefined;
-	let turnClaimed = false;
-	let handedOff = false;
-	let inputSaved = false;
-	const releaseOwnership = () => {
-		if (preparation) preparation.finish();
-		else { endTurn(chatId); unregisterTurn(chatId); }
-	};
-	// The entire owned region includes grading, persistence and construction.
-	// Every pre-handoff exit closes waiting views and releases its own claim.
-	try {
 	let appends;
 	try {
 		assertPluginQuestionInputAllowed(flowRecord(record).messages, input);
@@ -874,14 +874,16 @@ export async function handleChatInput(
 	if (hybrid && mode) {
 		own(appends, mode);
 		if (input.type === "text" && !explicitInterruption && help === "correct" &&
-			active === "practice" && openPractice) {
-			const group = correctionGroup(record);
+			active === "practice" && correctionGroup) {
 			const user = appends.findLast(message => message.role === "user");
-			if (group && user) ownership[user.id] = { owner: mode, shareable: true, group };
+			if (user) ownership[user.id] = { owner: mode, shareable: true, group: correctionGroup };
 		}
 		writeOptions.hybrid = { ...hybrid, active: mode, ownership };
 	}
 	const agentMessages = hybrid && mode ? projectFlowMessages(fullAgentMessages, ownership, mode, legacyMode) : fullAgentMessages;
+	const practiceHelp = mode === "practice" && !!openPractice && (automaticTurn || input.type === "retry"
+		? practiceHelpOf(record.messages, ownership, openPractice.occurrence.messageId)
+		: bounded || help === "correct");
 	const stagedAutomatic = isSubscriptionProvider(conversation.provider) && input.type === "steers";
 	let persistBaseCount = stagedAutomatic ? fullAgentMessages.length : agentMessages.length;
 	try {
@@ -903,23 +905,6 @@ export async function handleChatInput(
 	} catch (err) {
 		console.error(`[chat ${chatId}] input visibility bookkeeping failed:`, err);
 	}
-
-	// MONEY CHANNEL (wave 4): one collector per request, fed by the agent's
-	// message_end events. Every model call's usage lands in the chat record's
-	// append-only turns log at onFinish — idempotent per turn id.
-	const turnUsageId = crypto.randomUUID();
-	const steps: CallUsage[] = [];
-	const collectUsage = (usage: Usage) => {
-		steps.push({
-			inputTokens: usage.input,
-			outputTokens: usage.output,
-			cacheReadTokens: usage.cacheRead,
-			cacheWriteTokens: usage.cacheWrite,
-			cacheWrite1hTokens: usage.cacheWrite1h ?? 0,
-			// Optional in pi's Usage — persisted as 0, never dropped.
-			reasoningTokens: usage.reasoning ?? 0,
-		});
-	};
 
 	// AGENT CONSTRUCTION BRANCH (docs/archive/probe-teach-split.md §2): the transcript
 	// is the seam — a probe_done call in the record means the probe is
@@ -1054,8 +1039,9 @@ export async function handleChatInput(
 		toolToggles: effective.agent.tools,
 		sessionMemory: record.learningIsolated ? undefined : savedSessionMemory,
 		personalSources: !!hybrid,
-		subjectContext: subject,
-		practiceHelp: mode === "practice" && !!openPractice && (help === "entry" || help === "hint" || help === "correct") ? help : undefined,
+		subjectContext: subject?.prompt,
+		staleBriefs: subject?.staleBriefs,
+		practiceHelp,
 		revealedSolution: revealProblem && typeof revealProblem.input === "object" && revealProblem.input !== null
 			? (revealProblem.input as { modelSolution?: string }).modelSolution : undefined,
 		isolated: !!record.learningIsolated,
@@ -1264,10 +1250,9 @@ export async function handleChatInput(
 				}
 				// GRAPH GATE (settings-storage wave, 2026-09-19): the write channel —
 				// extraction, its auditor — dies with the master switch.
-				// PRACTICE (owner, 2026-10-04): practice sessions write nothing —
-				// no extraction, no graph, no coverage (v1: the session itself
-				// is the deliverable).
-				if ((!requestCycle || requestCycle.dispatched) && record.kind !== "practice" && mode !== "practice" && !revealFromDock && !record.learningIsolated && extractionEnabled(effective.graph)) {
+				// Gate by this turn. The trigger selects teaching evidence across
+				// the persisted session, including chats started in Practice.
+				if ((!requestCycle || requestCycle.dispatched) && !practiceTurn && !record.learningIsolated && extractionEnabled(effective.graph)) {
 					// Fresh per-turn read of the graph section's chunk budget
 					// (extraction-UX redesign, 2026-09-24): the trigger compares
 					// against it and the pipeline's batches share it.

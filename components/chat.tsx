@@ -3,7 +3,7 @@
 import { createContext, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { HybridControls, type HybridControlsValue } from "./hybrid-controls";
-import { activeLearningMode, pendingFlow, practiceCanAdvance, learningMessages } from "@/src/core";
+import { activeLearningMode, pendingActions, practiceCanAdvance, learningMessages } from "@/src/core";
 import { useChatSession } from "@/components/session";
 import { usePlugins } from "./plugins";
 import { PluginSubmissionRunner, SubmissionModelEpoch, type SubmissionAttempt } from "./plugin-submission-runner";
@@ -640,7 +640,7 @@ export function Chat({
 	// the gate the tools themselves read), not the projected view.
 	const activeProblem = activeProblemOf(flowMessages);
 	const activeProblemOccurrence = activeProblemOccurrenceOf(flowMessages);
-	const returnFlow = useMemo(() => hybrid ? pendingFlow(nativeMessages, hybrid.ownership ?? {}, kind) : undefined,
+	const returnFlow = useMemo(() => hybrid ? pendingActions(nativeMessages, hybrid.ownership ?? {}, kind).pending : undefined,
 		[nativeMessages, hybrid, kind]);
 	const activeProblemRef = useRef(activeProblem);
 	activeProblemRef.current = activeProblem;
@@ -2266,7 +2266,7 @@ export function Chat({
 							</button>
 						</Hint>
 					)}
-					{!initialLearningIsolated && kind !== "practice" && activeMode !== "practice" &&
+					{!initialLearningIsolated && activeMode !== "practice" &&
 						<CoverageRing chatId={chatId} refreshKey={coverageTick} />}
 					{activeMode === "teach" && <PhaseChip phase={phases.at(-1) ?? "probe"} />}
 					{!hybrid && activeMode === "practice" && (

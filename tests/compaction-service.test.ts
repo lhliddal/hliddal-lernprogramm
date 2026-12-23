@@ -207,7 +207,21 @@ describe("the compaction service", () => {
 		}
 	});
 
-	it("all compaction entrypoints refuse to start while a preparation or teacher owns the session", async () => {
+	it("only the current Auto preparation may compact its selected flow", async () => {
+		const chatId = overThresholdChat("compact: Auto");
+		const stale = claimPreparingTurn(chatId)!;
+		stale.finish();
+		const preparation = claimPreparingTurn(chatId)!;
+		const before = summarizeCalls;
+		try {
+			await ensureCompacted({ ...depsOf(chatId, 40_000), preparation: stale }, chatId);
+			assert.equal(summarizeCalls, before);
+			await ensureCompacted({ ...depsOf(chatId, 40_000), preparation }, chatId);
+			assert.equal(summarizeCalls, before + 1);
+		} finally { preparation.finish(); }
+	});
+
+	it("other compaction entrypoints refuse to start while a preparation or teacher owns the session", async () => {
 		for (const ownerKind of ["preparation", "teacher"] as const) {
 			const chatId = overThresholdChat(`compact: live ${ownerKind}`);
 			const prep = ownerKind === "preparation" ? claimPreparingTurn(chatId)! : null;

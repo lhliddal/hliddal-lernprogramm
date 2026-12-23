@@ -65,5 +65,11 @@ test("T24: extraction sees Teach and ILM prose with native IDs, excluding Practi
   assert.match(transcriptView(record), /TEACHER \[m2\].*ILM_ONLY/);
   assert.doesNotMatch(transcriptView(record), /PRACTICE_ONLY/);
   assert.deepEqual(teachingEvidenceMessages({...record, learningIsolated:true}), []);
-  assert.deepEqual(teachingEvidenceMessages({...record, kind:"practice"}), []);
+  const legacy = { ...messages[1]!, id:"legacy" };
+  const practiceStart = { ...record, kind:"practice" as const, messages:[legacy, ...messages] };
+  assert.deepEqual(teachingEvidenceMessages(practiceStart).map(m => m.id), ["m0", "m2"]);
+  assert.doesNotMatch(transcriptView(practiceStart), /PRACTICE_ONLY/);
+  assert.deepEqual(teachingEvidenceMessages({...practiceStart, hybrid:undefined}), []);
+  assert.deepEqual(teachingEvidenceMessages({...practiceStart, learningIsolated:true}), []);
+  assert.deepEqual(teachingEvidenceMessages({...record, messages:[legacy]}), [legacy]);
 });

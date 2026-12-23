@@ -29,15 +29,11 @@ export interface PlanToolContext {
  *   - call it ONCE right after the probe concludes, to present the map (the
  *     LEARNER'S ACCEPTANCE of the presented plan, not this call, ends
  *     planning — docs/archive/probe-teach-split.md §4)
- *   - statuses (current / visited / upcoming) are DERIVED from the quiz
- *     nodeId tags the teacher fires (contracts.ts derivePlanStatuses) — the
- *     teacher never declares them, and there is no "done" bookkeeping
+ *   - statuses derive from question tags and successful plan_position
+ *     calls. Neither marks a node mastered.
  *   - re-call it any time the map is wrong: the new block replaces the tree
  *     wholesale. Node slugs are permanent — the map tracks nothing between
  *     rewrites
- *   - checks name the node they assess (quiz nodeId, validated against the
- *     live tree at the call boundary) — that tag is the only thing statuses
- *     derive from
  *
  * The former mutation tools (add/update/remove node/edge, set_current,
  * mark_done) are gone by design: restructuring is a rewrite, tracking is
@@ -68,8 +64,8 @@ export function planTools(ctx: PlanToolContext): Record<string, AgentTool<any>> 
 				"Write or REWRITE this session's plan map — the dependency graph the learner follows live in the plan window. " +
 				"Call once right after the probe concludes, to present the map; re-call whenever the map is wrong (the new block replaces the old tree). " +
 				"A mermaid graph block (any direction): one node per line (`slug[Short Title]` — slugs are permanent lowercase ids: a-z, 0-9, hyphens/underscores), " +
-				"`-->` edges meaning 'from must be understood before to' (chains fine). 5–15 nodes: a map, not a syllabus — one reasoning step per node, compress. " +
-				"Every check you fire names the node it assesses via `nodeId`; where the lesson stands derives from those tags.",
+				"`-->` edges meaning 'from must be understood before to' (chains fine). Group related steps under meaningful landmarks. " +
+				"Every check you fire names the node it assesses via `nodeId`.",
 			parameters: planInitInput,
 			execute: serverExecute("plan_init", planInitInput, async ({ mermaid }) => {
 				const { chatId, chatStore } = ctx;

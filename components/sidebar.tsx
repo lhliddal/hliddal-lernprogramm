@@ -1044,7 +1044,7 @@ function SessionsSidebar() {
 						>
 							Delete…
 						</button>
-						{chats?.some((c) => c.id === ctxChatId && !c.learningIsolated && c.kind !== "practice" && sessionMode(c) !== "practice") && (
+						{chats?.some((c) => c.id === ctxChatId && !c.learningIsolated && sessionMode(c) !== "practice") && (
 							<>
 								<div className="my-0.5 border-t border-border/60" aria-hidden="true" />
 								<CoverageMenuBlock chatId={ctxChatId} />

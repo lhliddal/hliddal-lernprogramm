@@ -38,6 +38,10 @@ export type PromptRole = PromptAgent | "ilm";
 // Teacher tool instructions are reusable in ILM. Plan, assessment and
 // question mechanics remain with their native roles.
 const TOOL_REQUIREMENTS = new Map<string, string[]>([
+	// Bounded help keeps the current problem but cannot pose or conclude.
+	// Its turn-specific instructions replace the normal progression rules.
+	["practice/00-base.md", ["problem", "conclude"]],
+	["practice/10-doctrine.md", ["problem", "conclude"]],
 	["teacher/40-jobs.md", ["research"]],
 	["teacher/45-pdf.md", ["pdf"]],
 	["teacher/50-demos.md", ["demo", "visual"]],
@@ -55,7 +59,6 @@ function usesSharedFragment(role: PromptRole, file: string): boolean {
 		case "19-motivated-steps.md": return role !== "prober";
 		case "20-question-tools.md":
 		case "25-confidence.md": return role === "prober" || role === "teacher";
-		case "30-learner-files.md": return role !== "practice"; // practice owns file handling
 		default: return true;
 	}
 }

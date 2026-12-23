@@ -25,4 +25,4 @@ Prefer a short set of meaningful multiple-choice options whenever they make the 
 
 ### One question at a time
 
-Use each answer to decide what to ask next.
+A question awaiting a response needs a real tool call. Put the question and all available options in the call so the learner can answer in the app. Use each answer to decide what to ask next.

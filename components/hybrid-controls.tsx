@@ -100,7 +100,7 @@ export function HybridControls({ value, isolated = false, onChange, onIsolate, d
 			{!isolated && <SubjectPicker catalog={catalog} disabled={disabled || saving} onChange={subject => void change({ subject })} />}
 			<LearningMenu title="Lernoptionen" hint="Lernmodus, Vorwissensdiagnose und Verständnisfragen einstellen. Der Pfeil zeigt den aktiven Modus." label={`${isolated ? "Isoliert · " : ""}Lernmodus · ${selectedLabel}${value.active && value.active !== value.selection ? " → " + value.active.toUpperCase() : ""}`}>
 				<label className="grid gap-1">Lernmodus
-					<select title="Auto wählt je nach Anfrage. ILM begleitet eigene Aufgaben, Teach erklärt Inhalte und Practice stellt Übungen." className="rounded border bg-background p-1.5" disabled={disabled || saving} value={value.selection}
+					<select title="Auto kann bei unklaren Lernaufträgen kurz das gewählte Modell fragen. Das verbraucht zusätzliche Tokens. ILM hilft direkt, Teach gibt Lektionen und Practice stellt Aufgaben." className="rounded border bg-background p-1.5" disabled={disabled || saving} value={value.selection}
 						onChange={e => void change({ selection: e.target.value as HybridControlsValue["selection"] })}>
 						<option value="auto">Automatisch</option><option value="ilm">ILM</option>
 						<option value="teach">Teach</option><option value="practice">Practice</option>

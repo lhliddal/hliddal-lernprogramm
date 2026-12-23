@@ -28,10 +28,15 @@ import type { ChatRecord } from "./contracts/chat.ts";
 /** Keep native IDs for coverage and provenance. The prose projection below
  * admits only learner-facing explanations from Teach and ILM. */
 export function teachingEvidenceMessages(record: Pick<ChatRecord, "messages" | "hybrid" | "kind" | "learningIsolated">): LhMessage[] {
-	if (record.learningIsolated || record.kind === "practice") return [];
+	if (record.learningIsolated) return [];
 	const ownership = record.hybrid?.ownership;
-	if (!ownership) return record.messages;
-	return record.messages.filter(message => ownership[message.id]?.owner !== "practice");
+	// Unmarked history belongs to the original mode, even after switching.
+	const legacy = record.kind ?? "teach";
+	if (!ownership) return legacy === "practice" ? [] : record.messages;
+	return record.messages.filter(message => {
+		const owner = ownership[message.id]?.owner ?? legacy;
+		return owner === "teach" || owner === "ilm";
+	});
 }
 
 export type { CoverageEntry };

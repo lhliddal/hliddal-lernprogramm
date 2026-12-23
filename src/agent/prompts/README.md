@@ -12,11 +12,13 @@
 | ILM | Teacher tool instructions → shared guidance → [personal ILM instructions](../ilm/instructions.ts) |
 | Side questions | [Side chat](../side-chat.ts) uses its own base, shared voice, accuracy and formatting, then its own style |
 
-All four main roles pick up new `shared/` fragments by default. Keep exceptions in `usesSharedFragment`. The prober measures understanding before instruction. Teacher, Practice and ILM share [motivated explanations](shared/19-motivated-steps.md) within each role's help limits. Only Prober and Teacher receive the question and confidence mechanics. Practice defines its own file handling.
+All four main roles pick up new `shared/` fragments by default. Keep exceptions in `usesSharedFragment`. The prober measures understanding before instruction. Teacher, Practice and ILM share [motivated explanations](shared/19-motivated-steps.md) within each role's help limits. Only Prober and Teacher receive the question and confidence mechanics. File discovery follows the same shared instructions in each role with access to local files.
 
 The live registry controls access to instructions for graph readers, saved sessions, local search, research, PDF reading, interactive demos and annotated figures. The teacher fragments in `TOOL_REQUIREMENTS` also serve ILM. Disabled tools cannot be reintroduced by an override. Research and PDF reading have independent switches. The PDF section formerly in `teacher/40-jobs.md` now lives in `teacher/45-pdf.md`. The explanation method formerly in `teacher/05-method.md` now has its own shared key. Check custom overrides for overlapping text when upgrading.
 
 ILM uses the teacher engine without the probe, plan or mandatory quiz sequence. Its personal instructions set help limits, language and source rules. Hybrid native roles also receive the same language preference and [ZSF rules](ilm/20-quellen.md). The subject context remains session-specific.
+
+ILM and Practice share [help with the learner’s own work](ilm/25-wegpruefung.md). When the learner asks for limited help or assessment on the open Practice card, the native registry omits `problem` and `conclude`. This also drops the normal Practice progression instructions. A retry or background result takes its help scope from the most recent submission on that card.
 
 ## Overrides and defaults
 
@@ -38,7 +40,7 @@ The available segment list always comes from current source discovery. An overri
 
 ## Phases and tool contracts
 
-- Teaching sessions start with the prober. A successful `probe_done` call **and matching result** select the teacher on later turns; a bare/refused call does not. The teacher plans and teaches with its own tool registry. The displayed plan → teach boundary is the first tagged `quiz`/`explain` call, not simply `plan_init`.
+- Teaching sessions start with the prober. A successful `probe_done` call **and matching result** select the teacher on later turns; a bare/refused call does not. The teacher plans and teaches with its own tool registry. The first tagged teaching question or successful `plan_position` starts the displayed teaching phase. The latter records progress through the plan without claiming mastery.
 - Practice sessions use the practice prompt from turn one. `problem` commits a solution before posing; `conclude` reveals it. The doctrine requires a pause after conclusion until the learner explicitly moves on. This is a conversational agent, not the retired problem-set generation/grading pipeline.
 - Prompt instructions are not a substitute for structural validation. For example, `plan_init` can rewrite the map, and the conclude pause is doctrine rather than a terminating execute result. Read the actual registry and schemas before describing a behavior as enforced.
 

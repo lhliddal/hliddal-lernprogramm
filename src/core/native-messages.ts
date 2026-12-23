@@ -430,8 +430,14 @@ const dismissalConcludeCallId = (problemCallId: string): string => `call_conc_${
  *  by dismissal, slot freed. Pure; ids are deterministic off the problem
  *  call id (idempotent shape — the pending-dismissal gate guarantees the
  *  pair appends at most once per marker). */
-export function concludedByDismissalPair(
+export function concludedByDismissalPair(problemCallId: string) {
+	return practiceConclusionPair(problemCallId, "dismissed");
+}
+
+/** Both learner-initiated endings use the native conclude protocol. */
+export function practiceConclusionPair(
 	problemCallId: string,
+	outcome: "dismissed" | "surrendered",
 ): [LhMessage & AssistantMessage, LhMessage & ToolResultMessage] {
 	const callId = dismissalConcludeCallId(problemCallId);
 	const now = Date.now();
@@ -455,7 +461,9 @@ export function concludedByDismissalPair(
 		{
 			id: newMessageId(),
 			role: "assistant",
-			content: [{ type: "toolCall", id: callId, name: PRACTICE_CONCLUDE_TOOL, arguments: { outcome: "dismissed" } }],
+			content: [{ type: "toolCall", id: callId, name: PRACTICE_CONCLUDE_TOOL, arguments: outcome === "dismissed"
+				? { outcome }
+				: { outcome, verdict: "Full solution requested by the learner.", rung: null, missClass: null, retest: false } }],
 			timestamp: now,
 			...syntheticStamps,
 		},
@@ -465,7 +473,7 @@ export function concludedByDismissalPair(
 			toolCallId: callId,
 			toolName: PRACTICE_CONCLUDE_TOOL,
 			content: [{ type: "text", text: CONCLUDE_ACK_TEXT }],
-			details: { outcome: "dismissed", problemCallId },
+			details: { outcome, problemCallId },
 			isError: false,
 			timestamp: now,
 		},
@@ -608,7 +616,7 @@ export function activeProblemOccurrenceOf(messages: readonly LhMessage[]): Plugi
 	return activeProblemCallOf(messages)?.occurrence ?? null;
 }
 
-function activeProblemCallOf(messages: readonly LhMessage[], includeBlocked = false): { occurrence: PluginSubmissionOccurrence; input: unknown; pluginProblem?: PluginProblemSnapshot } | null {
+export function activeProblemCallOf(messages: readonly LhMessage[], includeBlocked = false): { occurrence: PluginSubmissionOccurrence; input: unknown; pluginProblem?: PluginProblemSnapshot } | null {
 	// HONEST ACTIVATION (owner ruling, 2026-10-05 — the BKT incident):
 	// calls count only through their RESULTS — a problem activates on its
 	// clean ack, a conclude frees on its clean ack; errored and dangling

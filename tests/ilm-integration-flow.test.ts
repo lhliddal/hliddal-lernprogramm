@@ -40,7 +40,7 @@ test("hybrid persists one visible exchange per turn and returns to selected flow
 });
 
 test("foreign practice commitments stay hidden and return to their owner", async () => {
-  const {projectFlowMessages, ownsOccurrence} = await import("../src/core/ilm-routing.ts");
+  const {projectFlowMessages} = await import("../src/core/ilm-routing.ts");
   const messages = [
     {id:"question", role:"assistant", content:[{type:"toolCall",id:"p1",name:"problem",arguments:{statement:"Calculate force",modelSolution:"SECRET 6 N"}}]},
     {id:"response", role:"user", content:[{type:"text",text:"My approach is F=ma"}]},
@@ -54,12 +54,9 @@ test("foreign practice commitments stay hidden and return to their owner", async
     assert.match(JSON.stringify(ilm), /Calculate force/);
   const practice = projectFlowMessages(messages, owners, "practice", "teach");
   assert.deepEqual(practice.map(m=>m.id), ["question","response"]);
-  assert.equal(ownsOccurrence("ilm","practice","p1","p1"), false);
-  assert.equal(ownsOccurrence("practice","practice","p1","p1"), true);
-  assert.equal(ownsOccurrence("practice","practice","p1","stale"), false);
 });
 
-test("native teach question survives an attempted ILM interruption", async () => {
+test("native teach resumes with the clarification and an intact question/answer pair", async () => {
     const {chatStore} = await import("../src/store/chats.ts");
     const {handleChatInput} = await import("../src/server/chat-handler.ts");
     const {createTeacherAgent} = await import("../src/agent/teacher-agent.ts");
@@ -99,8 +96,11 @@ test("native teach question survives an attempted ILM interruption", async () =>
     assert.equal(resumed.status,200,await resumed.text());
     const answerCore = createFauxCore({});
     answerCore.setResponses([fauxAssistantMessage([fauxText("Correct")])]);
-    const answered = await handleChatInput(chat.id,{type:"answer",toolCallId:"quiz-1",answer}, opts =>
-      createTeacherAgent(undefined,{engine:{model:answerCore.getModel(),streamFn:answerCore.streamSimple},messages:opts.messages}));
+    const answered = await handleChatInput(chat.id,{type:"answer",toolCallId:"quiz-1",answer}, opts => {
+      assert.match(JSON.stringify(opts.messages), /Synthetic clarification/);
+      assert.equal(opts.messages?.at(-1)?.role, "toolResult");
+      return createTeacherAgent(undefined,{engine:{model:answerCore.getModel(),streamFn:answerCore.streamSimple},messages:opts.messages});
+    });
     assert.equal(answered.status,200,await answered.text());
     for (let i=0; isTurnRunning(chat.id) && i<100; i++) await new Promise(r=>setTimeout(r,20));
     assert.equal(chatStore.getChat(chat.id)!.hybrid?.active,"teach");

@@ -84,8 +84,10 @@ test("an explicit TWF request is scoped to the turn and cannot reactivate a paus
   assert.equal(builds.length, count);
   assert.equal(chatStore.getChat(chat.id)!.hybrid?.active, "practice");
   assert.equal(chatStore.getChat(chat.id)!.hybrid?.selection, "ilm");
-  assert.equal((await turn({type:"thinking",problemCallId:"paused",text:"TWF"})).status, 200);
-  assert.equal(builds.at(-1)?.practiceHelp, "hint");
+  await turn({type:"thinking",problemCallId:"paused",text:"TWF"}, fauxAssistantMessage("", { stopReason: "error", errorMessage: "Offline" }));
+  assert.equal(builds.at(-1)?.practiceHelp, true);
+  assert.equal((await turn({type:"retry"})).status, 200);
+  assert.equal(builds.at(-1)?.practiceHelp, true);
 });
 
 test("T14/T17: weiter restores the pending teach question", async () => {
@@ -173,6 +175,9 @@ test("E: competing group and open card require an explicit continuation", async 
   assert.equal((await turn({ type: "text", text: "nächste Gruppe" })).status, 200);
   assert.equal((await turn({ type: "text", text: "Lernkarte fortsetzen" })).status, 200);
   assert.equal(chatStore.getChat(chat.id)?.hybrid?.active, "teach");
+  await turn({ type: "text", text: "Was ist eine Kraft?", learningInterruption: true });
+  assert.equal((await turn({ type: "text", text: "weiter" })).status, 200);
+  assert.equal(chatStore.getChat(chat.id)?.hybrid?.active, "teach");
   const { danglingQuestionOf } = await import("../src/core/native-messages.ts");
   const { projectFlowMessages } = await import("../src/core/ilm-routing.ts");
   const saved = chatStore.getChat(chat.id)!;
@@ -186,7 +191,9 @@ test("W1 A: an unrelated ILM task cannot reveal a paused practice solution", asy
     fauxToolCall("problem", { statement:"Berechne die Kraft", mode:"recall", modelSolution:"PRIVATE_FORCE_MARKER" }, { id:"p1" }),
   ], {stopReason:"toolUse"}));
   await turn({type:"text", text:"Was bedeutet die Kreisfläche?", learningInterruption:true});
-  await turn({type:"text", text:"Berechne die Kreisfläche mit r = 4"});
+  await turn({type:"text", text:"TWF zu meiner Kreisaufgabe: Radius 2 cm, Durchmesser 4 cm."});
+  assert.equal(chatStore.getChat(chat.id)?.hybrid?.active, "ilm");
+  assert.doesNotMatch(JSON.stringify(builds.at(-1)?.messages), /PRIVATE_FORCE_MARKER/);
   assert.equal((await turn({type:"text",text:"Löse vollständig"})).status, 200);
   assert.equal(builds.at(-1)?.revealedSolution, undefined);
   assert.doesNotMatch(JSON.stringify(builds.at(-1)?.messages), /PRIVATE_FORCE_MARKER/);

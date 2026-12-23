@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import type { LhMessage } from "../src/core/native-messages.ts";
 import { ANTIGRAVITY_PROVIDER, ANTIGRAVITY_POSE_UNSYNCHRONIZED, antigravityPoseErrorId } from "../src/core/contracts/antigravity.ts";
-import { pendingFlow, projectFlowMessages, type OwnershipMap } from "../src/core/ilm-routing.ts";
+import { pendingActions, projectFlowMessages, type OwnershipMap } from "../src/core/ilm-routing.ts";
 import { newGraphContextMessage, newThinkingMessage, newUserMessage, toLlmMessages } from "../src/core/native-messages.ts";
 import { newCompactionMarker } from "../src/core/compaction.ts";
 import { newSideThread, newSideQuestion, sideConversationEntries } from "../src/core/side-chat.ts";
@@ -47,9 +47,9 @@ test("a host error closes the matching practice pose even in a teaching session"
   stopReason:"error",errorMessage:ANTIGRAVITY_POSE_UNSYNCHRONIZED} as LhMessage;
  const ack = {id:"ack",role:"toolResult",toolCallId:"p1",toolName:"problem",content:[],details:null,isError:false,timestamp:1} as LhMessage;
  const ownership: OwnershipMap = {pose:{owner:"practice"},ack:{owner:"practice"}};
- assert.equal(pendingFlow([pose,ack], ownership, "teach"), "practice");
- assert.equal(pendingFlow([pose,ack,error], ownership, "teach"), undefined);
- assert.equal(pendingFlow([pose,ack,{...error,id:antigravityPoseErrorId("other")}], ownership, "teach"), "practice");
+ assert.equal(pendingActions([pose,ack], ownership, "teach").pending, "practice");
+ assert.equal(pendingActions([pose,ack,error], ownership, "teach").pending, undefined);
+ assert.equal(pendingActions([pose,ack,{...error,id:antigravityPoseErrorId("other")}], ownership, "teach").pending, "practice");
 });
 
 test("D: handoff shares visible task, learner work and mixed prose without private tool arguments", () => {

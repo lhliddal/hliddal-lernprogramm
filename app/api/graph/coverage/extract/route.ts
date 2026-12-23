@@ -9,7 +9,7 @@
  * checkpoints coverage per successful batch; later failures are reflected
  * in session coverage.
  */
-import { ModelsNotConfiguredError, ProviderKeyMissingError } from "@/src/core";
+import { ModelsNotConfiguredError, ProviderKeyMissingError, teachingEvidenceMessages } from "@/src/core";
 import {
 	extraction,
 	ExtractionStageUnavailableError,
@@ -40,7 +40,12 @@ export async function POST(request: Request) {
 	if (record.learningIsolated) {
 		return Response.json({ error: "Isolated sessions do not extract into the knowledge graph." }, { status: 400 });
 	}
-	if (record.kind === "practice") {
+	// Shared map picks and learner input are not teaching turns. Until the
+	// first response, preserve the empty-chat behaviour of the starting mode.
+	const practiceOnly = record.messages.some(message => message.role === "assistant")
+		? !teachingEvidenceMessages(record).some(message => message.role === "assistant")
+		: record.kind === "practice";
+	if (practiceOnly) {
 		return Response.json({ error: "Practice sessions do not extract into the knowledge graph." }, { status: 400 });
 	}
 	try {

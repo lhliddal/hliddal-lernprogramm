@@ -1,4 +1,4 @@
-import { digest, registeredSource } from "../subjects.ts";
+import { digest, editionStamp, registeredSource } from "../subjects.ts";
 import { buildIndex, indexedSections, readCopy, tableExcerpt } from "./pdf-index.ts";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -25,7 +25,7 @@ export async function pdfSource(file: string, count: number, isolated: boolean, 
 	const edition: Edition = { count, text: new Map(copy?.text ?? cached?.text), info: copy?.info ?? cached?.info };
 	let manifest: Promise<Record<string, string> | null> | undefined;
 	return {
-		edition, stamp: key.slice(0, 12), kind, label: registration?.label,
+		edition, stamp: editionStamp(key), kind, label: registration?.label,
 		directory: sections?.map(s => `p${s.page} ${s.number} ${s.title}`).join("\n") ?? copy?.directory,
 		// Filter only the model-facing view. Full pages stay available for search and follow-up reads.
 		forExtraction(keys?: string[]) {
@@ -39,10 +39,7 @@ export async function pdfSource(file: string, count: number, isolated: boolean, 
 			return { ...edition.info, path: file };
 		},
 		async remember() {
-			if (digest(await readFile(file)) !== key) {
-				recent.delete(key);
-				throw new Error("PDF changed during reading. Please retry.");
-			}
+			if (digest(await readFile(file)) !== key) throw new Error("PDF changed during reading. Please retry.");
 			if (copy || isolated || count > 500 || [...edition.text.values()].reduce((n, text) => n + text.length, 0) > 2_000_000) return;
 			recent.delete(key);
 			recent.set(key, edition);

@@ -13,5 +13,14 @@ export function composeIlmSourceInstructions(): string {
 }
 
 export function composeIlmInstructions(): string {
-  return [LEARNER_PRESENTATION_GUIDANCE, readIlmFragment("10-lernen.md"), composeIlmSourceInstructions(), readIlmFragment("30-aufgaben.md")].join("\n\n---\n\n");
+  return [LEARNER_PRESENTATION_GUIDANCE, readIlmFragment("10-lernen.md"), composeIlmSourceInstructions(), readIlmFragment("25-wegpruefung.md"), readIlmFragment("30-aufgaben.md")].join("\n\n---\n\n");
+}
+
+/** Reuse the same limits in the native practice dock. Only the card
+ * ownership and its private solution are specific to Practice. */
+export function composePracticeHelpGuidance(): string {
+  return [
+    "Prüfe den eigenen Versuch zur offenen Aufgabe nach den folgenden Regeln. Lass die Karte offen. Rechne vom gezeigten Ansatz aus und behalte die hinterlegte Musterlösung für dich.",
+    readIlmFragment("25-wegpruefung.md"),
+  ].join("\n\n");
 }

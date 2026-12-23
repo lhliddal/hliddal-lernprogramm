@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { composeProbeGuidance, composeTeachGuidance, composePracticeHelpGuidance } from "../src/agent/ilm-teach-settings.ts";
+import { composeProbeGuidance, composeTeachGuidance } from "../src/agent/ilm-teach-settings.ts";
 
 test("D: native lesson scope includes original tasks without a node per task", () => {
 	for (const checks of ["adaptive", "off"] as const) {
@@ -19,24 +18,16 @@ test("D: diagnosis instructions are confined to the probe", () => {
 	assert.match(composeProbeGuidance({ diagnosis: "situational" }), /probe_done immediately/);
 });
 
-test("A: practice hint guidance preserves the native attempt without duplicate base rules", () => {
-	assert.match(composePracticeHelpGuidance(), /Do not call conclude/);
-	const base = readFileSync(new URL("../src/agent/prompts/practice/00-base.md", import.meta.url), "utf8");
-	assert.doesNotMatch(base, /explicit TWF or hint-only request/);
-	assert.match(base, /Only one problem may be active/);
-});
-
 test("A/B: bounded entry, hint and correction remove the native completion tools", async () => {
 	const { createPracticeAgent } = await import("../src/agent/teacher-agent.ts");
 	const { createFauxCore } = await import("@earendil-works/pi-ai");
 	const core = createFauxCore({});
-	for (const practiceHelp of ["entry", "hint", "correct"] as const) {
-		const agent = createPracticeAgent({ chatId: "synthetic", chatStore: { getChat: () => null } }, {
-			engine: { model: core.getModel(), streamFn: core.streamSimple }, practiceHelp, personalSources: true,
-		});
-		assert.ok(!agent.state.tools.some(tool => tool.name === "problem" || tool.name === "conclude"));
-		assert.match(agent.state.systemPrompt, /explicit course language/);
-		assert.match(agent.state.systemPrompt, practiceHelp === "entry" ? /first useful step/ :
-			practiceHelp === "hint" ? /Do not call conclude/ : /full assessment/);
-	}
+	const agent = createPracticeAgent({ chatId: "synthetic", chatStore: { getChat: () => null } }, {
+		engine: { model: core.getModel(), streamFn: core.streamSimple }, practiceHelp: true, personalSources: true,
+	});
+	assert.ok(!agent.state.tools.some(tool => tool.name === "problem" || tool.name === "conclude"));
+	assert.match(agent.state.systemPrompt, /explicit course language/);
+	assert.match(agent.state.systemPrompt, /Korrekter Zwischenschritt/);
+	assert.match(agent.state.systemPrompt, /Korrekte Endformel/);
+	assert.doesNotMatch(agent.state.systemPrompt, /Standing prohibitions|Only one problem may be active/);
 });

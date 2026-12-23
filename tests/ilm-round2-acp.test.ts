@@ -209,7 +209,7 @@ test("R7: complete native tutoring sequence with a synthetic source and cold ACP
   step([],"Der Ansatz passt.");
   await turn({type:"thinking",problemCallId:problem.toolCallId,text:"TWF: F = m · a"});
   assert.equal(activeProblemOf(flow("practice"))?.toolCallId,problem.toolCallId);
-  assert.match(readFileSync(configLog,"utf8").slice(helpConfigStart),/bounded hint or TWF on the active problem/);
+  assert.match(readFileSync(configLog,"utf8").slice(helpConfigStart),/Lass die Karte offen/);
   step([],"Prüfe die Einheit der Beschleunigung.");
   await turn({type:"thinking",problemCallId:problem.toolCallId,text:"Bitte nicht lösen, nur ein Tipp. F = m / a."});
   assert.equal(activeProblemOf(flow("practice"))?.toolCallId,problem.toolCallId);

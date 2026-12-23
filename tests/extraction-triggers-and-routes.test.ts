@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFauxCore, createProvider, fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
-import type { LhMessage } from "../src/core/native-messages.ts";
+import { newGraphContextMessage, type LhMessage } from "../src/core/native-messages.ts";
 import type { EmissionStats } from "../src/core/graph.ts";
 
 // Real route and app composition, with an isolated synthetic data store and
@@ -53,6 +53,40 @@ it("validates JSON body, chat existence, and practice kind (400 / 404)", async (
 	for (const body of ["{bad json", "null", "[]", '{"chatId":""}']) assert.equal((await post(body)).status, 400);
 	assert.equal((await extract("chat_missing_route_test")).status, 404);
 	assert.equal((await extract(chat([], "practice"))).status, 400);
+});
+
+it("a shared map pick does not turn Practice output into a teaching session", async () => {
+	const marker = newGraphContextMessage([{ id: "n1", name: "Node", statement: "Context" }], []);
+	const id = chat([marker]);
+	assert.equal((await extract(id)).status, 200);
+	stores.chatStore.saveMessages(id, [marker, assistant("p", "Practice")], {
+		hybrid: { selection: "auto", diagnosis: "active", checks: "adaptive", active: "practice",
+			ownership: { p: { owner: "practice" } } },
+	});
+	assert.equal((await extract(id)).status, 400);
+	assert.equal(sessionCoverage(id)?.totalMessages, 0);
+});
+
+it("admits only Teach and ILM evidence after starting in Practice", async () => {
+	stores.settingsStore.writeSettings({ version: 1 });
+	const id = chat([], "practice");
+	const practice = [assistant("old", "Unmarked"), assistant("p", "Practice")];
+	const hybrid = { selection: "auto", diagnosis: "active", checks: "adaptive", active: "practice",
+		ownership: { p: { owner: "practice" } } } as const;
+	stores.chatStore.saveMessages(id, practice, { hybrid });
+	assert.equal((await extract(id)).status, 400);
+	assert.equal(sessionCoverage(id)?.uncoveredCount, 0);
+	stores.chatStore.saveMessages(id, [...practice, { id: "q", role: "user", content: "Why?", timestamp: 2 },
+		assistant("a", "ILM"), assistant("b", "Teach")], {
+		hybrid: { ...hybrid, active: "ilm", ownership: { ...hybrid.ownership,
+			q: { owner: "ilm" }, a: { owner: "ilm" }, b: { owner: "teach" } } },
+	});
+	assert.equal(sessionCoverage(id)?.totalMessages, 2);
+	assert.equal(sessionCoverage(id)?.uncoveredCount, 2);
+	// The pipeline reaches model admission without calling a live provider.
+	const response = await extract(id);
+	assert.equal(response.status, 503);
+	assert.equal((await response.json()).code, "models_not_configured");
 });
 
 it("real readiness refusals return typed 503 before any model run; an empty chat is a 200 no-op", async () => {

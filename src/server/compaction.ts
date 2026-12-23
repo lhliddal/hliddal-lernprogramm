@@ -103,6 +103,8 @@ async function subagentSummarizer(prompt: string, engine: PiEngine): Promise<{ s
 export interface CompactionDeps {
 	/** Hybrid checkpoints belong to exactly one learning flow. */
 	flow?: LearningMode;
+	/** Only the owner of the current preparation may compact its selected flow. */
+	preparation?: Pick<import("./turn-preparation.ts").TurnPreparation, "isCurrent">;
 	/** Eligibility only for NEW runs; structural waits still apply. */
 	canStart?: () => boolean;
 	chatStore: ChatStore;
@@ -229,7 +231,7 @@ async function compact(deps: CompactionDeps, chatId: string): Promise<void> {
 	// may claim ownership while ensureCompacted awaits the structural gate.
 	// There is no await between this check and starting the summary; an
 	// already-running compaction is still awaited by every preflight.
-	if (isTurnRunning(chatId)) return;
+	if (deps.preparation ? !deps.preparation.isCurrent() : isTurnRunning(chatId)) return;
 	const record = deps.chatStore.getChat(chatId);
 	if (!record) return;
 	const messages = flowProjection(record, record.messages, deps.flow);

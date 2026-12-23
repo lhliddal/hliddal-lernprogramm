@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
 import { tinyPdf } from "./helpers/tiny-pdf.ts";
 
 it("reuses text by edition, checks chapter hashes and honours isolation", async t => {
-	const root = mkdtempSync(join(tmpdir(), "pdf-source-"));
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "pdf-source-")));
 	const previous = process.env.LH_DATA_DIR;
 	process.env.LH_DATA_DIR = root;
 	t.after(() => {
@@ -39,9 +39,32 @@ it("reuses text by edition, checks chapter hashes and honours isolation", async 
 	assert.deepEqual(await isolated.sections(page, "2.4"), []);
 	writeFileSync(join(root, chapter), typ + " changed");
 	assert.deepEqual(await second.sections(page, "2.4"), []);
+	const { subjectContext } = await import("../src/agent/subjects.ts");
+	const { buildSubagentSteer } = await import("../src/core/contracts/jobs.ts");
+	writeFileSync(join(root, "subjects.json"), JSON.stringify([{
+		id: "control", title: "Control", semester: "HS 26", sources: [{ label: "ZSF", kind: "pdf", path: file }],
+	}]));
+	const report = (edition: string, path = file, brief = "Example") => buildSubagentSteer({ id: edition, kind: "pdf", toolCallId: edition }, {
+		path, edition, question: "Section?", brief, pagesRead: [1], pagesConsulted: [1],
+	});
+	const old = report(first.stamp);
+	assert.equal((await subjectContext("control", [old])).staleBriefs.size, 0);
+	const backup = join(root, "lecture_classic.pdf");
+	renameSync(file, backup);
+	const missing = await subjectContext("control", [old, report("variant", backup), report("failure", file, "PDF failed: missing")]);
+	assert.match(missing.prompt, /nicht verfügbar/);
+	assert.deepEqual([...missing.staleBriefs.keys()], [old.id]);
 	writeFileSync(file, "changed");
+	const changed = await subjectContext("control", [old]);
+	assert.match(changed.prompt, /veraltet/);
+	assert.equal(changed.staleBriefs.get(old.id), file);
+	const fresh = report((await pdfSource(file, 1, false)).stamp);
+	const updated = await subjectContext("control", [old, fresh]);
+	assert.doesNotMatch(updated.prompt, /veraltet/);
+	assert.deepEqual([...updated.staleBriefs.keys()], [old.id]);
 	await assert.rejects(second.remember(), /changed/);
 	assert.equal((await pdfSource(file, 1, false)).edition.text.size, 0);
+	assert.equal((await pdfSource(backup, 1, false)).edition.text.get(1), page);
 });
 
 it("selects whole pressure blocks with exact keys and flags missing values", async () => {

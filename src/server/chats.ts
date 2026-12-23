@@ -234,7 +234,7 @@ export function sessionCoverage(chatId: string): SessionCoverage | null {
 		if (lastFoldedAt === null || entry.foldedAt > lastFoldedAt) lastFoldedAt = entry.foldedAt;
 	}
 	return {
-		totalMessages: cov.slots.length,
+		totalMessages: cov.coveredCount + cov.uncoveredCount,
 		coveredCount: cov.coveredCount,
 		uncoveredCount: cov.uncoveredCount,
 		coveredTokens: cov.coveredTokens,

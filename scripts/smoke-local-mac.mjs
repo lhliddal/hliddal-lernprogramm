@@ -76,7 +76,7 @@ try {
   const chat = await loaded.json();
   assert.equal(chat.id, id);
   assert.ok(chat.hybrid);
-  for (const name of ["10-lernen.md", "20-quellen.md", "30-aufgaben.md"]) {
+  for (const name of await fs.readdir("src/agent/prompts/ilm")) {
     const relative = path.join("src/agent/prompts/ilm", name);
     assert.deepEqual(await fs.readFile(path.join(server, relative)), await fs.readFile(path.resolve(relative)));
   }

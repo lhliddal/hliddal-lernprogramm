@@ -1,5 +1,5 @@
 import { learnerProse } from "./composer-tokens.ts";
-import { activeProblemOf, danglingQuestionOf, nativePoseErrorSource, pendingPluginQuestionOf, pendingProblemDismissalOf, type LhMessage } from "./native-messages.ts";
+import { activeProblemCallOf, activeProblemOf, pendingQuestionOf, nativePoseErrorSource, pendingPluginQuestionOf, pendingProblemDismissalOf, type LhMessage } from "./native-messages.ts";
 
 export type LearningMode = "ilm" | "teach" | "practice";
 export type ModeSelection = "auto" | LearningMode;
@@ -12,78 +12,116 @@ export interface MessageOwnership {
   owner: LearningMode;
   /** Only explicitly safe messages may enter another agent's context. */
   shareable?: boolean;
-  /** Tool calls and their results must share this group. */
+  /** Link a correction outside Practice to the exact paused problem. */
   group?: string;
 }
 export type OwnershipMap = Record<string, MessageOwnership>;
 
-/** Interpret the requested scope in learner prose. Quoted examples and code
- * do not authorize a hint or reveal. A theory question remains a question. */
-export function helpIntent(text: string): "entry" | "hint" | "correct" | "reveal" | undefined {
-  const value = learnerProse(text).toLocaleLowerCase("de-CH")
-    .replace(/«[^»]*»|„[^“]*“|“[^”]*”|"[^"]*"|`[^`]*`/g, " ")
-    .trim();
-  if (!value) return undefined;
-  if (/^(?:bitte\s+)?(?:wo\s+(?:anfangen|soll\s+ich\s+anfangen|fange\s+ich\s+an)|wie\s+fange\s+ich\s+an)\s*[?!.]?$/.test(value)) return "entry";
-  if (/^(?:bitte\s+)?(?:warum|wieso|weshalb|was\s+(?:bedeutet|ist|sind)|wie\s+(?:funktioniert|funktionieren|löse|loese|geht|berechnet)|kannst\s+du\s+erklären)\b/.test(value) ||
-      /^(?:stimmt\s+das\s+so|ist\s+das\s+richtig)\s*,?\s*(?:dass|wenn|weil|bei|für|bei\s+der)\b/.test(value)) return undefined;
-  const twf = /\btwf\b/.test(value) && !/\b(?:kein(?:en)?|ohne|nicht|kein\s+auftrag\s+für)\s+twf\b/.test(value);
-  const check = /^(?:bitte\s+)?(?:stimmt\s+das\s+so|ist\s+das\s+richtig|prüfe\s+meinen\s+(?:weg|versuch)|pruefe\s+meinen\s+(?:weg|versuch))\s*(?:[?!.;,]|$)/.test(value);
-  const hint = /^(?:bitte\s+)?nicht\s+(?:lösen|loesen)\b/.test(value) ||
-    /(?:^|[,;.!]\s*|\b(?:nur|einen|ein|einen\s+kleinen)\s+)(?:tipp|hinweis)\b/.test(value) ||
-    /^(?:bitte\s+)?(?:gib|hast)\s+(?:mir|du)\s+(?:bitte\s+)?(?:nur\s+)?(?:ein(?:en)?\s+)?(?:tipp|hinweis)\b/.test(value);
-  if (twf || check || hint) return "hint";
-  if (/^(?:bitte\s+)?(?:korrigiere|beurteile|bewerte)\s+(?:jetzt\s+)?(?:(?:meinen|meine|den|die)\s+(?:ganzen?\s+)?(?:lösungsweg|loesungsweg|versuch|prüfung|pruefung|aufgabe|lösung|loesung)|bis\s+\S+)/.test(value)) return "correct";
-  // Removing an attachment must never authorise revealing a paused exercise.
-  const original = text.trim().toLocaleLowerCase("de-CH");
-  if (/^(?:bitte\s+)?(?:löse|loese|löse\s+die|loese\s+die)\s+(?:(?:die\s+)?(?:aufgabe|übung|uebung)\s+)?(?:vollständig|vollstaendig|komplett|ganz)(?:\s+auf)?[.!]?\s*$/.test(original) ||
-      /^(?:bitte\s+)?(?:zeige|gib)\s+(?:mir\s+)?(?:die\s+)?(?:vollständige|vollstaendige)\s+lösung[.!]?\s*$/.test(original)) return "reveal";
-  return undefined;
+interface LearningRequest {
+  mode?: LearningMode;
+  help?: "entry" | "hint" | "correct" | "reveal";
+  resume?: "card" | "auto";
+  candidate?: string;
 }
 
-/** Interpret explicit conversational requests from learner text only. Dock
- * submissions have their own authority and must never be inferred from text. */
-export function learningRequest(text: string): "teach" | "practice" | "ilm" | "resume" | "reveal" | "twf" | undefined {
-  const value = learnerProse(text).toLocaleLowerCase("de-CH");
-  if (/^(?:bitte\s+)?(?:weiter|fortsetzen|fortfahren|lernkarte fortsetzen)[.!]?\s*$/.test(value)) return "resume";
-  if (/^(?:bitte\s+)?(?:die\s+)?nächste\s+gruppe[.!]?\s*$/.test(value)) return "ilm";
-  const scope = helpIntent(text);
-  if (scope === "reveal") return "reveal";
-  if (scope === "hint" || scope === "entry") return "twf";
-  if (scope === "correct") return "ilm";
-  if (groupedRequest(value)) return "ilm";
-  if (/^(?:bitte\s+)?(?:bringe?\s+mir\b|lehre\s+mich\b|teach\s+me\b|(?:kannst|könntest)\s+du\s+mir\b.*\bbeibringen\b)/.test(value)) return "teach";
-  if (/^(?:bitte\s+)?(?:(?:gib|stelle?)\s+mir\b.*(?:aufgabe|übung|uebung)|(?:die\s+)?nächste\s+aufgabe|(?:die\s+)?naechste\s+aufgabe)/.test(value)) return "practice";
-  if (/^(?:bitte\s+)?(?:löse|loese|erkläre|erklaere|beurteile|bewerte)\b/.test(value) ||
-      /^(?:was|welche|wo)\b.*\bzsf\b.*\b(?:verbessern|fehlt|auffällig|ändern)\b/.test(value)) return "ilm";
-  if (/^(?:warum|wieso|weshalb|was\s+(?:bedeutet|ist|sind)|wie\s+(?:funktioniert|funktionieren|löse|loese|geht|berechnet)|kannst\s+du\s+erklären)\b/.test(value)) return "ilm";
-  return undefined;
-}
+const resumesCard = /^(?:bitte )?lernkarte fortsetzen[.!]?$/;
 
-/** An explicit grouped assignment can be resumed from the visible dialogue. */
-export function isGroupedAssignment(text: string): boolean {
-  return groupedRequest(learnerProse(text).toLocaleLowerCase("de-CH"));
-}
-
-function groupedRequest(prose: string): boolean {
-  const value = prose.replace(/«[^»]*»|„[^“]*“|“[^”]*”|"[^"]*"|`[^`]*`/g, " ");
+function groupedAssignment(value: string): boolean {
   return /^(?:bitte\s+)?(?:löse|loese|bearbeite|korrigiere)\b/.test(value) &&
     /\b(?:in gruppen|gruppenweise|abschnittsweise|zuerst abschnitt|erst abschnitt)\b/.test(value);
 }
 
-/** The most recent still-open native action is the return target. */
-export function pendingFlow(messages: readonly LhMessage[], ownership: OwnershipMap, legacy: LearningMode): LearningMode | undefined {
-  const candidates = (["teach", "practice"] as const).flatMap(owner => {
-    const projected = projectFlowMessages(messages, ownership, owner, legacy);
-    const pluginQuestion = pendingPluginQuestionOf(projected);
-    const pending = (owner === "teach" ? danglingQuestionOf(projected) : activeProblemOf(projected)) ??
-      (pluginQuestion ? { toolCallId: pluginQuestion.occurrence.toolCallId } : null);
-    if (!pending) return [];
-    const index = messages.findIndex(message => message.role === "assistant" &&
-      message.content.some(part => part.type === "toolCall" && part.id === pending.toolCallId));
-    return [{ owner, index }];
-  });
-  return candidates.sort((a, b) => b.index - a.index)[0]?.owner;
+/** One reading of the learner's words controls both routing and help.
+ * A model suggestion can only fill in a mode, never a card action. */
+export function learningRequest(text: string): LearningRequest {
+  const value = learnerProse(text).toLocaleLowerCase("de-CH");
+  if (!value) return {};
+  if (resumesCard.test(value)) return { resume: "card" };
+  if (/^(?:bitte )?(?:weiter|fortsetzen|fortfahren)[.!]?$/.test(value)) return { resume: "auto" };
+  if (/^(?:bitte )?(?:die )?nächste gruppe[.!]?$/.test(value)) return { mode: "ilm" };
+  const prose = value
+    .replace(/«[^»]*»|„[^“]*“|“[^”]*”|"[^"]*"|`[^`]*`/g, " ")
+    .trim();
+  if (/^(?:bitte\s+)?(?:wo\s+(?:anfangen|soll\s+ich\s+anfangen|fange\s+ich\s+an)|wie\s+fange\s+ich\s+an)\s*[?!.]?$/.test(value)) return { help: "entry" };
+  if (/^(?:bitte\s+)?(?:warum|wieso|weshalb|was\s+(?:bedeutet|ist|sind)|wie\s+(?:funktioniert|funktionieren|löse|loese|geht|berechnet)|kannst\s+du\s+erklären)\b/.test(value) ||
+      /^(?:stimmt\s+das\s+so|ist\s+das\s+richtig)\s*,?\s*(?:dass|wenn|weil|bei|für|bei\s+der)\b/.test(value)) return { mode: "ilm" };
+  const twfQuestion = /^(?:ich (?:habe?|verstehe?) |kannst du mir ).*\btwf\b (?:nicht(?: verstanden)?|erklären)[?.!]*$/.test(prose);
+  if (twfQuestion) return { mode: "ilm" };
+  const twf = /\btwf\b/.test(prose) && !/\b(?:kein(?:en)?|ohne|nicht|kein\s+auftrag\s+für)\s+twf\b/.test(prose);
+  const check = /^(?:bitte\s+)?(?:stimmt das so|ist das richtig|pr(?:ü|ue)fe meinen (?:weg|versuch))\s*(?:[?!.;,]|$)/.test(prose) ||
+    /\b(?:stimmt das so|ist das richtig)\s*[?!.]*$/.test(prose);
+  const hint = /^(?:bitte\s+)?nicht\s+(?:lösen|loesen)\b/.test(prose) ||
+    /(?:^|[,;.!]\s*|\b(?:nur|einen|ein|einen\s+kleinen)\s+)(?:tipp|hinweis)\b/.test(prose) ||
+    /^(?:bitte\s+)?(?:gib|hast)\s+(?:mir|du)\s+(?:bitte\s+)?(?:nur\s+)?(?:ein(?:en)?\s+)?(?:tipp|hinweis)\b/.test(prose);
+  if (twf || check || hint) return { help: "hint" };
+  if (/^(?:bitte\s+)?(?:korrigiere|beurteile|bewerte)\s+(?:jetzt\s+)?(?:(?:meinen|meine|den|die)\s+(?:ganzen?\s+)?(?:lösungsweg|loesungsweg|versuch|prüfung|pruefung|aufgabe|lösung|loesung)|bis\s+\S+)/.test(prose)) return { help: "correct", mode: "ilm" };
+  // Removing an attachment must never authorise revealing a paused exercise.
+  const original = text.trim().toLocaleLowerCase("de-CH");
+  if (/^(?:bitte\s+)?l(?:ö|oe)se\s+(?:(?:die\s+)?(?:aufgabe|übung|uebung)\s+)?(?:vollständig|vollstaendig|komplett|ganz)(?:\s+auf)?[.!]?\s*$/.test(original) ||
+      /^(?:bitte\s+)?(?:zeige|gib)\s+(?:mir\s+)?(?:die\s+)?(?:vollständige|vollstaendige)\s+lösung[.!]?\s*$/.test(original)) return { help: "reveal" };
+  if (groupedAssignment(prose)) return { mode: "ilm" };
+  if (/^(?:bitte\s+)?(?:bringe?\s+mir\b|lehre\s+mich\b|teach\s+me\b|(?:kannst|könntest)\s+du\s+mir\b.*\bbeibringen\b)/.test(value)) return { mode: "teach" };
+  if (/^(?:bitte\s+)?(?:(?:gib|stelle?)\s+mir\s+(?:bitte\s+)?(?:eine?\s+)?[\p{L}-]*(?:aufgaben?|(?:ü|ue)bung(?:en)?)\b|(?:die\s+)?n(?:ä|ae)chste\s+aufgabe)/u.test(value)) return { mode: "practice" };
+  if (/\btwf\b/.test(prose)) return { mode: "ilm" };
+  if (/^(?:bitte\s+)?(?:löse|loese|erkläre?|erklaere?|beurteile|bewerte)\b/.test(value) ||
+      /^(?:was|welche|wo)\b.*\bzsf\b.*\b(?:verbessern|fehlt|auffällig|ändern)\b/.test(value)) return { mode: "ilm" };
+
+  // The advisory request excludes composer paths, citations and examples.
+  if (prose.length <= 500 && /\s/.test(prose) &&
+      /(?:lern|(?:ü|ue)b(?:ung|e\b|en\b|st\b)|train|aufgab|lektion|beibring|erklär|erklaer|verständnis|versteh|abfrag|\bteste|quiz|schwäch|korrigier|prüf|practice|teach|explain|exercise|lesson|study)/u.test(prose)) return { candidate: prose };
+  return {};
+}
+
+export function learnerText(message: LhMessage & { role: "user" }): string {
+  return typeof message.content === "string" ? message.content :
+    message.content.filter(part => part.type === "text").map(part => part.text).join(" ");
+}
+
+/** Retry and background results continue the current attempt. Only the
+ * learner's last submission on this card can set its help limit. */
+export function practiceHelpOf(messages: readonly LhMessage[], ownership: OwnershipMap, poseId: string): boolean {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]!;
+    if (message.id === poseId) break;
+    if (ownership[message.id]?.owner !== "practice") continue;
+    let text: string | undefined;
+    if (message.role === "user") text = learnerText(message);
+    else if (message.role === "custom" && message.customType === "practice-thinking")
+      text = (message.details as { text?: string } | undefined)?.text;
+    else continue;
+    const { help } = learningRequest(text ?? "");
+    return !!help && help !== "reveal";
+  }
+  return false;
+}
+
+/** Read the most recent continuation from the saved turn owners. Explicit
+ * card returns are ILM markers so they never split a native tool batch. */
+export function continuationFlow(messages: readonly LhMessage[], ownership: OwnershipMap): LearningMode | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]!;
+    if (message.role === "custom" && message.customType === "compaction") continue;
+    const owner = ownership[message.id]?.owner;
+    if (owner === "teach" || owner === "practice") return owner;
+    if (owner === "ilm" && message.role === "user") {
+      const value = learnerProse(learnerText(message)).toLocaleLowerCase("de-CH");
+      if (resumesCard.test(value)) return;
+      if (groupedAssignment(value)) return "ilm";
+    }
+  }
+}
+
+/** Native occurrences already identify their message, even when a provider
+ * reuses a tool id. Share the same pending actions with the UI and server. */
+export function pendingActions(messages: readonly LhMessage[], ownership: OwnershipMap, legacy: LearningMode) {
+  const teach = projectFlowMessages(messages, ownership, "teach", legacy);
+  const practice = projectFlowMessages(messages, ownership, "practice", legacy);
+  const openTeach = pendingQuestionOf(teach) ?? pendingPluginQuestionOf(teach)?.occurrence;
+  const openPractice = activeProblemCallOf(practice);
+  const practiceAction = openPractice?.occurrence ?? pendingPluginQuestionOf(practice)?.occurrence;
+  const latest = messages.findLast(m => m.id === openTeach?.messageId || m.id === practiceAction?.messageId);
+  const pending: LearningMode | undefined = latest && (latest.id === openTeach?.messageId ? "teach" : "practice");
+  return { pending, openPractice, openTeach };
 }
 
 /** A concluded practice attempt may be followed by the native Next action,
@@ -106,29 +144,18 @@ export function resolveMode(selection: ModeSelection, active: LearningMode, sugg
 export function projectFlowMessages(
   messages: readonly LhMessage[], ownership: OwnershipMap, mode: LearningMode, legacy: LearningMode,
 ): LhMessage[] {
-  // Keep native call/result batches adjacent even when a foreign flow ran
-  // between the pose and its answer. Foreign prose inside a batch is omitted.
+  // Keep native call/result batches adjacent. A side exchange during an
+  // open question becomes context just before its resolved pair, so the
+  // answer stays last for continuation. The saved chronology is unchanged.
   const ownerOf = (message: LhMessage) => {
     const source = nativePoseErrorSource(message);
     return ownership[source ?? message.id]?.owner ?? legacy;
   };
-  const owned = messages.filter(message => ownerOf(message) === mode);
-  const pending = danglingQuestionOf(owned);
-  const pendingIndex = pending ? messages.findIndex(message => message.role === "assistant" &&
-    message.content.some(part => part.type === "toolCall" && part.id === pending.toolCallId)) : -1;
-  const callIndices = new Map<string, number>();
-  const resultIndices = new Map<string, number>();
-  messages.forEach((message, index) => {
-    if (ownerOf(message) !== mode) return;
-    if (message.role === "assistant") for (const part of message.content) {
-      if (part.type === "toolCall") callIndices.set(part.id, index);
-    }
-    if (message.role === "toolResult") resultIndices.set(message.toolCallId, index);
-  });
-  const spans = [...callIndices].map(([id, start]) => [start, resultIndices.get(id) ?? messages.length] as const);
   const projected: LhMessage[] = [];
-  const deferred = new Map<number, LhMessage[]>();
-  messages.forEach((message, index) => {
+  const outstanding = new Set<string>();
+  const deferred: LhMessage[] = [];
+  let batchStart = 0;
+  messages.forEach(message => {
     const entry = ownership[message.id];
     // An unowned summary may have been produced from the entire visible
     // transcript. It cannot safely establish context for a hybrid flow.
@@ -136,12 +163,20 @@ export function projectFlowMessages(
     const owner = ownerOf(message);
     // Map picks are a session-level creation marker, shared across modes.
     if (owner === mode || (message.role === "custom" && message.customType === "graph-context")) {
-      const waiting = deferred.get(index);
-      if (waiting) projected.push(...waiting);
+      if (message.role === "assistant") {
+        outstanding.clear();
+        deferred.length = 0;
+        batchStart = projected.length;
+        if (message.stopReason !== "aborted" && message.stopReason !== "error") {
+          for (const part of message.content) if (part.type === "toolCall") outstanding.add(part.id);
+        }
+      } else if (message.role === "toolResult" && outstanding.delete(message.toolCallId) && !outstanding.size && deferred.length) {
+        projected.splice(batchStart, 0, ...deferred);
+        deferred.length = 0;
+      }
       projected.push(message);
       return;
     }
-    if (pendingIndex >= 0 && index > pendingIndex) return;
     // A practice statement and the learner's own work are public parts of
     // the lesson. Project only those fields, never the committed solution,
     // tool results, or the native practice protocol into another flow.
@@ -166,17 +201,8 @@ export function projectFlowMessages(
       }
     }
     if (!shared) return;
-    const span = spans.find(([start, end]) => index > start && index < end);
-    if (span) {
-      if (span[1] < messages.length) deferred.set(span[0], [...(deferred.get(span[0]) ?? []), shared]);
-      return;
-    }
-    projected.push(shared);
+    if (outstanding.size) deferred.push(shared);
+    else projected.push(shared);
   });
   return projected;
-}
-
-/** Reject answers to an occurrence owned by a different active flow. */
-export function ownsOccurrence(active: LearningMode, owner: LearningMode, actual: string, requested: string): boolean {
-  return active === owner && actual === requested;
 }
