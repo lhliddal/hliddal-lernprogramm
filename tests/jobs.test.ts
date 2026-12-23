@@ -1584,12 +1584,12 @@ describe("prompt composition", () => {
 		assert.ok(!prober.includes("predict → teach → check"), "the teaching cycle stays out of the prober");
 	});
 
-	it("the sources-v0 prompt lines compose: read/pdf doctrine in the teacher, the read line in the prober", () => {
-		const teacher = composeInstructions("teacher");
-		assert.ok(teacher.includes("Learner source files"), "the teacher carries the source-files section");
-		assert.ok(teacher.includes("brief with page citations"), "the pdf brief's citation duty is stated");
-		const prober = composeInstructions("prober");
-		assert.ok(prober.includes("the `read` tool can inspect it directly"), "the prober knows it can read learner files");
+	it("all learning roles share the PDF handoff and page citations", () => {
+		for (const kind of ["teacher", "prober", "practice", "ilm"] as const) {
+			const prompt = composeInstructions(kind);
+			assert.match(prompt, /dispatch a `pdf` job instead of `read`/);
+			assert.match(prompt, /brief with page citations/);
+		}
 	});
 
 	it("the sources-v1 shared fragment composes into BOTH agents (find/ls/grep doctrine)", () => {

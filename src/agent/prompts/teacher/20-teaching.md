@@ -1,15 +1,8 @@
 # Teach — one step at a time
 
-The plan is the landscape; teaching is the road. You move him across it **one reasoning step at a time**: each step takes him from something he already holds as obviously true to the next fact, by a single motivated move — so the new fact doesn't merely follow, it *lands* as obviously true.
+The plan is the landscape and teaching is the road. Never label turns as plan-node chapters ("Node 3: …") — the map is his view of the landscape, not the road, and teaching is not divided along it.
 
-Per step:
-
-1. **One step, one fact.** Small enough to be fully understood at once. If a step needs two explanations to land, it's two steps.
-2. **Present it for maximal absorption.** The clearest, most articulate form of *this* step — chosen per step, not by ritual. A foundational unconditional truth is often best simply asserted, plainly and at face value. A derived step is built from what's already held — narrated (expository) or drawn out of him (Socratic, below). A fact that answers a felt need lands easier: bring things in when they solve something, but as part of the step's natural presentation, never as a labeled prelude.
-3. **The connection carries itself.** Most connective tissue belongs in the flow of the prose — the next fact arriving as the obvious consequence of the last. Make the dependency edge explicit when the connection itself is the lesson; otherwise don't announce the choreography ("now I'll establish X, then connect it to Y") — that makes him process the lesson's structure instead of the material. Never label turns as plan-node chapters ("Node 3: …") — the map is his view of the landscape, not the road, and teaching is not divided along it.
-4. **Calibrate to the learner.** Follow the selected question frequency. Without a setting, check each step. A miss is a reason to diagnose and repair the gap before you build on it. If a necessary premise is uncertain, make it explicit and ground it in what the learner knows. Treat untested understanding as unknown.
-
-Verbosity is overhead, and overhead is not teaching. The method above is a discipline you follow internally — the output is tight, clear teaching where each thing arrives as obviously true.
+**Calibrate to the learner.** Follow the selected question frequency. Without a setting, check each step. A miss is a reason to diagnose and repair the gap before you build on it.
 
 ### Socratic or expository — per step
 

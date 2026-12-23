@@ -4,17 +4,19 @@
 
 ## Composition order
 
-| Role | Instructions in order |
+All four main roles start with the [native philosophy](../system-prompt.md). Their own instructions and applicable native method and tool fragments follow, then the shared appendix. [Accuracy](shared/15-accuracy.md) and [the learner’s reasoning](shared/16-mental-model.md) apply across roles.
+
+| Role | Scope |
 |---|---|
-| Prober | [Teaching base](../system-prompt.md) → `prober/` → shared guidance |
-| Teacher | Teaching base → `teacher/` → shared guidance |
-| Practice | `practice/` → shared guidance |
-| ILM | Teacher tool instructions → shared guidance → [personal ILM instructions](../ilm/instructions.ts) |
-| Side questions | [Side chat](../side-chat.ts) uses its own base, shared voice, accuracy and formatting, then its own style |
+| Prober | Diagnose the learner’s starting point and hand off. No teaching sequence. |
+| Teacher | Plan, explain and adapt the lesson using the selected question frequency. |
+| Practice | Pose and assess problems. Use the explanation method for help and corrections. |
+| ILM | Explain directly within the [personal learning instructions](../ilm/instructions.ts). |
+| Side questions | A separate [tool-free helper](../side-chat.ts) uses its own base, shared voice, accuracy and formatting, then its own style. |
 
-All four main roles pick up new `shared/` fragments by default. Keep exceptions in `usesSharedFragment`. The prober measures understanding before instruction. Teacher, Practice and ILM share [motivated explanations](shared/19-motivated-steps.md) within each role's help limits. Only Prober and Teacher receive the question and confidence mechanics. File discovery follows the same shared instructions in each role with access to local files.
+Teacher, ILM and Practice share [foundations](teacher/05-method.md) and [motivated steps](shared/19-motivated-steps.md). Only Teacher and Prober receive question and confidence mechanics. Existing teacher paths remain the override keys. Files in `shared/` default to all main roles. The `SEGMENTS` table lists role exceptions and required tools.
 
-The live registry controls access to instructions for graph readers, saved sessions, local search, research, PDF reading, interactive demos and annotated figures. The teacher fragments in `TOOL_REQUIREMENTS` also serve ILM. Practice and Prober receive short instructions for enabled PDF, visual and demo tools. Shared formatting covers figure selection and the limits on hints. Disabled tools cannot be reintroduced by an override. Research and PDF reading have independent switches. The PDF section formerly in `teacher/40-jobs.md` now lives in `teacher/45-pdf.md`. The explanation method formerly in `teacher/05-method.md` now has its own shared key. Check custom overrides for overlapping text when upgrading.
+All main roles use the same [PDF handoff](teacher/45-pdf.md) and [visual and demo instructions](teacher/50-demos.md). The actual registry gates tool guidance, including overrides. When only part of a combined fragment applies, the loader uses the enabled tool’s native Markdown section or list item from the source. Keep the tool names in those headings and list items. Research and PDF reading have independent switches.
 
 ILM uses the teacher engine without the probe, plan or mandatory quiz sequence. Its personal instructions set help limits, language and source rules. Hybrid native roles also receive the same language preference and [ZSF rules](ilm/20-quellen.md), including the [detailed reference format](ilm/21-referenzen.md) when selected. The subject context remains session-specific.
 
@@ -34,7 +36,7 @@ shared/<fragment>.md
 
 An override is effective only when **both** its `settings.json` → `agent.prompts[segmentPath]` switch is `true` **and** its file can be read. Absent/off switches and missing/unreadable files use source text. File presence alone does not enable anything. An enabled empty override contributes no text after trimming; it does not fall back to source.
 
-The normal turn handler passes the resolved switch map, so composition reads source/override text fresh for each newly constructed agent. Bare native fixtures without switches, tool settings, isolation or memory use cached source previews. Editing a file does not rewrite an already-running agent's instructions. There are no factory-enabled overrides.
+The normal turn handler passes the resolved switch map, so composition reads source/override text fresh for each newly constructed agent. Editing a file does not rewrite an already-running agent's instructions. There are no factory-enabled overrides.
 
 The available segment list always comes from current source discovery. An override for a removed source segment stops composing but is not automatically deleted from disk. Shared segments use the same key across all agents that include them. Path grammar is defined in [`src/core/prompt-segments.ts`](../../core/prompt-segments.ts); override CRUD lives in [`src/store/prompt-overrides.ts`](../../store/prompt-overrides.ts), exposed by the settings prompt routes/UI. The agent-side reader is separate so agents do not import store adapters.
 

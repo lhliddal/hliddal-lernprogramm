@@ -17,7 +17,7 @@ import {
 import { CUSTOM_PROVIDER } from "../core/auth-keys.ts";
 import { PATHS } from "../../config.ts";
 import { APP_IDENTITY, piEngineFor, type PiEngine } from "./models.ts";
-import { effectivePromptSegments, hasPromptTools, SAVED_SESSION_EVIDENCE_SEGMENT, type PromptRole } from "./prompt-segments.ts";
+import { effectivePromptSegments, promptSegmentText, SAVED_SESSION_EVIDENCE_SEGMENT, type PromptRole } from "./prompt-segments.ts";
 import {
 	askUserQuestionTool,
 	createProberTools,
@@ -40,7 +40,6 @@ import { isolatedSourceTools } from "./tools/isolated-sources.ts";
 import { planPositionTool } from "./tools/plan-position.ts";
 import type { ReferenceMode } from "../core/settings.ts";
 import type { ChatStore } from "../core/ports.ts";
-import type { PromptSegmentInfo } from "../core/prompt-segments.ts";
 import { quizInputObject, quizInputProblems } from "../core/question-core.ts";
 import { filterEnabledTools, QUERY_SESSIONS_TOOL, QUESTION_TOOLS, TOGGLEABLE_TOOLS, type EnabledTools } from "../core/pending.ts";
 import type { PluginToolContext } from "../core/plugins.ts";
@@ -77,34 +76,11 @@ export const CONVERSATION_TOOL_NAMES = Object.freeze([
 export function composeInstructions(kind: PromptRole, switches?: Record<string, boolean>, hasSessionMemory = false,
 	names?: ReadonlySet<string>, referenceMode?: ReferenceMode): string {
 	const guidance = effectivePromptSegments(kind, switches ?? {})
-		.filter(segment => (hasSessionMemory || segment.path !== SAVED_SESSION_EVIDENCE_SEGMENT)
-			&& (!names || hasPromptTools(segment.path, names)))
-		.map(promptSegmentText);
-	if (names) {
-		// The native demo segment describes both tools, which can be switched off independently.
-		const visual = names.has("visual");
-		const demo = names.has("demo");
-		const short = kind === "practice" || kind === "prober";
-		if (short && names.has("pdf")) guidance.push("Use `pdf` alone for learner PDFs. Wait for page references before using them.");
-		if (demo && (short || !visual)) guidance.push("Use `demo` for interactive simulations and parameter changes.");
-		if (visual && (short || !demo)) guidance.push("Use `visual` for precise function plots, vectors and technical sketches.");
-	}
-	if (names?.has("show_image") && !names.has("visual")) guidance.push("Use `show_image` to show relevant learner images that are not already visible.");
+		.filter(segment => hasSessionMemory || segment.path !== SAVED_SESSION_EVIDENCE_SEGMENT)
+		.map(segment => promptSegmentText(segment, names));
 	if (kind === "ilm") guidance.push(composeIlmInstructions(referenceMode));
 	return guidance.filter(Boolean).join("\n\n---\n\n");
 }
-
-function promptSegmentText(segment: PromptSegmentInfo): string {
-	return (segment.enabled ? segment.overrideText! : segment.sourceText).trim();
-}
-
-// Cache bare source composition per kind. Live turns re-read override files;
-// any agent with the session memory tools also composes the gated fragment.
-const composedInstructions: Record<AgentKind, string> = {
-	prober: composeInstructions("prober"),
-	teacher: composeInstructions("teacher"),
-	practice: composeInstructions("practice"),
-};
 
 // Money channel (wave 4): the chat-handler passes a per-turn collector;
 // every model call's usage lands in the chat record's turns log
@@ -356,9 +332,8 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 			: []),
 		...(memory ? [createQuerySessionsTool(memory.query), createGrepSessionsTool(memory.grep)] : []),
 	];
-	const basePrompt = opts.ilm || opts.isolated || opts.practiceHelp || opts.promptSwitches || memory || opts.toolToggles
-		? composeInstructions(opts.ilm ? "ilm" : kind, opts.promptSwitches, !!memory, new Set(builtinTools.map(tool => tool.name)), opts.referenceMode)
-		: composedInstructions[kind];
+	const basePrompt = composeInstructions(opts.ilm ? "ilm" : kind, opts.promptSwitches, !!memory,
+		new Set(builtinTools.map(tool => tool.name)), opts.referenceMode);
 	const prompt = [basePrompt];
 	if (opts.teachGuidance && !opts.ilm) {
 		if (kind === "prober") prompt.push(composeProbeGuidance(opts.teachGuidance));

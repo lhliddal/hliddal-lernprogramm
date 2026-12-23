@@ -325,15 +325,17 @@ describe("persistent practice nudges", () => {
 
 // ── the prompt composition ──────────────────────────────────────────────────
 
-describe("practice prompt composition (own directory + the formatting appendix)", () => {
-	it("composes base + doctrine — never the teaching base or question/confidence mechanics", () => {
+describe("practice prompt composition", () => {
+	it("shares the explanation method while keeping practice mechanics", () => {
 		const prompt = composeInstructions("practice");
 		// The base's voice section and the doctrine's spine are present…
 		assert.match(prompt, /Everything in this section deletes a default/);
 		assert.match(prompt, /You run practice sessions\./);
 		assert.match(prompt, /## Standing prohibitions/);
-		// …and nothing from the teaching system prompt or shared fragments.
-		assert.doesNotMatch(prompt, /install understanding/);
+		assert.match(prompt, /install understanding/);
+		assert.match(prompt, /Unconditional truths first/);
+		assert.match(prompt, /One step, one fact/);
+		assert.doesNotMatch(prompt, /plan_init|probe_done|Socratic or expository/);
 		// The shared 20-question-tools doctrine (predict/check) must not
 		// compose — practice has its own demand theory.
 		assert.doesNotMatch(prompt, /predict/i);

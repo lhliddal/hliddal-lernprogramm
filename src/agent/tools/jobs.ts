@@ -83,7 +83,7 @@ export const visualInputSchema = Type.Object({
 });
 
 export const pdfInputSchema = Type.Object({
-	path: Type.String({ description: "Path to the learner's PDF (relative or absolute), exactly as they gave it." }),
+	path: Type.String({ description: "Path to the learner's PDF, from the assigned sources or the learner (relative or absolute)." }),
 	question: Type.String({
 		description:
 			"What you need from the document — the specific content, explanation, or answer to extract and brief. " +
@@ -143,10 +143,8 @@ const VISUAL_DESCRIPTION =
 	"as a new message.";
 const PDF_DESCRIPTION =
 	"Dispatch a background sub-agent that READS a learner-provided PDF on your behalf (triage, targeted extraction, visual page " +
-	"reading for equations and diagrams) and returns a brief with page citations. Use it for assigned subject PDFs and learner attachments " +
-	"before giving subject-specific answers. Request all needed sections and exact quotes together. Call pdf alone, " +
-	"before probing, planning or answering. The lesson resumes automatically with the brief. Reuse it unless a specific " +
-	"detail is missing. Local PDF paths follow File access settings; use ls to discover allowed folders.";
+	"reading for equations and diagrams) and returns a brief with page citations. " +
+	"Local PDF paths follow File access settings; use ls to discover allowed folders.";
 
 /** Admission check for the pdf tool: the resolved path must be a file. */
 async function checkPdfPath(absolute: string): Promise<void> {

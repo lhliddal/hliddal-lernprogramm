@@ -162,7 +162,7 @@ test("all roles append instructions/tools without replacing builtin prompt, gate
 	await f.host.setEnabled("example", false);
 	assert.equal(running.state.systemPrompt, prompt); // No live prompt rewriting.
 	const next = builders.teacher({ engine: engine(), chatId: "next", pluginContributions: f.host.agentContributions });
-	assert.equal(next.state.systemPrompt, composeInstructions("teacher"));
+	assert.equal(next.state.systemPrompt, composeInstructions("teacher", undefined, false, new Set(next.state.tools.map(tool => tool.name))));
 	await assert.rejects(running.state.tools.find(tool => tool.name === "addon_teacher")!.execute("late", {}), /disabled or unavailable/);
 });
 

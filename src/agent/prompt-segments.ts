@@ -32,35 +32,45 @@ const PROMPTS_DIR = path.join(PATHS.root, "src", "agent", "prompts");
 const SAVED_SESSION_EVIDENCE_FILE = "18-saved-session-evidence.md";
 export const SAVED_SESSION_EVIDENCE_SEGMENT = `shared/${SAVED_SESSION_EVIDENCE_FILE}`;
 
-// ILM shares native segments and their override keys. Its personal instructions
-// are separate from the editable teaching base and the lesson lifecycle.
 export type PromptRole = PromptAgent | "ilm";
-// Teacher tool instructions are reusable in ILM. Plan, assessment and
-// question mechanics remain with their native roles.
-const TOOL_REQUIREMENTS = new Map<string, string[]>([
-	// Bounded help keeps the current problem but cannot pose or conclude.
-	// Its turn-specific instructions replace the normal progression rules.
-	["practice/00-base.md", ["problem", "conclude"]],
-	["practice/10-doctrine.md", ["problem", "conclude"]],
-	["teacher/40-jobs.md", ["research"]],
-	["teacher/45-pdf.md", ["pdf"]],
-	["teacher/50-demos.md", ["demo", "visual"]],
-	["teacher/55-images.md", ["show_image", "visual"]],
-	["shared/17-learning-evidence.md", ["list_sessions", "list_propositions"]],
-	["shared/30-learner-files.md", ["find", "ls", "grep", "read"]],
-]);
 
-export function hasPromptTools(segment: string, names: ReadonlySet<string>): boolean {
-	return TOOL_REQUIREMENTS.get(segment)?.every(name => names.has(name)) ?? true;
-}
+// Fragments default to their own role, or all roles in shared/. Keep
+// cross-role use and tool dependencies under the original override key.
+const explanations = ["teacher", "practice", "ilm"] as const;
+const allRoles = [...explanations, "prober"] as const;
+const SEGMENTS: Record<string, { roles?: readonly PromptRole[]; tools?: string[] }> = {
+	"teacher/05-method.md": { roles: explanations },
+	"teacher/40-jobs.md": { roles: ["teacher", "ilm"], tools: ["research"] },
+	"teacher/45-pdf.md": { roles: allRoles, tools: ["pdf"] },
+	"teacher/50-demos.md": { roles: allRoles, tools: ["demo", "visual"] },
+	"teacher/55-images.md": { roles: explanations, tools: ["show_image", "visual"] },
+	// Bounded help keeps the open problem without the progression rules.
+	"practice/00-base.md": { tools: ["problem", "conclude"] },
+	"practice/10-doctrine.md": { tools: ["problem", "conclude"] },
+	"shared/17-learning-evidence.md": { tools: ["list_sessions", "list_propositions"] },
+	"shared/19-motivated-steps.md": { roles: explanations },
+	"shared/20-question-tools.md": { roles: ["prober", "teacher"] },
+	"shared/25-confidence.md": { roles: ["prober", "teacher"] },
+	"shared/30-learner-files.md": { tools: ["find", "ls", "grep", "read"] },
+};
 
-function usesSharedFragment(role: PromptRole, file: string): boolean {
-	switch (file) {
-		case "19-motivated-steps.md": return role !== "prober";
-		case "20-question-tools.md":
-		case "25-confidence.md": return role === "prober" || role === "teacher";
-		default: return true;
+export function promptSegmentText(segment: PromptSegmentInfo, names?: ReadonlySet<string>): string {
+	const required = SEGMENTS[segment.path]?.tools;
+	if (!names || !required || required.every(name => names.has(name))) {
+		return (segment.enabled ? segment.overrideText! : segment.sourceText).trim();
 	}
+	// A combined override can mention both tools. With one available, use
+	// only its native subsection and the shared delivery instructions.
+	if (segment.path === "teacher/50-demos.md" && (names.has("visual") || names.has("demo"))) {
+		const tool = names.has("demo") ? "demo" : "visual";
+		return segment.sourceText.split(/(?=^### )/m)
+			.filter(section => section.startsWith("### `" + tool + "`") || section.startsWith("### The async discipline"))
+			.join("").trim();
+	}
+	if (segment.path === "teacher/55-images.md" && names.has("show_image")) {
+		return segment.sourceText.split("\n").find(line => line.startsWith("- `show_image`")) ?? "";
+	}
+	return "";
 }
 
 /** Absolute path for an override file (unchecked — validate first). */
@@ -82,28 +92,16 @@ export function readPromptOverride(segmentPath: string): string | null {
 
 /** Native role instructions first, followed by the shared foundation. */
 export function listSourceSegments(agent: PromptRole): Array<{ path: string; shared: boolean; file: string }> {
-	const segments: Array<{ path: string; shared: boolean; file: string }> = [];
-	if (agent === "teacher" || agent === "prober") {
-		segments.push({ path: "system-prompt.md", shared: true, file: PATHS.teacherPrompt });
-	}
-	const roleDir = agent === "ilm" ? "teacher" : agent;
-	const dir = path.join(PROMPTS_DIR, roleDir);
-	if (fs.existsSync(dir)) {
-		const fragments = fs.readdirSync(dir).filter((f) => FRAGMENT_RE.test(f)).sort();
-		for (const f of fragments) {
-			const key = `${roleDir}/${f}`;
-			if (agent === "ilm" && !TOOL_REQUIREMENTS.has(key)) continue;
-			segments.push({ path: key, shared: false, file: path.join(dir, f) });
-		}
-	}
-	const sharedDir = path.join(PROMPTS_DIR, "shared");
-	if (fs.existsSync(sharedDir)) {
-		const sharedFragments = fs
-			.readdirSync(sharedDir)
-			.filter((f) => FRAGMENT_RE.test(f) && usesSharedFragment(agent, f))
-			.sort();
-		for (const f of sharedFragments) {
-			segments.push({ path: `shared/${f}`, shared: true, file: path.join(sharedDir, f) });
+	const segments = [{ path: "system-prompt.md", shared: true, file: PATHS.teacherPrompt }];
+	const folders = agent === "practice" || agent === "prober" ? [agent, "teacher", "shared"] : ["teacher", "shared"];
+	for (const folder of folders) {
+		const dir = path.join(PROMPTS_DIR, folder);
+		if (!fs.existsSync(dir)) continue;
+		for (const file of fs.readdirSync(dir).filter(name => FRAGMENT_RE.test(name)).sort()) {
+			const key = `${folder}/${file}`;
+			const roles = SEGMENTS[key]?.roles;
+			if (roles ? !roles.includes(agent) : folder !== "shared" && folder !== agent) continue;
+			segments.push({ path: key, shared: folder === "shared" || !!roles, file: path.join(dir, file) });
 		}
 	}
 	return segments;

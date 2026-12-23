@@ -75,11 +75,12 @@ A side answer is **not an application turn**. [`server/side-chat.ts`](../src/ser
 
 | Agent | Interaction | Other tools |
 | --- | --- | --- |
-| Prober | `probe` or `recall`, `ask_user_question`, `probe_done` | Read-only files, research/PDF dispatch; gated graph readers |
-| Teacher | `quiz` or `explain`, `ask_user_question`, `plan_init` | Read-only files, research/PDF/demo/visual dispatch; `show_image` |
-| Practitioner | `problem`, `conclude` | Read-only files, research/PDF dispatch; `show_image`; gated graph readers |
+| Prober | `probe` or `recall`, `ask_user_question`, `probe_done` | Read-only files, research/PDF/demo/visual dispatch; gated graph readers |
+| Teacher | `quiz` or `explain`, `ask_user_question`, `plan_init`, optionally `plan_position` | Read-only files, `show_image`, research/PDF/demo/visual dispatch |
+| Practitioner | `problem`, `conclude` | Read-only files, `show_image`, research/PDF/demo/visual dispatch; gated graph readers |
+| ILM | Direct tutoring without required question or plan tools | Read-only files, `show_image`, research/PDF/demo/visual dispatch; gated graph readers |
 
-Mechanic choices, settings toggles, and readiness affect availability. Practice side tools are composed separately from teaching toggles. Claude-family agents can receive `send_to_user`. Argument healing precedes semantic validation; invalid calls return errors the model can correct.
+Mechanic choices, settings toggles, and readiness affect availability. The four learning roles share the enabled background tools; plan tools remain teacher-specific. Isolated runs restrict tools to their permitted interaction and session-source access, without session memory or plugin contributions. Claude-family agents can receive `send_to_user` in non-isolated runs. Argument healing precedes semantic validation; invalid calls return errors the model can correct.
 
 Question tools validate and execute server-side, returning a synthetic terminating placeholder. It stops a clean question pose, including mixed tool batches, but is not saved. The actual learner answer becomes the call's result later. The browser shuffles options and grades select questions; free recall exposes the committed answer for model judgment. Sibling pending questions are answered without inference until the last is resolved.
 
@@ -89,7 +90,7 @@ A Plan pinned in the right panel is remembered for its session. The host restore
 
 Practice uses the same turn/persistence/recovery path, not a separate problem-set service. [`tools/practice.ts`](../src/agent/tools/practice.ts) commits a statement and solution with `problem`; `conclude` records the outcome and reveals that solution. A turn-scoped gate enforces one active problem. The post-conclusion pause is doctrine, not a terminating `conclude` result. Next adds an explicit marker. Practice outcomes are session evidence, not graph mastery; ordinary practice settlement skips extraction.
 
-**Session memory.** Settings → Agent → Tools → **Session tools** controls both `query_sessions` (one read-only SQLite `SELECT` per call) and `grep_sessions` (regex or literal excerpts) through `agent.tools.query_sessions`, on when unset. Only the main prober, teacher and practice agent receive these tools, and neither is a plugin API. Retrieved excerpts can be saved as ordinary tool results; switching off stops new searches and queries, not replay of already-saved results.
+**Session memory.** Settings → Agent → Tools → **Session tools** controls both `query_sessions` (one read-only SQLite `SELECT` per call) and `grep_sessions` (regex or literal excerpts) through `agent.tools.query_sessions`, on when unset. Main prober, teacher, practice and ILM turns can receive these tools when session memory is available; neither is a plugin API. Retrieved excerpts can be saved as ordinary tool results; switching off stops new searches and queries, not replay of already-saved results.
 
 [`session-evidence.ts`](../src/core/session-evidence.ts) projects saved records in original order into `sessions`, `events` and `side_messages`; pose links use native positions within a session. It reads through compaction without replaying summaries, raw tool results, private commitments or duplicated side deliveries. [`session-query/`](../src/server/session-query/) rebuilds an in-memory SQLite projection for a query or scans the same projected text and displayed labels for a grep. Both use a disposable, time- and memory-bounded child. Grep is in source order, not relevance order, and returns SQL row coordinates. There is no output spill, index file, background backfill or graph write. Results distinguish skipped records from output truncation; neither an absent row nor a past outcome establishes current mastery.
 

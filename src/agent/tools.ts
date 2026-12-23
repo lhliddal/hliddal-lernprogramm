@@ -275,7 +275,7 @@ export interface ProberToolContext extends ProbeDoneContext {
 }
 
 /** The prober's tool set: probe quiz (no nodeId) + ask + the learner-fs
- *  set + probe_done + the two phase-omnipresent job dispatch tools +
+ *  set + probe_done + shared job dispatch +
  *  (wave 7, gated) the graph-map reader. `enabled` is the resolved
  *  settings seam (core/pending.ts): any tool explicitly false is dropped
  *  from the registry. probe_done stays always-on regardless — it is how
@@ -448,7 +448,7 @@ export function createTeacherTools(
 			grep: grepTool,
 			// The learner-image display twin of read (issue #363), shared
 			// with practice and always on — it shows the learner their own file.
-			show_image: createShowImageTool(ctx),
+			show_image: createShowImageTool({ ...ctx, canAnnotate: enabled?.visual !== false }),
 			...planTools(ctx),
 			...jobTools({ chatId: ctx.chatId, jobStore: ctx.jobStore, spawn: ctx.spawn, searchAvailable: ctx.searchAvailable }),
 		},

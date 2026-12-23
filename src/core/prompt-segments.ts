@@ -8,18 +8,15 @@
  * mirror-layout rules are defined exactly once.
  *
  * Path grammar: "system-prompt.md" (the shared base), "shared/<fragment>"
- * (sources v1: fragments composed by BOTH agents), "prober/<fragment>" /
- * "teacher/<fragment>" — where <fragment> is numeric-prefixed + .md
+ * "practice/<fragment>", "prober/<fragment>" or "teacher/<fragment>".
+ * Each <fragment> is numeric-prefixed + .md
  * (e.g. 20-teaching.md). POSIX-relative, no traversal, no nesting.
  */
 
 /** A prompt fragment: numeric order key + .md (e.g. 20-teaching.md). Nothing else loads. */
 export const FRAGMENT_RE = /^\d+-[\w.-]+\.md$/;
 
-/** Which agent's prompt directory to compose. */
-/** Practice (2026-10-04): composes ONLY its own directory — no shared
- *  teaching base, no shared fragments (the doctrine contradicts the
- *  teaching philosophy; its 00-base.md plays the base role). */
+/** Native roles exposed by the prompt settings. ILM reuses their segments. */
 export type PromptAgent = "prober" | "teacher" | "practice";
 
 /** One segment of one agent's composed prompt. */
@@ -35,7 +32,7 @@ export interface PromptSegmentInfo {
 	overrideText: string | null;
 	/** Effective state: the settings switch AND the file both present. */
 	enabled: boolean;
-	/** True for segments BOTH agents compose — the base and shared/ fragments. */
+	/** True for segments shared by multiple roles under one override key. */
 	shared: boolean;
 }
 

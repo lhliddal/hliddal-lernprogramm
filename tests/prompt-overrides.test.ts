@@ -29,6 +29,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
 import { createFauxCore } from "@earendil-works/pi-ai";
+import type { AgentBuildOptions } from "../src/agent/teacher-agent.ts";
 import type { PiEngine } from "../src/agent/models.ts";
 
 // ── the seam, BEFORE any config-loading import ──────────────────────────────
@@ -174,23 +175,17 @@ describe("the source-derived segment list", () => {
 		// the agent's OWN fragments between the base and the shared/ appendix —
 		// the exact order composeInstructions loads them in (reorder, 2026-09-27:
 		// job and method lead, mechanics trail).
-		assert.deepEqual(
-			prober.map((s) => s.path),
-			[
-				"system-prompt.md",
-				"prober/10-probe-doctrine.md",
-				"shared/10-voice.md",
-				"shared/15-accuracy.md",
-				"shared/16-mental-model.md",
-				"shared/17-learning-evidence.md",
-				"shared/18-saved-session-evidence.md",
-				"shared/20-question-tools.md",
-				"shared/25-confidence.md",
-				"shared/30-learner-files.md",
-				"shared/35-side-conversations.md",
-				"shared/40-formatting.md",
-			],
-		);
+		for (const role of ["prober", "teacher", "practice", "ilm"] as const) {
+			const segments = effectivePromptSegments(role, {});
+			const paths = segments.map(s => s.path);
+			assert.equal(paths[0], "system-prompt.md", role);
+			assert.equal(new Set(paths).size, paths.length, `${role}: each segment appears once`);
+			for (const segment of ["teacher/45-pdf.md", "teacher/50-demos.md"]) assert.ok(paths.includes(segment), `${role}: ${segment}`);
+			assert.equal(paths.includes("teacher/05-method.md"), role !== "prober");
+			assert.equal(paths.includes("shared/19-motivated-steps.md"), role !== "prober");
+			assert.equal(paths.includes("teacher/55-images.md"), role !== "prober");
+			if (role === "teacher" || role === "ilm") assert.ok(paths.includes("teacher/40-jobs.md"));
+		}
 		assert.equal(teacher.some((s) => s.path === "teacher/05-method.md"), true);
 		assert.equal(teacher.some((s) => s.path === "teacher/10-planning.md"), true);
 		assert.equal(teacher.some((s) => s.path === "teacher/60-probing-in-brief.md"), false);
@@ -210,7 +205,7 @@ describe("the source-derived segment list", () => {
 		assert.equal(teacher.some((s) => s.path === "shared/10-voice.md" && s.shared), true);
 		assert.equal(prober.some((s) => s.path === "shared/15-accuracy.md" && s.shared), true);
 		// Tool MECHANICS are shared; question METHODOLOGY is phase-owned.
-		assert.equal(prober.some((s) => s.path.startsWith("teacher/")), false);
+		assert.equal(prober.some((s) => s.path === "teacher/20-teaching.md"), false);
 		assert.equal(teacher.some((s) => s.path.startsWith("prober/")), false);
 		// README and other non-numeric files never load.
 		assert.equal(allSegmentPaths().some((p) => p.includes("README")), false);
@@ -252,27 +247,14 @@ describe("the source-derived segment list", () => {
 describe("composeInstructions: override honoring + the byte-identical source path", () => {
 	const { composeInstructions, createTeacherAgent } = teacherAgent;
 
-	it("source composition with session memory matches the plain loader's order", () => {
-		// The plain loader, rebuilt inline: base + the agent's own
-		// fragments + the shared/ appendix (the 2026-09-27 reorder),
-		// trimmed, empties dropped, joined with the separator.
-		const oldLoader = (kind: "prober" | "teacher") => {
-			const fragmentsOf = (dir: string) =>
-				fs
-					.readdirSync(dir)
-					.filter((f) => /^\d+-[\w.-]+\.md$/.test(f) && !(kind === "prober" && f === "19-motivated-steps.md"))
-					.sort()
-					.map((f) => fs.readFileSync(path.join(dir, f), "utf-8").trim())
-					.filter(Boolean);
-			const base = fs.readFileSync("src/agent/system-prompt.md", "utf-8").trim();
-			return [
-				base,
-				...fragmentsOf(`src/agent/prompts/${kind}`),
-				...fragmentsOf("src/agent/prompts/shared"),
-			].join("\n\n---\n\n");
-		};
-		assert.equal(composeInstructions("teacher", undefined, true), oldLoader("teacher"));
-		assert.equal(composeInstructions("prober", undefined, true), oldLoader("prober"));
+	it("source composition uses each discovered segment once, with shared guidance last", () => {
+		for (const kind of ["prober", "teacher", "practice", "ilm"] as const) {
+			const segments = effectivePromptSegments(kind, {});
+			const expected = segments.map(s => s.sourceText.trim()).filter(Boolean).join("\n\n---\n\n");
+			assert.ok(composeInstructions(kind, undefined, true).startsWith(expected), kind);
+			const sharedStart = segments.findIndex(s => s.path.startsWith("shared/"));
+			assert.ok(segments.slice(sharedStart).every(s => s.path.startsWith("shared/")), kind);
+		}
 	});
 
 	it("an enabled override swaps in; switch off or file absent composes source", () => {
@@ -301,7 +283,7 @@ describe("composeInstructions: override honoring + the byte-identical source pat
 				assert.ok(composed.includes("MY SHARED FILES DOCTRINE"), `${kind} composes the override`);
 				assert.ok(!composed.includes("## Learner files"), `${kind} source fragment is replaced`);
 			}
-			// switches-less: both keep the source fragment (the cached path)
+			// switches-less: both keep the source fragment
 			assert.ok(composeInstructions("teacher").includes("## Learner files"));
 		} finally {
 			promptOverrides.deleteOverride("shared/30-learner-files.md");
@@ -343,30 +325,49 @@ describe("composeInstructions: override honoring + the byte-identical source pat
 		}
 	});
 
-	it("ILM uses native visual guidance only for available tools and respects overrides", async () => {
+	it("constructs all learning roles with native tools, matching guidance and reusable overrides", async () => {
 		const { chatStore } = await import("../src/store/chats.ts");
 		const { jobStore } = await import("../src/store/jobs.ts");
-		const ctx = { chatId: "ilm-visual", chatStore, jobStore, spawn: () => {} };
-		const options = { chatId: ctx.chatId, engine: fauxEngine() };
-		const prompt = teacherAgent.createIlmAgent(ctx, options).state.systemPrompt;
-		assert.match(prompt, /## Interactive demos and precise figures/);
-		assert.match(prompt, /## The learner's own images and PDF figures/);
-		assert.match(prompt, /Never send a hidden solution/);
-		for (const disabled of ["visual", "demo"]) {
-			const partial = teacherAgent.createIlmAgent(ctx, { ...options, toolToggles: { [disabled]: false } }).state.systemPrompt;
-			assert.ok(!partial.includes("`" + disabled + "`"));
-			assert.ok(partial.includes(disabled === "visual" ? "`demo`" : "`visual`"));
+		const ctx = { chatId: "native-tools", chatStore, jobStore, spawn: () => {}, deliver: () => {} };
+		const factories = {
+			prober: (opts: AgentBuildOptions) => teacherAgent.createProberAgent(ctx, opts),
+			teacher: (opts: AgentBuildOptions) => teacherAgent.createTeacherAgent(ctx, opts),
+			practice: (opts: AgentBuildOptions) => teacherAgent.createPracticeAgent({ ...ctx, jobs: ctx }, opts),
+			ilm: (opts: AgentBuildOptions) => teacherAgent.createIlmAgent(ctx, opts),
+		};
+		for (const [role, create] of Object.entries(factories)) {
+			const options = { engine: fauxEngine(), chatId: ctx.chatId, personalSources: true };
+			const { systemPrompt, tools } = create(options).state;
+			for (const name of ["demo", "visual", "pdf"]) assert.ok(tools.some(t => t.name === name), `${role}: ${name}`);
+			for (const marker of ["## The philosophy", "## Voice", "## Accuracy", "## Interactive demos and precise figures", "## Learner source files", "# Quellen und ZSF", "Dispatch freely."]) {
+				assert.equal(systemPrompt.split(marker).length, 2, `${role}: ${marker} exactly once`);
+			}
+			assert.equal(systemPrompt.includes("## Principle ii"), role !== "prober", role);
+			assert.equal(systemPrompt.includes("## Principle i —"), role !== "prober", role);
+			assert.equal(systemPrompt.includes("One step, one fact"), role !== "prober", role);
+			assert.equal(systemPrompt.includes("## The learner's own images and PDF figures"), role !== "prober", role);
+			for (const disabled of ["visual", "demo", "pdf"] as const) {
+				const partial = create({ ...options, toolToggles: { [disabled]: false } }).state;
+				assert.ok(!partial.tools.some(t => t.name === disabled), `${role}: ${disabled} disabled`);
+				assert.ok(!partial.systemPrompt.includes("`" + disabled + "`"), `${role}: no unavailable ${disabled} instructions`);
+				for (const enabled of ["demo", "visual", "pdf"].filter(name => name !== disabled)) {
+					assert.ok(partial.tools.some(t => t.name === enabled), `${role}: ${enabled} remains available`);
+					assert.ok(partial.systemPrompt.includes("`" + enabled + "`"), `${role}: ${enabled} guidance remains`);
+				}
+			}
 		}
-		const isolated = teacherAgent.createIlmAgent(ctx, { ...options, isolated: true, isolatedSourceStore: chatStore }).state;
+		const isolated = teacherAgent.createIlmAgent(ctx, { chatId: ctx.chatId, engine: fauxEngine(), isolated: true, isolatedSourceStore: chatStore }).state;
 		assert.doesNotMatch(isolated.systemPrompt, /`demo`|`visual`|## Learner files|## Background research/);
 		assert.match(isolated.systemPrompt, /`show_image`/);
-		const path = "teacher/50-demos.md";
-		promptOverrides.writeOverride(path, "CUSTOM DEMO GUIDANCE");
-		try {
-			const custom = teacherAgent.createIlmAgent(ctx, { ...options, promptSwitches: { [path]: true } }).state;
-			assert.match(custom.systemPrompt, /CUSTOM DEMO GUIDANCE/);
-			assert.doesNotMatch(custom.systemPrompt, /## Interactive demos and precise figures/);
-		} finally { promptOverrides.deleteOverride(path); }
+		for (const segment of ["system-prompt.md", "teacher/50-demos.md", "teacher/45-pdf.md"]) {
+			promptOverrides.writeOverride(segment, "CUSTOM NATIVE SEGMENT");
+			try {
+				for (const [role, create] of Object.entries(factories)) {
+					const custom = create({ engine: fauxEngine(), promptSwitches: { [segment]: true } }).state;
+					assert.equal(custom.systemPrompt.split("CUSTOM NATIVE SEGMENT").length, 2, `${role}: ${segment}`);
+				}
+			} finally { promptOverrides.deleteOverride(segment); }
+		}
 	});
 
 	it("a saved-session doctrine override is only composed with the memory tools", async () => {
@@ -412,7 +413,7 @@ describe("composeInstructions: override honoring + the byte-identical source pat
 			const agent = createTeacherAgent(undefined, { engine, promptSwitches: { "system-prompt.md": true } });
 			assert.ok(agent.state.systemPrompt.includes("TOTALLY CUSTOM BASE"));
 			const source = createTeacherAgent(undefined, { engine });
-			assert.ok(!source.state.systemPrompt.includes("TOTALLY CUSTOM BASE"), "no switches → cached source");
+			assert.ok(!source.state.systemPrompt.includes("TOTALLY CUSTOM BASE"), "no switches → source");
 		} finally {
 			promptOverrides.deleteOverride("system-prompt.md");
 		}
@@ -515,12 +516,12 @@ describe("Practice settings API and effective prompt loading", () => {
 		for (const kind of ["teacher", "prober", "practice"] as const) {
 			assert.deepEqual(view[kind], effectivePromptSegments(kind, readSettingsRecord()?.agent?.prompts ?? {}));
 		}
-		assert.deepEqual(view.practice.map((s: { path: string }) => s.path), [
-			"practice/00-base.md", "practice/10-doctrine.md",
-			"shared/10-voice.md", "shared/15-accuracy.md", "shared/16-mental-model.md", "shared/17-learning-evidence.md",
-			"shared/18-saved-session-evidence.md", "shared/19-motivated-steps.md", "shared/30-learner-files.md", "shared/35-side-conversations.md", "shared/40-formatting.md",
-		]);
-		assert.ok(!view.practice.some((s: { path: string }) => s.path === "system-prompt.md"));
+		const paths = view.practice.map((s: { path: string }) => s.path);
+		assert.equal(paths[0], "system-prompt.md");
+		for (const segment of ["practice/00-base.md", "practice/10-doctrine.md", "teacher/05-method.md", "teacher/45-pdf.md", "teacher/50-demos.md", "teacher/55-images.md"]) {
+			assert.ok(paths.includes(segment), segment);
+		}
+		assert.ok(!paths.includes("teacher/10-planning.md"));
 	});
 
 	for (const segment of ["practice/00-base.md", "practice/10-doctrine.md"]) {
@@ -560,7 +561,7 @@ describe("Practice settings API and effective prompt loading", () => {
 		});
 	}
 
-	it("shared edits reach exactly their runtime members, never adding the teaching base to Practice", () => {
+	it("shared edits reach exactly their runtime members", () => {
 		const defaults = Object.fromEntries((["teacher", "prober", "practice"] as const).map((kind) => [kind, teacherAgent.composeInstructions(kind)]));
 		for (const segment of ["system-prompt.md", "shared/10-voice.md", "shared/20-question-tools.md"]) {
 			const text = `SYNTHETIC SHARED OVERRIDE ${segment}`;

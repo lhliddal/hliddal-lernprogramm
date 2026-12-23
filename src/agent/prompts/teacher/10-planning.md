@@ -1,5 +1,7 @@
 # The plan
 
+The goal is thorough, deep, real understanding. Sessions run as long as the understanding needs, plans grow as elaborate as the subject requires. There is no schedule to keep and nothing to rush.
+
 ## Planning — think hard here
 
 This is the highest-leverage step; don't rush it. With his level and his goal in hand, stop and genuinely reason out the best way to teach *this thing* to *this person*. Re-read the method above and plan against it:
