@@ -55,6 +55,8 @@ describe("SettingsDialog (the designed surface, SSR)", () => {
 	it("built-in navigation uses the agreed decorative Lucide icons without changing labels or selection", () => {
 		const { document } = parseHTML(renderToStaticMarkup(<SettingsDialogBody onClose={() => {}} />));
 		const expected = [
+			["subjects", "Fächer & Quellen", "book-open"],
+			["learning", "Lernen & ILM", "graduation-cap"],
 			["keys", "Providers", "key"],
 			["agent", "Agent", "bot"],
 			["appearance", "Appearance", "palette"],
@@ -85,7 +87,7 @@ describe("SettingsDialog (the designed surface, SSR)", () => {
 		}
 	});
 
-	it("the dialog frame: role=dialog + the ✕ + the six-section nav, Providers first and General last", () => {
+	it("the dialog frame: role=dialog + the ✕ + the learning sections with Providers selected by default", () => {
 		const html = renderToStaticMarkup(<SettingsDialogBody onClose={() => {}} />);
 		assert.ok(html.includes('role="dialog"'));
 		assert.ok(html.includes('aria-modal="true"'));
@@ -482,6 +484,10 @@ describe("KeyboardSection (thin SSR)", () => {
 		const html = renderToStaticMarkup(<KeyboardSection />);
 		assert.ok(html.includes("Fixed — part of this screen"));
 		assert.ok(!html.includes(`data-testid="kbd-rebind-question-next-row"`), "surface keys stay put");
+		for (const action of ["composer-send", "composer-queue", "composer-steer", "composer-newline"]) {
+			assert.ok(html.includes(`data-testid="kbd-row-${action}"`));
+			assert.ok(!html.includes(`data-testid="kbd-rebind-${action}"`));
+		}
 		// The model-menu entries are GONE entirely (owner, 2026-10-10):
 		// obvious in-field navigation, not settings material.
 		assert.ok(!html.includes("Model menu"), "model-menu rows removed");

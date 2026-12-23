@@ -3,34 +3,40 @@
 import { Hint } from "./ui/hint";
 import { AnchoredPopover } from "./anchored-popover";
 import { useState, useEffect, useRef, type ReactNode } from "react";
-import type { HybridSettings } from "@/src/core";
+import type { HybridSettings, SubjectChoice } from "@/src/core";
+
+import { useSettingsDialog } from "./settings/settings-dialog";
+import { SUBJECTS_CHANGED, NEW_SUBJECT, examLabels } from "./subject-catalog-ui";
 
 export type HybridControlsValue = HybridSettings;
-type Subject = { id: string; title: string; semester: string; sources: { label: string; available: boolean }[] };
 
 export const HYBRID_DEFAULTS: HybridControlsValue = {
 	selection: "auto", diagnosis: "active", checks: "adaptive",
 };
 
 export function useSubjects(subject?: string, isolated = false) {
-	const [subjects, setSubjects] = useState<Subject[]>([]);
+	const [subjects, setSubjects] = useState<SubjectChoice[]>([]);
 	const [failed, setFailed] = useState(false);
 	useEffect(() => {
 		if (isolated) return;
 		const abort = new AbortController();
+		let generation = 0;
 		const refresh = async () => {
+			const current = ++generation;
 			try {
 				const response = await fetch("/api/subjects", { signal: abort.signal, cache: "no-store" });
 				if (!response.ok) throw Error();
 				const data = await response.json();
 				if (!Array.isArray(data) || data.some(s => !s || !Array.isArray(s.sources))) throw Error();
+				if (abort.signal.aborted || current !== generation) return;
 				setSubjects(data);
 				setFailed(false);
-			} catch { if (!abort.signal.aborted) setFailed(true); }
+			} catch { if (!abort.signal.aborted && current === generation) setFailed(true); }
 		};
 		void refresh();
 		window.addEventListener("focus", refresh);
-		return () => { abort.abort(); window.removeEventListener("focus", refresh); };
+		window.addEventListener(SUBJECTS_CHANGED, refresh);
+		return () => { abort.abort(); window.removeEventListener("focus", refresh); window.removeEventListener(SUBJECTS_CHANGED, refresh); };
 	}, [isolated]);
 	const current = subjects.find(s => s.id === subject);
 	return { current, subjects, failed, subject };
@@ -59,19 +65,21 @@ export function SubjectPicker({ catalog, disabled, onChange }: {
 	onChange: (subject: string) => void;
 }) {
 	const { subjects, current, failed, subject } = catalog;
-	if (!subjects.length && !subject && !failed) return null;
+	const settings = useSettingsDialog();
 	return <>
 		<select aria-label="Fach" className="min-w-0 max-w-[42vw] cursor-pointer truncate rounded-md border bg-background px-2 py-1 text-xs"
 			disabled={disabled} value={subject ?? ""}
-			title={["Fach wählen, um die zugehörigen Zusammenfassungen zu nutzen. Ohne Fach geht es auch.", ...(current?.sources ?? []).map(s => (s.available ? "✓ " : "⚠ ") + s.label)].join("\n")}
-			onChange={e => onChange(e.target.value)}>
+			title={["Fach wählen, um die zugehörigen Quellen zu nutzen. Ohne Fach geht es auch.", ...(current?.sources ?? []).map(s => (s.available ? "✓ " : "⚠ ") + s.label)].join("\n")}
+			onChange={e => e.target.value === NEW_SUBJECT ? settings.open("subjects", NEW_SUBJECT) : onChange(e.target.value)}>
 			<option value="">{failed ? "Fächer nicht ladbar" : "Ohne Fach"}</option>
 			{subject && !current && <option value={subject}>Fach nicht verfügbar</option>}
-			{subjects.map(s => <option key={s.id} value={s.id}>{s.sources.some(item => !item.available) ? "⚠ " : ""}{s.title} · {s.semester}</option>)}
+			{subjects.filter(s => !s.archived || s.id === subject).map(s => <option key={s.id} value={s.id}>{s.sources.some(item => !item.available) ? "⚠ " : ""}{s.title}{s.semester && ` · ${s.semester}`}{s.archived && " (archiviert)"}</option>)}
+			<option value={NEW_SUBJECT}>＋ Fach hinzufügen…</option>
 		</select>
-		{current && <LearningMenu title="Quellen" hint="Zeigt, welche Zusammenfassungen für dieses Fach verfügbar sind." label={`Quellen (${current.sources.length})`}>
+		{current && <LearningMenu title="Quellen" hint="Zeigt die Quellen und ihre Prüfungszulassung." label={`Quellen (${current.sources.length})`}>
 			<strong>{current.title}</strong>
-			{current.sources.map(s => <span key={s.label}>{s.available ? "✓" : "Nicht verfügbar ·"} {s.label}</span>)}
+			{current.sources.map((s, index) => <span key={index}>{s.available ? "✓" : "Nicht verfügbar ·"} {s.label}<small className="block text-muted-foreground">{examLabels[s.exam ?? "unknown"]}</small></span>)}
+			<button type="button" className="border-t pt-2 text-left underline" onClick={() => settings.open("subjects", current.id)}>Fach und Quellen bearbeiten</button>
 		</LearningMenu>}
 	</>;
 }

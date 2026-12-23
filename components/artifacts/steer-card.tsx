@@ -84,7 +84,7 @@ export function SubagentSteerCard({ message, presentation = describeSubagentStee
 			return failedBrief ? (
 				<PdfBriefCard output={data.result} />
 			) : (
-				<PdfCompleteBadge result={data.result as PdfResult} />
+				<PdfCompleteBadge result={data.result as PdfResult} reportId={message.id} />
 			);
 		case "demo":
 			return <DemoOutputCard output={data.result} messageId={message.id} initialInverted={data.ui?.inverted ?? false} pageTarget={pageTarget}
@@ -111,14 +111,14 @@ function AbortedBadge({ kind }: { kind: string }) {
  * too long to inline by default and the teacher's wake turn weaves it in;
  * the badge marks delivery, the collapsed details carries the full text
  * + consulted pages. */
-function PdfCompleteBadge({ result }: { result: PdfResult }) {
+function PdfCompleteBadge({ result, reportId }: { result: PdfResult; reportId: string }) {
 	const file = result.path?.split(/[\\/]/).pop();
 	const readPages = result.pagesRead;
 	const pages = readPages?.length
 		? readPages.length > 4 ? `${readPages.length} Seiten` : `S. ${readPages.join(", ")}`
 		: readPages ? "Suchtreffer" : "Quellenbericht";
 	return (
-		<WorkerResultDetails testId="pdf-complete-badge" heading={<>
+		<WorkerResultDetails testId="pdf-complete-badge" reportId={reportId} heading={<>
 				<span className="font-medium uppercase tracking-wide">PDF</span>
 				{file && <span className="min-w-0 truncate" title={file}>{file}</span>}
 				<span className="shrink-0">· {pages}</span>

@@ -33,7 +33,7 @@ import { BACKGROUND_MODEL_ROLES, CACHE_RETENTIONS, COMPACTION_THRESHOLD_FLOOR, C
 import { WRITABLE_TOOL_KEYS } from "../core/pending.ts";
 import { isSearchEngineId, SEARCH_ENGINES } from "../core/search.ts";
 import { isDictationLanguage, isDictationEngineId, isGroqDictationModel } from "../core/dictation.ts";
-import { normalizeBaseUrl, sanitizeDictationSettings } from "../core/settings.ts";
+import { isReferenceMode, normalizeBaseUrl, sanitizeDictationSettings } from "../core/settings.ts";
 import { parseFileAccessSettings } from "../core/file-access.ts";
 
 /** Parsed-or-rejected — `ok: false` carries the 400's error message. */
@@ -162,6 +162,10 @@ export function parseAgentSettingsBody(body: unknown): SettingsBodyResult<AgentS
 	const raw = asRecord(body);
 	if (!raw) return { ok: false, error: "Invalid JSON body" };
 	const settings: AgentSettings = {};
+	if (raw.referenceMode !== undefined) {
+		if (!isReferenceMode(raw.referenceMode)) return { ok: false, error: "Invalid reference mode" };
+		settings.referenceMode = raw.referenceMode;
+	}
 	if (raw.workerRequestConcurrency !== undefined) {
 		if (typeof raw.workerRequestConcurrency !== "number" || !Number.isSafeInteger(raw.workerRequestConcurrency) || raw.workerRequestConcurrency <= 0) {
 			return { ok: false, error: "workerRequestConcurrency must be a positive, safely representable whole number" };
@@ -252,6 +256,10 @@ export function parseAppearanceSettingsBody(body: unknown): SettingsBodyResult<A
 	const raw = asRecord(body);
 	if (!raw) return { ok: false, error: "Invalid JSON body" };
 	const settings: AppearanceSettings = {};
+	if (raw.collapseReferences !== undefined) {
+		if (typeof raw.collapseReferences !== "boolean") return { ok: false, error: "collapseReferences must be a boolean" };
+		settings.collapseReferences = raw.collapseReferences;
+	}
 	if (raw.theme !== undefined) {
 		if (!isThemeId(raw.theme)) return { ok: false, error: "theme must be a theme id (lowercase slug)" };
 		settings.theme = raw.theme;

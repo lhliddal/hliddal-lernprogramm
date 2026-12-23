@@ -65,6 +65,25 @@ it("reuses text by edition, checks chapter hashes and honours isolation", async 
 	await assert.rejects(second.remember(), /changed/);
 	assert.equal((await pdfSource(file, 1, false)).edition.text.size, 0);
 	assert.equal((await pdfSource(backup, 1, false)).edition.text.get(1), page);
+
+	// A normally linked PDF discovers a valid Typst companion without asking
+	// the learner to choose a technical source type in Settings.
+	writeFileSync(file, pdf);
+	writeFileSync(join(root, chapter), typ + "\n");
+	mkdirSync(join(root, "build"));
+	const companion = join(root, "build", "lecture.pdf.index.json");
+	const index = {
+		version: 1, pdf: hash(pdf), hashes: { [chapter]: hash(typ + "\n") },
+		sections: [{ number: "2.4", tag: "<sec:exp>", title: "Matrix exponential", page: 1, keywords: [], file: chapter }],
+	};
+	writeFileSync(companion, JSON.stringify(index));
+	assert.equal((await pdfSource(file, 1, true)).kind, undefined);
+	const indexed = await pdfSource(file, 1, false);
+	assert.equal(indexed.kind, "typst");
+	assert.match(indexed.directory ?? "", /2\.4 Matrix exponential/);
+	assert.deepEqual(await indexed.sections(page, "2.4", 1), ["== Matrix exponential <sec:exp>\n$e^(A t)$"]);
+	writeFileSync(companion, JSON.stringify({ ...index, pdf: "outdated" }));
+	assert.equal((await pdfSource(file, 1, false)).kind, "pdf");
 });
 
 it("selects whole pressure blocks with exact keys and flags missing values", async () => {

@@ -188,7 +188,7 @@ export async function runPdfReaderAgent(
 		"",
 		`Pages: ${pageCount}`,
 		source.directory
-			? `Page guide (partial, for navigation only; ${source.kind === "pdf" ? "formula sheet" : source.kind}):\n${source.directory.slice(0, 4000)}`
+			? `Page guide (partial, for navigation only; ${source.kind === "pdf" ? "PDF" : source.kind}):\n${source.directory.slice(0, 4000)}`
 			: "Use pdf_info for triage.",
 	].join("\n");
 

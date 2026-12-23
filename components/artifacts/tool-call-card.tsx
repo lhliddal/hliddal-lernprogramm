@@ -7,6 +7,7 @@ import { useMemo, useState, type KeyboardEvent } from "react";
 import type { ArtifactPartProps, LhViewPart } from "@/src/core";
 import { storedReadContent, toolResultImages } from "../stored-read-images";
 import { SubmittedImages } from "../submitted-images";
+import { readReportId } from "../read-evidence";
 
 /**
  * The generic tool-call card (sources v1, 2026-09-19): a quiet, collapsed
@@ -113,6 +114,7 @@ function ToolCallTrace({ part: p, tool, arg }: { part: ToolCallPart; tool: strin
 		<details
 			data-testid="tool-call-card"
 			data-tool={tool}
+			data-read-report={tool === "read" ? readReportId(p) : undefined}
 			className="group w-full max-w-2xl select-none"
 			onToggle={tool === "read" ? event => { if (event.target === event.currentTarget) setOpen(event.currentTarget.open); } : undefined}
 			onKeyDown={event => toolTraceKey(event, hasReadImage)}

@@ -73,3 +73,4 @@ export { antigravityInstallationResponse } from "./antigravity.ts";
 export * from "./custom-provider.ts";
 export { customProviderGet, customProviderMutation } from "./custom-provider-http.ts";
 export { subjectChoices, subjects } from "../agent/subjects.ts";
+export { subjectCatalog, updateSubjectCatalog } from "./subject-catalog.ts";

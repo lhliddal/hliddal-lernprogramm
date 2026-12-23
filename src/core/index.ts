@@ -23,6 +23,7 @@ export * from "./source-organization.ts";
 export * from "./source-selection.ts";
 export * from "./session-folders.ts";
 export * from "./source-label.ts";
+export * from "./subjects.ts";
 export * from "./render-settings.ts";
 
 export * from "./question-core.ts";

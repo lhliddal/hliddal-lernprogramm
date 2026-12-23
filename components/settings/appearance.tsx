@@ -59,6 +59,7 @@ export function resolveAppearance(delta: AppearanceSettings | undefined) {
 		sessionNameSerif: delta?.sessionNameSerif ?? f.sessionNameSerif,
 		compactSessionList: delta?.compactSessionList ?? f.compactSessionList,
 		transcriptMaxWidth: delta?.transcriptMaxWidth ?? f.transcriptMaxWidth,
+		collapseReferences: delta?.collapseReferences ?? f.collapseReferences,
 		adaptiveQuestions: delta?.adaptiveQuestions ?? f.adaptiveQuestions,
 		mdRendering: {
 			headingWeight: delta?.mdRendering?.headingWeight ?? f.mdRendering.headingWeight,

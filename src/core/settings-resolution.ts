@@ -84,6 +84,7 @@ export interface EffectiveSettings {
 	dictation: Required<DictationSettings>;
 	agent: {
 		workerRequestConcurrency: number;
+		referenceMode: FactorySettings["agent"]["referenceMode"];
 		models: Record<BackgroundModelRole, EffectiveModelSpec | undefined>;
 		/** Delta map as stored — consumers resolve absent key → enabled. */
 		tools: Record<string, boolean>;
@@ -208,6 +209,7 @@ export function resolveSettings(record: UserSettings | null): EffectiveSettings 
 		},
 		dictation: { ...FACTORY_SETTINGS.dictation, ...record?.dictation },
 		agent: {
+			referenceMode: agent.referenceMode ?? FACTORY_SETTINGS.agent.referenceMode,
 			workerRequestConcurrency: agent.workerRequestConcurrency ?? FACTORY_SETTINGS.agent.workerRequestConcurrency,
 			models,
 			tools: agent.tools ?? {},
@@ -230,6 +232,7 @@ export function resolveSettings(record: UserSettings | null): EffectiveSettings 
 			sessionNameSerif: appearance.sessionNameSerif ?? factoryAppearance.sessionNameSerif,
 			compactSessionList: appearance.compactSessionList ?? factoryAppearance.compactSessionList,
 			transcriptMaxWidth: appearance.transcriptMaxWidth ?? factoryAppearance.transcriptMaxWidth,
+			collapseReferences: appearance.collapseReferences ?? factoryAppearance.collapseReferences,
 			adaptiveQuestions: appearance.adaptiveQuestions ?? factoryAppearance.adaptiveQuestions,
 			mdRendering: {
 				headingWeight: md.headingWeight ?? factoryMd.headingWeight,

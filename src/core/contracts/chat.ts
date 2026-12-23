@@ -21,6 +21,8 @@ export type ChatKind = "teach" | "practice";
 
 export interface HybridSettings {
 	subject?: string;
+	/** PDF reports excluded at the last subject check. Keep the saved evidence intact. */
+	staleReportIds?: string[];
 	ownership?: import("../ilm-routing.ts").OwnershipMap;
 	selection: ModeSelection;
 	diagnosis: "active" | "situational";

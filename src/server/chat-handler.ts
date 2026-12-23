@@ -1039,6 +1039,7 @@ export async function handleChatInput(
 		toolToggles: effective.agent.tools,
 		sessionMemory: record.learningIsolated ? undefined : savedSessionMemory,
 		personalSources: !!hybrid,
+		referenceMode: effective.agent.referenceMode,
 		subjectContext: subject?.prompt,
 		staleBriefs: subject?.staleBriefs,
 		practiceHelp,
@@ -1231,6 +1232,8 @@ export async function handleChatInput(
 					}
 					own(admittedMessages.slice(persistBaseCount) as LhMessage[], mode);
 					writeOptions.hybrid = { ...hybrid, active: mode, ownership };
+					if (subject?.staleBriefs.size) writeOptions.hybrid.staleReportIds = [...subject.staleBriefs.keys()];
+					else delete writeOptions.hybrid.staleReportIds;
 				}
 				const stamped = persistTurn(stores.chatStore, chatId, persistBaseCount, admittedMessages, isAborted, writeOptions);
 				stampedThisTurn = stamped;

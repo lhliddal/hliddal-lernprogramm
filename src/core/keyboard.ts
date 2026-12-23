@@ -32,6 +32,10 @@ export type KeyAction =
 	| "rename-session"
 	| "cheat-sheet"
 	| "find"
+	| "composer-send"
+	| "composer-queue"
+	| "composer-steer"
+	| "composer-newline"
 	| "question-focus"
 	| "question-next-row"
 	| "question-prev-row"
@@ -85,6 +89,10 @@ export const KEYBOARD_ACTIONS: readonly KeyActionDef[] = [
 	// one action/binding. Only the currently mounted surface listens.
 	{ id: "find", label: "Find", scope: "global", binding: "mod+f" },
 	{ id: "cheat-sheet", label: "Shortcut cheat sheet", scope: "global", binding: "?" },
+	{ id: "composer-send", label: "Nachricht senden", scope: "chat", binding: "enter", displayOnly: true },
+	{ id: "composer-queue", label: "Während einer Antwort · Nachricht einreihen", scope: "chat", binding: "enter", displayOnly: true },
+	{ id: "composer-steer", label: "Während einer Antwort · direkt eingreifen", scope: "chat", binding: "mod+enter", displayOnly: true },
+	{ id: "composer-newline", label: "Zeilenumbruch", scope: "chat", binding: "shift+enter", displayOnly: true },
 	// The question dock's row machine (wave B) — displayOnly: the dock owns
 	// the keys while a question is expanded; the registry never dispatches
 	// them, so bare arrows stay free everywhere else.

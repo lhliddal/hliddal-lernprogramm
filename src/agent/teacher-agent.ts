@@ -38,6 +38,7 @@ import { makeNarrationGuard, narrationGuardApplies, SEND_TO_USER_DELIVERY_RULE }
 import { createReadTool, readTool } from "./tools/read.ts";
 import { isolatedSourceTools } from "./tools/isolated-sources.ts";
 import { planPositionTool } from "./tools/plan-position.ts";
+import type { ReferenceMode } from "../core/settings.ts";
 import type { ChatStore } from "../core/ports.ts";
 import type { PromptSegmentInfo } from "../core/prompt-segments.ts";
 import { quizInputObject, quizInputProblems } from "../core/question-core.ts";
@@ -74,7 +75,7 @@ export const CONVERSATION_TOOL_NAMES = Object.freeze([
 /** Tool guidance and its overrides follow the registered capabilities. Bare
  * source previews have no registry and show the full role, except memory. */
 export function composeInstructions(kind: PromptRole, switches?: Record<string, boolean>, hasSessionMemory = false,
-	names?: ReadonlySet<string>): string {
+	names?: ReadonlySet<string>, referenceMode?: ReferenceMode): string {
 	const guidance = effectivePromptSegments(kind, switches ?? {})
 		.filter(segment => (hasSessionMemory || segment.path !== SAVED_SESSION_EVIDENCE_SEGMENT)
 			&& (!names || hasPromptTools(segment.path, names)))
@@ -88,7 +89,7 @@ export function composeInstructions(kind: PromptRole, switches?: Record<string, 
 	}
 	if (kind === "practice" && names?.has("pdf")) guidance.push("Use `pdf` for learner PDFs. Wait for the page references before using them.");
 	if (names?.has("show_image") && !names.has("visual")) guidance.push("Use `show_image` to show relevant learner images that are not already visible.");
-	if (kind === "ilm") guidance.push(composeIlmInstructions());
+	if (kind === "ilm") guidance.push(composeIlmInstructions(referenceMode));
 	return guidance.filter(Boolean).join("\n\n---\n\n");
 }
 
@@ -116,6 +117,7 @@ export interface AgentBuildOptions {
 	practiceHelp?: boolean;
 	personalSources?: boolean;
 	subjectContext?: string;
+	referenceMode?: ReferenceMode;
 	staleBriefs?: ReadonlyMap<string, string>;
 	revealedSolution?: string;
 	isolated?: boolean;
@@ -354,7 +356,7 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 		...(memory ? [createQuerySessionsTool(memory.query), createGrepSessionsTool(memory.grep)] : []),
 	];
 	const basePrompt = opts.ilm || opts.isolated || opts.practiceHelp || opts.promptSwitches || memory || opts.toolToggles
-		? composeInstructions(opts.ilm ? "ilm" : kind, opts.promptSwitches, !!memory, new Set(builtinTools.map(tool => tool.name)))
+		? composeInstructions(opts.ilm ? "ilm" : kind, opts.promptSwitches, !!memory, new Set(builtinTools.map(tool => tool.name)), opts.referenceMode)
 		: composedInstructions[kind];
 	const prompt = [basePrompt];
 	if (opts.teachGuidance && !opts.ilm) {
@@ -363,7 +365,7 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 	}
 	if (kind === "practice" && opts.practiceHelp) prompt.push(composePracticeHelpGuidance());
 	if (opts.revealedSolution) prompt.push("Learner explicitly requested the committed practice solution. Explain this solution fully:\n" + opts.revealedSolution);
-	if (opts.personalSources && !opts.ilm) prompt.push(LEARNER_PRESENTATION_GUIDANCE, composeIlmSourceInstructions());
+	if (opts.personalSources && !opts.ilm) prompt.push(LEARNER_PRESENTATION_GUIDANCE, composeIlmSourceInstructions(opts.referenceMode));
 	if (!opts.isolated && opts.subjectContext) prompt.push(opts.subjectContext);
 	if (narrationGuard) prompt.push(SEND_TO_USER_DELIVERY_RULE);
 	const contributions = !opts.isolated && opts.tools === undefined && opts.chatId && opts.pluginContributions

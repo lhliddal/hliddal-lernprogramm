@@ -7,13 +7,14 @@ import { TranscriptChevron, TranscriptSummary } from "@/components/transcript-en
 
 /** Shared research/PDF completion grammar. The host owns the summary; only
  * the expanded body is replaceable by a plugin renderer. */
-export function WorkerResultDetails({ heading, children, icon = <CheckIcon aria-hidden="true" className="size-3.5 shrink-0" />, testId, headerTestId, headerTooltip }: {
+export function WorkerResultDetails({ heading, children, icon = <CheckIcon aria-hidden="true" className="size-3.5 shrink-0" />, testId, headerTestId, headerTooltip, reportId }: {
 	heading: ReactNode;
 	children: ReactNode;
 	icon?: ReactNode;
 	testId?: string;
 	headerTestId?: string;
 	headerTooltip?: string;
+	reportId?: string;
 }) {
 	const summary = (
 		<TranscriptSummary data-testid={headerTestId} className="relative select-none">
@@ -23,7 +24,7 @@ export function WorkerResultDetails({ heading, children, icon = <CheckIcon aria-
 		</TranscriptSummary>
 	);
 	return (
-		<details data-testid={testId} className="w-full text-xs text-muted-foreground">
+		<details data-testid={testId} data-read-report={reportId} className="w-full text-xs text-muted-foreground">
 			{headerTooltip ? <Hint label={headerTooltip}>{summary}</Hint> : summary}
 			<div className="mt-2">{children}</div>
 		</details>

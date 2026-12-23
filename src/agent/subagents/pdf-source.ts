@@ -15,8 +15,10 @@ export async function pdfSource(file: string, count: number, isolated: boolean, 
 	// Do not mutate a shared edition until the final content check succeeds.
 	const cached = isolated ? undefined : recent.get(key);
 	const registration = isolated ? undefined : await registeredSource(file);
-	const kind = registration?.kind;
-	const index = kind === "typst" ? await buildIndex(file, key) : undefined;
+	// A newly linked PDF can use the same verified companion index as a
+	// source registered explicitly as Typst in an older profile.
+	const index = registration?.kind === "typst" || registration?.kind === "pdf" ? await buildIndex(file, key) : undefined;
+	const kind = index ? "typst" : registration?.kind;
 	const copy = kind === "pdf" || kind === "tables" ? await readCopy(key, count, question) : undefined;
 	// A decimal in a calculation is not a chapter request.
 	const requested = new Set([...question.matchAll(/(?:\b(?:Kapitel|Abschnitt|Kap\.|section|chapter)|§)\s*(\d+\.\d+)\b/gi)].map(m => m[1]));

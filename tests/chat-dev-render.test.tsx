@@ -16,6 +16,7 @@ import { DEFAULT_THEME } from "../src/core/themes.ts";
 import { ANTIGRAVITY_TOOL_REQUEST_UNANSWERED } from "../src/core/contracts/antigravity.ts";
 import { messageAnchorId } from "../src/core/session-navigation.ts";
 import { newAnswerResult, type LhMessage } from "../src/core/native-messages.ts";
+import type { HybridSettings } from "../src/core/contracts/chat.ts";
 import { newCompactionMarker } from "../src/core/compaction.ts";
 import { buildAbortSteer, buildJobFailureSteer, buildProbeHandoffSteer, buildSubagentSteer, type JobRecord } from "../src/core/contracts/jobs.ts";
 
@@ -24,7 +25,7 @@ import { buildAbortSteer, buildJobFailureSteer, buildProbeHandoffSteer, buildSub
 // afterwards throws "object is not extensible" and the page returns 500.
 // Production builds skip the seal, so only dev broke. This renders the chat
 // the same way, inside the providers app/layout.tsx and AppShell give it.
-function renderChat(messages: LhMessage[], initialJobs: JobRecord[] = []) {
+function renderChat(messages: LhMessage[], initialJobs: JobRecord[] = [], initialHybrid?: HybridSettings) {
 	const router = { bfcacheId: "fixture", back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push() {}, replace() {}, async prefetch() {} };
 	return renderToString(
 			<AppRouterContext.Provider value={router}>
@@ -36,7 +37,7 @@ function renderChat(messages: LhMessage[], initialJobs: JobRecord[] = []) {
 							<ActivityProvider>
 								<InteractionLayersProvider>
 									<SettingsDialogProvider>
-										<Chat chatId="chat_dev_render" title="Dev render" kind="teach" initialMessages={messages} initialJobs={initialJobs} initialConfigured={false} />
+										<Chat chatId="chat_dev_render" title="Dev render" kind="teach" initialMessages={messages} initialJobs={initialJobs} initialHybrid={initialHybrid} initialConfigured={false} />
 									</SettingsDialogProvider>
 								</InteractionLayersProvider>
 							</ActivityProvider>
@@ -71,6 +72,47 @@ const researchFailed = { brief: "Research failed: fixture failure.", sources: []
 describe("chat server render (React development build)", () => {
 	it("renders an empty teaching chat without throwing", () => {
 		assert.match(renderChat([]), /Dev render/);
+	});
+
+	it("ties the PDF audit to the answer after delivery, keeping search hits and warnings distinct", () => {
+		const pdf = { ...researchJob, kind: "pdf" as const, id: "pdf-1", toolCallId: "call-pdf" };
+		const report = buildSubagentSteer(pdf, {
+			path: "/course/notes.pdf", sourceLabel: "Kursnotizen", question: "What?", brief: "claims p. 135",
+			pagesRead: [4, 5, 6, 8], pagesConsulted: [2, 4, 5, 6, 8],
+			coverage: { total: 140, text: [4, 5, 6], visual: [8], typst: [], partial: [4], missingVisual: [6] },
+		});
+		const messages: LhMessage[] = [...toolStep("pdf"), prose("waiting", "Please wait"), report, prose("a", "Here it is"),
+			{ role: "user", id: "u", content: "Follow up", timestamp: 7 }, prose("b", "Another reply")];
+		const html = renderChat(messages);
+		assert.ok(html.indexOf("Here it is") < html.indexOf('data-testid="read-evidence"'));
+		assert.ok(html.indexOf('data-testid="read-evidence"') < html.indexOf("Follow up"));
+		const { document } = parseHTML(html);
+		const [audit, ...others] = document.querySelectorAll('[data-testid="read-evidence"]');
+		assert.equal(others.length, 0);
+		assert.match(audit!.textContent!, /Kursnotizen.*PDF S. 4–6, 8.*Text gekürzt auf S. 4.*Nur Suchtreffer S. 2/);
+		assert.doesNotMatch(audit!.textContent!, /135/);
+		assert.match(audit!.firstElementChild!.textContent!, /Seitenbild fehlt für S. 6/);
+		assert.equal(audit!.querySelector("details")!.hasAttribute("open"), false);
+		assert.equal(document.querySelector("details[data-read-report]")?.getAttribute("data-read-report"), report.id);
+		const stale = renderChat(messages, [], { selection: "auto", checks: "adaptive", diagnosis: "active", staleReportIds: [report.id] });
+		assert.match(stale, /Dateistand bei letzter Prüfung verändert/);
+		assert.match(renderChat([report]), /Seitenbild fehlt für S. 6/);
+	});
+
+	it("shows successful file reads and failed reads, never counts the dispatch ACK or learner abort as evidence", () => {
+		const pdf = { ...researchJob, kind: "pdf" as const, id: "pdf-2", toolCallId: "call-pdf" };
+		assert.doesNotMatch(renderChat([...toolStep("pdf"), buildAbortSteer(pdf), prose("a", "Done")]), /read-evidence/);
+		const read = (id: string, isError: boolean): LhMessage[] => [
+			assistant(id, [{ type: "toolCall", name: "read", arguments: { path: `/course/${id}.md` }, id: "legacy" }], "toolUse"),
+			{ role: "toolResult", id: "result" + id, toolName: "read", toolCallId: "legacy", isError,
+				content: [{ type: "text", text: "Result" }], details: "Result", timestamp: 4 },
+		];
+		const { document } = parseHTML(renderChat([...read("index", false), ...read("chapter", false), ...read("missing", true), prose("a", "Done")]));
+		const audit = document.querySelector('[data-testid="read-evidence"]')!;
+		assert.match(audit.firstElementChild!.textContent!, /missing.md · Leseversuch fehlgeschlagen/);
+		assert.match(audit.querySelector("summary")!.textContent!, /Quellenzugriffe · 3/);
+		assert.match(audit.querySelector("li")!.textContent!, /index.md.*Dateiauszug abgerufen/);
+		assert.deepEqual([...document.querySelectorAll("details[data-read-report]")].map(el => el.getAttribute("data-read-report")), ["read-0-0", "read-2-0"]);
 	});
 
 	it("shows the specific Antigravity tool refusal on the ordinary retry card", () => {

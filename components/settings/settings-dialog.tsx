@@ -33,7 +33,7 @@ import {
 	type ReactNode,
 	type RefObject,
 } from "react";
-import { BotIcon, KeyIcon, KeyboardIcon, PaletteIcon, PlugIcon, PuzzleIcon, SettingsIcon, WaypointsIcon, type LucideIcon } from "lucide-react";
+import { BookOpenIcon, GraduationCapIcon, BotIcon, KeyIcon, KeyboardIcon, PaletteIcon, PlugIcon, PuzzleIcon, SettingsIcon, WaypointsIcon, type LucideIcon } from "lucide-react";
 import { HostDialog } from "@/components/host-dialog";
 import { PluginIdentityIcon } from "@/components/plugin-icon";
 import { useInteractionLayers, type CloseOutcome } from "@/components/interaction-layers";
@@ -57,6 +57,8 @@ import { notifySettingsSaved } from "@/components/settings-signal";
 import { KeysSection } from "./keys-section.tsx";
 import { Hint } from "@/components/ui/hint";
 import { AppearanceSection, GraphSection, StartExpandedSwitches } from "./appearance-section.tsx";
+import { SubjectsSection } from "./subjects-section.tsx";
+import { LearningSection } from "./learning-section.tsx";
 import { KeyboardSection } from "./keyboard-section.tsx";
 import { PluginsSection } from "./plugins-section.tsx";
 import { PluginSettingsPage } from "./plugin-settings-page.tsx";
@@ -68,6 +70,8 @@ import { NativeSubscriptionUIProvider } from "./subscription-connections.tsx";
  *  prose is out; only the keyboard note stays (storage location is a
  *  real question users ask). */
 const SECTIONS = [
+	{ id: "subjects", label: "Fächer & Quellen", icon: BookOpenIcon },
+	{ id: "learning", label: "Lernen & ILM", icon: GraduationCapIcon },
 	{ id: "keys", label: "Providers", icon: KeyIcon },
 	{ id: "agent", label: "Agent", icon: BotIcon },
 	{ id: "appearance", label: "Appearance", icon: PaletteIcon },
@@ -77,7 +81,7 @@ const SECTIONS = [
 ] as const;
 type SectionId = (typeof SECTIONS)[number]["id"] | "plugins" | "core-plugins" | `plugin:${string}`;
 
-/** `open(section?, row?)` — the optional ROW deep-links into the Keys
+/** `open(section?, row?)` — the optional ROW selects a subject, starts a new subject (@new), or deep-links into the Keys
  *  section with that row unfolded (zero-keys wave: the dictation error's
  *  click lands on the Deepgram row). `row` is the KEY ID (the env-var
  *  name, e.g. DEEPGRAM_API_KEY — KeysSection's openRow state), not the
@@ -164,7 +168,7 @@ function SettingsDialog({
 	initialSection: SectionId;
 	navigationRequest: number;
 	layerId: string;
-	/** The keys-section row to unfold (see DialogContext above). */
+	/** The subject or keys-section row to open (see DialogContext above). */
 	initialRow: string | null;
 }) {
 	// Keep the original visual frame and plain dim backdrop. The shared
@@ -194,7 +198,7 @@ export function SettingsDialogBody({
 	initialSection?: SectionId;
 	/** Repeated opens must retarget even when the requested section is unchanged. */
 	navigationRequest?: number;
-	/** The keys row to unfold on arrival (null = none). While-open
+	/** The subject or keys row to open on arrival (null = none). While-open
 	 *  retargets follow it exactly like initialSection below. */
 	initialRow?: string | null;
 }) {
@@ -504,6 +508,8 @@ export function SettingsDialogBody({
 						</p>
 					) : (
 						<div>
+							{active === "subjects" && <SubjectsSection key={navigationRequest} initialRow={initialSection === "subjects" ? initialRow : null} />}
+							{active === "learning" && <LearningSection record={record} write={write} />}
 							{active === "general" && (
 								<SettingsSection
 									title="General"

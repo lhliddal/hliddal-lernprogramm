@@ -33,7 +33,8 @@ import {
 	ConversationEmptyState,
 	ConversationScrollButton,
 } from "@/components/ai-elements/conversation";
-import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message";
+import { AnswerText } from "./answer-text";
+import { Message, MessageContent } from "@/components/ai-elements/message";
 import { PathText } from "@/components/file-path-chip";
 import { Reasoning, ReasoningContent, ReasoningTrigger } from "@/components/ai-elements/reasoning";
 import { ToolPartRenderer, transcriptToolPresentation } from "@/components/plugin-renderers";
@@ -120,6 +121,7 @@ import { createPluginSessionActionContext, type PluginPageActionContext, type Pl
 import type { SessionInputViewReader, SessionViewTargets, NativeQuestionViewState, ViewReaderRef } from "./session-view-readers";
 import type { DispatchJobStatus, Phase3, QuestionAnswerData, QuestionFormDraft, TurnUsage, SessionPricing } from "@/src/core";
 import { isSubagentSteer, newestLearnerTurnFrom } from "./transcript-rows";
+import { ReadEvidence, ReadWarnings, readEvidenceByAnswer } from "./read-evidence";
 import { renderTranscriptFlow, type TranscriptEntry, type TranscriptEntryKind, type TranscriptGroup } from "./transcript-flow";
 import { TranscriptNote, TranscriptWorkingNote } from "./transcript-entry";
 import { TRANSCRIPT_QUIET_ACTION_INK, TranscriptEntryActions, transcriptActionAnchor } from "./transcript-entry-actions";
@@ -407,6 +409,7 @@ export function Chat({
 	const scrollContextRef = useRef<StickToBottomContext | null>(null);
 	const sourceTextParts = useMemo(() => firstSourceTextParts(messages), [messages]);
 	const newestTurnFrom = newestLearnerTurnFrom(messages);
+	const evidence = useMemo(() => readEvidenceByAnswer(messages, hybrid?.staleReportIds), [messages, hybrid?.staleReportIds]);
 	const sideEntries = useMemo(() => sideEntryPoints(nativeMessages, messages), [nativeMessages, messages]);
 
 	// The reattach settled terminal → the sync-and-continue seam (below).
@@ -1927,7 +1930,7 @@ export function Chat({
 				return entry(
 					<div id={jumpId ? messageAnchorId(jumpId) : undefined} data-source-message-id={sourceId ?? undefined} className="lh-source-passage" data-transcript-anchor={blank ? "" : undefined}
 						data-transcript-entry-text={blank ? undefined : ""}>
-						{!blank && <MessageResponse streaming={streaming}>{part.text}</MessageResponse>}
+						{!blank && <AnswerText streaming={streaming} text={part.text!} />}
 					</div>, blank ? "anchor" : "prose", blank ? undefined : "message",
 				);
 			}
@@ -2042,7 +2045,11 @@ export function Chat({
 				thoughtFromThisTurn ||= sourceId !== undefined && !canonicalSourceIds.has(sourceId);
 				continue;
 			}
-			for (const entry of renderAssistantPart(part, transcriptIds.part(part) ?? part.id ?? pi)) add(entry);
+			const key = transcriptIds.part(part) ?? part.id ?? pi;
+			const rendered = renderAssistantPart(part, key);
+			for (const entry of rendered) add(entry);
+			const accesses = evidence.get(part);
+			if (accesses) add({ key: `reads:${key}`, kind: rendered.length ? "attached" : "work", node: <ReadEvidence accesses={accesses} /> });
 		}
 		flushThinking(true);
 		const tailSegment = side?.get(m.parts.length);
@@ -2073,8 +2080,9 @@ export function Chat({
 		if (isSubagentSteer(m)) {
 			const presentation = describeSubagentSteer(m);
 			return single(presentation.kind,
-				<SubagentSteerCard message={m} presentation={presentation} pageTarget={surfaceTarget} demoSourcePending={index === undefined}
-					restoreDemo={restoredDemos.has(m.id)} onDemoOpen={reportDemoOpen} />, presentation.data ? "artifact" : "notice");
+				<><SubagentSteerCard message={m} presentation={presentation} pageTarget={surfaceTarget} demoSourcePending={index === undefined}
+					restoreDemo={restoredDemos.has(m.id)} onDemoOpen={reportDemoOpen} />
+					<ReadWarnings accesses={evidence.get(m)} /></>, presentation.data ? "artifact" : "notice");
 		}
 		if (m.parts.some(part => part.type === "data-probe-handoff")) return single("cut", <PhaseDivider phase="plan" />, "notice");
 		// User-role system markers are not learner prose or empty bubbles.

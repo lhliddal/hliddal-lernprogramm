@@ -371,8 +371,15 @@ export function sanitizeDictationSettings(raw: Record<string, unknown>): Dictati
 	return result;
 }
 
+export type ReferenceMode = "detailed" | "compact" | "on-request";
+
+export function isReferenceMode(value: unknown): value is ReferenceMode {
+	return value === "detailed" || value === "compact" || value === "on-request";
+}
+
 /** Agent settings — everything about the non-conversation machinery. */
 export interface AgentSettings {
+	referenceMode?: ReferenceMode;
 	/** Maximum simultaneous background-worker model requests (default 8).
 	 *  Direct conversations bypass this limit. Positive safe integers only:
 	 *  no arbitrary ceiling, rounding, or clamping. */
@@ -434,6 +441,7 @@ export const DISCLOSURE_KINDS = Object.keys(DISCLOSURES) as DisclosureKind[];
 
 /** Appearance settings — theme, color overrides, type, markdown emphasis. */
 export interface AppearanceSettings {
+	collapseReferences?: boolean;
 	/** The active theme id (core/themes.ts presets or a custom file under
 	 *  THEMES_DIR). Absent or gone = "default". The theme declares the
 	 *  mode (dark/light) — the old `mode`/`lightBackground` keys are no
@@ -582,7 +590,7 @@ export interface UserSettings {
  *  prompts default off — hence their absence here. */
 export interface FactorySettings {
 	version: number;
-	agent: Required<Pick<AgentSettings, "workerRequestConcurrency">>;
+	agent: Required<Pick<AgentSettings, "workerRequestConcurrency" | "referenceMode">>;
 	general: Required<GeneralSettings>;
 	dictation: Required<DictationSettings>;
 	appearance: {
@@ -597,6 +605,7 @@ export interface FactorySettings {
 		/** null = Full (no transcript cap). */
 		transcriptMaxWidth: number | null;
 		adaptiveQuestions: boolean;
+		collapseReferences: boolean;
 		mdRendering: {
 			headingWeight: number;
 			boldColor: string | null;
@@ -610,7 +619,7 @@ export interface FactorySettings {
 
 export const FACTORY_SETTINGS: FactorySettings = {
 	version: CURRENT_SETTINGS_VERSION,
-	agent: { workerRequestConcurrency: 8 },
+	agent: { workerRequestConcurrency: 8, referenceMode: "detailed" },
 	general: { autoUpdate: true },
 	dictation: { engine: "deepgram", language: "en", customBaseUrl: "", customModel: "", groqModel: "whisper-large-v3-turbo" },
 	appearance: {
@@ -624,6 +633,7 @@ export const FACTORY_SETTINGS: FactorySettings = {
 		compactSessionList: false,
 		transcriptMaxWidth: null, // Full
 		adaptiveQuestions: true,
+		collapseReferences: true,
 		mdRendering: { headingWeight: 900, boldColor: null, italicColor: null },
 		expandByDefault: Object.fromEntries(
 			DISCLOSURE_KINDS.map((kind) => [kind, DISCLOSURES[kind].expandByDefault]),
@@ -802,6 +812,7 @@ function sanitizeBooleanMap(raw: unknown): Record<string, boolean> | undefined {
 
 function sanitizeAgent(raw: Record<string, unknown>): AgentSettings {
 	const out: AgentSettings = {};
+	if (isReferenceMode(raw.referenceMode)) out.referenceMode = raw.referenceMode;
 	// Invalid disk values drop: absence resolves to 8, never a silent clamp.
 	if (typeof raw.workerRequestConcurrency === "number" && Number.isSafeInteger(raw.workerRequestConcurrency) && raw.workerRequestConcurrency > 0) {
 		out.workerRequestConcurrency = raw.workerRequestConcurrency;
@@ -859,6 +870,7 @@ function sanitizeMdRendering(raw: unknown): MdRenderingSettings {
 
 function sanitizeAppearance(raw: Record<string, unknown>): AppearanceSettings {
 	const out: AppearanceSettings = {};
+	if (typeof raw.collapseReferences === "boolean") out.collapseReferences = raw.collapseReferences;
 	// Theme wave (2026-11-04): `mode`/`lightBackground` (light-mode wave)
 	// are no longer read — the theme declares the mode. Dropped here like
 	// the graph's dead rungs; the next appearance write flushes them.
