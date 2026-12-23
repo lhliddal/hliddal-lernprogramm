@@ -92,7 +92,9 @@ async function fixture(pathname: string, component: React.ReactNode, messages = 
 			rejectClip = undefined;
 		},
 		async dictate() {
-			await f.click(f.document.querySelector<HTMLElement>('[data-testid="dictation-toggle"]')!);
+			const button = f.document.querySelector<HTMLElement>('[data-testid="dictation-toggle"]:not([data-dictation-error])');
+			if (button) await f.click(button);
+			else await act(async () => { window.dispatchEvent(new window.Event("lh:kbd-toggle-dictation")); });
 			assert.ok(f.document.querySelector('[data-testid="dictation-bar"]'), "recording started");
 		},
 	};

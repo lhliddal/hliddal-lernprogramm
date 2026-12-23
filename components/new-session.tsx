@@ -235,7 +235,7 @@ export function DraftShell({
 									/>
 								</div>
 								<StatsBar
-									dictationSlot={<DictationBar dictation={dictation} disabled={busy} />}
+									dictationSlot={(dictation.active || dictation.error) && <DictationBar dictation={dictation} disabled={busy} />}
 									turns={[]}
 								/>
 							</div>

@@ -273,6 +273,7 @@ body {
 
 .lh-composer-actions {
 	display: flex;
+	justify-content: flex-end;
 	flex: 1;
 	min-width: 0;
 	align-items: center;

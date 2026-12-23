@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { ArrowRightIcon, CornerDownLeftIcon, SquareIcon } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowRightIcon, CornerDownLeftIcon, ListPlusIcon, SendHorizontalIcon, SquareIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PathInput } from "@/components/path-input";
 import { Hint } from "./ui/hint";
@@ -33,10 +33,6 @@ export function enterAction(state: {
 	 *  active, no turn/compaction in flight (the caller's fold). */
 	nextProblem?: boolean;
 }): "stop" | "send" | "next" | "none" {
-	// Composer steering (owner arc 2026-10-03): while a turn runs, typed
-	// text makes Enter a STEER (the queue-and-redirect send); Enter with
-	// an empty composer stays the stop shortcut. The button itself keeps
-	// the square — Stop stays one click away at all times.
 	if (state.busy) return state.canSend ? "send" : "stop";
 	if (state.canSend) return "send";
 	if (state.nextProblem) return "next";
@@ -70,7 +66,7 @@ export function ChatSessionComposer({
 	value: string;
 	revision: number;
 	onChange: (value: string) => void;
-	onSend: () => void;
+	onSend: (steer: boolean) => void;
 	onStop: () => void;
 	sendAllowed: boolean;
 	dictationActive: boolean;
@@ -96,7 +92,8 @@ export function ChatSessionComposer({
 			busy={busy}
 			value={draft}
 			onChange={applyDraft}
-			onSend={onSend}
+			onSend={() => onSend(false)}
+			onSteer={() => onSend(true)}
 			onStop={onStop}
 			canSend={canSend}
 			sendAllowed={sendAllowed}
@@ -119,6 +116,7 @@ export function Composer({
 	onStop,
 	canSend: canSendWithoutImages,
 	sendAllowed = true,
+	onSteer,
 	starting = false,
 	sendLabel = "Send",
 	autoFocus,
@@ -135,6 +133,7 @@ export function Composer({
 	value: string;
 	onChange: (v: string) => void;
 	onSend: (captureImages?: CaptureClipboardSubmission) => void;
+	onSteer?: () => void;
 	onStop: () => void;
 	canSend: boolean;
 	sendAllowed?: boolean;
@@ -170,13 +169,39 @@ export function Composer({
 	const local = useLearnerImageClipboard(clipboard === undefined && !starting);
 	const images = clipboard === false ? undefined : clipboard ?? local;
 	const canSend = sendAllowed && (canSendWithoutImages || !!images?.images.length);
-	const act = () => {
+	const queueEnabled = !!onSteer && busy;
+	const followUp = queueEnabled && canSend;
+	const [modifier, setModifier] = useState(false);
+	useEffect(() => {
+		if (!queueEnabled) return;
+		const update = (event: KeyboardEvent) => setModifier(event.metaKey || event.ctrlKey);
+		const reset = () => setModifier(false);
+		window.addEventListener("keydown", update);
+		window.addEventListener("keyup", update);
+		window.addEventListener("blur", reset);
+		return () => {
+			window.removeEventListener("keydown", update);
+			window.removeEventListener("keyup", update);
+			window.removeEventListener("blur", reset);
+			reset();
+		};
+	}, [queueEnabled]);
+	const act = (steer = false) => {
 		if (starting) return;
 		const action = enterAction({ busy, canSend, nextProblem });
 		if (action === "stop") onStop();
+		else if (action === "send" && followUp && steer) onSteer();
 		else if (action === "send") onSend(images?.capture);
 		else if (action === "next") onNext?.();
 	};
+	const stop = busy && !canSend;
+	const SendIcon = stop ? SquareIcon : !followUp ? CornerDownLeftIcon : modifier ? SendHorizontalIcon : ListPlusIcon;
+	const buttonLabel = stop ? "Stop" : !followUp ? sendLabel : modifier ? "Steer now" : "Queue message";
+	const hint = starting ? "Starting the session…"
+		: stop ? "Stop the current response"
+		: followUp ? "Enter to queue · ⌘/Ctrl+Enter to steer now"
+		: busy ? "Send instructions while the answer is running"
+		: `${sendLabel} with Enter · Shift+Enter for a new line`;
 	const ownInputRef = useRef<HTMLDivElement>(null);
 	const editorRef = inputRef ?? ownInputRef;
 	return (
@@ -217,7 +242,7 @@ export function Composer({
 					// across every input in the app (thinking field, answers).
 					if (e.key === "Enter" && (e.metaKey || e.ctrlKey || !e.shiftKey)) {
 						e.preventDefault();
-						act();
+						act(e.metaKey || e.ctrlKey);
 					}
 				}}
 				placeholder={placeholder}
@@ -225,19 +250,6 @@ export function Composer({
 				className="field-sizing-content lh-input max-h-48 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
 			/>
 			<AttachFilesButton editorRef={editorRef} />
-			{/* The button follows the text (owner report 2026-10-03): while
-				 a turn runs WITH text typed it stays the SEND affordance
-				 (click = steer — steering must be clickable, not Enter-only);
-				 only an empty composer morphs it to Stop. ESC keeps its
-				 confirm-popup abort in every state, so stop is never
-				 unreachable.
-
-				 THE NEXT MORPH (owner round 16 refinement, 2026-10-06): an
-				 empty composer in the practice pause morphs the button into
-				 a wide green NEXT PROBLEM — the affordance IS the button
-				 (click and Enter share one lane), and typing anything
-				 returns the regular send. The green is the app's correct-
-				 answer register (answered-card's success token). */}
 				{nextProblem && !busy && !canSend ? (
 					<Hint label="Start the next practice problem" binding="enter">
 						<button
@@ -251,19 +263,25 @@ export function Composer({
 						</button>
 					</Hint>
 				) : (
-					<Hint label={starting ? "Starting the session…" : busy ? (canSend ? "Send instructions while the answer is running" : "Stop the current response") : `${sendLabel} with Enter · Shift+Enter for a new line`}>
+					<Hint label={hint}>
 						<button
 							type="submit"
-							aria-label={busy && !canSend ? "Stop" : sendLabel}
+							aria-label={buttonLabel}
+							onClick={event => {
+								if (followUp && (event.metaKey || event.ctrlKey)) {
+									event.preventDefault();
+									act(true);
+								}
+							}}
 							disabled={starting || (!busy && !canSend)}
 							className={cn(
 								"flex size-10 shrink-0 items-center justify-center rounded-[10px] transition-colors",
-								busy && !canSend
+								stop
 									? "bg-secondary text-foreground hover:bg-accent"
 									: "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40",
 							)}
 						>
-							{busy && !canSend ? <SquareIcon className="size-4" /> : <CornerDownLeftIcon className="size-5" />}
+							<SendIcon className={stop ? "size-4" : "size-5"} />
 						</button>
 					</Hint>
 				)}

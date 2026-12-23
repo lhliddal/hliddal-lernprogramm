@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { createRoot } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { QuestionDock } from "../components/question-dock.tsx";
+import { FollowUpQueue, FollowUps } from "../components/follow-up-queue.tsx";
 import { Chat } from "../components/chat.tsx";
 import { ChatSessionComposer } from "../components/composer.tsx";
 import { PluginComposer } from "../components/plugin-composer.tsx";
@@ -217,7 +218,7 @@ test("learner composers treat images as sendable content rather than Next or Sto
 		await submit();
 		assert.equal(sends, 1); assert.equal(advances, 0);
 		await act(async () => f.root.render(<Session busy />));
-		assert.equal(submitButton(f.host).getAttribute("aria-label"), "Send");
+		assert.equal(submitButton(f.host).getAttribute("aria-label"), "Queue message");
 		await submit(); assert.equal(sends, 2); assert.equal(stops, 0);
 		await act(async () => f.host.querySelector<HTMLButtonElement>('[aria-label="Remove steps.gif"]')!.click());
 		assert.equal(submitButton(f.host).getAttribute("aria-label"), "Stop");
@@ -230,6 +231,31 @@ test("learner composers treat images as sendable content rather than Next or Sto
 	} finally { await f.close(); }
 });
 
+test("follow-ups can be reordered, edited and steered without disturbing the paused queue", async () => {
+	const f = fixture();
+	const queue = FollowUpQueue.forChat("queue-test");
+	const sent: string[] = [];
+	queue.add({ type: "text", text: "First" });
+	queue.add({ type: "text", text: "Second" });
+	const click = async (title: string) => act(async () => f.host.querySelector<HTMLButtonElement>(`[title="${title}"]`)!.click());
+	try {
+		await act(async () => f.root.render(<FollowUps queue={queue} busy blocked={false} failed={false}
+			send={async () => assert.fail("busy")} steer={async (input, accepted) => { sent.push(input.text); accepted(); return true; }} />));
+		await click("Move down");
+		await click("Edit message");
+		f.host.querySelector("textarea")!.value = "Correction";
+		await act(async () => f.host.querySelector("form")!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));
+		await click("Steer now");
+		assert.deepEqual(sent, ["Correction"]);
+		await act(async () => queue.pause());
+		const restored = FollowUpQueue.forChat("queue-test").snapshot();
+		assert.ok(restored.paused);
+		assert.deepEqual(restored.entries.map(entry => entry.input.text), ["First"]);
+		await click("Remove message");
+		assert.equal(f.host.querySelector('[data-testid="follow-ups"]'), null);
+	} finally { await f.close(); }
+});
+
 for (const busy of [false, true]) test(`production Chat ${busy ? "steers" : "sends"} clipboard images, retaining refusal and newer edits`, async () => {
 	const messages: LhMessage[] = [{ ...fauxAssistantMessage("A synthetic lesson"), id: "lesson" }];
 	const posts: (ChatInput | UserSteerInput)[] = [];
@@ -237,7 +263,7 @@ for (const busy of [false, true]) test(`production Chat ${busy ? "steers" : "sen
 	let disconnect!: (error: Error) => void;
 	let stopped = 0;
 	let streamWriter!: ReadableStreamDefaultController<Uint8Array>;
-	const stream = new ReadableStream<Uint8Array>({ start(controller) { streamWriter = controller; } });
+	const stream = () => new ReadableStream<Uint8Array>({ start(controller) { streamWriter = controller; } });
 	const model = { provider: "fixture", id: "fixture-model", name: "Fixture", input: ["text", "image"], reasoning: false, supportedLevels: ["off"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 8192, maxTokens: 1024 };
 	const descriptors = new Map(Object.keys({ React, FileReader: FixtureFileReader, ResizeObserver: undefined }).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
 	Object.assign(globalThis, { React, FileReader: FixtureFileReader, ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } });
@@ -262,9 +288,9 @@ for (const busy of [false, true]) test(`production Chat ${busy ? "steers" : "sen
 				if (url === "/api/chats/one") return Response.json({ id: "one", messages, turnInFlight: busy });
 				if (url === "/api/chats/one/side-chats") return Response.json({ threads: [] });
 				if (url === "/api/jobs?chatId=one") return Response.json({ jobs: [], turnInFlight: busy });
-				if (url === "/api/chats/one/stream") return new Response(stream);
+				if (url === "/api/chats/one/stream") return new Response(stream());
 				if (url === "/api/activity/abort") { stopped++; return Response.json({ ok: true }); }
-				if (url === (busy ? "/api/chats/one/steer" : "/api/chat") && init?.method === "POST") {
+				if ((url === "/api/chats/one/steer" || url === "/api/chat") && init?.method === "POST") {
 					posts.push(JSON.parse(String(init.body)).input);
 					return new Promise<Response>((resolve, reject) => { settle = resolve; disconnect = reject; });
 				}
@@ -279,7 +305,18 @@ for (const busy of [false, true]) test(`production Chat ${busy ? "steers" : "sen
 			Object.defineProperty(event, "clipboardData", { value: { files: [file], items: [], getData: (type: string) => type === "text/plain" ? text : "" } });
 			await act(async () => field().dispatchEvent(event));
 		};
-		const submit = async () => act(async () => form().dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));
+		const submit = async () => act(async () => busy
+			? field().dispatchEvent(Object.assign(new window.Event("keydown", { bubbles: true, cancelable: true }), { key: "Enter", metaKey: true }))
+			: form().dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));
+		assert.equal(host.querySelector('[data-testid="dictation-toggle"]'), null);
+		if (busy) {
+			await paste(photo("queue.gif"));
+			await act(async () => field().dispatchEvent(Object.assign(new window.Event("keydown", { bubbles: true, cancelable: true }), { key: "Enter" })));
+			assert.equal(posts.length, 0);
+			assert.match(host.querySelector('[data-testid="follow-ups"]')!.textContent!, /1 image/);
+			assert.deepEqual(thumbLabels(host), []);
+			await act(async () => host.querySelector<HTMLButtonElement>('[title="Remove message"]')!.click());
+		}
 		const draft = busy ? "" : "A synthetic example";
 		if (!busy) {
 			await paste(photo("invalid.gif"), draft);
@@ -292,7 +329,7 @@ for (const busy of [false, true]) test(`production Chat ${busy ? "steers" : "sen
 		}
 		await paste(photo("first.gif"));
 		assert.deepEqual(thumbLabels(host), ["first.gif"]);
-		assert.equal(form().querySelector('button[type="submit"]')?.getAttribute("aria-label"), "Send");
+		assert.equal(form().querySelector('button[type="submit"]')?.getAttribute("aria-label"), busy ? "Queue message" : "Send");
 		await submit();
 		assert.equal(posts.length, 1);
 		const first = posts[0];
@@ -334,6 +371,25 @@ for (const busy of [false, true]) test(`production Chat ${busy ? "steers" : "sen
 		await act(async () => settle(Response.json({ ok: true })));
 		assert.deepEqual(thumbLabels(host), ["newer.gif"]);
 		assert.equal(field().textContent, "New draft");
+		if (busy) {
+			await act(async () => { streamWriter.enqueue(new TextEncoder().encode('data: {"type":"agent_start"}\n\n')); });
+			const queueDraft = async () => act(async () => form().dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));
+			await queueDraft();
+			await paste(photo("next.gif"), "Next question");
+			await queueDraft();
+			assert.equal(posts.length, 2, "both follow-ups wait for completion");
+			const finish = async () => act(async () => { streamWriter.enqueue(new TextEncoder().encode("data: [DONE]\n\n")); });
+			await finish();
+			assert.equal(posts.length, 3);
+			assert.deepEqual(posts[2], { type: "text", text: "New draft", images: first.images });
+			await act(async () => settle(Response.json({ ok: true })));
+			assert.equal(posts.length, 3, "acceptance alone must not release the second message");
+			await finish();
+			assert.deepEqual(posts[3], { type: "text", text: "Next question", images: first.images });
+			await act(async () => settle(new Response("Rejected", { status: 400 })));
+			assert.match(host.querySelector('[data-testid="follow-ups"]')!.textContent!, /Queue paused.*Next question/);
+			assert.equal(posts.length, 4);
+		}
 	} finally {
 		await mounted?.close();
 		try { streamWriter.close(); } catch { /* stream already cancelled */ }

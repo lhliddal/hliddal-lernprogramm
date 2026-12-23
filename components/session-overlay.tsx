@@ -230,8 +230,11 @@ export function MermaidOverlay({
 	}, [fitZoom, box, size]);
 
 	const dragRef = useRef<{ px: number; py: number; x: number; y: number; moved: boolean } | null>(null);
+	const backdropPress = useRef(false);
 	const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
 		if (e.button !== 0) return;
+		// Pointer capture retargets clicks to the viewport even when a pan starts on the image.
+		backdropPress.current = !!image && e.target === e.currentTarget;
 		if ((e.target as HTMLElement).closest("button")) return;
 		if (atFloor) return;
 		dragRef.current = { px: e.clientX, py: e.clientY, x: view.x, y: view.y, moved: false };
@@ -242,6 +245,7 @@ export function MermaidOverlay({
 	const moveDrag = (e: React.PointerEvent<HTMLDivElement>) => {
 		const d = dragRef.current;
 		if (!d) return;
+		if (Math.hypot(e.clientX - d.px, e.clientY - d.py) > 4) backdropPress.current = false;
 		d.moved = true;
 		setView((v) =>
 			v.zoom <= fitZoom + 1e-9 ? v : { ...v, x: d.x + (e.clientX - d.px), y: d.y + (e.clientY - d.py) },
@@ -283,6 +287,9 @@ export function MermaidOverlay({
 				onPointerMove={moveDrag}
 				onPointerUp={endDrag}
 				onPointerCancel={endDrag}
+				onClick={event => {
+					if (backdropPress.current && event.target === event.currentTarget) dismiss();
+				}}
 			>
 				{error ? (
 					<div className="flex h-full flex-col overflow-auto p-4">

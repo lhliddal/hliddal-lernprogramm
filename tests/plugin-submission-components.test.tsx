@@ -18,7 +18,7 @@ const answer = buildAnswer(qd, { text: "" });
 
 test("submitted images use explicit bytes, prose-sized previews, and no extra toolbar", () => {
 	const html = renderToStaticMarkup(<SubmittedImages images={[image]} />);
-	assert.match(html, /<figure[^>]*mx-auto[^>]*w-fit/); assert.match(html, /alt="Submitted image"/); assert.match(html, /data:image\/png;base64,iVBORw0KGgo=/);
+	assert.match(html, /<figure[^>]*mr-auto[^>]*w-fit/); assert.match(html, /alt="Submitted image"/); assert.match(html, /data:image\/png;base64,iVBORw0KGgo=/);
 	assert.match(html, /opacity-100/); assert.match(html, /--lh-prose-size/); assert.match(html, /--lh-prose-leading/);
 	assert.match(html, /max-height:calc\([^;]*\* 5\)/); assert.match(html, /max-width:min\(100%, calc\(/);
 	assert.doesNotMatch(html, /60vh|download|invert/);

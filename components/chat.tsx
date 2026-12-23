@@ -49,7 +49,8 @@ import { forwardDockWheel, useDockHeight } from "@/components/dock-height";
 import { createDockMorph, createDockWidthMorph } from "@/components/dock-morph";
 import { useAppearance } from "@/components/settings/appearance";
 import { dockContainerMax, layoutFontKey, questionCardGeometry, rootRem, type QuestionLayout } from "@/components/question-layout";
-import { QueuedSteersBody, type QueuedSteerLine } from "@/components/queued-steers";
+import { FollowUpQueue, FollowUps } from "./follow-up-queue";
+import { QueuedSteersBody } from "@/components/queued-steers";
 import { DictationBar, finishDictation, joinDictation, useDictation, type Dictation } from "@/components/dictation";
 import { useFieldCycle } from "@/components/field-cycle";
 import { useOptionalInteractionLayers } from "./interaction-layers";
@@ -362,6 +363,7 @@ export function Chat({
 	const { manager: pluginManager, snapshot: pluginSnapshot } = usePlugins();
 	const [, submissionChanged] = useState(0);
 	const [preparationError, setPreparationError] = useState<string>();
+	const [followUps] = useState(() => FollowUpQueue.forChat(chatId));
 	const [submissionRunner] = useState(() => new PluginSubmissionRunner(() => submissionChanged(n => n + 1)));
 	const [submissionModel] = useState(() => new SubmissionModelEpoch());
 	const submissionMounted = useRef(true);
@@ -499,6 +501,7 @@ export function Chat({
 	// and keeps the partial; the server-side partial persists via the
 	// abort's own onFinish. Inert when nothing runs (busyRef gate).
 	const abortInFlightTurn = useCallback(() => {
+		followUps.pause();
 		if (localStreamRef.current) stop();
 		void fetch("/api/activity/abort", {
 			method: "POST",
@@ -509,7 +512,7 @@ export function Chat({
 		});
 		// 409 not_running is the benign raced-settle: the stream's finish
 			// already settled the view (or the poll fallback adopts) — nothing owed.
-	}, [chatId, stop]);
+	}, [chatId, stop, followUps]);
 	// ESC-abort guard (owner, 2026-10-02): the abort chain opens a confirm
 	// popup EVERYWHERE (streams and pending questions alike). Both window
 	// listeners fire per Esc, so the state gate here — not stopPropagation
@@ -898,7 +901,7 @@ export function Chat({
 			}, attempt.accepted, undefined, attempt.refused);
 		});
 	};
-	const prepareText = (supplied?: string, openingAccepted?: () => void, beforePost?: (captured: string) => boolean, captureImages?: CaptureClipboardSubmission) => {
+	const prepareText = (supplied?: string, openingAccepted?: () => void, beforePost?: (captured: string) => boolean, captureImages?: CaptureClipboardSubmission, enqueue = false) => {
 		const target = textTarget();
 		if (!target || (!sideCompose && (pendingRef.current || pluginOwnsDock || activeProblemRef.current)) || compacting) return Promise.resolve(false);
 		if (!busyRef.current && zeroKeys) { setSetupOpen(true); return Promise.resolve(false); }
@@ -916,7 +919,6 @@ export function Chat({
 			if (beforePost && !beforePost(captured)) { attempt.cancel(); return false; }
 			const input = { type: "text" as const, text: prepared.content.text, ...(prepared.content.images.length ? { images: prepared.content.images.map(image => ({ ...image })) } : {}), ...(sideCompose ? { learningInterruption: true as const } : {}) };
 			if (clipboard?.files.length && input.images) assertClipboardSubmissionFits(chatId, input);
-			draftRef.current = captured;
 			const clearText = () => {
 				if (isPathInputComposing(composerInputRef.current) || composerEditRevision.current !== capturedRevision || textRef.current.trim() !== captured) return;
 				const previous = textRef.current;
@@ -957,6 +959,12 @@ export function Chat({
 				attempt.refused();
 			};
 			attempt.deliver();
+			if (enqueue) {
+				followUps.add(input);
+				accepted();
+				return true;
+			}
+			draftRef.current = captured;
 			if (busyRef.current) return steer(prepared.content.text, prepared.content.images, accepted, settled, preview);
 			return send(input, accepted, undefined, settled, preview);
 		});
@@ -1289,11 +1297,6 @@ export function Chat({
 	// the spoken text is deferred in the run's buffer — Enter must be able
 	// to trigger the finish-first send (see onSend), not be gated out by an
 	// empty textarea. If nothing was said, the send is a harmless no-op.
-	// Steering (2026-10-03): a turn in flight no longer gates the composer —
-	// Enter while a turn runs STEERS it (the quiet queue above the composer);
-	// a pending question still owns the interaction (the dock replaces the
-	// composer, and there is no live turn to steer anyway — questions end
-	// turns).
 	// Compaction (owner round 14): the RUNNING state — compaction-changed
 	// flips it; the send paths, canSend, and the docks gate on it (the
 	// server's registry mutex is the structural gate; this is the
@@ -1835,25 +1838,22 @@ export function Chat({
 		void syncFromServer();
 	});
 
-	const onSend = () => {
+	const onSend = (steerNow = false) => {
 		if (!isInteractionScopeEligible(sessionFindScopeRef.current, controller) || submissionRunner.occupied) return;
 		if (openingDraftRef.current !== null) {
 			deliverOpeningPrompt(textRef.current.trim(), { captureNative: true, imageDraft: composerImageDraft, captureImages: composerClipboard.capture });
 			return;
 		}
-		void prepareText(undefined, undefined, undefined, composerClipboard.capture);
+		void prepareText(undefined, undefined, undefined, composerClipboard.capture, busyRef.current && !steerNow);
 	};
 
-	/* STEER VS SEND (owner arc 2026-10-03): a send while a turn runs steers
-	 * it — the quiet queue + the live agent's steering rail; the turn's own
-	 * stream lands the card when pi drains it. The branch is BUSY, not
-	 * turnInFlight: the own-stream case CLEARS turnInFlight (the local
-	 * dedup, chat.tsx ~370), so branching there swallowed Enter entirely
-	 * during our own turn (owner live report, fixed same day). busy covers
-	 * own stream AND foreign/wake turns — both have a live agent by the
-	 * time the send's POST resolved, so the steer lands. Idle takes the
-	 * plain send; a raced settle 409s and falls back to exactly that. */
-
+	const sendFollowUp = useCallback((input: Extract<ChatInput, { type: "text" }>, accepted: () => void) => {
+		// The queue retains refused input. Never restore an older draft on a model refusal.
+		draftRef.current = null;
+		return send(input, accepted);
+	}, [send]);
+	const lastMessage = nativeMessages.at(-1);
+	const turnStopped = lastMessage?.role === "assistant" && (lastMessage.stopReason === "aborted" || lastMessage.stopReason === "error");
 	const readViewInput = (): PluginSessionViewInput => {
 		const expected = pendingPlugin?.occurrence ?? unreadablePlugin?.occurrence
 			?? (pending ? { messageId: pending.messageId, contentIndex: pending.contentIndex, toolCallId: pending.toolCallId, toolName: pending.tool } : undefined) ?? activeProblemOccurrence;
@@ -2369,9 +2369,15 @@ export function Chat({
 					cliContextWindow={cliContextWindowOf(nativeMessages)}
 					pricing={pricing}
 					onReserve={reportDockReserve}
-					dictationSlot={<DictationBar dictation={dictation} disabled={pluginOwnsDock && !pluginMicAvailable} />}
+					dictationSlot={(dictation.active || dictation.error) && <DictationBar dictation={dictation} disabled={pluginOwnsDock && !pluginMicAvailable} />}
 					dictationCancel={dictation.cancel}
-					queuedSteers={visibleQueuedSteers(steerQueue, nativeMessages)}
+					queuedMessages={<>
+						<QueuedSteersBody steers={visibleQueuedSteers(steerQueue, nativeMessages)} />
+						<FollowUps queue={followUps} busy={busy}
+							blocked={!surfaceTarget || !sendAllowed || !!pending || !!activeProblem || pluginOwnsDock || zeroKeys || selectedModelUnavailable(catalog, selectedModel)}
+							failed={!!error || status === "error" || reconciliation === "failed" || (!busy && turnStopped)}
+							send={sendFollowUp} steer={(input, accepted) => steer(input.text, input.images, accepted)} />
+					</>}
 					setupCta={
 						zeroKeys ? (
 							<ZeroKeysPill onOpen={() => setSetupOpen(true)} />
@@ -2701,7 +2707,7 @@ export function DockOverlay({
 	dictationSlot,
 	dictationCancel,
 	setupCta,
-	queuedSteers,
+	queuedMessages,
 }: {
 	learningControls?: ReactNode;
 	learningNavigation?: {
@@ -2785,9 +2791,7 @@ export function DockOverlay({
 	/** Esc in a pending question's field stops dictation (the strip is the
 	 *  stats bar's; the stop belongs to the page-owned hook, threaded down). */
 	dictationCancel?: () => void;
-	/** The queued-steer indicator's lines (composer steering, 2026-10-03):
-	 *  already filtered by visibleQueuedSteers — only undrained steers. */
-	queuedSteers: QueuedSteerLine[];
+	queuedMessages: ReactNode;
 	/** The persistent setup CTA (BYOK, owner 2026-09-22): the same pill
 	 *  home and /chat/new carry, above the composer while slots are unset. */
 	setupCta?: React.ReactNode;
@@ -3257,11 +3261,7 @@ export function DockOverlay({
 					<div ref={bodyRef}>
 					{setupCta}
 					{reconciliation === "failed" && <div role="alert" className="mb-2 rounded-2xl border bg-card px-4 py-3 text-sm">Could not sync the saved session. <Button title="Try syncing the session again" type="button" variant="ghost" onClick={onRetrySync}>Retry syncing</Button></div>}
-					{/* The queued-steer indicator (owner spec 2026-10-03): quiet
-					    one-liners above the shell - right-aligned to where its corner
-					    rounding starts, truncated, no background, no container. A
-					    line dies when its card lands (visibleQueuedSteers). */}
-					<QueuedSteersBody steers={queuedSteers} />
+					{queuedMessages}
 					{/* The reading-thinking field (owner 2026-10-03): mounted while a
 					    teach-phase check waits — the same cue that collapses it. It
 					    claims dictated speech until the learner reveals the check

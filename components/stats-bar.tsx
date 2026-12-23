@@ -96,18 +96,19 @@ export function StatsBar({
 	// than the first-paint record knows. Reserve all built-in spellings so
 	// that never squeezes the mic or moves a breakpoint after paint.
 	const rowCells = modelCells + Math.max(thinkingCells, longestThinkingLabel()) + 2;
-	const labeledMicRem = 2.75; // icon, gap and 12px horizontal padding per side
+	const micCells = dictationSlot ? 7 : 0;
+	const labeledMicRem = dictationSlot ? 2.75 : 0; // icon, gap and 12px horizontal padding per side
 	const compactStatsRem = hasStats ? 2 : 0; // 20px button + 12px gap
 	const rule = (rem: number, cells: number, px: number, style: string) =>
 		`@container lh-composer-fit (width < calc(${rem}rem + ${cells}ch + ${px}px)) { [data-lh-composer-layout="${scope}"] { ${style} } }`;
 	const queries = [
 		// The full summary can use at most 20 cells and two separator gaps.
-		hasStats && rule(rowRem + labeledMicRem + 1.5, rowCells + 7 + 20, 6, "--lh-composer-stats: compact"),
-		rule(rowRem + labeledMicRem + compactStatsRem, rowCells + 7, 6, "--lh-composer-mic: icon"),
-		rule(rowRem + 1.75 + compactStatsRem, rowCells, 4, "--lh-composer-layout: stacked"),
+		hasStats && rule(rowRem + labeledMicRem + 1.5, rowCells + micCells + 20, 6, "--lh-composer-stats: compact"),
+		dictationSlot && rule(rowRem + labeledMicRem + compactStatsRem, rowCells + micCells, 6, "--lh-composer-mic: icon"),
+		rule(rowRem + (dictationSlot ? 1.75 : 0) + compactStatsRem, rowCells, 4, "--lh-composer-layout: stacked"),
 		// Keep the Home switch on the left when wide and above the actions
 		// when compact. Allow for the switch (~149px) and its gap before it moves.
-		leadingSlot && rule(rowRem + labeledMicRem + 10.125, rowCells + 7, 6, "--lh-composer-leading: above"),
+		leadingSlot && rule(rowRem + labeledMicRem + 10.125, rowCells + micCells, 6, "--lh-composer-leading: above"),
 	].filter(Boolean).join("\n");
 	const modelChanged = useCallback((model: string | undefined) => {
 		setSelectedModel(model);

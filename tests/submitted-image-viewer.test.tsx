@@ -26,7 +26,7 @@ test("raster images reuse the figure viewport without SVG markup, white backing 
 	assert.doesNotMatch(html, /filter:invert|bg-white/);
 });
 
-test("clicking a thumbnail opens the same accepted bytes in the shared viewer and X closes it", async () => {
+test("clicking a thumbnail opens the same accepted bytes in the shared viewer and only the backdrop or X closes it", async () => {
 	const dom = parseHTML("<html><body><div id='root'></div></body></html>");
 	const previous = new Map<string, PropertyDescriptor | undefined>();
 	for (const [key, value] of Object.entries({ window: dom.window, document: dom.document, Element: dom.window.Element, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true })) {
@@ -48,6 +48,17 @@ test("clicking a thumbnail opens the same accepted bytes in the shared viewer an
 		await act(async () => { document.querySelector('[aria-label="Open submitted image fullscreen"]')!.dispatchEvent(new dom.window.Event("click", { bubbles: true })); });
 		const expanded = document.querySelector('[data-testid="mermaid-overlay"] img')!;
 		assert.equal(expanded.getAttribute("src"), thumbnail.getAttribute("src"));
+		const viewport = expanded.closest("[data-media-viewport]")!;
+		const click = async (target: Element) => act(async () => {
+			target.dispatchEvent(Object.assign(new dom.window.Event("pointerdown", { bubbles: true }), { button: 0 }));
+			target.dispatchEvent(new dom.window.Event("pointerup", { bubbles: true }));
+			target.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+		});
+		await click(expanded);
+		assert.ok(expanded.isConnected);
+		await click(viewport);
+		assert.equal(document.querySelector('[data-testid="mermaid-overlay"]'), null);
+		await click(thumbnail);
 		await act(async () => { document.querySelector('[data-testid="mermaid-overlay-close"]')!.dispatchEvent(new dom.window.Event("click", { bubbles: true })); });
 		assert.equal(document.querySelector('[data-testid="mermaid-overlay"]'), null);
 		assert.equal(document.querySelector('[data-testid="submitted-images"] img'), thumbnail);

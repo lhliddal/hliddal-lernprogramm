@@ -27,7 +27,7 @@ function ImagePreview({ image, label }: { image: Readonly<ImageContent>; label?:
 		<img src={src} alt={label ?? "Submitted image"} draggable={false} onError={() => setFailedSource(src)}
 			className="block h-auto max-w-full opacity-100" style={{ maxHeight: previewSize, maxWidth: `min(100%, ${previewSize})` }} />
 	);
-	return <figure className="mx-auto my-3 w-fit max-w-full">
+	return <figure className="mr-auto my-3 w-fit max-w-full">
 		{viewer?.openImage ? <button title={label ? `View ${label} fullscreen` : "View the submitted image fullscreen"} type="button" className="block max-w-full cursor-zoom-in" aria-label={label ? `Open ${label} fullscreen` : "Open submitted image fullscreen"}
 			onClick={event => {
 				const element = event.currentTarget.querySelector("img");
@@ -35,6 +35,6 @@ function ImagePreview({ image, label }: { image: Readonly<ImageContent>; label?:
 					src, width: element.naturalWidth, height: element.naturalHeight, label, opener: event.currentTarget,
 				});
 			}}>{preview}</button> : preview}
-		{label && <figcaption className="mt-1 break-all text-center text-xs text-muted-foreground">{label}</figcaption>}
+		{label && <figcaption className="mt-1 break-all text-left text-xs text-muted-foreground">{label}</figcaption>}
 	</figure>;
 }

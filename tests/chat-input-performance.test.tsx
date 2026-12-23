@@ -188,7 +188,7 @@ describe("session text fields keep keystrokes local", () => {
 		assert.equal(readPathInput(editor), "refused send restored", "a remounted composer takes the current owner ref");
 	});
 
-	it("composer keeps dictation, busy steering/stop, compaction gating, and Next affordances", async () => {
+	it("composer keeps dictation, busy queue/stop, compaction gating, and Next affordances", async () => {
 		let update!: (patch: Partial<typeof flags>) => void;
 		let flags = { busy: false, sendAllowed: true, dictationActive: false, nextProblem: true };
 		let sends = 0;
@@ -214,7 +214,7 @@ describe("session text fields keep keystrokes local", () => {
 		await submit();
 		assert.equal(stops, 1);
 		await typeText(editorIn(host), "steer now");
-		assert.ok(host.querySelector('[aria-label="Send"]'));
+		assert.ok(host.querySelector('[aria-label="Queue message"]'));
 		await submit();
 		assert.equal(sends, 2);
 		await act(async () => { update({ busy: false, sendAllowed: false }); });
