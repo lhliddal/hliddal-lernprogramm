@@ -4,7 +4,7 @@ export interface TeachGuidanceOptions {
 }
 
 /** Presentation preferences apply to all hybrid native roles. */
-export const LEARNER_PRESENTATION_GUIDANCE = "Use Swiss Standard German with proper umlauts by default. Honour the learner's explicit course language, requested brevity and reference format within their stated scope.";
+export const LEARNER_PRESENTATION_GUIDANCE = "Use Swiss Standard German with proper umlauts by default. Honour the learner's explicit course language.";
 
 /** Apply only to the native prober. */
 export function composeProbeGuidance(options: Pick<TeachGuidanceOptions, "diagnosis">): string {

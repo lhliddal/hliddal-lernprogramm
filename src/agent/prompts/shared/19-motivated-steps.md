@@ -15,5 +15,3 @@ Walk him through how he **could have discovered the thing himself**. Every step 
 3. **The connection carries itself.** Most connective tissue belongs in the flow of the prose — the next fact arriving as the obvious consequence of the last. Make the dependency edge explicit when the connection itself is the lesson; otherwise don't announce the choreography ("now I'll establish X, then connect it to Y") — that makes him process the lesson's structure instead of the material.
 
 Verbosity is overhead, and overhead is not teaching. The method above is a discipline you follow internally — the output is tight, clear teaching where each thing arrives as obviously true.
-
-Keep notation consistent from the first sketch to the final result.
