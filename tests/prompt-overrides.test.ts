@@ -351,7 +351,7 @@ describe("composeInstructions: override honoring + the byte-identical source pat
 		const prompt = teacherAgent.createIlmAgent(ctx, options).state.systemPrompt;
 		assert.match(prompt, /## Interactive demos and precise figures/);
 		assert.match(prompt, /## The learner's own images and PDF figures/);
-		assert.match(prompt, /Bei TWF oder einem Tipp/);
+		assert.match(prompt, /Never send a hidden solution/);
 		for (const disabled of ["visual", "demo"]) {
 			const partial = teacherAgent.createIlmAgent(ctx, { ...options, toolToggles: { [disabled]: false } }).state.systemPrompt;
 			assert.ok(!partial.includes("`" + disabled + "`"));

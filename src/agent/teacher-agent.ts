@@ -80,14 +80,15 @@ export function composeInstructions(kind: PromptRole, switches?: Record<string, 
 		.filter(segment => (hasSessionMemory || segment.path !== SAVED_SESSION_EVIDENCE_SEGMENT)
 			&& (!names || hasPromptTools(segment.path, names)))
 		.map(promptSegmentText);
-	if (names && (kind === "ilm" || kind === "teacher")) {
+	if (names) {
 		// The native demo segment describes both tools, which can be switched off independently.
 		const visual = names.has("visual");
 		const demo = names.has("demo");
-		if (demo && !visual) guidance.push("Use `demo` for interactive simulations and parameter changes.");
-		if (visual && !demo) guidance.push("Use `visual` for precise function plots, vectors and technical sketches.");
+		const short = kind === "practice" || kind === "prober";
+		if (short && names.has("pdf")) guidance.push("Use `pdf` alone for learner PDFs. Wait for page references before using them.");
+		if (demo && (short || !visual)) guidance.push("Use `demo` for interactive simulations and parameter changes.");
+		if (visual && (short || !demo)) guidance.push("Use `visual` for precise function plots, vectors and technical sketches.");
 	}
-	if (kind === "practice" && names?.has("pdf")) guidance.push("Use `pdf` for learner PDFs. Wait for the page references before using them.");
 	if (names?.has("show_image") && !names.has("visual")) guidance.push("Use `show_image` to show relevant learner images that are not already visible.");
 	if (kind === "ilm") guidance.push(composeIlmInstructions(referenceMode));
 	return guidance.filter(Boolean).join("\n\n---\n\n");
@@ -562,7 +563,7 @@ export function bareQuestionTools(): Record<string, AgentTool<any>> {
  * The PRACTITIONER (practice sessions, owner design 2026-10-04): built
  * from turn 1 of a kind:"practice" session — no prober→teacher split,
  * no plan tools, no question tools. Its registry is problem + conclude
- * alongside file, image-display, research/PDF and gated graph-reader tools
+ * alongside file, image-display, background jobs and gated graph-reader tools
  * (tools/practice.ts); the doctrine prompt (prompts/practice/) carries the
  * method. A successful problem pose ends
  * the run, natively for a problem-only batch and via the shared stop hook
@@ -573,7 +574,7 @@ export function createPracticeAgent(ctx: PracticeToolContext, opts: AgentBuildOp
 	// Explicit test registries bypass all builtin construction and contributions.
 	if (opts.tools !== undefined) return baseAgentOptions("practice", opts, Object.values(opts.tools));
 	const gate = createPracticeGate(ctx);
-	const tools = Object.values(practiceTools(ctx, gate))
+	const tools = Object.values(practiceTools({ ...ctx, toolToggles: opts.toolToggles }, gate))
 		.filter(tool => !opts.practiceHelp || (tool.name !== "problem" && tool.name !== "conclude"));
 	return baseAgentOptions("practice", opts, tools, undefined, { gate, graphNodes: ctx.graphNodes });
 }

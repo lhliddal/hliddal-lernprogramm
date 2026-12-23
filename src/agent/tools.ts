@@ -53,8 +53,7 @@ export type { ProbeDoneContext } from "./tools/probe.ts";
  * - probe_done (src/agent/tools/probe.ts): SERVER-SIDE seam tool.
  * - planTools (src/agent/tools/plan.ts): SERVER-SIDE — author-once
  *   plan_init. Teacher only.
- * - jobTools (src/agent/tools/jobs.ts): SERVER-EXECUTED dispatch. Teacher
- *   only.
+ * - jobTools (src/agent/tools/jobs.ts): SERVER-EXECUTED dispatch across learning modes.
  */
 
 /** GLM wobble guard (owner-approved, 2026-09-26): models sometimes emit
@@ -259,9 +258,7 @@ export const probeExplainTool: AgentTool<typeof explainInputBase> = {
 	},
 };
 
-/** The prober's registry context: the probe's own needs (probe_done —
- *  ProbeDoneContext) PLUS the job-dispatch wiring, since the owner ruling
- *  (2026-09-20) puts research + pdf in the probe phase's registry too. */
+/** The prober's registry context: probe completion and shared job dispatch. */
 export interface ProberToolContext extends ProbeDoneContext {
 	/** Creates the job record (deduped by toolCallId). */
 	jobStore: JobStore;
@@ -291,7 +288,7 @@ export function createProberTools(
 	// is how the phase ENDS; a prober that can never conclude is a lockout.
 	const done = probeDoneTool(ctx);
 	// The job tools build over the SAME context/gates as the teacher's
-	// (one builder, one gating semantic); the prober carries a SUBSET:
+	// (one builder, one gating semantic).
 	const jobs = jobTools({
 		chatId: ctx.chatId,
 		jobStore: ctx.jobStore,
@@ -325,14 +322,7 @@ export function createProberTools(
 				ls: lsTool,
 				find: findTool,
 				grep: grepTool,
-				// Job dispatch in the probe phase (owner ruling, 2026-09-20):
-				// research + pdf are ALWAYS available in every phase — the
-				// prober can verify facts or read learner PDFs while assessing.
-				// demo/visual stay teach-phase-only (they need the lesson's plan
-				// context). Same user-toggle filtering as the teacher; research
-				// remains available without a search-provider key.
-				...(jobs.research ? { research: jobs.research } : {}),
-				pdf: jobs.pdf!,
+				...jobs,
 				// The map reader (wave 7): present only when the settings gate
 				// opened.
 				...(ctx.graphStore
@@ -407,7 +397,7 @@ export interface TeacherToolContext extends PlanToolContext {
  *
  * `enabled` is the resolved settings seam (core/pending.ts EnabledTools —
  * Platform's chat-handler wiring passes it through from settings). Today
- * only the sub-agent tools (research/demo/visual) are user-toggleable, but
+ * only the sub-agent tools (research/pdf/demo/visual) are user-toggleable, but
  * the filtering is GENERIC: any name explicitly false is dropped, so
  * future toggleables (question-tool variants, …) need no change here.
  * Absent/undefined = enabled — tests and old records see today's set.
