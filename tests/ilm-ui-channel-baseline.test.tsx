@@ -54,7 +54,9 @@ test("subject selection uses the hybrid preference without sending a learner mes
       select.dispatchEvent(new f.document.defaultView!.Event("change", { bubbles: true }));
     });
     assert.equal(select.value, "mech");
-    assert.match(select.title, /Dynamics/);
+    assert.equal(select.title, "Mechanik");
+    await f.click([...f.document.querySelectorAll("button")].find(b => b.textContent?.startsWith("Quellen (1)"))!);
+    assert.match(f.document.querySelector('[role="dialog"]')?.textContent ?? "", /✓ Dynamics/);
     assert.deepEqual(f.requests.map(r => r.url), ["/api/chats/fixture/hybrid"]);
   } finally { await f.close(); }
 });

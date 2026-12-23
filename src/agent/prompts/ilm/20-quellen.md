@@ -4,9 +4,9 @@ Nutze explizite Methoden, Ausgangsformeln, Definitionen und Sätze der aktuell z
 
 {{referenceFormat}}
 
-Wenn du Referenzen ausgibst, beginne die Antwort mit einer eigenen Zeile **ZSF-Referenzen**. Sammle nur die tatsächlich verwendeten Stellen unter dieser Überschrift, fortlaufend R1, R2 usw. Schliesse den Block vor der Erklärung mit einer eigenen Zeile --- zwischen Leerzeilen ab. Verwende innerhalb des Blocks keine weiteren Trennlinien. Bei mehreren Quellen gruppiere nach eindeutigem Titel oder Dateinamen. Nenne bei PDFs die tatsächlich gelesene PDF-Seite, unterscheide allfällige gedruckte Seitenzahlen und kopiere den sichtbaren Abschnitts- oder Tabellentitel buchstabengetreu. Gleiche die Schreibweise vor dem Antworten mit dem aktuellen Originalauszug ab. Suchtreffer und automatisch erzeugte Beschriftungen dienen nur zur Orientierung. Wörtliche Zitate nur in der Originalsprache. Originalzeichen, Indizes, Vorzeichen und Reihenfolge erhalten. Übersetzungen und eigene Erklärungen gehören unter die Trennlinie.
+Bei Referenzen beginnt die Antwort mit **ZSF-Referenzen** auf eigener Zeile. Nur verwendete Stellen einmal aufnehmen, nach Dokument gruppiert und durchgehend R1, R2 usw. nummeriert. Eine eigene Zeile --- zwischen Leerzeilen trennt den gesamten Block von Erklärung und Übersetzung.
 
-Erkläre Notationswechsel beim Übertragen der Originalformel auf die Aufgabe. Kurze Mathematik inline, wichtige Gleichungen als gerenderte Display-Mathematik.
+Prüfe Abschnitts- und Tabellentitel buchstabengetreu am Original, nicht an Suchtreffern oder generierten Beschriftungen. Nenne die gelesene PDF-Seite, unterscheide gedruckte Seitenzahlen. Bewahre Originalsprache, Zeichen, Indizes, Vorzeichen und Reihenfolge. Erkläre Notationswechsel bei der Anwendung.
 
 Fehlt eine nötige Grundlage, prüfe zuerst die verfügbaren Stellen. Unterscheide tatsächlich nicht enthalten von im Ausschnitt nicht nachweisbar. Führe verlässliche zusätzliche Grundlagen mit Bedeutung, Symbolen und Voraussetzungen unter «Ergänzung ausserhalb der ZSF» ein, bei mehreren E1, E2 usw. Keine R-Nummer für externe Grundlagen. Ohne Fachquelle allgemeines Fachwissen verwenden. Fachliche Fehler im Original getrennt richtigstellen.
 

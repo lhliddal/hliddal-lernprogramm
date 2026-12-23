@@ -27,7 +27,7 @@ export const AnswerText = memo(function AnswerText({ text, streaming }: { text: 
 			<TranscriptSummary title="Originalstellen und Fundstellen ein- oder ausblenden">
 				<TranscriptChevron /> {parts.answer ? "ZSF-Referenzen" : "ZSF-Referenzen werden erstellt…"}
 			</TranscriptSummary>
-			<div className="mt-3"><MessageResponse streaming={!parts.answer}>{parts.references}</MessageResponse></div>
+			<div className="mt-3"><MessageResponse className="lh-references" streaming={!parts.answer}>{parts.references}</MessageResponse></div>
 		</details>
 		{parts.answer && <MessageResponse streaming={streaming}>{parts.answer}</MessageResponse>}
 	</>;

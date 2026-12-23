@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parseHTML } from "linkedom";
+import { composeIlmSourceInstructions } from "../src/agent/ilm/instructions.ts";
 import { AnswerText, splitReferences } from "../components/answer-text.tsx";
 import { AppearanceProvider } from "../components/settings/appearance.tsx";
 import { LearningSection } from "../components/settings/learning-section.tsx";
@@ -45,4 +46,17 @@ test("settings accept only valid preferences and show resolved defaults", () => 
 	const { document } = parseHTML(renderToStaticMarkup(<LearningSection record={{ version: 1 }} write={async () => true} />));
 	assert.equal(document.querySelector("option[selected]")?.getAttribute("value"), "detailed");
 	assert.equal(document.querySelector('[role=switch]')?.getAttribute("aria-checked"), "true");
+});
+
+test("the detailed ILM example renders as a document, entry and display equation", () => {
+	const rules = composeIlmSourceInstructions("detailed");
+	const example = rules.slice(rules.indexOf("**ZSF-Referenzen**"), rules.indexOf("Je Dokument"));
+	for (const streaming of [true, false]) {
+		const { document } = parseHTML(renderToStaticMarkup(<AnswerText text={example} streaming={streaming} />));
+		assert.equal(document.querySelector(".lh-references > h3")?.textContent, "Dokumentname");
+		assert.match(document.querySelector(".lh-references > h4")?.textContent ?? "", /^R1 — 2.1/);
+		assert.equal(document.querySelector(".lh-references h4 em")?.textContent, "PDF-S. 4");
+		assert.ok(document.querySelector(".lh-references .katex-display"));
+		assert.ok(document.querySelector("details + .lh-prose .katex"));
+	}
 });
