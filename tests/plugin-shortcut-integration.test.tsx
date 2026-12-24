@@ -99,10 +99,10 @@ test("Settings rebinds, clears and resets plugin overrides in the existing keyma
 	try {
 		await act(async () => saveOverrides({ "open-settings": "mod+shift+," }));
 		const button = (id: string) => f.document.querySelector<HTMLElement>(`[data-testid='${id}']`)!;
-		assert.match(f.document.body.textContent!, /Library/); assert.match(f.document.body.textContent!, /Unbound/);
+		assert.match(f.document.body.textContent!, /Library/); assert.match(f.document.body.textContent!, /Nicht zugewiesen/);
 		await f.click(button("kbd-rebind-plugin:fixture:draw"));
 		await f.key("k", { metaKey: true });
-		assert.match(f.document.querySelector("[role=alert]")!.textContent!, /core shortcut/);
+		assert.match(f.document.querySelector("[role=alert]")!.textContent!, /Tastenkombination der App/);
 		assert.equal(loadOverrides()["plugin:fixture:draw"], undefined);
 		await f.key("j", { metaKey: true, shiftKey: true });
 		assert.equal(loadOverrides()["plugin:fixture:draw"], "mod+shift+j");
@@ -118,8 +118,8 @@ test("saved plugin bindings to right-panel shortcuts display the existing core c
 	try {
 		await act(async () => saveOverrides({ "plugin:fixture:draw": "mod+shift+b", "plugin:fixture:library": "mod+w" }));
 		const row = (id: string) => f.document.querySelector(`[data-testid='kbd-row-plugin:fixture:${id}']`)!.textContent;
-		assert.match(row("draw")!, /Inactive:.*core shortcut.*Toggle right panel/);
-		assert.match(row("library")!, /Inactive:.*core shortcut.*Close right panel tab/);
+		assert.match(row("draw")!, /Inaktiv:.*Tastenkombination der App.*Rechte Seitenleiste ein- oder ausblenden/);
+		assert.match(row("library")!, /Inaktiv:.*Tastenkombination der App.*Tab rechts schliessen/);
 	} finally { await f.finish(); }
 });
 

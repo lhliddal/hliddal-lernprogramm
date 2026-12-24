@@ -166,7 +166,7 @@ function AnsweredQuestion({ answer: savedAnswer, input, toolCallId }: AnsweredCa
 				{label}
 				{isQuiz &&
 					(answer.dontKnow ? (
-						<StatusBadge text="Didn't know" color={QUESTION_NEUTRAL_STATUS_COLOR} />
+						<StatusBadge text="Wusste ich nicht" color={QUESTION_NEUTRAL_STATUS_COLOR} />
 					) : answer.correct ? (
 						<StatusBadge text="correct" color="var(--lh-success)" />
 					) : (
@@ -227,7 +227,7 @@ function AnsweredQuestion({ answer: savedAnswer, input, toolCallId }: AnsweredCa
 				<ConfidenceReadout value={answer.confidence} className="mt-3" data-testid="answered-confidence" />
 			)}
 			{answer.dontKnow && isQuiz && (
-				<div className="mt-2 text-sm text-muted-foreground">Answered “I don't know”.</div>
+				<div className="mt-2 text-sm text-muted-foreground">Mit «Ich weiss es nicht» geantwortet.</div>
 			)}
 			</div>
 			</div>
@@ -239,16 +239,16 @@ function AnsweredQuestion({ answer: savedAnswer, input, toolCallId }: AnsweredCa
 				    the accent lift read too light); rail only, heights identical. */
 				<ThinkingBlock
 					testId="your-thinking"
-					label="YOUR THINKING"
+					label="DEINE ÜBERLEGUNGEN"
 					text={answer.thinking ?? answer.note ?? ""}
 					images={answer.images?.thinking}
 					inCard
 				/>
 			)}
 
-			{isQuiz && answer.explanation && <QuestionDisclosure label="Why" text={answer.explanation} />}
+			{isQuiz && answer.explanation && <QuestionDisclosure label="Begründung" text={answer.explanation} />}
 			{isExplain && typeof answer.committed === "string" && answer.committed.trim()
-				&& <QuestionDisclosure label="Answer" text={answer.committed} />}
+				&& <QuestionDisclosure label="Antwort" text={answer.committed} />}
 		</div>
 	);
 }

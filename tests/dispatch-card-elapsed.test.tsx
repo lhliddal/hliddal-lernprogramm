@@ -143,7 +143,7 @@ describe("DispatchCard elapsed timer", () => {
 			);
 		});
 		const card = () => dom.document.querySelector('[data-testid="dispatch-card"]');
-		assert.match(dom.document.querySelector('[data-testid="dispatch-unavailable"]')!.textContent!, /Status unavailable/);
+		assert.match(dom.document.querySelector('[data-testid="dispatch-unavailable"]')!.textContent!, /Status nicht verfügbar/);
 		assert.equal(card(), null);
 		assert.equal(clock.active.size, 0);
 		await clock.advanceSeconds(5);
@@ -211,7 +211,7 @@ describe("DispatchCard elapsed timer", () => {
 		});
 
 		assert.equal(clock.active.size, 0, "interval must clear when job becomes error");
-		assert.match(dom.document.querySelector('[data-testid="dispatch-settled"]')!.textContent!, /failed/);
+		assert.match(dom.document.querySelector('[data-testid="dispatch-settled"]')!.textContent!, /fehlgeschlagen/);
 	});
 
 	it("clears interval on unmount while running", async (t) => {

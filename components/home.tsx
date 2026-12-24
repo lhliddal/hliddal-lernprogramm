@@ -244,13 +244,13 @@ export function Home({
 							<ZeroKeysPill inline onOpen={() => setSetupOpen(true)} />
 						) : (
 							!configured && (
-								<button title="Choose a provider and configure your models"
+								<button title="Anbieter wählen und Modelle einrichten"
 									type="button"
 									data-testid="setup-cta"
 									onClick={() => setSetupOpen(true)}
 									className="rounded-sm border border-border bg-card px-3 py-1.5 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50 hover:bg-accent cursor-pointer"
 								>
-									Set up your models
+									Modelle einrichten
 								</button>
 							)
 						)}
@@ -272,9 +272,9 @@ export function Home({
 							busy={false}
 							starting={busy}
 							canSend={!!topic.trim() || dictation.active}
-							sendLabel="Start session"
+							sendLabel="Sitzung starten"
 							onEscape={dictation.active ? dictation.cancel : undefined}
-							placeholder={mode === "practice" ? "What do you want to practice?" : "What do you want to learn?"}
+							placeholder={mode === "practice" ? "Was möchtest du üben?" : "Was möchtest du lernen?"}
 							autoFocus
 						/>
 					</div>
@@ -288,7 +288,7 @@ export function Home({
 						leadingSlot={
 							<div className="flex items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5" data-testid="home-mode-switch">
 								{(["teach", "practice"] as const).map((m) => (
-									<button title={m === "practice" ? "Start with a practice problem" : "Start a guided lesson"}
+									<button title={m === "practice" ? "Mit einer Übungsaufgabe beginnen" : "Geführte Lektion starten"}
 										key={m}
 										type="button"
 										data-testid={`home-mode-${m}`}
@@ -301,7 +301,7 @@ export function Home({
 										}
 									>
 										{m === "practice" ? <DumbbellIcon aria-hidden="true" className="size-3" /> : null}
-										{m === "teach" ? "Teach" : "Practice"}
+										{m === "teach" ? "Lernen" : "Üben"}
 									</button>
 								))}
 							</div>

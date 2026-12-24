@@ -122,7 +122,7 @@ test("answer and practice format the same detached frozen outcome before mountin
 		assert.match(card.textContent ?? "", /Plugin rich body.*Plugin rich footer/);
 		assert.doesNotMatch(card.textContent ?? "", /Legacy badge/);
 		assert.equal(badge.textContent, descriptor.text); assert.equal(badge.getAttribute("style")?.includes("var(--lh-success)"), true);
-		for (const [nativeCard, label] of [["answered-card", "correct"], ["conclude-card", "Solved"]]) {
+		for (const [nativeCard, label] of [["answered-card", "correct"], ["conclude-card", "Gelöst"]]) {
 			const nativeBadge = document.querySelector(`[data-testid="${nativeCard}"] ${badgeSelector}`)!;
 			assert.equal(nativeBadge.textContent, label); assert.equal(badge.className, nativeBadge.className); assert.equal(badge.getAttribute("style"), nativeBadge.getAttribute("style"));
 		}
@@ -161,7 +161,7 @@ test("no formatter access to ungraded history, mismatched renderer owner/version
 	await draw({ answer: { ...answerRecord, grading: { error: 5 } }, submission: { ...submissionRecord, processing: { error: 5 } } });
 	assert.equal(document.querySelector(badgeSelector), null);
 	assert.match(document.body.textContent ?? "", /Unreadable saved answer/);
-	assert.match(document.body.textContent ?? "", /Problem unavailable/);
+	assert.match(document.body.textContent ?? "", /Aufgabe nicht verfügbar/);
 	assert.deepEqual(calls, ["mount:question", "mount:practice"]);
 }));
 

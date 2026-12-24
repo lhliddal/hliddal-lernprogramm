@@ -271,8 +271,8 @@ export const MessageBranchPrevious = ({
   const { goToPrevious, totalBranches } = useMessageBranch();
 
   return (
-    <Button title="Show the previous version of this message"
-      aria-label="Previous branch"
+    <Button title="Vorherige Version dieser Nachricht anzeigen"
+      aria-label="Vorherige Variante"
       disabled={totalBranches <= 1}
       onClick={goToPrevious}
       size="icon-sm"
@@ -294,8 +294,8 @@ export const MessageBranchNext = ({
   const { goToNext, totalBranches } = useMessageBranch();
 
   return (
-    <Button title="Show the next version of this message"
-      aria-label="Next branch"
+    <Button title="Nächste Version dieser Nachricht anzeigen"
+      aria-label="Nächste Variante"
       disabled={totalBranches <= 1}
       onClick={goToNext}
       size="icon-sm"
@@ -324,7 +324,7 @@ export const MessageBranchPage = ({
       )}
       {...props}
     >
-      {currentBranch + 1} of {totalBranches}
+      {currentBranch + 1} von {totalBranches}
     </ButtonGroupText>
   );
 };

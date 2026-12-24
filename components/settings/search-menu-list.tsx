@@ -96,7 +96,7 @@ export function SearchMenuList<T>({
 		{items && results.length === 0 && <div className="px-2 py-3 text-center text-muted-foreground">{empty}{!disabled && emptyAction?.(emptyActionRef, focusSearch)}</div>}
 		<ul ref={listRef} data-testid={listTestid} className="flex max-h-72 flex-col overflow-y-auto px-1">
 			{results.map((item, i) => <li key={itemKey(item)}>
-				<button title={`Select ${itemKey(item)}`}
+				<button title={`${itemKey(item)} auswählen`}
 					type="button"
 					data-testid={optionTestid(item)}
 					data-idx={i}

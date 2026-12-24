@@ -93,12 +93,12 @@ export function sideThreadReducer(state: SideThreadState | null, action: SideThr
 interface SideThreadList { threads: SideChatThread[]; answering: Record<string, string> }
 async function readThreads(chatId: string, signal?: AbortSignal): Promise<SideThreadList> {
 	const response = await fetch(`/api/chats/${chatId}/side-chats`, { cache: "no-store", signal });
-	if (!response.ok) throw new Error("The side conversations could not be read.");
+	if (!response.ok) throw new Error("Die Nebenchats konnten nicht geladen werden.");
 	const payload = await response.json() as SideThreadList;
 	if (!Array.isArray(payload?.threads) || !payload.answering || typeof payload.answering !== "object" || Array.isArray(payload.answering) ||
 		Object.values(payload.answering).some((text) => typeof text !== "string") ||
 		payload.threads.some((thread) => typeof thread?.id !== "string" || !thread.id || typeof thread.anchor?.messageId !== "string" || !Array.isArray(thread.messages))) {
-		throw new Error("Invalid side conversation list.");
+		throw new Error("Ungültige Liste der Nebenchats.");
 	}
 	return payload;
 }
@@ -185,17 +185,17 @@ export function useSideThread(chatId: string, messages: readonly LhMessage[], ge
 		if (!currentConnection(token)) { await response.body?.cancel(); return; }
 		if (!response.ok) {
 			const body = await response.json().catch(() => null) as { error?: string | { message?: string } } | null;
-			throw new Error(typeof body?.error === "string" ? body.error : body?.error?.message ?? "The side conversation could not be reached.");
+			throw new Error(typeof body?.error === "string" ? body.error : body?.error?.message ?? "Der Nebenchat ist nicht erreichbar.");
 		}
 		const reader = response.body?.getReader();
-		if (!reader) throw new Error("The side answer had no response stream.");
+		if (!reader) throw new Error("Der Nebenchat hat keine Antwort erhalten.");
 		const decoder = new TextDecoder(); let buffer = ""; let terminal = false;
 		const apply = (line: string) => {
 			if (!line.trim() || !currentConnection(token)) return;
 			const event = JSON.parse(line) as { type: string; thread?: SideChatThread; text?: string; error?: string };
 			if (event.type === "done" || event.type === "error") terminal = true;
 			if (event.thread) {
-				if (event.thread.id !== threadId || event.thread.anchor.messageId !== segmentId) throw new Error("The side conversation no longer matches this teaching segment.");
+				if (event.thread.id !== threadId || event.thread.anchor.messageId !== segmentId) throw new Error("Der Nebenchat gehört zu einem anderen Lernschritt.");
 				adopt(event.thread);
 				dispatch({ type: event.type === "done" ? "done" : "snapshot", thread: event.thread });
 				uncertain.current = null;
@@ -203,7 +203,7 @@ export function useSideThread(chatId: string, messages: readonly LhMessage[], ge
 				revision.current++; // an older GET must not rewind a newer stream tail
 				dispatch({ type: "text", threadId, text: event.text ?? "" });
 			}
-			else if (event.type === "error") throw new Error(event.error ?? "The side answer failed.");
+			else if (event.type === "error") throw new Error(event.error ?? "Die Antwort auf die Zwischenfrage ist fehlgeschlagen.");
 		};
 		try {
 			for (;;) {
@@ -214,7 +214,7 @@ export function useSideThread(chatId: string, messages: readonly LhMessage[], ge
 				let newline: number;
 				while ((newline = buffer.indexOf("\n")) >= 0) { apply(buffer.slice(0, newline)); buffer = buffer.slice(newline + 1); }
 			}
-			if (!terminal && currentConnection(token)) throw new Error("The side answer disconnected. Reopen the conversation to reconnect.");
+			if (!terminal && currentConnection(token)) throw new Error("Die Verbindung wurde unterbrochen. Öffne den Nebenchat erneut.");
 		} finally { reader.releaseLock(); }
 	}, [adopt, currentConnection, dispatch]);
 
@@ -322,7 +322,7 @@ export function useSideThread(chatId: string, messages: readonly LhMessage[], ge
 			const response = await fetch(`/api/chats/${chatId}/side-chats`, {
 				method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
 				body: JSON.stringify({ ...(existing ? { threadId: current.threadId } : { anchor: {
-					messageId: current.segmentId, partId: `${current.segmentId}-t0`, blockIndex: 0, blockText: "This teaching segment and its question.",
+					messageId: current.segmentId, partId: `${current.segmentId}-t0`, blockIndex: 0, blockText: "Dieser Lernschritt und die dazugehörige Frage.",
 				} }), text, quotes: passage ? [passage.text] : [], ...(quote ? { quoteCitations: [quote] } : {}), requestId, ...(retry ? { retry: true, threadId: current.threadId } : {}), ...(working ? { working } : {}) }),
 			});
 			if (!response.ok) { await consume(response, current.threadId, current.segmentId, token); return false; }

@@ -112,10 +112,10 @@ export async function requestExtract(chatId: string): Promise<RequestExtractResu
 		const message =
 			typeof body?.error === "string" && body.error.trim().length > 0
 				? body.error
-				: "Could not start extraction.";
+				: "Extraktion konnte nicht gestartet werden.";
 		return { ok: false, error: message };
 	} catch {
-		return { ok: false, error: "Could not reach the server to start extraction." };
+		return { ok: false, error: "Server beim Start der Extraktion nicht erreichbar." };
 	}
 }
 
@@ -245,7 +245,7 @@ function SessionCoverageMenu({ chatId }: { chatId: string }) {
 		<CoverageMenuBody
 			coverage={coverage}
 			extracting={extracting}
-			error={actionError ?? (statusReadFailed ? "Could not refresh extraction status." : null)}
+			error={actionError ?? (statusReadFailed ? "Stand der Extraktion konnte nicht geladen werden." : null)}
 			onExtract={() => void onExtract()}
 		/>
 	);
@@ -274,17 +274,17 @@ export function CoverageMenuBody({
 			{busy ? (
 				<span className="flex items-center gap-1.5 text-muted-foreground" data-testid="ctx-coverage-running">
 					<span className="size-1.5 animate-pulse rounded-full bg-foreground/70" aria-hidden />
-					extracting…
+					wird ausgewertet…
 				</span>
 			) : complete ? (
-				<span className="text-muted-foreground">fully extracted</span>
+				<span className="text-muted-foreground">vollständig ausgewertet</span>
 			) : (
 				<span className="flex flex-col">
 					<span className="tabular-nums text-foreground">
-						{formatTokens(coverage.uncoveredTokens)} tok uncovered
+						{formatTokens(coverage.uncoveredTokens)} Tokens ausstehend
 					</span>
 					<span className="tabular-nums text-muted-foreground">
-						{coverage.uncoveredCount} message{coverage.uncoveredCount === 1 ? "" : "s"} unextracted
+						{coverage.uncoveredCount} {coverage.uncoveredCount === 1 ? "Nachricht" : "Nachrichten"} ausstehend
 					</span>
 				</span>
 			)}
@@ -296,14 +296,14 @@ export function CoverageMenuBody({
 					{visibleError}
 				</span>
 			)}
-			<button title={complete ? "All available messages have been mapped" : busy ? "Mapping this session…" : "Add unmapped knowledge from this session to the graph"}
+			<button title={complete ? "Alle verfügbaren Nachrichten sind im Graphen erfasst." : busy ? "Sitzung wird ausgewertet…" : "Neues Wissen aus dieser Sitzung zum Graphen hinzufügen"}
 				type="button"
 				data-testid="ctx-extract"
 				onClick={onExtract}
 				disabled={busy || complete}
 				className="flex items-center justify-center rounded-lg border px-2 py-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent"
 			>
-				{busy ? "Running" : "Extract"}
+				{busy ? "Läuft" : "Auswerten"}
 			</button>
 		</div>
 	);
@@ -389,14 +389,14 @@ function SessionCoverageRing({ chatId, refreshKey }: { chatId: string; refreshKe
 		<div ref={rootRef} className="lh-no-drag relative shrink-0">
 			<Hint
 				// Trimmed (owner, subtlety round 2026-09-25).
-				label="See what is still missing from the knowledge graph and start extraction"
+				label="Ausstehende Inhalte prüfen und Extraktion starten"
 				side="bottom"
 			>
 				<button
 					ref={anchorRef}
 					type="button"
 					data-testid="coverage-ring"
-					aria-label="How much of this session isn't mapped yet"
+					aria-label="Noch nicht ausgewerteter Teil dieser Sitzung"
 					onClick={() => setOpen((o) => !o)}
 					aria-expanded={open}
 					className="relative flex size-5 cursor-pointer items-center justify-center transition-opacity hover:opacity-80"
@@ -407,7 +407,7 @@ function SessionCoverageRing({ chatId, refreshKey }: { chatId: string; refreshKe
 				</button>
 			</Hint>
 			{open && (
-				<AnchoredPopover anchorRef={anchorRef} insideRef={rootRef} title="Extraction coverage" role="region"
+				<AnchoredPopover anchorRef={anchorRef} insideRef={rootRef} title="Stand der Extraktion" role="region"
 					followAnchor focus="none" gap={6} testid="coverage-ring-popover" onClose={() => { setOpen(false); return "closed"; }}
 					className="w-64 rounded-xl border bg-card p-3 text-xs shadow-xl">
 					<CoverageRingDetail coverage={coverage} chunkTokens={graph.chunkTokens} />
@@ -451,35 +451,35 @@ export function CoverageRingDetail({ coverage, chunkTokens }: { coverage: Sessio
 	return (
 		<>
 			<div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-				Extraction coverage
+				Stand der Extraktion
 			</div>
 			<div className="flex flex-col gap-1 text-muted-foreground">
 				<div className="flex justify-between gap-2">
-					<span>Uncovered</span>
+					<span>Ausstehend</span>
 					<span className="tabular-nums text-card-foreground">
-						{formatTokens(coverage.uncoveredTokens)} tokens
+						{formatTokens(coverage.uncoveredTokens)} Tokens
 					</span>
 				</div>
 				<div className="flex justify-between gap-2">
-					<span>Covered</span>
+					<span>Erfasst</span>
 					<span className="tabular-nums text-card-foreground">
-						{formatTokens(coverage.coveredTokens)} tokens
+						{formatTokens(coverage.coveredTokens)} Tokens
 					</span>
 				</div>
 				<div className="flex justify-between gap-2">
-					<span>Messages</span>
+					<span>Nachrichten</span>
 					<span className="tabular-nums text-card-foreground">
 						{coverage.coveredCount} / {coverage.totalMessages}
 					</span>
 				</div>
 				<div className="flex justify-between gap-2">
-					<span>Chunk threshold</span>
+					<span>Schwellenwert pro Abschnitt</span>
 					<span className="tabular-nums text-card-foreground">
-						{formatTokens(chunkTokens)} tokens
+						{formatTokens(chunkTokens)} Tokens
 					</span>
 				</div>
 				<div className="flex justify-between gap-2">
-					<span>Last extraction</span>
+					<span>Letzte Extraktion</span>
 					<span className="tabular-nums text-card-foreground">
 						{coverage.lastFoldedAt ? timeAgo(coverage.lastFoldedAt) : "—"}
 					</span>
@@ -487,7 +487,7 @@ export function CoverageRingDetail({ coverage, chunkTokens }: { coverage: Sessio
 				{coverage.running && (
 					<div className="flex justify-between gap-2" data-testid="coverage-ring-running">
 						<span>Status</span>
-						<span className="text-card-foreground">extracting…</span>
+						<span className="text-card-foreground">wird ausgewertet…</span>
 					</div>
 				)}
 				{!coverage.running && coverage.lastError && (

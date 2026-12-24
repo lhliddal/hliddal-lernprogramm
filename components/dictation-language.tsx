@@ -17,8 +17,8 @@ export function DictationLanguageSetting() {
 	const active = useDictationActive();
 	const engine = preference.section?.engine;
 	const batch = engine === "openai" || engine === "groq" || engine === "custom";
-	return <SettingsRow label={batch ? "Language hint" : "Dictation language"} testid="row-dictation-language" dimmed={active}
-		hint={batch ? engine === "custom" ? "Base language only; support depends on your server." : "Base language only; no regional or script selection." : undefined}>
+	return <SettingsRow label={batch ? "Sprachhinweis" : "Diktiersprache"} testid="row-dictation-language" dimmed={active}
+		hint={batch ? engine === "custom" ? "Nur Grundsprache. Die Unterstützung hängt vom Server ab." : "Nur Grundsprache, ohne Region oder Schriftsystem." : undefined}>
 		<DictationLanguagePicker preference={preference} disabled={active} batch={batch} />
 	</SettingsRow>;
 }
@@ -37,7 +37,7 @@ function DictationLanguagePicker({ preference, disabled, batch }: {
 	// The original saved preference survives unless the learner picks a value.
 	const selected = batch && language !== undefined ? batchDictationLanguageHint(language) ?? "multi" : language;
 	const label = options.find((item) => item.code === selected)?.label ?? "—";
-	const controlLabel = batch ? "Dictation language hint" : "Dictation language";
+	const controlLabel = batch ? "Sprachhinweis für Diktat" : "Diktiersprache";
 
 	useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
 	useEffect(() => {
@@ -102,9 +102,9 @@ function DictationLanguagePicker({ preference, disabled, batch }: {
 					searchTestid="dictation-language-search"
 					listTestid="dictation-language-list"
 					optionTestid={(item) => `dictation-language-${item.code}`}
-					ariaLabel="Search dictation languages"
-					placeholder="Search languages…"
-					empty="No languages match."
+					ariaLabel="Diktiersprachen durchsuchen"
+					placeholder="Sprachen suchen…"
+					empty="Keine passenden Sprachen."
 					renderItem={(item) => <span className="text-card-foreground">{item.label}</span>}
 				/>
 			</div>

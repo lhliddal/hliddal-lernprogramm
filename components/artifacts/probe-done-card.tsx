@@ -44,12 +44,12 @@ export function ProbeDoneCard({ part }: { part: { input?: unknown; output?: unkn
 
 	const heading = <>
 		<ClipboardCheckIcon className="size-3.5 text-primary" />
-		<span className="min-w-0 truncate">Probe assessment</span>
+		<span className="min-w-0 truncate">Auswertung</span>
 	</>;
 	const note = output && !output.ok ? <>
-		The prober retried: {output.error}
-	</> : state === "output-error" ? "The assessment was malformed — the prober retried with a corrected one."
-		: !strands ? "Writing the assessment…" : null;
+		Neuer Versuch der Wissensabfrage: {output.error}
+	</> : state === "output-error" ? "Die Auswertung war ungültig. Die Wissensabfrage hat sie korrigiert."
+		: !strands ? "Auswertung wird erstellt…" : null;
 
 	if (note || !strands) return (
 		<div data-testid="probe-done-card" className="rounded-xl border bg-card/60 p-3">

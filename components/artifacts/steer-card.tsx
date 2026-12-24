@@ -58,14 +58,14 @@ export function SubagentSteerCard({ message, presentation = describeSubagentStee
 		// learner aborts and do not invent an outcome for an unreadable task.
 		if (typeof aborted?.data?.failure === "string") return (
 			<div data-testid="job-delivery-failure" role="alert" className="space-y-1 rounded-xl border bg-card p-4 text-sm">
-				<p className="font-medium">Background job recovery/delivery failed</p>
+				<p className="font-medium">Hintergrundaufgabe konnte nicht wiederhergestellt oder zugestellt werden</p>
 				<p className="whitespace-pre-wrap break-words text-muted-foreground">{aborted.data.failure}</p>
 			</div>
 		);
 		if (aborted?.data) return <AbortedBadge kind={aborted.data.kind ?? "job"} />;
 		return (
 				<div className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
-				A sub-agent finished, but its result could not be displayed.
+				Das Ergebnis des Unteragenten konnte nicht angezeigt werden.
 			</div>
 		);
 	}
@@ -102,7 +102,7 @@ function AbortedBadge({ kind }: { kind: string }) {
 		<TranscriptNote testId="job-aborted-badge">
 			<CircleX aria-hidden="true" className="size-3.5 shrink-0" />
 			<span className="font-medium uppercase tracking-wide">{kind}</span>
-			<span>aborted by the learner</span>
+			<span>von dir abgebrochen</span>
 		</TranscriptNote>
 	);
 }
@@ -136,9 +136,9 @@ function PdfCompleteBadge({ result, reportId }: { result: PdfResult; reportId: s
 function ResearchCompleteBadge({ result }: { result: ResearchResult }) {
 	return (
 		<WorkerResultDetails testId="research-complete-badge" heading={<>
-				<span className="font-medium uppercase tracking-wide">Research</span>
-				<span>complete</span>
-				{result.sources.length > 0 && <span>· {result.sources.length} sources</span>}
+				<span className="font-medium uppercase tracking-wide">Recherche</span>
+				<span>abgeschlossen</span>
+				{result.sources.length > 0 && <span>· {result.sources.length} {result.sources.length === 1 ? "Quelle" : "Quellen"}</span>}
 			</>}>
 			<ResearchBriefCard output={result} />
 		</WorkerResultDetails>

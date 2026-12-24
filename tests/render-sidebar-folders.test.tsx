@@ -42,13 +42,13 @@ it("the folder Delete reuses the session dialog's surface with plural wording", 
 	const html = renderToStaticMarkup(<DeleteSessionBody chat={{ id: "f1", title: "Physics" }} copy={copy} traces={false} busy={false}
 		failure={null} onTraces={() => {}} onClose={() => {}} onRun={() => {}} />);
 	assert.match(html, /data-testid="delete-folder-dialog"/);
-	assert.match(html, /Delete folder\?/);
+	assert.match(html, /Ordner löschen\?/);
 	assert.match(html, />Physics</);
-	assert.match(html, /the 3 sessions and 1 subfolder inside/);
-	assert.match(html, /2 imported notes files inside move to the top level\./);
-	assert.match(html, /Also remove their graph traces/);
+	assert.match(html, /3 Sitzungen und 1 Unterordner/);
+	assert.match(html, /2 importierte Notizdateien werden auf die oberste Ebene verschoben\./);
+	assert.match(html, /Auch Einträge im Wissensgraphen entfernen/);
 	assert.match(html, /data-testid="delete-traces-checkbox"/);
 	const one = folderDeleteCopy({ sessions: 1, subfolders: 0, notes: 1, parentName: "Top" });
-	assert.match(one.body, /the 1 session inside/);
-	assert.match(one.body, /1 imported notes file inside moves to “Top”\./);
+	assert.match(one.body, /1 Sitzung/);
+	assert.match(one.body, /1 importierte Notizdatei wird nach «Top» verschoben\./);
 });

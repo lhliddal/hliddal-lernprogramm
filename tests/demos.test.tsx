@@ -238,7 +238,7 @@ describe("demo bridge", () => {
 		assert.equal(state.error, "x is not defined");
 		assert.equal(state.height, 80, "error does not clobber height");
 		state = reduceDemoBridgeState(state, { type: "demo-error" });
-		assert.equal(state.error, "unknown error");
+		assert.equal(state.error, "Unbekannter Fehler");
 		// unknown types and non-objects ignored
 		assert.deepEqual(reduceDemoBridgeState(state, { type: "something-else" }), state);
 		assert.deepEqual(reduceDemoBridgeState(state, "demo-resize"), state);
@@ -265,7 +265,7 @@ describe("dispatch card rendering (the tool-call ack box)", () => {
 				<JobCard part={ackPart as never} />
 			</JobsContext.Provider>,
 		);
-		assert.match(html, /Research agent/);
+		assert.match(html, /Recherche/);
 		assert.match(html, /web_search: (&quot;|")plato/);
 		assert.ok(!html.includes("Dispatched (job j1.)") || true, "ack text is not the display");
 	});
@@ -276,8 +276,8 @@ describe("dispatch card rendering (the tool-call ack box)", () => {
 				<JobCard part={ackPart as never} />
 			</JobsContext.Provider>,
 		);
-		assert.match(html, /Research agent/);
-		assert.match(html, /Status unavailable/);
+		assert.match(html, /Recherche/);
+		assert.match(html, /Status nicht verfügbar/);
 		assert.doesNotMatch(html, /braille-spinner/);
 	});
 
@@ -287,8 +287,8 @@ describe("dispatch card rendering (the tool-call ack box)", () => {
 				<JobCard part={ackPart as never} />
 			</JobsContext.Provider>,
 		);
-		assert.match(html, /Research agent/);
-		assert.match(html, /finished/);
+		assert.match(html, /Recherche/);
+		assert.match(html, /abgeschlossen/);
 		assert.ok(!html.includes("web_search"), "no stale activity line once settled");
 	});
 
@@ -298,7 +298,7 @@ describe("dispatch card rendering (the tool-call ack box)", () => {
 				<JobCard part={ackPart as never} />
 			</JobsContext.Provider>,
 		);
-		assert.match(html, /failed/);
+		assert.match(html, /fehlgeschlagen/);
 	});
 
 	it("renders nothing for a still-streaming tool input", () => {
@@ -328,7 +328,7 @@ describe("dispatch card rendering (the tool-call ack box)", () => {
 				<PdfJobCard part={ackPart as never} />
 			</JobsContext.Provider>,
 		);
-		assert.match(html, /PDF reader/);
+		assert.match(html, /PDF lesen/);
 		assert.match(html, /pdf_render/);
 	});
 
@@ -348,8 +348,8 @@ describe("dispatch card rendering (the tool-call ack box)", () => {
 				<PdfJobCard part={ackPart as never} />
 			</JobsContext.Provider>,
 		);
-		assert.match(html, /PDF reader/);
-		assert.match(html, /finished/);
+		assert.match(html, /PDF lesen/);
+		assert.match(html, /abgeschlossen/);
 	});
 });
 
@@ -360,8 +360,8 @@ describe("steer card rendering (the delivered artifact)", () => {
 			{ title: "Damped oscillator", html: DEMO_HTML, tested: true, notes: "Verification notes for teacher" },
 		);
 		const html = renderToStaticMarkup(<SubagentSteerCard message={projectNative([steer])[0]!} />);
-		assert.match(html, /<button[^>]*data-testid="demo-preview"[^>]*aria-label="Open Damped oscillator in right panel"/);
-		assert.match(html, /Interactive demo<\/span><span[^>]*><span[^>]*>Damped oscillator<\/span><svg/);
+		assert.match(html, /<button[^>]*data-testid="demo-preview"[^>]*aria-label="Damped oscillator rechts öffnen"/);
+		assert.match(html, /Interaktive Demo<\/span><span[^>]*><span[^>]*>Damped oscillator<\/span><svg/);
 		assert.doesNotMatch(html, /<iframe|demo-resize|Verification notes for teacher|do NOT wait/);
 	});
 
@@ -383,7 +383,7 @@ describe("steer card rendering (the delivered artifact)", () => {
 		);
 		const html = renderToStaticMarkup(<SubagentSteerCard message={projectNative([steer])[0] as never} />);
 		assert.ok(html.includes(encodeURIComponent(svg)), "the image URL contains the original SVG");
-		assert.match(html, /Figure/);
+		assert.match(html, /Grafik/);
 		// Natural sizing (owner, 2026-10-07): a DECLARED width (200) means the
 		// holder hugs + centers rather than stretching full-width.
 		assert.match(html, /w-fit/, "holder hugs the declared size");
@@ -401,7 +401,7 @@ describe("steer card rendering (the delivered artifact)", () => {
 		const html = renderToStaticMarkup(<SubagentSteerCard message={view as never} />);
 		assert.match(html, /job-aborted-badge/);
 		assert.match(html, /research/, "the job's kind, lower-cased like the complete-badge idiom");
-		assert.match(html, /aborted by the learner/);
+		assert.match(html, /von dir abgebrochen/);
 		// the teacher-facing protocol text never renders for the learner
 		assert.ok(!html.includes("no brief is coming"), "no protocol glue in the chip");
 		// the badge renders off the PART, not metadata (the custom-message scheme)
@@ -422,9 +422,9 @@ describe("steer card rendering (the delivered artifact)", () => {
 			},
 		);
 		const html = renderToStaticMarkup(<SubagentSteerCard message={projectNative([steer])[0] as never} />);
-		assert.match(html, /Research/);
+		assert.match(html, /Recherche/);
 		assert.match(html, /complete/);
-		assert.match(html, /2 sources/);
+		assert.match(html, /2 Quellen/);
 		assert.match(html, /lh-transcript-chevron/, "the chevron is the expansion affordance");
 		// the one-liner is a native <details> — collapsed by default, so the
 		// brief + sources ride in the DOM but never clutter the transcript
@@ -464,7 +464,7 @@ describe("steer card rendering (the delivered artifact)", () => {
 		);
 		const html = renderToStaticMarkup(<SubagentSteerCard message={projectNative([steer])[0] as never} />);
 		assert.match(html, /pdf-brief-card/);
-		assert.match(html, /failed/);
+		assert.match(html, /fehlgeschlagen/);
 		assert.match(html, /could not be opened/);
 		assert.ok(!html.includes("pdf-complete-badge"), "no complete badge for a failure");
 	});
@@ -479,7 +479,7 @@ describe("steer card rendering (the delivered artifact)", () => {
 	it("renders a fallback note when the artifact part is missing", () => {
 		const msg = { id: "s", role: "user", parts: [{ type: "text", text: "x" }], metadata: { subagentResult: { jobId: "j", kind: "research", toolCallId: "c" } } };
 		const html = renderToStaticMarkup(<SubagentSteerCard message={msg as never} />);
-		assert.match(html, /could not be displayed/);
+		assert.match(html, /konnte nicht angezeigt werden/);
 	});
 });
 
@@ -503,12 +503,12 @@ describe("artifact chrome — scrollbar, invert toggles, downloads (release poli
 		assert.ok(!root.includes("rounded-xl border"), "no card container");
 		// Image BEFORE the caption row; the caption label and the controls follow it.
 		const svgAt = html.indexOf('data-testid="visual-svg"');
-		const captionAt = html.indexOf(">Figure<");
+		const captionAt = html.indexOf(">Grafik<");
 		assert.ok(svgAt !== -1 && captionAt !== -1 && svgAt < captionAt, "the caption row sits below the image");
 		assert.ok(captionAt < html.indexOf("visual-download"), "the controls ride the caption row");
 		// The invert affordance: the contrast-circle disc + the tooltip.
 		assert.ok(html.includes("size-3"), "the icon disc");
-		assert.ok(html.includes('title="Invert colors"'), "the tooltip names the toggle");
+		assert.ok(html.includes('title="Farben umkehren"'), "the tooltip names the toggle");
 		// The half-moon is ACTUALLY filled (owner catch: lucide's Contrast
 		// renders it hollow — fill="none" default; ours fills currentColor).
 		assert.ok(
@@ -1113,8 +1113,8 @@ describe("tool + renderer registry wiring", () => {
 		assert.match(heading, /notes\/calculus\.md/);
 		const regions = details.querySelectorAll('[role="region"]');
 		assert.deepEqual(Array.from(regions, node => [node.getAttribute("aria-label"), node.textContent]), [
-			["Tool input", JSON.stringify(part.input, null, 2)],
-			["Tool output", part.output],
+			["Werkzeugeingabe", JSON.stringify(part.input, null, 2)],
+			["Werkzeugausgabe", part.output],
 		]);
 		assert.doesNotMatch(details.textContent ?? "", /\b(?:Input|Output)\b/, "ordinary payloads don't show redundant visual labels");
 	});
@@ -1140,7 +1140,7 @@ describe("tool + renderer registry wiring", () => {
 			errorText: "ENOENT: no such file",
 		};
 		const errHtml = renderToStaticMarkup(<ToolCallCard part={errPart as never} />);
-		assert.match(errHtml, /Error/);
+		assert.match(errHtml, /Fehler/);
 		assert.match(errHtml, /ENOENT/);
 		assert.match(errHtml, /text-error/);
 	});

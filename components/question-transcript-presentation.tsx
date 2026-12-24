@@ -28,11 +28,11 @@ export function QuestionTranscriptPrompt({ question, details, questionRef, detai
 }
 
 /** Why and Answer share the same presentation and disclosure setting. */
-export function QuestionDisclosure({ label, text }: { label: "Why" | "Answer"; text: string }) {
+export function QuestionDisclosure({ label, text }: { label: "Begründung" | "Antwort"; text: string }) {
 	const [open, setOpen] = useDisclosure("why");
 	return (
-		<div className="mt-2" data-testid={label === "Why" ? "tucked-explanation" : "tucked-answer"}>
-			<button title={`${open ? "Hide" : "Show"} ${label.toLowerCase()}`}
+		<div className="mt-2" data-testid={label === "Begründung" ? "tucked-explanation" : "tucked-answer"}>
+			<button title={`${label} ${open ? "ausblenden" : "anzeigen"}`}
 				type="button"
 				aria-expanded={open}
 				onClick={event => {
@@ -41,7 +41,7 @@ export function QuestionDisclosure({ label, text }: { label: "Why" | "Answer"; t
 				}}
 				className={cn(transcriptDisclosureTriggerClass, "w-fit font-medium")}
 			>
-				{open ? `Hide ${label.toLowerCase()}` : label}
+				{open ? `${label} ausblenden` : label}
 				<TranscriptChevron />
 			</button>
 			{open && (

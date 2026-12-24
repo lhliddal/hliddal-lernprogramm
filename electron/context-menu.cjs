@@ -12,7 +12,7 @@ function contextMenuTemplate(params, webContents) {
 		for (const suggestion of suggestions) {
 			template.push({ label: suggestion, click: () => webContents.replaceMisspelling(suggestion) });
 		}
-		if (suggestions.length === 0) template.push({ label: "No Spelling Suggestions", enabled: false });
+		if (suggestions.length === 0) template.push({ label: "Keine Korrekturvorschläge", enabled: false });
 	}
 	const flags = params.editFlags ?? {};
 	template.push(

@@ -18,7 +18,7 @@ const answer = buildAnswer(qd, { text: "" });
 
 test("submitted images use explicit bytes, prose-sized previews, and no extra toolbar", () => {
 	const html = renderToStaticMarkup(<SubmittedImages images={[image]} />);
-	assert.match(html, /<figure[^>]*mr-auto[^>]*w-fit/); assert.match(html, /alt="Submitted image"/); assert.match(html, /data:image\/png;base64,iVBORw0KGgo=/);
+	assert.match(html, /<figure[^>]*mr-auto[^>]*w-fit/); assert.match(html, /alt="Eingereichtes Bild"/); assert.match(html, /data:image\/png;base64,iVBORw0KGgo=/);
 	assert.match(html, /opacity-100/); assert.match(html, /--lh-prose-size/); assert.match(html, /--lh-prose-leading/);
 	assert.match(html, /max-height:calc\([^;]*\* 5\)/); assert.match(html, /max-width:min\(100%, calc\(/);
 	assert.doesNotMatch(html, /60vh|download|invert/);
@@ -27,14 +27,14 @@ test("submitted images use explicit bytes, prose-sized previews, and no extra to
 
 test("image-only practice thinking, question thinking, reading and answer containers remain visible at full pixel opacity", () => {
 	const thinking = renderToStaticMarkup(<ThinkingBlock text="" images={[image]} />);
-	assert.match(thinking, /Submitted image/); assert.doesNotMatch(thinking, /text-foreground\/50[^>]*><[^>]*img/);
-	assert.match(renderToStaticMarkup(<ThinkingCard data={{ text: "", problemCallId: "problem", images: [image] }} />), /Submitted image/);
+	assert.match(thinking, /Eingereichtes Bild/); assert.doesNotMatch(thinking, /text-foreground\/50[^>]*><[^>]*img/);
+	assert.match(renderToStaticMarkup(<ThinkingCard data={{ text: "", problemCallId: "problem", images: [image] }} />), /Eingereichtes Bild/);
 	const reading = renderToStaticMarkup(readingThinkingEntry("question", undefined, [image])?.node);
 	assert.match(reading, /reading-thinking-block/);
-	assert.equal((reading.match(/alt="Submitted image"/g) ?? []).length, 1);
+	assert.equal((reading.match(/alt="Eingereichtes Bild"/g) ?? []).length, 1);
 	const html = renderToStaticMarkup(<AnsweredCard answer={{ ...answer, images: { answer: [image], thinking: [image], readingThinking: [image] } }} />);
 	assert.doesNotMatch(html, /reading-thinking-block/); assert.match(html, /your-thinking/);
-	assert.equal((html.match(/alt="Submitted image"/g) ?? []).length, 2);
+	assert.equal((html.match(/alt="Eingereichtes Bild"/g) ?? []).length, 2);
 	assert.match(renderToStaticMarkup(<ThinkingBlock text="drawing.png" />), /drawing.png/);
 	assert.doesNotMatch(renderToStaticMarkup(<ThinkingBlock text="drawing.png" />), /<img/);
 });
@@ -42,7 +42,7 @@ test("image-only practice thinking, question thinking, reading and answer contai
 test("pending image input makes an empty between-problems composer send rather than Next", () => {
 	assert.equal(enterAction({ busy: false, canSend: true, nextProblem: true }), "send");
 	const html = renderToStaticMarkup(<ChatSessionComposer busy={false} value="" revision={0} pendingInput onChange={() => {}} onSend={() => {}} onStop={() => {}} sendAllowed dictationActive={false} nextProblem />);
-	assert.match(html, /aria-label="Send"/); assert.doesNotMatch(html, /next-problem-button/);
+	assert.match(html, /aria-label="Senden"/); assert.doesNotMatch(html, /next-problem-button/);
 });
 
 let cleanup: (() => Promise<void>) | undefined;
@@ -65,7 +65,7 @@ test("builtin pending input enables an initially empty selection and crosses pre
 	assert.equal(button().hasAttribute("disabled"), true);
 	pending = true; preparing = true; await render(); assert.equal(button().hasAttribute("disabled"), true);
 	await act(async () => { document.querySelector("form")!.dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true })); });
-	assert.equal(preparations, 0); assert.doesNotMatch(document.body.textContent ?? "", /Preparing submission|Cancel/);
+	assert.equal(preparations, 0); assert.doesNotMatch(document.body.textContent ?? "", /Preparing submission|Abbrechen/);
 	preparing = false; await render(); assert.equal(button().hasAttribute("disabled"), false);
 	await act(async () => { document.querySelector("form")!.dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true })); });
 	assert.equal(preparations, 1);

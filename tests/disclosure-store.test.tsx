@@ -72,7 +72,7 @@ const setExpandByDefault = (expandByDefault: ExpandByDefault) =>
 	act(async () => live.onAppearanceChange({ expandByDefault }));
 
 describe("blocks start at their Start expanded setting", () => {
-	it("your thinking: one rule for transcript and in-card rows; factory expanded", () => {
+	it("deine überlegungen: one rule for transcript and in-card rows; factory expanded", () => {
 		for (const [setting, open] of [[undefined, true], [{ userThinking: true }, true], [{ userThinking: false }, false]] as const) {
 			for (const inCard of [false, true]) {
 				const html = ssr(setting, <ThinkingBlock text="my thought" inCard={inCard} />);
@@ -86,7 +86,7 @@ describe("blocks start at their Start expanded setting", () => {
 		for (const [setting, open] of [[undefined, false], [{ why: false }, false], [{ why: true }, true]] as const) {
 			const html = ssr(setting, <AnsweredCard answer={quizAnswer("Mercury orbits innermost.")} />);
 			assert.equal(html.includes("Mercury orbits innermost."), open, JSON.stringify(setting));
-			assert.equal(html.includes("Hide why"), open);
+			assert.equal(html.includes("Begründung ausblenden"), open);
 		}
 	});
 
@@ -95,11 +95,11 @@ describe("blocks start at their Start expanded setting", () => {
 			for (const [setting, open] of [[undefined, false], [{ why: false }, false], [{ why: true }, true]] as const) {
 				const html = ssr(setting, <AnsweredCard answer={freeRecallAnswer(tool)} />);
 				const trigger = parseHTML(html).document.querySelector('[data-testid="tucked-answer"] > button');
-				assert.equal(trigger?.textContent, open ? "Hide answer" : "Answer");
+				assert.equal(trigger?.textContent, open ? "Antwort ausblenden" : "Antwort");
 				assert.equal(trigger?.getAttribute("aria-expanded"), String(open));
 				assert.equal(/<strong[^>]*>reference<\/strong>/.test(html), open, "the committed answer renders Markdown only when open");
 				assert.ok(html.includes("My explanation."), "the learner's answer stays visible");
-				assert.doesNotMatch(html, /The answer:|Why:/);
+				assert.doesNotMatch(html, /The answer:|Begründung:/);
 			}
 		}
 	});

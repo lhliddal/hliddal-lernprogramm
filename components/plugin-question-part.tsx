@@ -24,7 +24,7 @@ export function pluginQuestionTranscript(part: LhViewPart, shownInDock: boolean)
 		// The view binds plugin cancellations to their exact occurrence. An
 		// explicit dismissal still belongs in history; don't recover its text
 		// from untrusted tool arguments when the saved prompt is unreadable.
-		if (readPluginQuestionCancellation(details)?.reason === "dismissed") return { kind: "dismissed" as const, label: "Question", question: undefined };
+		if (readPluginQuestionCancellation(details)?.reason === "dismissed") return { kind: "dismissed" as const, label: "Frage", question: undefined };
 	}
 	return { kind: "status" as const, unavailable: annotation.status === "unreadable" || part.state === "output-error" };
 }
@@ -45,5 +45,5 @@ export function PluginQuestionPart({ part, chatId, shownInDock = false }: { part
 		</>;
 	}
 	if (presentation.kind === "dismissed") return <DismissedQuestionCard label={presentation.label} question={presentation.question} />;
-	return <p role="status" className="py-1 text-xs text-muted-foreground">{presentation.unavailable ? "Question unavailable" : "Preparing question…"}</p>;
+	return <p role="status" className="py-1 text-xs text-muted-foreground">{presentation.unavailable ? "Frage nicht verfügbar" : "Frage wird vorbereitet…"}</p>;
 }

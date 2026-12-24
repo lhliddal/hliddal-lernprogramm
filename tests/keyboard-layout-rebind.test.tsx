@@ -82,18 +82,18 @@ describe("keyboard rebind shares layout normalization with dispatch", () => {
 		await click(host, "kbd-rebind-find");
 		await press({ key: "Control", code: "ControlLeft", ctrlKey: true });
 		assert.deepEqual(loadOverrides(), {});
-		assert.ok(host.textContent!.includes("Press keys…"));
+		assert.ok(host.textContent!.includes("Tasten drücken…"));
 		await press({ key: "Escape", code: "Escape" });
 		assert.deepEqual(loadOverrides(), {});
-		assert.ok(!host.textContent!.includes("Press keys…"));
+		assert.ok(!host.textContent!.includes("Tasten drücken…"));
 		await click(host, "kbd-rebind-find");
 		await press({ key: "л", code: "KeyK" });
 		assert.deepEqual(loadOverrides(), { find: "л" });
 	});
 
 	for (const [id, label, defaultBinding] of [
-		["toggle-right-panel", "Toggle right panel", "mod+shift+b"],
-		["close-right-panel-tab", "Close right panel tab", "mod+w"],
+		["toggle-right-panel", "Rechte Seitenleiste ein- oder ausblenden", "mod+shift+b"],
+		["close-right-panel-tab", "Tab rechts schliessen", "mod+w"],
 	] as const) it(`${label} rebinds and resets like other core actions`, async () => {
 		const host = await mount();
 		const row = host.querySelector(`[data-testid="kbd-row-${id}"]`)!;
@@ -113,14 +113,14 @@ describe("keyboard rebind shares layout normalization with dispatch", () => {
 	it("an unbound core action reads Unbound, takes a binding on Rebind, and Reset unbinds it again", async () => {
 		const host = await mount();
 		const shown = () => host.querySelector('[data-testid="kbd-row-toggle-agent-thinking"] kbd')?.textContent;
-		assert.equal(shown(), "Unbound");
+		assert.equal(shown(), "Nicht zugewiesen");
 		await click(host, "kbd-rebind-toggle-agent-thinking");
 		await press({ key: "u", code: "KeyU", ctrlKey: true, altKey: true });
 		assert.deepEqual(loadOverrides(), { "toggle-agent-thinking": "mod+alt+u" });
 		assert.equal(actionForBinding("mod+alt+u"), "toggle-agent-thinking");
 		assert.equal(shown(), formatBinding("mod+alt+u"));
 		await click(host, "kbd-reset-toggle-agent-thinking");
-		assert.equal(shown(), "Unbound");
+		assert.equal(shown(), "Nicht zugewiesen");
 		assert.equal(actionForBinding("mod+alt+u"), undefined);
 	});
 });

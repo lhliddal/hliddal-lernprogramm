@@ -26,7 +26,7 @@ for (const status of ["succeeded", "failed", "cancelled", "interrupted"] as cons
 			const visibleHeader = header.cloneNode(true) as HTMLElement;
 			visibleHeader.querySelectorAll(".sr-only").forEach(node => node.remove());
 			assert.equal(visibleHeader.textContent, "Example worker", "no generic prefix or written status in the visible heading");
-			assert.doesNotMatch(header.textContent!, /Background result|view result|hide result/);
+			assert.doesNotMatch(header.textContent!, /Hintergrund result|view result|hide result/);
 			const icon = header.querySelector("svg")!;
 			const expected = status === "succeeded" ? "lucide-check" : status === "failed" ? "lucide-x" : "lucide-circle-x";
 			assert.ok(icon.classList.contains(expected), `uses existing native ${expected} glyph`);
@@ -53,13 +53,13 @@ for (const status of ["succeeded", "failed", "cancelled", "interrupted"] as cons
 }
 
 it("shared native brief disclosure uses a check and chevron without view/hide wording", () => {
-	const html = renderToStaticMarkup(<WorkerResultDetails heading="Native brief">Full brief</WorkerResultDetails>);
+	const html = renderToStaticMarkup(<WorkerResultDetails heading="Native brief">Volle Breite brief</WorkerResultDetails>);
 	const { document } = parseHTML(html);
 	const summary = document.querySelector("summary")!;
 	assert.equal(summary.textContent, "Native brief");
 	assert.ok(summary.querySelector(".lucide-check"));
 	assert.ok(summary.querySelector(".lucide-chevron-right"));
-	assert.equal(summary.getAttribute("title"), "Show or hide details for this step");
+	assert.equal(summary.getAttribute("title"), "Details für diesen Schritt ein- oder ausblenden");
 	assert.equal(summary.getAttribute("data-slot"), null, "native brief defaults do not opt into a Hint");
 	assert.equal(document.querySelector("details")!.hasAttribute("open"), false);
 });
@@ -70,7 +70,7 @@ it("native Research and PDF completion callers keep their captions and share a c
 			marker: buildSubagentSteer({ id: "research-fixture", kind: "research", toolCallId: "research-call" }, {
 				brief: "Synthetic research brief.", sources: [{ title: "Fixture", url: "https://example.invalid/source" }],
 			}),
-			testId: "research-complete-badge", caption: "Researchcomplete· 1 sources",
+			testId: "research-complete-badge", caption: "Rechercheabgeschlossen· 1 Quelle",
 		},
 		{
 			marker: buildSubagentSteer({ id: "pdf-fixture", kind: "pdf", toolCallId: "pdf-call" }, {
@@ -87,7 +87,7 @@ it("native Research and PDF completion callers keep their captions and share a c
 		assert.equal(details.hasAttribute("open"), false);
 		const summary = details.querySelector("summary")!;
 		assert.equal(summary.textContent, caption);
-		assert.equal(summary.getAttribute("data-slot"), null, "Research/PDF keep their unwrapped, tooltip-free summaries");
+		assert.equal(summary.getAttribute("data-slot"), null, "Recherche/PDF keep their unwrapped, tooltip-free summaries");
 		assert.equal(details.firstElementChild, summary);
 		assert.ok(summary.querySelector(".lucide-check"));
 		assert.ok(summary.querySelector(".lucide-chevron-right"));

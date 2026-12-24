@@ -29,19 +29,19 @@ export type AbortMode = "turn" | "question" | "problem";
 
 const COPY: Record<AbortMode, { title: string; line: string; action: string }> = {
 	turn: {
-		title: "Abort this turn?",
-		line: "The partial answer stays in the transcript.",
-		action: "Abort",
+		title: "Antwort abbrechen?",
+		line: "Die bisherige Antwort bleibt im Verlauf.",
+		action: "Abbrechen",
 	},
 	question: {
-		title: "Dismiss this question?",
-		line: "Skipped — the teacher moves on without it.",
-		action: "Dismiss",
+		title: "Frage überspringen?",
+		line: "Der Tutor fährt ohne diese Frage fort.",
+		action: "Überspringen",
 	},
 	problem: {
-		title: "Discard this problem?",
-		line: "The problem is dropped — no solution is revealed.",
-		action: "Discard",
+		title: "Aufgabe verwerfen?",
+		line: "Die Aufgabe entfällt. Die Lösung bleibt verborgen.",
+		action: "Verwerfen",
 	},
 };
 
@@ -74,16 +74,16 @@ export function AbortTurnBody({
 				</h2>
 				<p className="mt-1.5 text-xs text-muted-foreground" data-testid="abort-turn-line">
 					{copy.line}
-					{busy && mode !== "turn" ? " The working turn stops too." : ""}
+					{busy && mode !== "turn" ? " Die laufende Antwort wird ebenfalls abgebrochen." : ""}
 				</p>
 				<div className="mt-4 flex justify-end gap-2">
-					<button title="Cancel and return to the session (Esc)"
+					<button title="Zurück zur Sitzung (Esc)"
 						type="button"
 						data-testid="abort-turn-cancel"
 						onClick={onClose}
 						className="rounded-sm px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
 					>
-						Cancel
+						Abbrechen
 					</button>
 					<button title={copy.line}
 						type="button"

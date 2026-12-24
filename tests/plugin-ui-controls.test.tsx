@@ -135,7 +135,7 @@ test("option selection stays controlled by stable keys, uses local walking, and 
 	assert.deepEqual(resultRows.map(row => row.querySelector('[data-mark]')?.getAttribute("data-mark") ?? null), ["check", "x", "check", null, null, null]);
 	assert.match(resultRows[0]!.className, /border-success\/60 bg-success\/10/); assert.match(resultRows[1]!.className, /border-error\/60 bg-error\/10/);
 	assert.match(resultRows[2]!.className, /border-success\/40/); assert.match(resultRows[4]!.className, /border-primary bg-accent/);
-	assert.equal(resultRows[2]!.getAttribute("aria-label"), "unselected right, not selected, correct option");
+	assert.equal(resultRows[2]!.getAttribute("aria-label"), "unselected right, nicht ausgewählt, richtige Antwort");
 	const feedbackDetail = document.getElementById(resultRows[4]!.getAttribute("aria-describedby")!);
 	assert.equal(feedbackDetail?.textContent, "Feedback detail"); assert.equal(feedbackDetail?.closest("[inert]"), null);
 }));
@@ -148,11 +148,11 @@ test("confidence uses native geometry and six focused stops; readouts accept his
 		readout = ui.mountConfidenceReadout(staticSlot, { label: "Recorded chance", value: 65 }, options);
 	});
 	const range = live.querySelector<HTMLInputElement>("input")!;
-	picker.focus(); assert.equal(document.activeElement, range); assert.equal(range.getAttribute("aria-valuetext"), "50 percent");
+	picker.focus(); assert.equal(document.activeElement, range); assert.equal(range.getAttribute("aria-valuetext"), "50 Prozent");
 	for (const command of ["ArrowRight", "ArrowRight", "End", "Home", "ArrowUp", "ArrowDown"]) await act(async () => { assert.equal(key(range, command).defaultPrevented, true); });
-	assert.deepEqual(values, [70, 90, 100, 0, 30, 0]); assert.equal(range.getAttribute("aria-valuetext"), "0 percent");
+	assert.deepEqual(values, [70, 90, 100, 0, 30, 0]); assert.equal(range.getAttribute("aria-valuetext"), "0 Prozent");
 	assert.ok(live.querySelector('[data-testid="confidence-rail"]')?.className.includes("left-2 right-2"));
-	assert.equal(staticSlot.querySelector("input"), null); assert.match(staticSlot.textContent!, /65%/); assert.equal(staticSlot.querySelector('[role="img"]')?.getAttribute("aria-label"), "Recorded chance: 65 percent");
+	assert.equal(staticSlot.querySelector("input"), null); assert.match(staticSlot.textContent!, /65%/); assert.equal(staticSlot.querySelector('[role="img"]')?.getAttribute("aria-label"), "Recorded chance · 65 Prozent");
 	await act(async () => { picker.update({ disabled: true }); readout.update({ value: 100 }); });
 	assert.match(live.textContent!, /—/); assert.equal(range.disabled, true); assert.match(staticSlot.textContent!, /100%/);
 }));
@@ -221,13 +221,13 @@ test("all new validators reject bad mounts and updates atomically; aborted mount
 		ui.mountSelect(target, { label: "Select", options: optionsList, value: "one", onChange: callback }, options),
 		ui.mountSlider(target, { label: "Slider", value: 0, min: 0, max: 2, onChange: callback }, options),
 		ui.mountSegmentedControl(target, { label: "Segment", options: optionsList, value: "one", onChange: callback }, options),
-		ui.mountCheckbox(target, { label: "Check", checked: false, onChange: callback }, options),
+		ui.mountCheckbox(target, { label: "Prüfen", checked: false, onChange: callback }, options),
 		ui.mountInput(target, { label: "Number", type: "number", value: "0", onChange: callback }, options),
 		ui.mountTextarea(target, { label: "Text", value: "", onChange: callback }, options),
 		ui.mountDisclosure(target, { label: "Detail", content: () => {}, expanded: false, onChange: callback }, options),
 		ui.mountOptionList(target, { label: "Choices", mode: "single", options: choiceList, selected: [], onChange: callback }, options),
 		ui.mountAnsweredOptions(target, { label: "Result", options: [{ key: "one", label: "One", selected: false }] }, options),
-		ui.mountConfidencePicker(target, { label: "Confidence", value: 50, onChange: callback }, options),
+		ui.mountConfidencePicker(target, { label: "Sicherheit", value: 50, onChange: callback }, options),
 		ui.mountConfidenceReadout(target, { label: "Record", value: 65 }, options),
 	]);
 	const snapshot = store.getSnapshot(); const count = target.children.length;
@@ -239,7 +239,7 @@ test("all new validators reject bad mounts and updates atomically; aborted mount
 	assert.throws(() => ui.mountSelect(target, { label: "Select", value: "one", options: [...optionsList, ...optionsList], onChange: callback }, options), TypeError);
 	assert.throws(() => ui.mountSlider(target, { label: "Slider", value: 0, min: 0, max: -1, onChange: callback }, options), TypeError);
 	assert.throws(() => ui.mountConfidenceReadout(target, { label: "Record", value: NaN }, options), TypeError);
-	assert.throws(() => ui.mountConfidencePicker(target, { label: "Confidence", value: 51 as 50, onChange: callback }, options), TypeError);
+	assert.throws(() => ui.mountConfidencePicker(target, { label: "Sicherheit", value: 51 as 50, onChange: callback }, options), TypeError);
 	assert.equal(store.getSnapshot(), snapshot); assert.equal(target.children.length, count);
 	await act(async () => { for (const handle of valid) { handle.dispose(); handle.update({ label: " " }); } });
 	assert.equal(target.children.length, 0); assert.equal(store.getSnapshot().length, 0);

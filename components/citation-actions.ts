@@ -25,8 +25,8 @@ export function createCiteAction({ chatId, composer, openEditor }: {
 }): SelectionAction {
 	return nativeSelectionAction({
 		id: "cite",
-		name: "Cite",
-		ariaLabel: "Cite selection in your input",
+		name: "Zitieren",
+		ariaLabel: "Auswahl in der Eingabe zitieren",
 		icon: Quote,
 		disabledLabel: (capture) => (capture.selector.text.length > CITATION_MAX_TEXT_LENGTH ? "Shorten selection" : null),
 		visible: () => composer() !== null,

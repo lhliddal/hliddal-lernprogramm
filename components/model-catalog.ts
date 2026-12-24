@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ANTIGRAVITY_MINIMUM_VERSION, parseAntigravityVersion, type AntigravityStatus, type ModelCatalogHttpRefreshResponse, type ModelCatalogHttpResponse, type ModelCatalogRefreshOutcome } from "@/src/core";
 import { onSettingsSaved } from "@/components/settings-signal";
 
-export const MODEL_CATALOG_LOAD_ERROR = "Model catalog could not be loaded. Check the connection and retry.";
+export const MODEL_CATALOG_LOAD_ERROR = "Der Modellkatalog konnte nicht geladen werden. Prüfe die Verbindung und versuche es erneut.";
 
 // Shared stale-while-revalidate catalog. Metadata refreshes retain the last
 // good snapshot; connection changes clear selectable models immediately.
@@ -70,11 +70,11 @@ function fetchCatalog(revalidate = false, discoverAntigravity = true): void {
 /** Status copy for the explicit pi.dev refresh, shared by the Agent
  *  settings row and the model menu's no-match state. */
 export const CATALOG_REFRESH_MESSAGES: Record<ModelCatalogRefreshOutcome | "pending" | "failed", string> = {
-	pending: "Refreshing…",
-	updated: "Model catalog updated.",
-	unchanged: "No catalog changes found.",
-	"no-providers": "No configured providers support catalog refresh.",
-	failed: "Could not refresh. Your current catalog is still available.",
+	pending: "Wird aktualisiert…",
+	updated: "Modellkatalog aktualisiert.",
+	unchanged: "Der Katalog ist aktuell.",
+	"no-providers": "Kein eingerichteter Anbieter unterstützt die Katalogaktualisierung.",
+	failed: "Aktualisierung fehlgeschlagen. Dein bisheriger Katalog bleibt verfügbar.",
 };
 
 /** Explicit user action (Agent settings row or the model menu's no-match

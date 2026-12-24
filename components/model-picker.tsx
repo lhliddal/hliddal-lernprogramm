@@ -214,7 +214,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 				setOpen(null);
 				notifySettingsSaved("models");
 			} catch {
-				setError("Could not reach the server — try again.");
+				setError("Server nicht erreichbar. Versuche es erneut.");
 			}
 		},
 		[],
@@ -243,7 +243,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 				setSession({ settings: stored?.settings ?? next });
 				setOpen(null);
 			} catch {
-				setError("Could not reach the server — try again.");
+				setError("Server nicht erreichbar. Versuche es erneut.");
 			}
 		},
 		[chatId],
@@ -322,7 +322,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 		<div ref={containerRef} className="lh-composer-model relative flex items-center gap-1.5" data-testid="model-control"
 			style={{ "--lh-thinking-label-width": `${modelLabelCells(thinkingLabel)}ch` } as CSSProperties}>
 			<Hint
-				label={displayId ? `Choose the model for this session · ${displayProvider ? `${displayProvider}:` : ""}${displayId}` : "Choose the model for this session"}
+				label={displayId ? `Modell für diese Sitzung wählen · ${displayProvider ? `${displayProvider}:` : ""}${displayId}` : "Modell für diese Sitzung wählen"}
 				action="open-model-picker"
 				side="bottom"
 			>
@@ -333,7 +333,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 				>{displayLabel}</ModelPickerPill>
 			</Hint>
 			<Hint
-				label={entry ? "Choose reasoning effort · Higher levels may take longer" : "Choose a model to adjust reasoning effort"}
+				label={entry ? "Denkstufe wählen · Höhere Stufen können mehr Zeit benötigen" : "Wähle ein Modell, um die Denkstufe anzupassen"}
 				action="cycle-thinking"
 				side="bottom"
 			>
@@ -366,7 +366,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 						onPick={pickModel}
 						footer={
 							catalog && catalog.models.length === 0
-								? "No models — add a provider key in Providers"
+								? "Keine Modelle verfügbar. Hinterlege unter «Anbieter» einen API-Schlüssel."
 								: undefined
 						}
 					/>
@@ -385,7 +385,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 						levels={catalog ? levels : []}
 						effectiveLevel={effectiveLevel}
 						onPick={(level) => apply(effectiveProvider ?? "", effectiveId ?? "", level as ThinkingLevel)}
-						empty={catalog ? (effectiveId ? `${prettyModel(effectiveId)} has no thinking levels.` : "Pick a model first.") : "Loading…"}
+						empty={catalog ? (effectiveId ? `${prettyModel(effectiveId)} hat keine Denkstufen.` : "Wähle zuerst ein Modell.") : "Wird geladen…"}
 					/>
 					{error && <div className="mt-1 text-destructive">{error}</div>}
 				</MenuShell>

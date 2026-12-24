@@ -18,7 +18,7 @@ test("subject sources and learning options open independently without starting w
 		await fixture.click(button("Hilfsmittel (2)"));
 		await fixture.click(button("Lernmodus · Auto"));
 		const html = fixture.document.body.innerHTML;
-		for (const text of ["Automatisch", "ILM", "Teach", "Practice", "Vorwissensdiagnose", "Verständnisprüfungen", "Neuen isolierten Chat öffnen"]) assert.ok(html.includes(text), text);
+		for (const text of ["Automatisch", "ILM", "Lernen", "Üben", "Vorwissensdiagnose", "Verständnisprüfungen", "Neuen isolierten Chat öffnen"]) assert.ok(html.includes(text), text);
 		assert.deepEqual([...fixture.document.querySelectorAll('[role="dialog"] select')].map(s => (s as HTMLSelectElement).value), ["auto", "active", "adaptive"]);
 	} finally { await fixture.close(); }
 });

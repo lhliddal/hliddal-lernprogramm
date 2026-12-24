@@ -3,10 +3,10 @@
 import type { CacheRetention } from "@earendil-works/pi-ai";
 
 const OPTIONS = [
-	{ value: undefined, compact: "default", label: "Pi default", description: "Leave the option unset. Pi’s normal behavior and environment override apply." },
-	{ value: "none", compact: "not requested", label: "Don’t request caching", description: "Pass Pi’s native none preference. Providers may still cache automatically." },
-	{ value: "short", compact: "short", label: "Short retention", description: "Pass Pi’s native short preference. The duration depends on the provider and model." },
-	{ value: "long", compact: "long", label: "Long retention", description: "Pass Pi’s native long preference. Cache-write costs may be higher." },
+	{ value: undefined, compact: "Standard", label: "Pi-Standard", description: "Übernimmt die Einstellungen von Pi und der Umgebung." },
+	{ value: "none", compact: "keiner", label: "Keinen Cache anfordern", description: "Pi fordert keinen Cache an. Anbieter können trotzdem automatisch zwischenspeichern." },
+	{ value: "short", compact: "kurz", label: "Kurz speichern", description: "Die genaue Dauer hängt vom Anbieter und Modell ab." },
+	{ value: "long", compact: "lang", label: "Lange speichern", description: "Längeres Speichern kann die Schreibkosten erhöhen." },
 ] as const;
 
 export function cacheRetentionLabel(value: CacheRetention | undefined): string {
@@ -19,8 +19,8 @@ export function CacheRetentionMenu({ value, onPick }: {
 }) {
 	return <>
 		<div className="border-b border-border px-2 pb-2">
-			<p className="text-card-foreground">Cache retention</p>
-			<p className="mt-1 text-muted-foreground">Controls the cache-retention preference sent to Pi. Support and duration depend on the provider and model. This does not guarantee a cache hit.</p>
+			<p className="text-card-foreground">Cache-Speicherdauer</p>
+			<p className="mt-1 text-muted-foreground">Bestimmt die an Pi übermittelte Speicherdauer. Unterstützung und Dauer hängen vom Anbieter und Modell ab. Ein Cache-Treffer ist nicht garantiert.</p>
 		</div>
 		{OPTIONS.map((option) => <button title={option.description}
 			key={option.value ?? "default"}

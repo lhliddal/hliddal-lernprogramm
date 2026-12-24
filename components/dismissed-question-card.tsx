@@ -25,18 +25,18 @@ export function DismissedQuestionCard({ label, question, details, options, expla
 		<details data-testid="dismissed-question-card" className={QUESTION_TRANSCRIPT_CARD}>
 			<TranscriptSummary className="group/dismissed px-4 py-3">
 				<span className="font-medium uppercase tracking-wide">{label}</span>
-				<StatusBadge text="Dismissed" color={QUESTION_NEUTRAL_STATUS_COLOR} />
+				<StatusBadge text="Übersprungen" color={QUESTION_NEUTRAL_STATUS_COLOR} />
 				<TranscriptChevron className="ml-auto motion-safe:transition-[color,rotate] group-hover/dismissed:text-foreground group-focus-visible/dismissed:text-foreground" />
 			</TranscriptSummary>
 			<div className="px-4 pb-4 [&>*:last-child]:mb-0">
-				<QuestionTranscriptPrompt question={typeof question === "string" && question.trim() ? question : "Question text unavailable."} details={details} />
+				<QuestionTranscriptPrompt question={typeof question === "string" && question.trim() ? question : "Fragetext nicht verfügbar."} details={details} />
 				{!!options?.length && <div className={ANSWERED_OPTION_LIST}>
 					{options.map(({ label, description, letter }, i) => <AnsweredOptionRow key={i} selected={false} letter={letter}>
 						<ToolContentResponse>{label}</ToolContentResponse>
 						{description && <ToolContentResponse className="lh-prose block text-xs text-muted-foreground">{description}</ToolContentResponse>}
 					</AnsweredOptionRow>)}
 				</div>}
-				{explanation && <QuestionDisclosure label="Why" text={explanation} />}
+				{explanation && <QuestionDisclosure label="Begründung" text={explanation} />}
 			</div>
 		</details>
 	);

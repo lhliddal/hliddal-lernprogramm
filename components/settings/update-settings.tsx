@@ -14,9 +14,9 @@ export type UpdateState = {
 
 export const APP_VERSION = process.env.LH_VERSION ?? "";
 const HOMEPAGE = process.env.LH_HOMEPAGE ?? "";
-export const MANUAL_UPDATE_HINT = "Checking downloads available updates. Downloaded updates install when you quit the app.";
-export const AUTO_UPDATE_HINT = "Check at startup and every 24 hours. Turning this off does not stop updates already in progress or ready to install.";
-const UPDATE_ERROR = "Couldn’t check for updates. Try again later.";
+export const MANUAL_UPDATE_HINT = "Verfügbare Updates werden bei der Suche heruntergeladen und beim Beenden der App installiert.";
+export const AUTO_UPDATE_HINT = "Die App sucht beim Start und alle 24 Stunden nach Updates. Wenn du die Suche deaktivierst, werden laufende und bereits heruntergeladene Updates weiterhin installiert.";
+const UPDATE_ERROR = "Updates konnten nicht geprüft werden. Versuche es später erneut.";
 
 /** Subscribe before requesting the snapshot. IPC replies and pushes can
  * cross; a revision prevents an older reply from hiding a newer event.
@@ -46,10 +46,10 @@ export function useUpdateState() {
 
 export function updateStatusText(state: UpdateState | null): string | null {
 	switch (state?.status) {
-		case "checking": return "Checking for updates…";
-		case "downloading": return state.version ? `Downloading version ${state.version}…` : "Downloading an update…";
-		case "up-to-date": return "No newer version was found at the last check.";
-		case "downloaded": return `${state.version ? `Version ${state.version}` : "An update"} is ready. It will install when you quit the app.`;
+		case "checking": return "Updates werden gesucht…";
+		case "downloading": return state.version ? `Version ${state.version} wird heruntergeladen…` : "Update wird heruntergeladen…";
+		case "up-to-date": return "Bei der letzten Prüfung wurde keine neuere Version gefunden.";
+		case "downloaded": return `${state.version ? `Version ${state.version}` : "Ein Update"} ist bereit und wird beim Beenden der App installiert.`;
 		case "error": return UPDATE_ERROR;
 		default: return null;
 	}
@@ -84,28 +84,28 @@ export function UpdateSettings({
 	return (
 		<>
 			<SettingsRow
-				label={`Version ${version || "unknown"}`}
+				label={`Version ${version || "unbekannt"}`}
 				testid="row-version"
 				hint={
 					<>
 						{status && <span className="block" role="status" data-testid="update-status">{status}</span>}
 						{active && <span className="block">{MANUAL_UPDATE_HINT}</span>}
-						{releaseNotes && <a href={releaseNotes} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-foreground hover:underline" data-testid="release-notes">Release notes</a>}
+						{releaseNotes && <a href={releaseNotes} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-foreground hover:underline" data-testid="release-notes">Versionshinweise</a>}
 					</>
 				}
 			>
 				{active && (state.status === "downloaded" ? (
-					<Button title="Restart the app to apply the update" type="button" size="xs" className="cursor-pointer" data-testid="update-restart" onClick={() => window.lh?.installUpdate?.()}>Restart</Button>
+					<Button title="App neu starten und Update installieren" type="button" size="xs" className="cursor-pointer" data-testid="update-restart" onClick={() => window.lh?.installUpdate?.()}>Neu starten</Button>
 				) : (
-					<Button title="Look for a newer version of the app" type="button" size="xs" variant="outline" className="cursor-pointer disabled:cursor-not-allowed" data-testid="update-check" disabled={busy} aria-busy={busy} onClick={check}>
-						{busy && <BrailleSpinner label={state.status === "downloading" ? "Downloading update" : "Checking for updates"} />}
-						Check for updates
+					<Button title="Nach einer neueren Version suchen" type="button" size="xs" variant="outline" className="cursor-pointer disabled:cursor-not-allowed" data-testid="update-check" disabled={busy} aria-busy={busy} onClick={check}>
+						{busy && <BrailleSpinner label={state.status === "downloading" ? "Update wird heruntergeladen" : "Updates werden gesucht"} />}
+						Nach Updates suchen
 					</Button>
 				))}
 			</SettingsRow>
 			{active && (
-				<SettingsRow label="Automatic updates" hint={AUTO_UPDATE_HINT} testid="row-auto-update">
-					<Toggle checked={autoUpdate} label="auto update" onChange={onAutoUpdateChange} />
+				<SettingsRow label="Automatische Updates" hint={AUTO_UPDATE_HINT} testid="row-auto-update">
+					<Toggle checked={autoUpdate} label="Automatische Updates" onChange={onAutoUpdateChange} />
 				</SettingsRow>
 			)}
 		</>

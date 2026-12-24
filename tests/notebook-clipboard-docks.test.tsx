@@ -93,7 +93,7 @@ test("select dock keeps mixed text, requires selection, and routes pasted work t
 		await f.paste(editor(f.host), photo("extra.gif"), "My reasoning");
 		assert.equal(editor(f.host).textContent, "My reasoning");
 		assert.deepEqual(thumbLabels(f.host), ["steps.gif", "extra.gif"]);
-		await act(async () => f.host.querySelector<HTMLButtonElement>('[aria-label="Remove extra.gif"]')!.click());
+		await act(async () => f.host.querySelector<HTMLButtonElement>('[aria-label="extra.gif entfernen"]')!.click());
 		assert.equal(submitButton(f.host).disabled, true);
 		await act(async () => f.host.querySelector<HTMLButtonElement>('[role="radio"]')!.click());
 		assert.equal(submitButton(f.host).disabled, false);
@@ -161,7 +161,7 @@ test("native practice preserves later edits and restores optimistically cleared 
 		const attempt = new PluginSubmissionRunner().begin(target, [], () => true)!;
 		// A finalization-time edit must be captured, while a later edit must
 		// not be silently cleared by this attempt's acknowledgement.
-		await act(async () => f.host.querySelector<HTMLButtonElement>('[aria-label="Remove first.gif"]')!.click());
+		await act(async () => f.host.querySelector<HTMLButtonElement>('[aria-label="first.gif entfernen"]')!.click());
 		await f.paste(editor(f.host), photo("final.gif"));
 		const snapshot = next.files();
 		const text = next.text();
@@ -212,16 +212,16 @@ test("learner composers treat images as sendable content rather than Next or Sto
 	const submit = async () => act(async () => f.host.querySelector("form")!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));
 	try {
 		await act(async () => f.root.render(<Session busy={false} />));
-		assert.equal(submitButton(f.host).getAttribute("aria-label"), "Next problem");
+		assert.equal(submitButton(f.host).getAttribute("aria-label"), "Nächste Aufgabe");
 		await f.paste(editor(f.host), photo("steps.gif"));
-		assert.equal(submitButton(f.host).getAttribute("aria-label"), "Send");
+		assert.equal(submitButton(f.host).getAttribute("aria-label"), "Senden");
 		await submit();
 		assert.equal(sends, 1); assert.equal(advances, 0);
 		await act(async () => f.root.render(<Session busy />));
-		assert.equal(submitButton(f.host).getAttribute("aria-label"), "Queue message");
+		assert.equal(submitButton(f.host).getAttribute("aria-label"), "Einreihen");
 		await submit(); assert.equal(sends, 2); assert.equal(stops, 0);
-		await act(async () => f.host.querySelector<HTMLButtonElement>('[aria-label="Remove steps.gif"]')!.click());
-		assert.equal(submitButton(f.host).getAttribute("aria-label"), "Stop");
+		await act(async () => f.host.querySelector<HTMLButtonElement>('[aria-label="steps.gif entfernen"]')!.click());
+		assert.equal(submitButton(f.host).getAttribute("aria-label"), "Stopp");
 		await submit(); assert.equal(stops, 1);
 		await act(async () => f.root.render(<PluginComposer value="" onChange={() => {}} onSend={() => assert.fail("text-only composer")} />));
 		const pluginField = f.host.querySelector('[role="textbox"]'); assert.ok(pluginField);
@@ -241,17 +241,17 @@ test("follow-ups can be reordered, edited and steered without disturbing the pau
 	try {
 		await act(async () => f.root.render(<FollowUps queue={queue} busy blocked={false} failed={false}
 			send={async () => assert.fail("busy")} steer={async (input, accepted) => { sent.push(input.text); accepted(); return true; }} />));
-		await click("Move down");
-		await click("Edit message");
+		await click("Nach unten");
+		await click("Nachricht bearbeiten");
 		f.host.querySelector("textarea")!.value = "Correction";
 		await act(async () => f.host.querySelector("form")!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));
-		await click("Steer now");
+		await click("Jetzt eingreifen");
 		assert.deepEqual(sent, ["Correction"]);
 		await act(async () => queue.pause());
 		const restored = FollowUpQueue.forChat("queue-test").snapshot();
 		assert.ok(restored.paused);
 		assert.deepEqual(restored.entries.map(entry => entry.input.text), ["First"]);
-		await click("Remove message");
+		await click("Nachricht entfernen");
 		assert.equal(f.host.querySelector('[data-testid="follow-ups"]'), null);
 	} finally { await f.close(); }
 });
@@ -313,9 +313,9 @@ for (const busy of [false, true]) test(`production Chat ${busy ? "steers" : "sen
 			await paste(photo("queue.gif"));
 			await act(async () => field().dispatchEvent(Object.assign(new window.Event("keydown", { bubbles: true, cancelable: true }), { key: "Enter" })));
 			assert.equal(posts.length, 0);
-			assert.match(host.querySelector('[data-testid="follow-ups"]')!.textContent!, /1 image/);
+			assert.match(host.querySelector('[data-testid="follow-ups"]')!.textContent!, /1 Bild/);
 			assert.deepEqual(thumbLabels(host), []);
-			await act(async () => host.querySelector<HTMLButtonElement>('[title="Remove message"]')!.click());
+			await act(async () => host.querySelector<HTMLButtonElement>('[title="Nachricht entfernen"]')!.click());
 		}
 		const draft = busy ? "" : "A synthetic example";
 		if (!busy) {
@@ -325,11 +325,11 @@ for (const busy of [false, true]) test(`production Chat ${busy ? "steers" : "sen
 			assert.equal(field().textContent, draft);
 			assert.deepEqual(thumbLabels(host), ["invalid.gif"]);
 			assert.match(host.querySelector('[role="alert"]')?.textContent ?? "", /native base64/);
-			await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Remove invalid.gif"]')!.click());
+			await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="invalid.gif entfernen"]')!.click());
 		}
 		await paste(photo("first.gif"));
 		assert.deepEqual(thumbLabels(host), ["first.gif"]);
-		assert.equal(form().querySelector('button[type="submit"]')?.getAttribute("aria-label"), busy ? "Queue message" : "Send");
+		assert.equal(form().querySelector('button[type="submit"]')?.getAttribute("aria-label"), busy ? "Einreihen" : "Senden");
 		await submit();
 		assert.equal(posts.length, 1);
 		const first = posts[0];
@@ -355,7 +355,7 @@ for (const busy of [false, true]) test(`production Chat ${busy ? "steers" : "sen
 			await paste(photo("second.gif"), "Second draft");
 			// No second turn can overtake an unacknowledged one. The existing
 			// in-flight action is Stop, not another POST of these newer edits.
-			assert.equal(form().querySelector('button[type="submit"]')?.getAttribute("aria-label"), "Stop");
+			assert.equal(form().querySelector('button[type="submit"]')?.getAttribute("aria-label"), "Stopp");
 			await submit();
 			assert.equal(stopped, 1);
 			assert.equal(posts.length, 2);
@@ -387,7 +387,7 @@ for (const busy of [false, true]) test(`production Chat ${busy ? "steers" : "sen
 			await finish();
 			assert.deepEqual(posts[3], { type: "text", text: "Next question", images: first.images });
 			await act(async () => settle(new Response("Rejected", { status: 400 })));
-			assert.match(host.querySelector('[data-testid="follow-ups"]')!.textContent!, /Queue paused.*Next question/);
+			assert.match(host.querySelector('[data-testid="follow-ups"]')!.textContent!, /Warteschlange pausiert.*Next question/);
 			assert.equal(posts.length, 4);
 		}
 	} finally {

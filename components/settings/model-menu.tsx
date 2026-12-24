@@ -1,4 +1,5 @@
 "use client";
+import { THINKING_LABEL } from "@/components/thinking-default";
 /**
  * The model menu (extracted 2026-09-20 from model-picker.tsx, owner ask:
  * the agent settings' role selects use the EXACT same dropdown as the
@@ -28,7 +29,7 @@ import { CATALOG_REFRESH_MESSAGES, refreshRemoteModelCatalog } from "@/component
 import { SearchMenuList } from "./search-menu-list";
 
 function priceLabel(cost: ModelCatalogEntry["cost"]): string {
-	if (!cost) return "Unpriced";
+	if (!cost) return "Preis unbekannt";
 	const fmt = (n: number) => `$${n < 1 ? n.toFixed(2).replace(/0$/, "") : n.toFixed(2)}`;
 	return `${fmt(cost.input)}/${fmt(cost.output)}`;
 }
@@ -92,11 +93,11 @@ export function ModelMenuList({
 				searchTestid="model-search"
 				listTestid="model-list"
 				optionTestid={(m) => `model-option-${m.id.replace(/[^a-z0-9-]/gi, "_")}`}
-				placeholder="Search models…"
-				loading="Loading models…"
-				empty="No models match."
+				placeholder="Modelle suchen…"
+				loading="Modelle werden geladen…"
+				empty="Keine passenden Modelle."
 				emptyAction={(buttonRef, focusSearch) => <div className="mt-2 flex flex-col items-center gap-1">
-					<button ref={buttonRef} type="button" data-testid="model-catalog-refresh" aria-label="Refresh model catalog" title="Refresh model catalog" aria-busy={pending} disabled={pending}
+					<button ref={buttonRef} type="button" data-testid="model-catalog-refresh" aria-label="Modellkatalog aktualisieren" title="Modellkatalog aktualisieren" aria-busy={pending} disabled={pending}
 						onClick={() => { focusSearch(); void refresh(); }}
 						onKeyDown={(event) => {
 							if (event.key !== "ArrowUp") return;
@@ -106,19 +107,19 @@ export function ModelMenuList({
 						}}
 						className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent focus-visible:bg-accent disabled:opacity-60">
 						<RefreshCw aria-hidden="true" className={`size-3 ${pending ? "animate-spin" : ""}`} />
-						Refresh
+						Aktualisieren
 					</button>
 					{refreshState && <span role="status" className={`text-xs ${refreshState === "failed" ? "text-destructive" : ""}`}>{CATALOG_REFRESH_MESSAGES[refreshState]}</span>}
 				</div>}
 				renderItem={(m) => <>
 					<span className="flex items-center justify-between gap-2">
 						<span className="truncate text-card-foreground">{m.name}</span>
-						<span className="shrink-0 tabular-nums text-muted-foreground" title={m.provider === CLAUDE_CODE_PROVIDER || m.provider === ANTIGRAVITY_PROVIDER ? "Billing is determined by your external CLI configuration; LearnHarness does not estimate it." : subscriptionLabel(`${m.provider}:${m.id}`) ? "Subscription connection" : m.cost ? "USD per 1M tokens in/out" : "Price unavailable"}>
-							{m.provider === CLAUDE_CODE_PROVIDER || m.provider === ANTIGRAVITY_PROVIDER ? "CLI billing" : subscriptionLabel(`${m.provider}:${m.id}`) ?? priceLabel(m.cost)}
+						<span className="shrink-0 tabular-nums text-muted-foreground" title={m.provider === CLAUDE_CODE_PROVIDER || m.provider === ANTIGRAVITY_PROVIDER ? "Die Abrechnung erfolgt gemäss deiner CLI-Konfiguration. LearnHarness schätzt diese Kosten nicht." : subscriptionLabel(`${m.provider}:${m.id}`) ? "Abo-Verbindung" : m.cost ? "USD pro Million Token für Eingabe und Ausgabe" : "Preis nicht verfügbar"}>
+							{m.provider === CLAUDE_CODE_PROVIDER || m.provider === ANTIGRAVITY_PROVIDER ? "Abrechnung über CLI" : subscriptionLabel(`${m.provider}:${m.id}`) ?? priceLabel(m.cost)}
 						</span>
 					</span>
 					<span className="flex items-center justify-between gap-2 text-muted-foreground">
-						<span className="truncate">{subscriptionLabel(`${m.provider}:${m.id}`) ? `${subscriptionLabel(`${m.provider}:${m.id}`)} (subscription)` : m.provider} · {m.id}</span>
+						<span className="truncate">{subscriptionLabel(`${m.provider}:${m.id}`) ? `${subscriptionLabel(`${m.provider}:${m.id}`)} (Abo)` : m.provider} · {m.id}</span>
 						<span className="shrink-0 tabular-nums">{m.contextWindow === null ? "—" : formatTokens(m.contextWindow)}</span>
 					</span>
 				</>}
@@ -129,6 +130,11 @@ export function ModelMenuList({
 		</>
 	);
 }
+
+const thinkingLabels: Record<string, string> = {
+	off: "Aus", minimal: "Minimal", low: "Tief", medium: "Mittel", high: "Hoch", xhigh: "Sehr hoch",
+};
+export const thinkingLabel = (level: string) => THINKING_LABEL[level] ?? level;
 
 /** The thinking-level dropdown body — the levels this model actually
  *  supports, ✓ on the effective one. Same shape as the chat selector's. */
@@ -149,10 +155,10 @@ export function ThinkingMenuList({
 	return (
 		<>
 			{levels.length === 0 ? (
-				<div className="px-2 py-3 text-center text-muted-foreground">{empty ?? "No thinking levels."}</div>
+				<div className="px-2 py-3 text-center text-muted-foreground">{empty ?? "Keine Denkstufen verfügbar."}</div>
 			) : (
 				levels.map((level) => (
-					<button title={`Set reasoning effort to ${level}`}
+					<button title={`Denkstufe auf ${thinkingLabel(level)} setzen`}
 						key={level}
 						type="button"
 						data-testid={`thinking-option-${level}`}
@@ -161,7 +167,7 @@ export function ThinkingMenuList({
 							level === effectiveLevel ? "bg-muted/60 text-card-foreground" : "text-card-foreground"
 						}`}
 					>
-						<span>{level}</span>
+						<span>{thinkingLabel(level)}</span>
 						{level === effectiveLevel && <span aria-hidden>✓</span>}
 					</button>
 				))
@@ -234,16 +240,16 @@ export function ProviderMenuList({
 						}
 					}
 				}}
-				placeholder="Search providers…"
+				placeholder="Anbieter suchen…"
 				className="lh-input mb-1.5 w-full rounded-lg border bg-background px-2 py-1.5 text-foreground outline-none focus:ring-1 focus:ring-ring"
 			/>
 			{results.length === 0 && (
-				<div className="px-2 py-3 text-center text-muted-foreground">No providers match.</div>
+				<div className="px-2 py-3 text-center text-muted-foreground">Keine passenden Anbieter.</div>
 			)}
 			<ul ref={listRef} data-testid="provider-list" className="flex max-h-72 flex-col overflow-y-auto px-1">
 				{results.map((p, i) => (
 					<li key={p.id}>
-						<button title={`Use ${p.label} as the provider`}
+						<button title={`${p.label} als Anbieter wählen`}
 							type="button"
 							data-testid={`provider-option-${p.id.replace(/[^a-z0-9-]/gi, "_")}`}
 							data-idx={i}
@@ -364,10 +370,10 @@ export function FontMenuList({
 						}
 					}
 				}}
-				placeholder="Search fonts…"
+				placeholder="Schriften suchen…"
 				className="lh-input mb-1.5 w-full rounded-lg border bg-background px-2 py-1.5 text-foreground outline-none focus:ring-1 focus:ring-ring"
 			/>
-			{!families && <div className="px-2 py-3 text-center text-muted-foreground">Loading fonts…</div>}
+			{!families && <div className="px-2 py-3 text-center text-muted-foreground">Schriften werden geladen…</div>}
 			<ul ref={listRef} data-testid="font-list" className="flex max-h-72 flex-col overflow-y-auto px-1">
 				{families &&
 					results.map((family, i) => {
@@ -375,7 +381,7 @@ export function FontMenuList({
 						const effective = isDefault ? effectiveFamily === null : family === effectiveFamily;
 						return (
 							<li key={family ?? "__default"}>
-								<button title={`Use ${family ?? "Source Sans 3"} as the font`}
+								<button title={`${family ?? "Source Sans 3"} als Schrift verwenden`}
 									type="button"
 									data-testid={isDefault ? "font-option-default" : `font-option-${family.replace(/[^a-z0-9-]/gi, "_")}`}
 									data-idx={i}
@@ -392,7 +398,7 @@ export function FontMenuList({
 					})}
 				{families && customFamily !== null && (
 					<li>
-						<button title={`Apply the custom font ${customFamily}`}
+						<button title={`Eigene Schrift ${customFamily} anwenden`}
 							type="button"
 							data-testid="font-option-custom"
 							data-idx={0}
@@ -401,8 +407,8 @@ export function FontMenuList({
 								menuIdx === 0 ? "bg-accent/40 ring-1 ring-inset ring-border" : ""
 							}`}
 						>
-							<span className="truncate text-card-foreground">Use “{customFamily}”</span>
-							<span className="shrink-0 text-muted-foreground">custom</span>
+							<span className="truncate text-card-foreground">Verwende «{customFamily}»</span>
+							<span className="shrink-0 text-muted-foreground">Eigene</span>
 						</button>
 					</li>
 				)}

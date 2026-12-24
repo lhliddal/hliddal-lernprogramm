@@ -83,7 +83,7 @@ for (const surface of ["Home", "New teaching", "New practice"] as const) test(`$
 		assert.equal(field().closest("form")!.querySelector("button[type=submit]")!.hasAttribute("disabled"), false);
 		await submit();
 		if (home) {
-			assert.match(fixture.document.querySelector('[role="alert"]')?.textContent ?? "", /message is still here/);
+			assert.match(fixture.document.querySelector('[role="alert"]')?.textContent ?? "", /Deine Nachricht bleibt erhalten/);
 			assert.deepEqual(names(), ["opening.gif"]);
 			assert.equal(field().textContent, text);
 			refuseStorage = false;

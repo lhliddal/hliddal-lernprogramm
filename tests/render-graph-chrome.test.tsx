@@ -42,10 +42,10 @@ describe("GraphChromeRow — the empty-graph ruling (owner, 2026-09-25)", () => 
 	it("EMPTY graph: Import and source inventory render; canvas search/settings stay absent", () => {
 		const html = renderToStaticMarkup(createElement(GraphChromeRow, { ...PROPS, isEmpty: true }));
 		assert.ok(html.includes('data-testid="import-notes"'));
-		assert.ok(html.includes("Extract files…"));
+		assert.ok(html.includes("Dateien auswerten…"));
 		assert.ok(html.includes("lucide-waypoints"));
 		assert.ok(!html.includes("lucide-upload"));
-		assert.ok(!html.includes("Search nodes…"), "search is a lie on an empty graph");
+		assert.ok(!html.includes("Knoten suchen…"), "search is a lie on an empty graph");
 		// the settings gear is the lucide-settings svg (tooltip wave: its old
 		// native title is gone — the styled tooltip carries the label now)
 		assert.ok(!html.includes("lucide-settings"), "settings is a lie on an empty graph");
@@ -55,14 +55,14 @@ describe("GraphChromeRow — the empty-graph ruling (owner, 2026-09-25)", () => 
 
 	it("before the first graph answer, no empty-graph prompt shows (it would flash over a populated graph)", () => {
 		const html = renderToStaticMarkup(createElement(ServerEventsProvider, { children: createElement(GraphView, {}) }));
-		assert.ok(!html.includes("Start a session to begin learning."));
+		assert.ok(!html.includes("Starte eine Sitzung, um mit dem Lernen zu beginnen."));
 		assert.ok(html.includes('aria-busy="true"'));
 	});
 
 	it("empty graph uses the same session-first lead and secondary material guidance as home", () => {
 		const html = renderToStaticMarkup(createElement(GraphEmptyState));
-		assert.ok(html.includes("<p>Start a session to begin learning.</p>"));
-		assert.ok(html.includes("Attach your material with the paperclip or drag and drop.</p>"));
+		assert.ok(html.includes("<p>Starte eine Sitzung, um mit dem Lernen zu beginnen.</p>"));
+		assert.ok(html.includes("Hänge Unterlagen über die Büroklammer an oder ziehe sie hierher.</p>"));
 		assert.ok(!html.includes("import notes to build"));
 	});
 
@@ -93,8 +93,8 @@ describe("GraphChromeRow — the empty-graph ruling (owner, 2026-09-25)", () => 
 		const { createRoot } = await import("react-dom/client");
 		const host = document.getElementById("root")!;
 		const root = createRoot(host);
-		const prompt = "Start a session to begin learning.";
-		const failure = "Unable to load knowledge graph.";
+		const prompt = "Starte eine Sitzung, um mit dem Lernen zu beginnen.";
+		const failure = "Wissensgraph konnte nicht geladen werden.";
 		const refresh = async () => {
 			await act(async () => window.dispatchEvent(new dom.window.Event("lh:graph-revision")));
 			return requests.at(-1)!;
@@ -141,7 +141,7 @@ describe("GraphChromeRow — the empty-graph ruling (owner, 2026-09-25)", () => 
 	it("POPULATED graph: all four render, the gated trio carries the fade", () => {
 		const html = renderToStaticMarkup(createElement(GraphChromeRow, { ...PROPS, isEmpty: false }));
 		assert.ok(html.includes('data-testid="import-notes"'));
-		assert.ok(html.includes("Search nodes…"));
+		assert.ok(html.includes("Knoten suchen…"));
 		assert.ok(html.includes("lucide-settings"), "the settings gear renders");
 		assert.ok(html.includes('data-testid="open-chain-table"'), "the chains entry renders");
 		// the appear-once fade rides exactly the three gated controls, never Import Notes
@@ -152,11 +152,11 @@ describe("GraphChromeRow — the empty-graph ruling (owner, 2026-09-25)", () => 
 		const html = renderToStaticMarkup(
 			createElement(GraphChromeRow, { ...PROPS, isEmpty: false, query: "zzz", noMatch: true }),
 		);
-		assert.ok(html.includes("No matching nodes."));
+		assert.ok(html.includes("Keine passenden Knoten."));
 		const quiet = renderToStaticMarkup(
 			createElement(GraphChromeRow, { ...PROPS, isEmpty: false, query: "zzz", noMatch: false }),
 		);
-		assert.ok(!quiet.includes("No matching nodes."));
+		assert.ok(!quiet.includes("Keine passenden Knoten."));
 	});
 });
 

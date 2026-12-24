@@ -66,29 +66,29 @@ export interface KeyActionDef {
 }
 
 export const KEYBOARD_ACTIONS: readonly KeyActionDef[] = [
-	{ id: "toggle-dictation", label: "Toggle dictation", scope: "global", binding: "mod+d" },
-	{ id: "open-settings", label: "Open settings", scope: "global", binding: "mod+," },
-	{ id: "open-model-picker", label: "Model selector", scope: "global", binding: "mod+k" },
-	{ id: "cycle-thinking", label: "Cycle thinking level", scope: "global", binding: "shift+tab" },
-	{ id: "toggle-sidebar", label: "Toggle sessions sidebar", scope: "global", binding: "mod+b" },
-	{ id: "toggle-right-panel", label: "Toggle right panel", scope: "global", binding: "mod+shift+b" },
-	{ id: "close-right-panel-tab", label: "Close right panel tab", scope: "right-panel", binding: "mod+w" },
-	{ id: "sessions-search", label: "Search sessions", scope: "global", binding: "mod+shift+f" },
+	{ id: "toggle-dictation", label: "Diktat ein- oder ausschalten", scope: "global", binding: "mod+d" },
+	{ id: "open-settings", label: "Einstellungen öffnen", scope: "global", binding: "mod+," },
+	{ id: "open-model-picker", label: "Modellauswahl", scope: "global", binding: "mod+k" },
+	{ id: "cycle-thinking", label: "Denkstufe wechseln", scope: "global", binding: "shift+tab" },
+	{ id: "toggle-sidebar", label: "Sitzungsleiste ein- oder ausblenden", scope: "global", binding: "mod+b" },
+	{ id: "toggle-right-panel", label: "Rechte Seitenleiste ein- oder ausblenden", scope: "global", binding: "mod+shift+b" },
+	{ id: "close-right-panel-tab", label: "Tab rechts schliessen", scope: "right-panel", binding: "mod+w" },
+	{ id: "sessions-search", label: "Sitzungen durchsuchen", scope: "global", binding: "mod+shift+f" },
 	// (The Alt+↑/↓/↵ session cycle was RETIRED, owner 2026-10-10: barely
 	// used, felt laggy. Session navigation lives IN the search now — ↑/↓
 	// walk the filtered list, Enter opens (first match when nothing
 	// walked) — see sidebar.tsx's search input.)
-	{ id: "jump-graph", label: "Graph view", scope: "global", binding: "mod+g" },
-	{ id: "new-session", label: "New session", scope: "global", binding: "mod+n" },
-	{ id: "rename-session", label: "Rename session", scope: "chat", binding: "f2" },
-	{ id: "toggle-user-thinking", label: "Toggle all your thinking", scope: "chat", binding: "mod+t" },
-	{ id: "toggle-why", label: "Toggle all Why", scope: "chat", binding: "mod+y" },
-	{ id: "toggle-agent-thinking", label: "Toggle all agent thinking", scope: "chat", binding: "" },
-	{ id: "toggle-question-thread", label: "Question · ask for a nudge (side thread)", scope: "chat", binding: "mod+j" },
+	{ id: "jump-graph", label: "Wissensgraph", scope: "global", binding: "mod+g" },
+	{ id: "new-session", label: "Neue Sitzung", scope: "global", binding: "mod+n" },
+	{ id: "rename-session", label: "Sitzung umbenennen", scope: "chat", binding: "f2" },
+	{ id: "toggle-user-thinking", label: "Alle eigenen Überlegungen ein- oder ausblenden", scope: "chat", binding: "mod+t" },
+	{ id: "toggle-why", label: "Alle Begründungen ein- oder ausblenden", scope: "chat", binding: "mod+y" },
+	{ id: "toggle-agent-thinking", label: "Alle KI-Überlegungen ein- oder ausblenden", scope: "chat", binding: "" },
+	{ id: "toggle-question-thread", label: "Frage · Hinweis im Nebenchat anfordern", scope: "chat", binding: "mod+j" },
 	// Mod+F is surface-scoped: graph node search and session text Find share
 	// one action/binding. Only the currently mounted surface listens.
-	{ id: "find", label: "Find", scope: "global", binding: "mod+f" },
-	{ id: "cheat-sheet", label: "Shortcut cheat sheet", scope: "global", binding: "?" },
+	{ id: "find", label: "Suchen", scope: "global", binding: "mod+f" },
+	{ id: "cheat-sheet", label: "Tastenkürzel anzeigen", scope: "global", binding: "?" },
 	{ id: "composer-send", label: "Nachricht senden", scope: "chat", binding: "enter", displayOnly: true },
 	{ id: "composer-queue", label: "Während einer Antwort · Nachricht einreihen", scope: "chat", binding: "enter", displayOnly: true },
 	{ id: "composer-steer", label: "Während einer Antwort · direkt eingreifen", scope: "chat", binding: "mod+enter", displayOnly: true },
@@ -96,16 +96,16 @@ export const KEYBOARD_ACTIONS: readonly KeyActionDef[] = [
 	// The question dock's row machine (wave B) — displayOnly: the dock owns
 	// the keys while a question is expanded; the registry never dispatches
 	// them, so bare arrows stay free everywhere else.
-	{ id: "question-focus", label: "Question · focus thinking ↔ rows", scope: "chat", binding: "tab", displayOnly: true },
+	{ id: "question-focus", label: "Frage · Zwischen Überlegungen und Antworten wechseln", scope: "chat", binding: "tab", displayOnly: true },
 	// (The model-menu entries — "walk results" ↑/↓, "pick result" ↵ — were
 	// REMOVED, owner 2026-10-10: obvious in-field menu navigation, never
 	// dispatched, never rebindable — not settings material. The menu's own
 	// arrow machine (menu-shell.tsx) is unchanged.)
-	{ id: "question-next-row", label: "Question · next row", scope: "chat", binding: "arrowdown", displayOnly: true },
-	{ id: "question-prev-row", label: "Question · previous row", scope: "chat", binding: "arrowup", displayOnly: true },
-	{ id: "question-pick-row", label: "Question · pick row", scope: "chat", binding: "space", displayOnly: true },
-	{ id: "question-pick-number", label: "Question · select row by number", scope: "chat", binding: "1–9", displayOnly: true },
-	{ id: "question-submit", label: "Question · submit", scope: "chat", binding: "enter", displayOnly: true },
+	{ id: "question-next-row", label: "Frage · Nächste Antwort", scope: "chat", binding: "arrowdown", displayOnly: true },
+	{ id: "question-prev-row", label: "Frage · Vorherige Antwort", scope: "chat", binding: "arrowup", displayOnly: true },
+	{ id: "question-pick-row", label: "Frage · Antwort auswählen", scope: "chat", binding: "space", displayOnly: true },
+	{ id: "question-pick-number", label: "Frage · Antwort nach Nummer auswählen", scope: "chat", binding: "1–9", displayOnly: true },
+	{ id: "question-submit", label: "Frage · Absenden", scope: "chat", binding: "enter", displayOnly: true },
 ];
 
 export type KeymapAction = KeyAction | `plugin:${string}:${string}`;

@@ -183,7 +183,7 @@ for (const pending of [false, true]) it(`a ${pending ? "pending" : "displayed"} 
 		if (!pending) {
 			assert.ok(overlay());
 			assert.equal(f.controller.getTopLayerFor(entry.root)?.id, "knowledge-picker", "picker owns whole pane");
-			assert.equal(document.activeElement, overlay()!.querySelector('input[aria-label="Search nodes"]'));
+			assert.equal(document.activeElement, overlay()!.querySelector('input[aria-label="Knoten suchen"]'));
 		}
 		await act(async () => state.hide());
 		assert.equal(nested.aborted, false);
@@ -294,7 +294,7 @@ it("StrictMode Activity hide releases picker ownership and show preserves drafts
 		await f.setHidden(false);
 		assert.equal(f.target.querySelector('[data-testid="practice-props-chip"]') === trigger, true, "Activity preserves the controlled widget DOM");
 		assert.equal(owner.owns(), false); assert.equal(overlay(), null, "reconnection is not permission to reopen a logically closed picker");
-		assert.match(f.target.textContent!, /1 node selected/);
+		assert.match(f.target.textContent!, /1 Knoten ausgewählt/);
 		const reserves: ReturnType<typeof f.controller.reserveOpening>[] = [];
 		const reserve = f.controller.reserveOpening;
 		f.controller.reserveOpening = (...args) => { const result = reserve(...args); reserves.push(result); return result; };
@@ -345,7 +345,7 @@ it("lazily loads the real Chains interface as one nonmodal main-pane view, prese
 	const f = await fixture();
 	try {
 		assert.equal(f.requests.length, 0);
-		assert.equal(f.target.querySelector('[data-testid="practice-props-chip"]')?.textContent, "Pick nodes");
+		assert.equal(f.target.querySelector('[data-testid="practice-props-chip"]')?.textContent, "Knoten wählen");
 		await click(f, "practice-props-chip");
 		assert.deepEqual(f.requests.map((r) => r.url), ["/api/graph", "/api/graph/sources"]);
 		const pane = overlay()!.closest<HTMLElement>('[data-plugin-knowledge-picker-pane]'); assert.ok(pane);
@@ -362,10 +362,10 @@ it("lazily loads the real Chains interface as one nonmodal main-pane view, prese
 		assert.match(overlay()!.className, /absolute inset-0/);
 		assert.equal(document.querySelector("#sidebar")!.children.length, 0);
 		assert.ok(overlay()!.querySelector('[data-testid="chain-table"]'));
-		assert.equal(overlay()!.querySelector('[aria-label="Open sidebar"]'), null);
+		assert.equal(overlay()!.querySelector('[aria-label="Seitenleiste öffnen"]'), null);
 		assert.ok(overlay()!.querySelector('header.lh-native-window-clearance'));
 		assert.ok(overlay()!.querySelector('[data-testid="add-source-folder"]'));
-		assert.ok(overlay()!.querySelector('button[title="Rename"]'));
+		assert.ok(overlay()!.querySelector('button[title="Umbenennen"]'));
 		assert.equal(overlay()!.querySelector("[data-source-drag-row]")?.getAttribute("draggable"), "true");
 		assert.equal(document.querySelector('[data-testid="chain-delete"]'), null);
 	} finally { await f.dispose(); }
@@ -380,14 +380,14 @@ it("actual checkbox changes emit immediately; controlled updates, Done/X/Escape 
 		assert.deepEqual(f.calls, [["a", "b"]]);
 		assert.equal(f.target.textContent?.includes("nodes selected"), false, "selection remains caller-controlled");
 		await act(async () => { f.handle.update({ value: ["a", "b", "a"] }); });
-		assert.match(f.target.textContent!, /2 nodes selected/);
+		assert.match(f.target.textContent!, /2 Knoten ausgewählt/);
 		for (const action of ["Done", "X", "Escape"]) {
 			if (action === "Done") await click(f, "chain-practice-done");
 			else if (action === "X") await click(f, "chain-table-close");
 			else await escape(f);
 			assert.equal(overlay(), null);
 			assert.equal(document.activeElement, f.target.querySelector('[data-testid="practice-props-chip"]'));
-			assert.match(f.target.textContent!, /2 nodes selected/);
+			assert.match(f.target.textContent!, /2 Knoten ausgewählt/);
 			await click(f, "practice-props-chip");
 			assert.equal((document.querySelector('[data-testid="cluster-checkbox-chat"]') as HTMLInputElement).checked, true);
 		}
@@ -450,7 +450,7 @@ it("disabled controls neither fetch nor clear and disabling an open picker close
 		const sourceSignal = f.requests.find((r) => r.url === "/api/graph/sources")!.init!.signal!;
 		await act(async () => { f.handle.update({ disabled: true }); });
 		assert.equal(overlay(), null); assert.equal(sourceSignal.aborted, true);
-		assert.match(f.target.textContent!, /1 node selected/);
+		assert.match(f.target.textContent!, /1 Knoten ausgewählt/);
 		await act(async () => { f.handle.update({ disabled: false }); });
 		assert.equal(overlay(), null, "reenabling never silently reopens");
 		await click(f, "practice-props-chip"); assert.ok(overlay());
@@ -516,7 +516,7 @@ it("an actual host menu takes Escape before the picker and preserves controlled 
 		assert.ok(document.querySelector("[data-lh-menu]"));
 		await escape(f);
 		assert.equal(document.querySelector("[data-lh-menu]"), null);
-		assert.ok(overlay()); assert.match(f.target.textContent!, /1 node selected/);
+		assert.ok(overlay()); assert.match(f.target.textContent!, /1 Knoten ausgewählt/);
 		await escape(f); assert.equal(overlay(), null); assert.deepEqual(f.calls, []);
 	} finally { await f.dispose(); }
 });
@@ -625,7 +625,7 @@ for (const action of ["Done", "X", "Escape"] as const) it(`a public dialog origi
 		assert.equal(origin.input.isConnected, true); assert.equal(origin.input.value, "edited parent draft");
 		assert.equal(parent.hasAttribute("inert"), false); assert.notEqual(parent.getAttribute("aria-hidden"), "true");
 		assert.equal(document.activeElement, origin.target.querySelector('[data-testid="practice-props-chip"]'));
-		assert.match(origin.target.textContent!, /1 node selected/); assert.equal(origin.selections.length, 0);
+		assert.match(origin.target.textContent!, /1 Knoten ausgewählt/); assert.equal(origin.selections.length, 0);
 	} finally { await f.dispose(); }
 });
 
@@ -738,7 +738,7 @@ for (const strict of [false, true]) for (const stale of ["response", "error"] as
 		});
 		assert.ok(overlay()); assert.deepEqual(f.errors, []);
 		await click(f, "chain-table-close"); assert.equal(overlay(), null);
-		assert.match(secondTarget.textContent!, /1 node selected/);
+		assert.match(secondTarget.textContent!, /1 Knoten ausgewählt/);
 		await act(async () => { second.dispose(); });
 	} finally { await f.dispose(); }
 });
@@ -754,7 +754,7 @@ for (const strict of [false, true]) it(`cached selectors replace the exact retir
 		await click(f, "practice-props-chip", secondTarget);
 		assert.equal(document.querySelectorAll('[data-testid="chain-table-overlay"]').length, 1);
 		assert.equal(f.controller.getSnapshot().filter(layer => layer.kind === "view").length, 1);
-		assert.match(f.target.textContent!, /1 node selected/); assert.match(secondTarget.textContent!, /1 node selected/);
+		assert.match(f.target.textContent!, /1 Knoten ausgewählt/); assert.match(secondTarget.textContent!, /1 Knoten ausgewählt/);
 		await act(async () => { f.handle.dispose(); }); assert.ok(overlay());
 		await click(f, "chain-table-close"); assert.equal(overlay(), null);
 		await click(f, "practice-props-chip", secondTarget); assert.ok(overlay());
@@ -840,7 +840,7 @@ it("route expiry closes an active pane picker without disposing its retained wid
 		const sourceRead = f.requests.find(request => request.url === "/api/graph/sources")!.init!.signal!;
 		await act(async () => { f.routeLifetime.abort(); });
 		assert.equal(overlay(), null); assert.equal(sourceRead.aborted, true);
-		assert.match(f.target.textContent!, /1 node selected/);
+		assert.match(f.target.textContent!, /1 Knoten ausgewählt/);
 		await click(f, "practice-props-chip");
 		assert.equal(overlay(), null); assert.equal(f.requests.length, 2, "expired source never falls back to a body modal");
 	} finally { await f.dispose(); }
@@ -959,7 +959,7 @@ it("picker-only native clearance tracks real pane position through resize, scrol
 		left = 72; zoom(); assert.equal(header.style.getPropertyValue("--lh-header-left"), "72px");
 		left = 0; window.dispatchEvent(new f.dom.window.Event("scroll"));
 		assert.equal(header.style.getPropertyValue("--lh-header-left"), "0px");
-		assert.equal(header.querySelector('[aria-label="Open sidebar"]'), null);
+		assert.equal(header.querySelector('[aria-label="Seitenleiste öffnen"]'), null);
 		const css = fs.readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
 		assert.match(css, /\.lh-native-window-clearance\s*\{\s*padding-left: .*var\(--lh-traffic-lights-width, 0px\).*var\(--lh-header-left, var\(--lh-sidebar-width, 0px\)\)/);
 		assert.match(css, /--lh-wco-right: max\(0px, calc\(100vw - env\(titlebar-area-x, 0px\) - env\(titlebar-area-width, 100vw\)\)\);/);

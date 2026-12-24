@@ -147,29 +147,29 @@ export function findPendingToolCall(messages: UIMessage[], authority?: string | 
 	return findPending(messages, QUESTION_TOOLS, authority);
 }
 
-// ─── Turn activity label (2026-09-19, the “Writing a question…” fix) ──────
+// ─── Turn activity label (2026-09-19, the “Frage wird erstellt…” fix) ──────
 
 /**
  * The transcript's turn-activity shimmer text: what the teacher is
  * doing RIGHT NOW. A tool part sits in `input-streaming` for its whole
  * execution (the bridge defers `tool-input-available` to
  * tool_execution_end — the invalid-input gate for the question dock), so
- * keying the old “Writing a question…” shimmer on ANY streaming tool
+ * keying the old “Frage wird erstellt…” shimmer on ANY streaming tool
  * part mislabeled minutes-long local greps as question-writing. The label
  * now names the actual activity; chat.tsx gates it on `!pending` and
  * renders it as the quiet transcript shimmer.
  */
 const ACTIVITY_LABELS: Record<string, string> = {
-	read: "Reading a file…",
-	ls: "Listing a directory…",
-	find: "Finding files…",
-	grep: "Searching file contents…",
-	research: "Dispatching research…",
-	demo: "Building a demo…",
-	visual: "Making a visual…",
-	pdf: "Reading a PDF…",
-	plan_init: "Drawing up the plan…",
-	probe_done: "Concluding the assessment…",
+	read: "Datei wird gelesen…",
+	ls: "Ordnerinhalt wird geladen…",
+	find: "Dateien werden gesucht…",
+	grep: "Dateien werden durchsucht…",
+	research: "Recherche wird gestartet…",
+	demo: "Demo wird erstellt…",
+	visual: "Grafik wird erstellt…",
+	pdf: "PDF wird gelesen…",
+	plan_init: "Plan wird erstellt…",
+	probe_done: "Auswertung wird abgeschlossen…",
 };
 
 /** The activity label for ONE running tool (owner, streaming round
@@ -178,8 +178,8 @@ const ACTIVITY_LABELS: Record<string, string> = {
  *  bottom line. Question tools are excluded here: their input-streaming
  *  part renders in the dock, never a live card. */
 export function toolActivityLabel(tool: string): string {
-	if ((QUESTION_TOOLS as readonly string[]).includes(tool)) return "Writing a question…";
-	return ACTIVITY_LABELS[tool] ?? "Working…";
+	if ((QUESTION_TOOLS as readonly string[]).includes(tool)) return "Frage wird erstellt…";
+	return ACTIVITY_LABELS[tool] ?? "In Arbeit…";
 }
 
 export function streamingToolActivity(messages: UIMessage[]): string | null {

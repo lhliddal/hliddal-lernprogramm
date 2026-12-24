@@ -431,9 +431,9 @@ export interface MdRenderingSettings {
  *  sets (`expandByDefault` is the factory value) and whose chat shortcut
  *  flips every block of the kind for the page load. */
 export const DISCLOSURES = {
-	userThinking: { expandByDefault: true, action: "toggle-user-thinking", label: "Your thinking" },
-	why: { expandByDefault: false, action: "toggle-why", label: "Why explanations" },
-	agentThinking: { expandByDefault: false, action: "toggle-agent-thinking", label: "Agent thinking" },
+	userThinking: { expandByDefault: true, action: "toggle-user-thinking", label: "Deine Überlegungen" },
+	why: { expandByDefault: false, action: "toggle-why", label: "Begründungen" },
+	agentThinking: { expandByDefault: false, action: "toggle-agent-thinking", label: "Überlegungen der KI" },
 } as const satisfies Record<string, { expandByDefault: boolean; action: KeyAction; label: string }>;
 
 export type DisclosureKind = keyof typeof DISCLOSURES;

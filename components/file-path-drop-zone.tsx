@@ -6,7 +6,7 @@ import { directoryReferencePath, quoteFilePath } from "@/src/core";
 import { appendToPrimaryInput } from "@/components/dictation";
 import { INSERT_FILE_PATHS_EVENT } from "@/components/path-input";
 
-export const BROWSER_NOTICE = "Local file paths can only be attached in the desktop app. You can paste a full path instead.";
+export const BROWSER_NOTICE = "Dateipfade lassen sich nur in der Desktop-App anhängen. Du kannst den vollständigen Pfad einfügen.";
 
 /** The content area only: the sidebar is deliberately outside this zone.
  * Existing files stay where they are; only quoted path strings enter drafts. */
@@ -86,17 +86,17 @@ export function FilePathDropZone({ children, className, onContentRoot }: {
 					} catch { skipped++; }
 				}
 				if (paths.length === 0) {
-					setNotice("No local file paths were available. Drop existing files or folders from your computer.");
+					setNotice("Keine lokalen Pfade gefunden. Ziehe Dateien oder Ordner von deinem Computer hierher.");
 					return;
 				}
 				const focused = document.activeElement?.closest<HTMLElement>("[data-file-path-input]");
 				if (focused && event.currentTarget.contains(focused)) {
 					focused.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: paths }));
 				} else if (!appendToPrimaryInput(paths.map(quoteFilePath).join(" "))) {
-					setNotice("Open a chat to attach file paths.");
+					setNotice("Öffne einen Chat, um Dateipfade anzuhängen.");
 					return;
 				}
-				setNotice(skipped ? "Some dropped items had no available file path." : "");
+				setNotice(skipped ? "Für einige Einträge war kein Dateipfad verfügbar." : "");
 			}}
 		>
 			{children}
@@ -104,13 +104,13 @@ export function FilePathDropZone({ children, className, onContentRoot }: {
 				<div data-testid="file-path-drop-indicator" className="pointer-events-none absolute inset-2 z-50 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-background/85 p-6 text-center backdrop-blur-sm">
 					<div className="flex max-w-md flex-col items-center gap-3">
 						<FileSymlinkIcon className="size-8 text-primary" aria-hidden />
-						<span className="font-ui text-sm">{window.lh?.getPathForFile ? "Drop to attach file paths" : BROWSER_NOTICE}</span>
+						<span className="font-ui text-sm">{window.lh?.getPathForFile ? "Loslassen, um Dateipfade anzuhängen" : BROWSER_NOTICE}</span>
 					</div>
 				</div>
 			)}
 			{notice && <div role="status" className="absolute bottom-2 left-1/2 z-50 flex max-w-[90%] -translate-x-1/2 items-center gap-2 rounded-md border bg-card px-3 py-2 font-ui text-xs shadow-sm">
 				<span>{notice}</span>
-				<button title="Hide this attachment notice" type="button" aria-label="Dismiss attachment notice" onClick={() => setNotice("")} className="shrink-0 rounded-sm p-1 hover:bg-accent"><XIcon className="size-3" aria-hidden /></button>
+				<button title="Hinweis zum Anhang ausblenden" type="button" aria-label="Hinweis schliessen" onClick={() => setNotice("")} className="shrink-0 rounded-sm p-1 hover:bg-accent"><XIcon className="size-3" aria-hidden /></button>
 			</div>}
 		</main>
 	);

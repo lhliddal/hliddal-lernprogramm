@@ -30,7 +30,7 @@ function info(id: string, enabled = true): PluginInfo {
 }
 
 it("catalog completion is reflected in plugin controls instead of a success banner", () => {
-	assert.equal(renderToStaticMarkup(<CatalogOperationStatus operation={{ id: "fixture", phase: "success", message: "Installed" }} />), "");
+	assert.equal(renderToStaticMarkup(<CatalogOperationStatus operation={{ id: "fixture", phase: "success", message: "Installiert" }} />), "");
 	assert.match(renderToStaticMarkup(<CatalogOperationStatus operation={{ id: "fixture", phase: "pending", message: "Installing" }} />), /role="status"[^>]*>Installing/);
 	assert.match(renderToStaticMarkup(<CatalogOperationStatus operation={{ id: "fixture", phase: "error", message: "Failed" }} />), /role="alert"[^>]*>Failed/);
 });
@@ -47,13 +47,13 @@ it("Flashcards uses its sidebar glyph in both Core Settings identity slots", asy
 	});
 	try {
 		const sidebar = f.document.querySelector('[data-plugin-action="flashcards/open-sidebar"]')!;
-		assert.equal(sidebar.getAttribute("aria-label"), "Flashcards");
+		assert.equal(sidebar.getAttribute("aria-label"), "Lernkarten");
 		const glyph = sidebar.querySelector("svg")!;
 		assert.equal(glyph.getAttribute("aria-hidden"), "true");
 		assert.equal(glyph.querySelector("rect")?.getAttribute("rx"), "2", "the existing stacked-card glyph is still in the sidebar");
 		for (const [selector, size] of [["plugin-flashcards", "size-4"], ["settings-nav-plugin:flashcards", "size-3.5"]] as const) {
 			const entry = f.document.querySelector(`[data-testid="${selector}"]`)!;
-			assert.ok(entry.textContent?.includes("Flashcards"));
+			assert.ok(entry.textContent?.includes("Lernkarten"));
 			const identity = entry.querySelector("svg")!;
 			assert.equal(identity.outerHTML, glyph.outerHTML, selector);
 			assert.ok(identity.parentElement?.classList.contains(size), selector);
@@ -105,7 +105,7 @@ it("dedicated plugin settings pages cover schema/custom/empty/loading/error, dee
 				}
 				return Response.json({ source: url.includes("/backend/") ? "modified" : "manual", version: "1.0.0" });
 			}
-			if (url === "/api/plugin-catalog") { catalogReads++; if (catalogUnavailable) return Response.json({ error: "Catalog unavailable" }, { status: 503 }); return Response.json({ offers: [offer, ...otherOffers, installedOffer, { ...managedOffer, action: managedInstalled ? null : "Install", uninstallable: managedInstalled }] }); }
+			if (url === "/api/plugin-catalog") { catalogReads++; if (catalogUnavailable) return Response.json({ error: "Katalog nicht verfügbar" }, { status: 503 }); return Response.json({ offers: [offer, ...otherOffers, installedOffer, { ...managedOffer, action: managedInstalled ? null : "Install", uninstallable: managedInstalled }] }); }
 			if (url.startsWith("/api/plugin-catalog/") && url.includes("?sha256=")) {
 				readmeReads.push(url);
 				if (readmeReads.length === 1) return firstReadme;
@@ -168,7 +168,7 @@ it("dedicated plugin settings pages cover schema/custom/empty/loading/error, dee
 		assert.equal(updateBlock()?.textContent, "Version 1.0.0", "Core only gets the installed version");
 		assert.ok(page()?.textContent?.indexOf("Version 1.0.0")! < page()?.textContent?.indexOf("Feature enabled")!, "host details precede author settings");
 		const nav = document.querySelector('[data-testid="settings-nav"]')!;
-		assert.deepEqual([...nav.querySelectorAll("button")].map(button => button.textContent), ["Fächer & Hilfsmittel", "Lernen & ILM", "Providers", "Agent", "Appearance", "Graph", "Keyboard", "General", "Core plugins", "Community plugins", "Plugin schema", "Plugin custom", "Plugin backend", "Plugin loading", "Plugin broken"]);
+		assert.deepEqual([...nav.querySelectorAll("button")].map(button => button.textContent), ["Fächer & Hilfsmittel", "Lernen & ILM", "Anbieter", "KI-Agent", "Darstellung", "Wissensgraph", "Tastatur", "Allgemein", "Integrierte Plugins", "Community-Plugins", "Plugin schema", "Plugin custom", "Plugin backend", "Plugin loading", "Plugin broken"]);
 		assert.equal(nav.querySelectorAll("svg").length, 15, "one decorative icon per navigation entry");
 		assert.ok(nav.querySelector('[data-testid="settings-nav-core-plugins"] .lucide-plug'));
 		assert.ok(nav.querySelector('[data-testid="settings-nav-plugins"] .lucide-puzzle'));
@@ -179,13 +179,13 @@ it("dedicated plugin settings pages cover schema/custom/empty/loading/error, dee
 		assert.equal(icon?.getAttribute("focusable"), "false");
 		assert.ok(icon?.classList.contains("size-3.5"));
 		assert.equal(coreNav.getAttribute("aria-current"), "true", "plugin deep link still selects its own navigation entry");
-		assert.deepEqual([...nav.querySelectorAll("h4")].map(node => node.textContent), ["Studium", "AI", "App", "Plugins"]);
+		assert.deepEqual([...nav.querySelectorAll("h4")].map(node => node.textContent), ["Studium", "KI", "App", "Plugins"]);
 		assert.ok(nav.className.includes("overflow-y-auto"));
 		await click('[data-testid="settings-nav-core-plugins"]');
 		const corePage = page()!.textContent!;
 		assert.ok(corePage.includes("Plugin schema"));
 		assert.ok(await waitForPluginIcon(() => page()?.querySelector('[data-testid="plugin-schema"] .lucide-pencil-ruler')), "Core identity uses its manifest icon");
-		for (const absent of ["Plugin custom", "trusted local code", "Refresh plugins", "/fixtures/plugins", "1.0.0", "reserved Core plugin ID"]) assert.ok(!corePage.includes(absent), absent);
+		for (const absent of ["Plugin custom", "trusted local code", "Plugins aktualisieren", "/fixtures/plugins", "1.0.0", "reserved Core plugin ID"]) assert.ok(!corePage.includes(absent), absent);
 		await click('[data-testid="settings-nav-plugins"]');
 		assert.ok(page()!.textContent!.includes("Plugin custom")); assert.ok(!page()!.querySelector('[data-testid="plugin-schema"]'));
 		assert.ok(page()?.querySelector('[data-testid="plugin-custom"] .lucide-puzzle'));
@@ -194,9 +194,9 @@ it("dedicated plugin settings pages cover schema/custom/empty/loading/error, dee
 		const browse = '[data-testid="section-plugins"] button[aria-haspopup="dialog"]';
 		const dialog = '[data-testid="community-plugin-browser"]';
 		const search = `${dialog} input[type="search"]`;
-		const sort = `${dialog} button[aria-label="Sort plugins"]`;
-		const cards = `${dialog} button[aria-label^="Open "]`;
-		const cardOrder = () => [...document.querySelectorAll(cards)].map(button => button.getAttribute("aria-label")!.slice(5));
+		const sort = `${dialog} button[aria-label="Plugins sortieren"]`;
+		const cards = `${dialog} button[aria-label$=" öffnen"]`;
+		const cardOrder = () => [...document.querySelectorAll(cards)].map(button => button.getAttribute("aria-label")!.slice(0, -" öffnen".length));
 		const sortTrigger = () => {
 			const trigger = document.querySelector<HTMLButtonElement>(sort);
 			assert.ok(trigger, "Browse sort uses the app menu button instead of an OS select");
@@ -212,10 +212,10 @@ it("dedicated plugin settings pages cover schema/custom/empty/loading/error, dee
 				input.dispatchEvent(new dom.window.Event("keyup", { bubbles: true }));
 			});
 		};
-		const card = `${dialog} [aria-label="Open Synthetic"]`;
+		const card = `${dialog} [aria-label="Synthetic öffnen"]`;
 		const detail = `${dialog} [data-testid="community-plugin-details"]`;
-		const install = `${dialog} [aria-label="Install Synthetic"]`;
-		const gate = () => [...document.querySelectorAll("button")].find(button => /^(Exit|Turn on) restricted mode$/.test(button.textContent ?? ""))!;
+		const install = `${dialog} [aria-label="Synthetic installieren"]`;
+		const gate = () => [...document.querySelectorAll("button")].find(button => /^(Einschränken|Einschränkung aufheben)$/.test(button.textContent ?? ""))!;
 		const toggleMode = async () => { await act(async () => { gate().click(); }); };
 		const key = async (name: string, shiftKey = false) => {
 			const event = new dom.window.Event("keydown", { bubbles: true, cancelable: true });
@@ -225,8 +225,8 @@ it("dedicated plugin settings pages cover schema/custom/empty/loading/error, dee
 		(document.querySelector(browse) as HTMLElement).focus();
 		await click(browse);
 		assert.equal(document.activeElement, document.querySelector(search));
-		assert.equal(document.querySelector(search)?.getAttribute("aria-label"), "Search plugins");
-		assert.equal(document.querySelector(search)?.getAttribute("placeholder"), "Search plugins…");
+		assert.equal(document.querySelector(search)?.getAttribute("aria-label"), "Plugins suchen");
+		assert.equal(document.querySelector(search)?.getAttribute("placeholder"), "Plugins suchen…");
 		assert.equal(document.querySelector(search)?.previousElementSibling?.getAttribute("aria-hidden"), "true");
 		assert.equal(document.querySelector(detail), null);
 		assert.deepEqual(readmeReads, [], "no snapshot requests in the grid");
@@ -244,9 +244,9 @@ it("dedicated plugin settings pages cover schema/custom/empty/loading/error, dee
 			for (const rule of ["order-last", "col-span-2", "@xs/catalog-list:order-none", "@xs/catalog-list:col-span-1"]) {
 				assert.ok(trigger.classList.contains(rule), `sort placement owns its responsive rule: ${rule}`);
 			}
-			const popular = `${dialog} [aria-label="Open Popular"]`;
-			for (const label of ["Close Browse", "Back to catalog"]) {
-				if (label === "Back to catalog") await click(popular);
+			const popular = `${dialog} [aria-label="Popular öffnen"]`;
+			for (const label of ["Katalog schliessen", "Zurück zum Katalog"]) {
+				if (label === "Zurück zum Katalog") await click(popular);
 				const action = header.querySelector<HTMLElement>(`[aria-label="${label}"]`);
 				assert.ok(action && header.lastElementChild === action, "the wide grid keeps its trailing action");
 				for (const control of [input, trigger, action]) {
@@ -255,20 +255,20 @@ it("dedicated plugin settings pages cover schema/custom/empty/loading/error, dee
 					await key("Tab", true); assert.equal(document.activeElement, control);
 				}
 			}
-			await click(`${listHeader} [aria-label="Back to catalog"]`);
+			await click(`${listHeader} [aria-label="Zurück zum Katalog"]`);
 			assert.equal(document.activeElement, document.querySelector(popular));
 			input.focus();
 		});
 		assert.ok(document.querySelector(credit)?.classList.contains("mt-auto"));
 		const byDownload = ["Popular", "Synthetic", "One download", "ZZ Backend", "ZZ Backend", "Alpha unknown", "ZZZ Managed"];
-		assert.equal(sortTrigger().firstElementChild?.textContent, "Most downloaded");
+		assert.equal(sortTrigger().firstElementChild?.textContent, "Meiste Downloads");
 		assert.deepEqual(cardOrder(), byDownload);
-		const unknownCard = `${dialog} [aria-label="Open Alpha unknown"]`;
+		const unknownCard = `${dialog} [aria-label="Alpha unknown öffnen"]`;
 		assert.equal(document.querySelector(unknownCard)?.hasAttribute("aria-describedby"), false);
 		assert.equal(document.querySelector(`${unknownCard} svg.lucide-download`), null);
 		const assertDownloadCount = (container: Element, count: number) => {
-			const number = count.toLocaleString();
-			const label = `${number} ${count === 1 ? "download" : "downloads"}`;
+			const number = count.toLocaleString("de-CH");
+			const label = `${number} ${count === 1 ? "Download" : "Downloads"}`;
 			const icon = container.querySelector("svg.lucide-download");
 			assert.ok(icon, "the download tray marks each measured count");
 			assert.equal(icon.getAttribute("aria-hidden"), "true");
@@ -287,7 +287,7 @@ it("dedicated plugin settings pages cover schema/custom/empty/loading/error, dee
 			return { row, labelNode };
 		};
 		for (const [name, count] of [["Synthetic", 1234], ["One download", 1], ["ZZ Backend", 0]] as const) {
-			const offerCard = document.querySelector(`${dialog} [aria-label="Open ${name}"]`)!;
+			const offerCard = document.querySelector(`${dialog} [aria-label="${name} öffnen"]`)!;
 			const { row, labelNode } = assertDownloadCount(offerCard, count);
 			assert.equal(document.getElementById(offerCard.getAttribute("aria-describedby")!), labelNode);
 			assert.equal(labelNode.getAttribute("aria-hidden"), "true", "the card label is exposed only through aria-describedby");
@@ -312,7 +312,7 @@ it("dedicated plugin settings pages cover schema/custom/empty/loading/error, dee
 			await key("Tab", backwards); assert.equal(openMenu.isConnected, false);
 			assert.equal(document.activeElement, sortTrigger(), "Tab dismisses Sort and returns to its trigger");
 		}
-		assert.equal(sortTrigger().getAttribute("aria-label"), "Sort plugins");
+		assert.equal(sortTrigger().getAttribute("aria-label"), "Plugins sortieren");
 		assert.equal(sortTrigger().getAttribute("aria-description"), null, "the visible choice is not also an accessible description");
 		assert.equal(sortTrigger().getAttribute("aria-describedby"), null);
 		await setSort("name");
@@ -320,21 +320,21 @@ it("dedicated plugin settings pages cover schema/custom/empty/loading/error, dee
 		await setSort("downloads");
 		assert.equal(document.activeElement, document.querySelector(sort));
 		assert.deepEqual(cardOrder(), byDownload);
-		assert.deepEqual([...document.querySelectorAll(`${dialog} [aria-label="Open ZZ Backend"]`)].map(button => button.getAttribute("aria-describedby")?.split("-downloads-").at(-1)), ["backend", "tie"], "identical names and counts sort by ID, not feed order");
+		assert.deepEqual([...document.querySelectorAll(`${dialog} [aria-label="ZZ Backend öffnen"]`)].map(button => button.getAttribute("aria-describedby")?.split("-downloads-").at(-1)), ["backend", "tie"], "identical names and counts sort by ID, not feed order");
 		await setSearch("backend"); assert.deepEqual(cardOrder(), ["ZZ Backend", "ZZ Backend"]);
 		await setSearch(""); assert.deepEqual(cardOrder(), byDownload);
 		assert.equal(catalogReads, 1, "search and sort reuse the fetched offers");
-		const popularCard = `${dialog} [aria-label="Open Popular"]`;
+		const popularCard = `${dialog} [aria-label="Popular öffnen"]`;
 		await click(popularCard);
 		const fallbackIcon = document.querySelector(`${popularCard} svg.lucide-puzzle[aria-hidden="true"]`);
 		assert.ok(fallbackIcon, "no compatible release uses Puzzle on the card");
 		const fallbackHeading = document.querySelector(`${detailHeader} h3`)!;
-		assert.match(document.querySelector(detail)!.textContent!, /No compatible packaged release/);
+		assert.match(document.querySelector(detail)!.textContent!, /Keine kompatible Version verfügbar/);
 		assert.deepEqual(readmeReads, []);
-		await click(`${dialog} [aria-label="Back to catalog"]`);
+		await click(`${dialog} [aria-label="Zurück zum Katalog"]`);
 		await click(unknownCard);
 		assert.equal(document.querySelector(`${detail} svg.lucide-download`), null, "unknown count stays absent in details");
-		await click(`${dialog} [aria-label="Back to catalog"]`);
+		await click(`${dialog} [aria-label="Zurück zum Katalog"]`);
 		await click(card);
 		const cardIcon = await waitForPluginIcon(() => document.querySelector(`${card} svg.lucide-book-open[aria-hidden="true"]`));
 		assert.ok(cardIcon, "the compatible release supplies the card icon");
@@ -366,12 +366,12 @@ it("dedicated plugin settings pages cover schema/custom/empty/loading/error, dee
 				assert.ok(heading.matches(".truncate") || heading.querySelector(".truncate"));
 			}
 		});
-		assert.equal(document.querySelector(listHeader)?.lastElementChild?.getAttribute("aria-label"), "Back to catalog", "Back sits at the pane divider after Search");
-		assert.ok(document.querySelector(`${detailHeader} [aria-label="Close Browse"]`));
+		assert.equal(document.querySelector(listHeader)?.lastElementChild?.getAttribute("aria-label"), "Zurück zum Katalog", "Back sits at the pane divider after Search");
+		assert.ok(document.querySelector(`${detailHeader} [aria-label="Katalog schliessen"]`));
 		assert.equal(document.querySelector(`${detailHeader} h3`)?.textContent, "Synthetic");
 		assert.ok(document.querySelector(`${detailHeader} h3`)?.classList.contains("text-2xl"), "title matches Settings");
-		assert.equal(document.querySelector(`${detailScroll} [aria-label="Close Browse"]`), null, "close is outside the scrollable details");
-		assert.ok([...document.querySelectorAll(`${detailScroll} a`)].some(a => a.textContent === "Report security issue"));
+		assert.equal(document.querySelector(`${detailScroll} [aria-label="Katalog schliessen"]`), null, "close is outside the scrollable details");
+		assert.ok([...document.querySelectorAll(`${detailScroll} a`)].some(a => a.textContent === "Sicherheitsproblem melden"));
 		assert.ok(document.querySelector(detail)?.textContent?.includes("v1.0.0"));
 		assert.ok(document.querySelector(`${detail} time[datetime="2026-10-01T00:00:00Z"]`));
 		assert.equal(document.querySelector(card)?.getAttribute("aria-current"), "true");
@@ -385,7 +385,7 @@ it("dedicated plugin settings pages cover schema/custom/empty/loading/error, dee
 		assert.equal(document.querySelector(`${detailHeader} h3`)?.textContent, "Synthetic");
 		assert.equal(readmeReads.length, 1, "sorting in split Browse does not remount selected details");
 		assert.equal(catalogReads, 1);
-		await click(`${dialog} [aria-label="Back to catalog"]`);
+		await click(`${dialog} [aria-label="Zurück zum Katalog"]`);
 		assert.equal(document.querySelector(detail), null);
 		assert.equal(document.activeElement, document.querySelector(card));
 		await click(card);
@@ -402,19 +402,19 @@ it("dedicated plugin settings pages cover schema/custom/empty/loading/error, dee
 		await key("Tab"); assert.equal(document.activeElement, document.querySelector(install));
 		await key("Tab", true); assert.equal(document.activeElement, document.querySelector(install));
 		await click(install);
-		assert.match(document.querySelector(`${dialog} [role="status"]`)!.textContent!, /Installing Synthetic/);
-		assert.equal(document.querySelector(`${dialog} [aria-label="Close Browse"]`)?.hasAttribute("disabled"), false);
-		await click(`${dialog} [aria-label="Close Browse"]`);
+		assert.match(document.querySelector(`${dialog} [role="status"]`)!.textContent!, /Synthetic wird installiert/);
+		assert.equal(document.querySelector(`${dialog} [aria-label="Katalog schliessen"]`)?.hasAttribute("disabled"), false);
+		await click(`${dialog} [aria-label="Katalog schliessen"]`);
 		await new Promise(resolve => setTimeout(resolve, 5));
 		assert.equal(document.activeElement, document.querySelector(browse));
-		assert.match(page()!.textContent!, /Installing Synthetic/);
+		assert.match(page()!.textContent!, /Synthetic wird installiert/);
 		await toggleMode();
-		assert.equal(communityEnabled, false); assert.match(page()!.textContent!, /Installing Synthetic/);
-		await act(async () => { replyToInstall(Response.json({ error: "Community plugins are off." }, { status: 409 })); });
-		assert.match(page()!.textContent!, /Could not install Synthetic: Community plugins are off/);
+		assert.equal(communityEnabled, false); assert.match(page()!.textContent!, /Synthetic wird installiert/);
+		await act(async () => { replyToInstall(Response.json({ error: "Community-Plugins sind deaktiviert." }, { status: 409 })); });
+		assert.match(page()!.textContent!, /Synthetic konnte nicht installiert werden. Community-Plugins sind deaktiviert/);
 		await toggleMode(); await click(browse);
 		assert.equal(catalogReads, 2);
-		assert.equal(sortTrigger().firstElementChild?.textContent, "Most downloaded", "sort resets when Browse reopens");
+		assert.equal(sortTrigger().firstElementChild?.textContent, "Meiste Downloads", "sort resets when Browse reopens");
 		assert.deepEqual(cardOrder(), byDownload);
 		communityEnabled = false;
 		await act(async () => { await owner.manager.reload(); });
@@ -423,36 +423,36 @@ it("dedicated plugin settings pages cover schema/custom/empty/loading/error, dee
 		await act(async () => { await owner.manager.reload(); });
 		assert.ok(document.querySelector(browse)); assert.equal(document.querySelector(dialog), null); assert.equal(catalogReads, 2);
 		await click(browse);
-		await click(`${dialog} [aria-label="Open ZZZ Managed"]`);
-		const uninstall = `${detail} [aria-label="Uninstall ZZZ Managed"]`;
+		await click(`${dialog} [aria-label="ZZZ Managed öffnen"]`);
+		const uninstall = `${detail} [aria-label="ZZZ Managed deinstallieren"]`;
 		assert.equal(document.querySelector(uninstall)?.hasAttribute("disabled"), false);
 		await click(uninstall);
 		assert.equal(managedInstalled, false);
 		assert.equal(document.querySelector(uninstall), null);
-		assert.ok(document.querySelector(`${detail} [aria-label="Install ZZZ Managed"]`));
-		assert.doesNotMatch(document.querySelector(dialog)!.textContent!, /was uninstalled/);
-		await click(`${dialog} [aria-label="Open ZZ Backend"]`);
-		assert.ok(document.querySelector(`${dialog} [aria-label="Open ZZ Backend"][aria-current="true"] svg.lucide-puzzle[aria-hidden="true"]`), "a name absent from this Lucide pack falls back on the card");
+		assert.ok(document.querySelector(`${detail} [aria-label="ZZZ Managed installieren"]`));
+		assert.doesNotMatch(document.querySelector(dialog)!.textContent!, /wurde deinstalliert/);
+		await click(`${dialog} [aria-label="ZZ Backend öffnen"]`);
+		assert.ok(document.querySelector(`${dialog} [aria-label="ZZ Backend öffnen"][aria-current="true"] svg.lucide-puzzle[aria-hidden="true"]`), "a name absent from this Lucide pack falls back on the card");
 		assertDownloadCount(document.querySelector(detail)!, 0);
 		assert.equal(document.querySelector(`${detail} [role="switch"]`)?.getAttribute("aria-checked"), "true");
-		assert.match(document.querySelector(detail)!.textContent!, /Installed v1\.0\.0 \(not from this catalog source\)/);
-		await click(`${detail} [aria-label="Settings for Plugin backend"]`);
+		assert.match(document.querySelector(detail)!.textContent!, /Installiert v1\.0\.0 \(aus einer anderen Quelle\)/);
+		await click(`${detail} [aria-label="Einstellungen für Plugin backend"]`);
 		assert.equal(document.querySelector(dialog), null);
 		assert.ok(page()?.querySelector('[data-testid="section-plugin-backend"]'), "catalog gear opens existing plugin settings");
-		assert.match(updateBlock()!.textContent!, /Version 1\.0\.0.*Modified locally/);
+		assert.match(updateBlock()!.textContent!, /Version 1\.0\.0.*Lokal geändert/);
 		assert.equal(updateBlock()?.querySelector("button, a"), null);
 		managedInstalled = true; catalogUnavailable = true;
 		await act(async () => { await owner.manager.reload(); });
 		await click('[data-testid="settings-nav-plugins"]');
 		await click(browse);
-		assert.match(document.querySelector(dialog)!.textContent!, /Catalog unavailable/);
-		await click(`${dialog} [aria-label="Close Browse"]`);
-		await click('[data-testid="plugin-managed"] [aria-label="Settings for Plugin managed"]');
+		assert.match(document.querySelector(dialog)!.textContent!, /Katalog nicht verfügbar/);
+		await click(`${dialog} [aria-label="Katalog schliessen"]`);
+		await click('[data-testid="plugin-managed"] [aria-label="Einstellungen für Plugin managed"]');
 		assert.equal(document.querySelector('[data-testid="settings-nav-plugin:managed"]'), null, "disabled author pages are not added to navigation");
 		assert.equal(updateBlock()?.querySelector("a")?.getAttribute("href"), "https://github.com/attested/managed", "repository comes from the host, not PluginInfo");
-		assert.match(updateBlock()!.textContent!, /Version 1\.0\.0.*Version 2\.0\.0 available.*Update now/);
-		assert.match(updateBlock()!.textContent!, /Version 2\.0\.0 couldn’t be updated.*Choose Update now to try again/);
-		const preference = '[data-testid="plugin-update-settings"] [role="switch"][aria-label="Automatic updates"]';
+		assert.match(updateBlock()!.textContent!, /Version 1\.0\.0.*Version 2\.0\.0 verfügbar.*Jetzt aktualisieren/);
+		assert.match(updateBlock()!.textContent!, /Version 2\.0\.0 konnte nicht installiert werden.*Wähle «Jetzt aktualisieren» für einen neuen Versuch/);
+		const preference = '[data-testid="plugin-update-settings"] [role="switch"][aria-label="Automatische Updates"]';
 		const manualUpdate = '[data-testid="plugin-update-settings"] button:not([role="switch"])';
 		assert.equal(document.querySelector(preference)?.getAttribute("aria-checked"), "false");
 		await click(preference);
@@ -464,21 +464,21 @@ it("dedicated plugin settings pages cover schema/custom/empty/loading/error, dee
 		updateFailure = false;
 		await click(manualUpdate);
 		assert.deepEqual(updatePosts, [{ sha256: pin.sha256 }, { sha256: pin.sha256 }]);
-		assert.match(updateBlock()!.textContent!, /Ready\. Restart to finish\./);
+		assert.match(updateBlock()!.textContent!, /Bereit\. Starte die App neu\./);
 		assert.equal(document.querySelector(manualUpdate)?.hasAttribute("disabled"), true);
-		assert.match(updateBlock()!.textContent!, /Turning this on checks for updates at startup and at most daily\. Verified updates finish the next time LearnHarness starts\./);
+		assert.match(updateBlock()!.textContent!, /Die App sucht beim Start und höchstens einmal täglich nach Updates\. Geprüfte Updates werden beim nächsten Start installiert\./);
 		await click(preference);
 		assert.deepEqual(preferenceWrites, [{ automaticUpdates: true }, { automaticUpdates: false }]);
 		assert.equal(document.querySelector(preference)?.getAttribute("aria-checked"), "false");
-		assert.match(updateBlock()!.textContent!, /Ready\. Restart to finish\./, "opting out does not withdraw a published update");
+		assert.match(updateBlock()!.textContent!, /Bereit\. Starte die App neu\./, "opting out does not withdraw a published update");
 		await click('[data-testid="settings-nav-plugins"]');
 		recoveryUnverified = true;
-		await click('[data-testid="plugin-managed"] [aria-label="Settings for Plugin managed"]');
-		assert.match(updateBlock()!.textContent!, /Update recovery needs attention/);
+		await click('[data-testid="plugin-managed"] [aria-label="Einstellungen für Plugin managed"]');
+		assert.match(updateBlock()!.textContent!, /Wiederherstellung des Updates prüfen/);
 		assert.match(updateBlock()!.querySelector('[role="alert"]')!.textContent!, /Close all hosts before inspecting/);
 		assert.equal(updateBlock()?.querySelector("button, a"), null);
 		await click('[data-testid="settings-nav-plugins"]');
-		const localUninstall = '[data-testid="plugin-managed"] [aria-label="Uninstall Plugin managed"]';
+		const localUninstall = '[data-testid="plugin-managed"] [aria-label="Plugin managed deinstallieren"]';
 		assert.equal(document.querySelector(localUninstall)?.hasAttribute("disabled"), false);
 		await click(localUninstall);
 		assert.equal(managedInstalled, false, "Installed uninstalls without a catalog offer");
@@ -495,13 +495,13 @@ it("dedicated plugin settings pages cover schema/custom/empty/loading/error, dee
 		assert.ok(page()?.textContent?.includes("Feature enabled"), "core fetch error does not gate plugin page");
 		await click('[data-testid="settings-nav-plugin:custom"]');
 		assert.equal(customMounts, 1); assert.ok(page()?.textContent?.includes("Custom preferences"));
-		assert.match(updateBlock()!.textContent!, /Version 1\.0\.0.*Installed manually/);
+		assert.match(updateBlock()!.textContent!, /Version 1\.0\.0.*Manuell installiert/);
 		assert.equal(updateBlock()?.querySelector("button, a"), null);
 		await click('[data-testid="settings-nav-plugin:backend"]');
 		assert.equal(customCleanups, 1, "switching settings page tears down custom mount");
-		assert.ok(page()?.textContent?.includes("No settings available."));
+		assert.ok(page()?.textContent?.includes("Keine Einstellungen verfügbar."));
 		await click('[data-testid="settings-nav-plugin:loading"]');
-		assert.ok(page()?.textContent?.includes("Loading plugin settings…"));
+		assert.ok(page()?.textContent?.includes("Plugin-Einstellungen werden geladen…"));
 		await click('[data-testid="settings-nav-plugin:broken"]');
 		assert.ok(page()?.querySelector('[role="alert"]')?.textContent?.includes("Fixture activation failed"));
 		await click('[data-testid="settings-nav-plugin:custom"]');

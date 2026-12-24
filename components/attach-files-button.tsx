@@ -126,7 +126,7 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 			if (chosen === null) return; // Native cancellation leaves the draft intact.
 			const path = directoryReferencePath(chosen);
 			if (editor?.isConnected && editor === editorRef.current) editor.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: [path] }));
-		} catch { setNotice("Could not choose a folder. Try again."); }
+		} catch { setNotice("Der Ordner konnte nicht ausgewählt werden. Versuche es erneut."); }
 		finally { choosingFolder.current = false; }
 	};
 	return (
@@ -144,11 +144,11 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 					e.currentTarget.value = ""; // allow re-picking the same file
 				}}
 			/>
-			<Hint label={desktop ? "Attach files · Shift-click for a folder" : BROWSER_NOTICE}>
+			<Hint label={desktop ? "Dateien anhängen · Umschalttaste und Klick für einen Ordner" : BROWSER_NOTICE}>
 				<button
 					ref={buttonRef}
 					type="button"
-					aria-label="Attach files"
+					aria-label="Dateien anhängen"
 					aria-disabled={!desktop}
 					data-testid="attach-files"
 					onClick={(event) => {

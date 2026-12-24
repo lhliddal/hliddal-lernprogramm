@@ -233,7 +233,7 @@ test("at exactly one second without an ACK, finish salvages Deepgram speech but 
 	try {
 		let finished!: Promise<void>;
 		await act(async () => {
-			finished = assert.rejects(f.dictation.finish(), /Audio capture did not finish/);
+			finished = assert.rejects(f.dictation.finish(), /Die Aufnahme wurde nicht abgeschlossen/);
 		});
 		assert.equal(f.dictation.phase, "stopping");
 		await act(async () => { t.mock.timers.tick(999); });
@@ -250,7 +250,7 @@ test("at exactly one second without an ACK, finish salvages Deepgram speech but 
 		assert.equal(Worklet.current.disconnects, 1);
 		await act(async () => { socket.final("provider tail"); socket.end(); await finished; });
 		assert.deepEqual(f.state.appends, ["already finalized provider tail"]);
-		assert.match(f.dictation.error!, /Audio capture did not finish/);
+		assert.match(f.dictation.error!, /Die Aufnahme wurde nicht abgeschlossen/);
 		assert.equal(f.dictation.phase, "idle");
 	} finally {
 		t.mock.timers.reset();
@@ -263,7 +263,7 @@ test("failed flush post transcribes already-buffered batch audio once and report
 	Worklet.current.audio(new Int16Array([4, -5, 6]));
 	Worklet.current.port.postMessage = () => { throw new Error("fixture port unavailable"); };
 	let finished!: Promise<void>;
-	await act(async () => { finished = assert.rejects(f.dictation.finish(), /Audio capture did not finish/); });
+	await act(async () => { finished = assert.rejects(f.dictation.finish(), /Die Aufnahme wurde nicht abgeschlossen/); });
 	assert.equal(f.state.stops, 1);
 	assert.equal(AudioGraph.sourceDisconnects, 1);
 	assert.equal(Worklet.current.disconnects, 1);
@@ -274,7 +274,7 @@ test("failed flush post transcribes already-buffered batch audio once and report
 	await act(async () => { f.state.batch.resolve(Response.json({ text: "salvaged speech" })); await finished; });
 	assert.equal(f.state.uploads.length, 1);
 	assert.deepEqual(f.state.appends, ["salvaged speech"]);
-	assert.match(f.dictation.error!, /Audio capture did not finish/);
+	assert.match(f.dictation.error!, /Die Aufnahme wurde nicht abgeschlossen/);
 	assert.equal(f.dictation.phase, "idle");
 });
 
@@ -331,10 +331,10 @@ test("terminal Deepgram failure appends all finalized words and rejects finish",
 	const second = Socket.all[1]!;
 	await act(async () => { second.open(); second.final("more words"); });
 	let done!: Promise<void>;
-	await act(async () => { done = assert.rejects(f.dictation.finish(), /Deepgram connection lost/); });
+	await act(async () => { done = assert.rejects(f.dictation.finish(), /Verbindung zu Deepgram verloren/); });
 	await act(async () => { second.end(1006); await done; });
 	assert.deepEqual(f.state.appends, ["already finalized more words"]);
-	assert.match(f.dictation.error!, /Deepgram connection lost/);
+	assert.match(f.dictation.error!, /Verbindung zu Deepgram verloren/);
 	assert.equal(f.dictation.phase, "idle");
 });
 
@@ -362,7 +362,7 @@ test("removing a legacy Deepgram key in another window leaves no engine selected
 	await act(async () => { f.dictation.toggle(); });
 	assert.equal(f.state.captures, 0);
 	assert.equal(Socket.all.length, 0);
-	assert.match(f.dictation.error!, /Choose a dictation engine/);
+	assert.match(f.dictation.error!, /Wähle in den Einstellungen einen Diktierdienst/);
 	assert.equal(f.dictation.setupRow, "dictation");
 });
 
@@ -371,7 +371,7 @@ test("no engine chosen and no Deepgram key cannot open a mic or socket", async (
 	await act(async () => { f.dictation.toggle(); });
 	assert.equal(f.state.captures, 0);
 	assert.equal(Socket.all.length, 0);
-	assert.match(f.dictation.error!, /Choose a dictation engine/);
+	assert.match(f.dictation.error!, /Wähle in den Einstellungen einen Diktierdienst/);
 	assert.equal(f.dictation.setupRow, "dictation");
 });
 
@@ -473,7 +473,7 @@ test("a failed save keeps the previous language, including a shortcut pressed wh
 	await act(async () => { write.resolve(Response.json({}, { status: 500 })); await saved; });
 	assert.equal(await saved, false);
 	assert.equal(f.setting.language, "pl");
-	assert.match(f.setting.error!, /Could not save/);
+	assert.match(f.setting.error!, /konnten nicht gespeichert werden/);
 	assert.equal(Socket.all[0]!.language, "pl");
 });
 
@@ -488,7 +488,7 @@ test("confirmed choices stay cached across navigation; failed explicit refreshes
 	assert.equal(f.state.reads, reads, "navigation must not reread a confirmed preference");
 	await act(async () => { notifySettingsSaved("dictation"); });
 	await act(async () => { f.dictation.toggle(); });
-	assert.match(f.dictation.error!, /Could not load/);
+	assert.match(f.dictation.error!, /konnten nicht geladen werden/);
 	assert.equal(f.state.captures, 0);
 	assert.equal(Socket.all.length, 0);
 	f.state.readFails = false;
@@ -574,7 +574,7 @@ test("even after a confirmed save, recording fails closed if routing confirmatio
 	await act(async () => { f.dictation.toggle(); });
 	assert.equal(Socket.all.length, 0);
 	assert.equal(f.state.captures, 0);
-	assert.match(f.dictation.error!, /Could not load/);
+	assert.match(f.dictation.error!, /konnten nicht geladen werden/);
 });
 
 test("unmount during a pending language read prevents orphaned capture", async () => {

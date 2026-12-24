@@ -120,7 +120,7 @@ describe("DraftShell — the sessionless surface", () => {
 		// No CTA by default: a configured surface stays quiet.
 		assert.ok(!html.includes('data-testid="setup-cta"'));
 		// The same empty state a fresh chat shows.
-		assert.ok(html.includes("Ask a question, attach your material, or describe what you want to learn."));
+		assert.ok(html.includes("Stelle eine Frage, hänge Unterlagen an oder beschreibe dein Lernziel."));
 		// The pointer-events pattern (953b22b): the wrapper stays inert…
 		assert.ok(html.includes("pointer-events-none"));
 		// …and the blob re-enables it.
@@ -136,14 +136,14 @@ describe("DraftShell — the sessionless surface", () => {
 				onSend={() => {}}
 				setupCta={
 					<button type="button" data-testid="setup-cta">
-						Set up your models
+						Modelle einrichten
 					</button>
 				}
 			/>,
 		);
 		// The same affordance home carries, above the draft shell's blob.
 		assert.ok(html.includes('data-testid="setup-cta"'));
-		assert.match(html, />Set up your models<\/button>/);
+		assert.match(html, />Modelle einrichten<\/button>/);
 		assert.doesNotMatch(html, /chats start after/);
 		// Above the composer: the CTA's markup precedes the blob's.
 		const cta = html.indexOf('data-testid="setup-cta"');
@@ -174,9 +174,9 @@ describe("the practice draft (?mode=practice, 2026-10-04)", () => {
 				mode="practice"
 			/>,
 		);
-		assert.match(html, /New practice session/);
-		assert.ok(html.includes("Pick nodes from your knowledge graph, describe what you want to practice, or bring your own problem."));
-		assert.match(html, /What do you want to practice\?/);
+		assert.match(html, /Neue Übungssitzung/);
+		assert.ok(html.includes("Wähle Knoten im Wissensgraphen, beschreibe dein Übungsziel oder bring eine eigene Aufgabe mit."));
+		assert.match(html, /Was möchtest du üben\?/);
 	});
 
 	it("THE PICK BAR (owner round 10): the practice draft carries the same pill above its composer", () => {
@@ -189,7 +189,7 @@ describe("the practice draft (?mode=practice, 2026-10-04)", () => {
 				mode="practice"
 			/>,
 		);
-		assert.match(html, />Pick nodes<\/button>/);
+		assert.match(html, />Knoten wählen<\/button>/);
 		// picked: count + Clear, the home register verbatim
 		const picked = renderToStaticMarkup(
 			<DraftShell
@@ -201,23 +201,23 @@ describe("the practice draft (?mode=practice, 2026-10-04)", () => {
 				picks={[{ id: "n_1", name: "Parity", statement: "Odd + odd = even." }]}
 			/>,
 		);
-		assert.match(picked, /1 node selected/);
-		assert.match(picked, /Clear/);
+		assert.match(picked, /1 Knoten ausgewählt/);
+		assert.match(picked, /Aufheben/);
 		// A non-Practice draft can also pick graph context.
 		const teach = renderToStaticMarkup(
 			<DraftShell busy={false} text="" onChange={() => {}} onSend={() => {}} mode="teach" />,
 		);
-		assert.match(teach, />Pick nodes<\/button>/);
+		assert.match(teach, />Knoten wählen<\/button>/);
 	});
 
 	it("isolated drafts hide the picker, overlay and graph prompt even with retained picks", () => {
 		const html = renderToStaticMarkup(
 			<DraftShell busy={false} text="" onChange={() => {}} onSend={() => {}} isolated mode="practice"
 				picks={[{ id: "n_1", name: "Parity", statement: "Odd + odd = even." }]}
-				overlay={<div>Graph picker overlay</div>} />,
+				overlay={<div>Wissensgraph picker overlay</div>} />,
 		);
-		assert.doesNotMatch(html, /Pick nodes|node selected|Graph picker overlay/);
-		assert.match(html, /Describe what you want to practice/);
+		assert.doesNotMatch(html, /Knoten wählen|node selected|Graph picker overlay/);
+		assert.match(html, /Beschreibe, was du üben möchtest/);
 	});
 
 	it("startDraftSession carries the picks as graphContext (the home practice contract)", async () => {

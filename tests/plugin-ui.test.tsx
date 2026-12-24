@@ -152,7 +152,7 @@ describe("controlled plugin UI", () => {
 			await act(async () => {
 				root.render(<React.StrictMode><PluginUiHost store={store} /></React.StrictMode>);
 				for (const size of ["default", "xs", "sm", "lg"] as const) ui.mountButton(target, { label: "Run", icon, size, onClick() {} }, { signal: scope.signal });
-				ui.mountButton(target, { label: "Settings", icon, iconOnly: true, size: "icon-sm", title: "Open settings", onClick() {} }, { signal: scope.signal });
+				ui.mountButton(target, { label: "Einstellungen", icon, iconOnly: true, size: "icon-sm", title: "Einstellungen öffnen", onClick() {} }, { signal: scope.signal });
 				ui.mountButton(target, { label: "Still visible", size: "icon", onClick() {} }, { signal: scope.signal });
 			});
 			const buttons = [...target.querySelectorAll("button")];
@@ -164,7 +164,7 @@ describe("controlled plugin UI", () => {
 				assert.ok(button.className.includes("[data-slot=button-icon]"), "native icon padding also recognizes the host icon wrapper");
 			}
 			const gear = buttons[4]!;
-			assert.equal(gear.getAttribute("aria-label"), "Settings"); assert.equal(gear.getAttribute("title"), "Open settings");
+			assert.equal(gear.getAttribute("aria-label"), "Einstellungen"); assert.equal(gear.getAttribute("title"), "Einstellungen öffnen");
 			assert.equal(gear.dataset.size, "icon-sm"); assert.equal(gear.childNodes.length, 1, "no visible label in icon-only mode");
 			assert.equal(gear.firstElementChild!.getAttribute("aria-hidden"), "true");
 			assert.equal(buttons[5]!.textContent, "Still visible", "icon size alone never hides a legacy label");
@@ -191,9 +191,9 @@ describe("controlled plugin UI", () => {
 		try {
 			await act(async () => { root.render(<PluginUiHost store={store} />); handle = ui.mountButton(target, { label: "Run", icon, onClick() { first++; } }, { signal: scope.signal }); });
 			const button = target.querySelector("button")!, held = store.getSnapshot()[0]!.props as PluginButtonProps;
-			await act(async () => { handle.update({ label: "Settings", iconOnly: true, size: "icon-sm", disabled: true, onClick() { latest++; } }); });
-			assert.equal(target.querySelector("button"), button); assert.equal(button.getAttribute("aria-label"), "Settings");
-			assert.equal(button.hasAttribute("disabled"), true); assert.equal(button.getAttribute("title"), "Settings", "the default hint follows the action label");
+			await act(async () => { handle.update({ label: "Einstellungen", iconOnly: true, size: "icon-sm", disabled: true, onClick() { latest++; } }); });
+			assert.equal(target.querySelector("button"), button); assert.equal(button.getAttribute("aria-label"), "Einstellungen");
+			assert.equal(button.hasAttribute("disabled"), true); assert.equal(button.getAttribute("title"), "Einstellungen", "the default hint follows the action label");
 			await act(async () => { button.dispatchEvent(new dom.window.Event("click", { bubbles: true })); });
 			assert.equal(latest, 0);
 			await act(async () => { handle.update({ icon: icon.replace("first", "second"), disabled: false }); });
@@ -313,7 +313,7 @@ describe("controlled plugin UI", () => {
 			const dialog = document.querySelector('[role="dialog"]')!;
 			const frame = document.querySelector<HTMLElement>("[data-plugin-ui-dialog]")!;
 			const scroller = frame.querySelector<HTMLElement>("[data-plugin-ui-dialog-scroll]")!;
-			const close = frame.querySelector<HTMLElement>('button[aria-label="Close dialog"]')!;
+			const close = frame.querySelector<HTMLElement>('button[aria-label="Dialog schliessen"]')!;
 			assert.equal(dialog.getAttribute("aria-label"), "Accessible dialog name");
 			assert.deepEqual([...frame.querySelectorAll("h2")].map(heading => heading.textContent), ["Plugin-owned heading"]);
 			assert.equal(document.activeElement, frame.querySelector("h2"), "plugin heading remains the initial-focus fallback");
@@ -412,8 +412,8 @@ describe("controlled plugin UI", () => {
 	it("neutral composer reuses core renderer without file routing or practice affordances", () => {
 		const html = renderToStaticMarkup(<PluginComposer value="" onChange={() => {}} onSend={() => {}} />);
 		assert.match(html, /data-testid="composer"/);
-		assert.match(html, /Message…/);
-		assert.doesNotMatch(html, /data-file-path-input|data-file-path-default|Next problem|Ask, answer|Usage/);
+		assert.match(html, /Nachricht…/);
+		assert.doesNotMatch(html, /data-file-path-input|data-file-path-default|Nächste Aufgabe|Ask, answer|Nutzung/);
 	});
 
 	it("shared model/thinking triggers own their canonical chrome typography", () => {
@@ -442,15 +442,15 @@ describe("controlled plugin UI", () => {
 		for (const selector of ["[data-testid=plugin-dictation-control]", "[data-plugin-model-picker]", "[data-plugin-thinking-picker]"]) assert.ok(controls.querySelector(selector), selector);
 		for (const token of ["font-ui", "text-xs", "text-muted-foreground", "pt-2"]) assert.ok(controls.classList.contains(token), token);
 		assert.equal(controls.querySelector('[data-testid="composer"]'), null);
-		assert.ok(document.querySelector('button[aria-label="Send"]')!.hasAttribute("disabled"));
-		assert.doesNotMatch(html, /data-file-path-input|data-file-path-default|Next problem|Usage/);
+		assert.ok(document.querySelector('button[aria-label="Senden"]')!.hasAttribute("disabled"));
+		assert.doesNotMatch(html, /data-file-path-input|data-file-path-default|Nächste Aufgabe|Nutzung/);
 	});
 
 	it("schema rows reuse the shared settings controls with controlled values", () => {
 		const html = renderToStaticMarkup(<PluginSettingsRows schema={{ rows: [
-			{ key: "enabled", label: "Enabled", type: "toggle", value: true, onChange() {} },
+			{ key: "enabled", label: "Aktiviert", type: "toggle", value: true, onChange() {} },
 			{ key: "count", label: "Count", type: "number", value: 4, min: 1, max: 10, onChange() {} },
-			{ key: "mode", label: "Mode", type: "dropdown", value: "a", options: [{ value: "a", label: "Alpha" }], onChange() {} },
+			{ key: "mode", label: "Modus", type: "dropdown", value: "a", options: [{ value: "a", label: "Alpha" }], onChange() {} },
 			{ key: "size", label: "Size", type: "slider", value: 2, min: 0, max: 3, onChange() {} },
 		] }} />);
 		assert.match(html, /role="switch"/); assert.match(html, /aria-checked="true"/);
@@ -460,8 +460,8 @@ describe("controlled plugin UI", () => {
 	});
 
 	it("shared slider keeps its standalone graph label by default", () => {
-		const html = renderToStaticMarkup(<SettingsSlider label="Graph size" value={2} onChange={() => {}} />);
-		assert.match(html, />Graph size</); assert.match(html, /type="range" aria-label="Graph size"/);
+		const html = renderToStaticMarkup(<SettingsSlider label="Wissensgraph size" value={2} onChange={() => {}} />);
+		assert.match(html, />Wissensgraph size</); assert.match(html, /type="range" aria-label="Wissensgraph size"/);
 	});
 
 	it("flush-before-send waits for asynchronous transcript delivery", async () => {

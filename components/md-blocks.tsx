@@ -203,17 +203,17 @@ function MermaidInline({ chart, getSource }: { chart: string; getSource: () => s
 				dangerouslySetInnerHTML={{ __html: svg ?? "" }}
 			/>
 			{!displayOnly && <div className="absolute top-0 right-0 flex items-start gap-0.5">
-				<CopyCorner getText={getSource} label="Copy diagram source" />
+				<CopyCorner getText={getSource} label="Diagrammquelltext kopieren" />
 				{overlay && (
 					<Hint
 					// Full-screen overlay copy (tooltip wave) — "session view" was
 					// internal direction-speak for the same thing.
-					label="Open full-screen"
+					label="Im Vollbild öffnen"
 					side="bottom"
 				>
 <button
 						type="button"
-						aria-label="Expand diagram"
+						aria-label="Diagramm vergrössern"
 						data-testid="md-mermaid-expand"
 												className="flex size-6 items-center justify-center rounded-md text-muted-foreground/70 opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover/md:opacity-100"
 						onClick={(e) => {
@@ -265,7 +265,7 @@ export function MarkdownCode(props: ComponentProps<"code"> & ExtraProps & { pass
 	const lineNumbers = !/\bnoLineNumbers\b/.test(meta);
 	const fallback = (
 		<div className="group/md relative" data-testid="md-code">
-			{!displayOnly && !passive && <CopyCorner className="absolute top-1.5 right-2 z-10" getText={() => source} label="Copy code" />}
+			{!displayOnly && !passive && <CopyCorner className="absolute top-1.5 right-2 z-10" getText={() => source} label="Code kopieren" />}
 			<CodeBlock
 				code={source}
 				language={language}
@@ -277,7 +277,7 @@ export function MarkdownCode(props: ComponentProps<"code"> & ExtraProps & { pass
 		</div>
 	);
 	return displayOnly || passive ? fallback : <PluginCodeBlock language={language} source={source} meta={meta} incomplete={incomplete} fallback={fallback}
-		getMarkdown={getFence} corner={<CopyCorner getText={getFence} label="Copy source" />} />;
+		getMarkdown={getFence} corner={<CopyCorner getText={getFence} label="Quelltext kopieren" />} />;
 }
 
 // ─── Key-idea callouts (the Streamdown `blockquote` override) ────────────────
@@ -525,7 +525,7 @@ export function MarkdownTable(props: ComponentProps<"table"> & ExtraProps) {
 				// cells it hovers over; the scroll container stays under it (the
 				// corner is fixed to the wrapper, not the scrolling table).
 				className="absolute top-1 right-1 z-10"
-				label="Copy table"
+				label="Tabelle kopieren"
 				getText={() => markdown ?? (ref.current ? tableDataToMarkdown(extractTableDataFromElement(ref.current)) : "")}
 			/>}
 			<div className="overflow-x-auto">
@@ -576,7 +576,7 @@ export function MathDisplay(props: ComponentProps<"span"> & ExtraProps) {
 		<span className="group/md relative block z-0" data-testid="md-math">
 			{!displayOnly && <CopyCorner
 				className="absolute top-0 right-0 z-10"
-				label="Copy equation source"
+				label="Formelquelltext kopieren"
 				getText={() => {
 					const tex = ref.current?.querySelector(".katex[data-tex]")?.getAttribute("data-tex")
 						?? ref.current?.querySelector('annotation[encoding="application/x-tex"]')?.textContent;

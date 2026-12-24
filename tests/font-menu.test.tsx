@@ -84,7 +84,7 @@ describe("FontMenuList (thin SSR)", () => {
 		assert.ok(!html.includes('data-testid="font-custom-input"'), "no separate custom input");
 		assert.ok(!html.includes('data-testid="font-custom-set"'), "no Set button");
 		assert.ok(!html.includes("Type a family name"), "no second field placeholder");
-		assert.ok(html.includes("Search fonts…"), "the search placeholder");
+		assert.ok(html.includes("Schriften suchen…"), "the search placeholder");
 	});
 
 	it("the effective family's row carries the quiet highlight; the default row does when unset", () => {
@@ -107,7 +107,7 @@ describe("FontMenuList (thin SSR)", () => {
 		const html = renderToStaticMarkup(
 			<FontMenuList families={undefined} effectiveFamily={null} onPick={() => {}} />,
 		);
-		assert.ok(html.includes("Loading fonts…"));
+		assert.ok(html.includes("Schriften werden geladen…"));
 	});
 });
 
@@ -121,7 +121,7 @@ describe("the appearance section's font control (thin SSR)", () => {
 		assert.ok(html.includes('aria-expanded="false"'), "the collapsed state");
 		// the old CommitInput is retired
 		assert.ok(!html.includes('data-testid="input-font"'));
-		assert.ok(!html.includes('placeholder="Source Sans 3"'));
+		assert.ok(!html.includes('placeholder="Quelle Sans 3"'));
 	});
 
 	it("a stored family shows in the trigger (the record never lies)", () => {
@@ -151,10 +151,10 @@ describe("the emphasis-ink factory ruling (globals.css)", () => {
 		const html = renderToStaticMarkup(
 			<AppearanceSection appearance={undefined} onSectionChange={() => true} />,
 		);
-		const text = html.match(/data-testid="row-color-text"[\s\S]*?Empty = (#[0-9a-f]{6})/)?.[1];
+		const text = html.match(/data-testid="row-color-text"[\s\S]*?Standardwert (#[0-9a-f]{6})/)?.[1];
 		assert.ok(text, "the text row's hint");
 		for (const key of ["bold", "italic"]) {
-			const hint = html.match(new RegExp(`data-testid="row-color-${key}"[\\s\\S]*?Empty = (#[0-9a-f]{6})`))?.[1];
+			const hint = html.match(new RegExp(`data-testid="row-color-${key}"[\\s\\S]*?Standardwert (#[0-9a-f]{6})`))?.[1];
 			assert.equal(hint, text, `${key} row`);
 		}
 		assert.ok(!html.includes("#ee928c"));

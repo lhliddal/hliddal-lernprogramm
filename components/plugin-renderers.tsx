@@ -55,7 +55,7 @@ export function PluginCodeBlock({ language, source, meta, incomplete, fallback, 
 	const mount = useMemo<PluginMount>(() => (container, signal) => registration?.renderer.mount(container, { language, source, meta, incomplete, signal }),
 		[registration, language, source, meta, incomplete]);
 	if (!registration) return <>{fallback}</>;
-	return <RendererMount registration={registration} mount={mount} label={`Plugin code block (${language})`} fallback={fallback} corner={corner} markdown={getMarkdown?.()} />;
+	return <RendererMount registration={registration} mount={mount} label={`Codeblock des Plugins (${language})`} fallback={fallback} corner={corner} markdown={getMarkdown?.()} />;
 }
 
 /** Preserve native text (and an honest image attachment note) when no details
@@ -92,12 +92,12 @@ export function PluginToolRenderer({ part, fallback: suppliedFallback }: { part:
 			...(pluginId !== undefined && taskId !== undefined && status !== undefined ? { background: { pluginId, taskId, status } } : {}), signal,
 		});
 	}, [registration, toolName, part.toolCallId, part.input, part.state, part.output, part.errorText, content, details, isError, pluginId, taskId, status]);
-	if (part.pluginQuestion) return <p role="status" className="text-xs text-muted-foreground">Question unavailable</p>;
+	if (part.pluginQuestion) return <p role="status" className="text-xs text-muted-foreground">Frage nicht verfügbar</p>;
 	const fallback = suppliedFallback ?? (dispatched
 		? <DispatchCard kind="plugin" toolCallId={part.toolCallId ?? ""} />
 		: <ToolCallCard part={toolFallbackPart(part)} />);
 	if (!registration || !isToolState(part.state)) return fallback;
-	return <RendererMount registration={registration} mount={mount} label={`Plugin tool (${toolName})`} fallback={fallback} />;
+	return <RendererMount registration={registration} mount={mount} label={`Plugin-Werkzeug (${toolName})`} fallback={fallback} />;
 }
 
 function pluginToolPresentation(part: LhViewPart, registrations: PluginSnapshot["toolRenderers"], jobs: React.ContextType<typeof JobsContext>) {
@@ -144,7 +144,7 @@ export function transcriptToolPresentation(part: LhViewPart) {
 export function ToolPartRenderer({ part }: { part: LhViewPart }) {
 	// Attempts/unreadable metadata must never fall through to raw payloads or
 	// validator error text, including when the renderer is missing.
-	if (part.pluginQuestion) return <p role="status" className="text-xs text-muted-foreground">Question unavailable</p>;
+	if (part.pluginQuestion) return <p role="status" className="text-xs text-muted-foreground">Frage nicht verfügbar</p>;
 	const builtin = builtinToolPresentation(part);
 	if (builtin) return builtin.Renderer ? <builtin.Renderer part={part as ArtifactPartProps["part"]} /> : null;
 	return <PluginToolRenderer part={part} />;

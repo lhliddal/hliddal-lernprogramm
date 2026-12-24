@@ -348,7 +348,7 @@ export function Chat({
 			method: "PATCH", headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ selection: value.selection, diagnosis: value.diagnosis, checks: value.checks, subject: value.subject ?? "" }),
 		});
-		if (!res.ok) throw new Error("Could not save learning options");
+		if (!res.ok) throw new Error("Lernoptionen konnten nicht gespeichert werden");
 		const record = await res.json() as { hybrid?: HybridControlsValue };
 		setHybrid(record.hybrid ?? value);
 	};
@@ -840,7 +840,7 @@ export function Chat({
 			return { type: "thinking", content: { text: captured, images: await encodeClipboardImages(clipboard?.files ?? [], signal) } };
 		}, () => !busyRef.current && JSON.stringify(activeProblemOccurrenceOf(submissionLive.current.flowMessages)) === JSON.stringify(target.problem.occurrence), async (prepared, attempt) => {
 			if (prepared.type !== "thinking") return false;
-			if (!prepared.content.text.trim() && !prepared.content.images.length) throw new Error("Thinking text or images are required. Your input has been kept.");
+			if (!prepared.content.text.trim() && !prepared.content.images.length) throw new Error("Ergänze deine Überlegungen als Text oder Bild. Deine Eingabe bleibt erhalten.");
 			const input = { type: "thinking" as const, problemCallId: target.problem.occurrence.toolCallId, occurrence: target.problem.occurrence, text: prepared.content.text, ...(prepared.content.images.length ? { images: prepared.content.images.map(image => ({ ...image })) } : {}) };
 			if (clipboard?.files.length && input.images) assertClipboardSubmissionFits(chatId, input);
 			attempt.deliver();
@@ -918,7 +918,7 @@ export function Chat({
 			return { type: "text", content: { text: captured, images: await encodeClipboardImages(clipboard?.files ?? [], signal) } };
 		}, () => submissionLive.current.ready && (sideCompose || (!pendingQuestionOf(submissionLive.current.flowMessages) && !pendingPluginQuestionOf(submissionLive.current.flowMessages) && !activeProblemOf(submissionLive.current.flowMessages))), async (prepared, attempt) => {
 			if (prepared.type !== "text") return false;
-			if (!prepared.content.text.trim() && !prepared.content.images.length) throw new Error("Message text or images are required. Your input has been kept.");
+			if (!prepared.content.text.trim() && !prepared.content.images.length) throw new Error("Ergänze Text oder Bilder. Deine Eingabe bleibt erhalten.");
 			if (beforePost && !beforePost(captured)) { attempt.cancel(); return false; }
 			const input = { type: "text" as const, text: prepared.content.text, ...(prepared.content.images.length ? { images: prepared.content.images.map(image => ({ ...image })) } : {}), ...(sideCompose ? { learningInterruption: true as const } : {}) };
 			if (clipboard?.files.length && input.images) assertClipboardSubmissionFits(chatId, input);
@@ -1239,8 +1239,8 @@ export function Chat({
 	const renderSideAction = (sourceMessageId: string, id?: string) => {
 		const hasHistory = sideThread.threads.some((thread) => thread.anchor.messageId === sourceMessageId && thread.messages.length > 0);
 		return <Button id={id} type="button" variant="ghost" size="icon-xs" data-testid="side-conversation-button" data-side-segment-id={sourceMessageId}
-			data-has-history={hasHistory} aria-label={hasHistory ? "Open side conversation" : "Ask a side question"}
-			title={hasHistory ? "Open side conversation" : "Ask a side question"}
+			data-has-history={hasHistory} aria-label={hasHistory ? "Nebenchat öffnen" : "Zwischenfrage stellen"}
+			title={hasHistory ? "Nebenchat öffnen" : "Zwischenfrage stellen"}
 			className={hasHistory ? "border border-border/60 text-muted-foreground focus-visible:text-foreground" : TRANSCRIPT_QUIET_ACTION_INK}
 			onClick={(event) => openSideThread({ sourceMessageId, anchor: { kind: "element", element: transcriptActionAnchor(event.currentTarget) } })}>
 			<MessageCircleQuestionIcon aria-hidden className="size-3.5" fill="currentColor" fillOpacity={hasHistory ? 0.12 : 0} />
@@ -1482,7 +1482,7 @@ export function Chat({
 	const planTeachingSteps = useMemo(() => planOpen ? firstTeachingStepByNode(messages) : null, [planOpen, messages]);
 	const planNodeLink = (nodeId: string) => {
 		const step = planTeachingSteps?.get(nodeId);
-		if (step) return { href: `#${encodeURIComponent(messageAnchorId(step))}`, label: "Go to teaching step" };
+		if (step) return { href: `#${encodeURIComponent(messageAnchorId(step))}`, label: "Zum Lernschritt" };
 	};
 	const followPlanNode = (href: string, docked: boolean) => {
 		if (!docked) closePlan();
@@ -1868,7 +1868,7 @@ export function Chat({
 		return { type: "unavailable", ...(expected ? { occurrence: expected } : {}), expanded: false, revealed: false };
 	};
 	const actionContext = () => surfaceTarget ? createPluginSessionActionContext({ placement: "top-bar", surface: "session", sessionId: chatId, kind: kind === "practice" ? "practice" : "teaching", surfaceTarget }, () => {
-		if (!submissionMounted.current || submissionLive.current.surfaceTarget !== surfaceTarget) throw new Error("This session view is no longer active.");
+		if (!submissionMounted.current || submissionLive.current.surfaceTarget !== surfaceTarget) throw new Error("Diese Sitzung ist nicht mehr aktiv.");
 		return {
 			sessionId: chatId, kind: kind === "practice" ? "practice" : "teaching", title: titleText,
 			messages: nativeMessages, transcript: messages, status, reconciliation, busy, compacting,
@@ -1920,7 +1920,7 @@ export function Chat({
 			return entry(<PluginQuestionPart part={part} chatId={chatId} shownInDock={shownInDock} />, kind, kind === "transient" ? undefined : "question", reading);
 		}
 		if (part.state === "output-error" && part.type.startsWith("tool-") && part.errorText !== "Operation aborted") {
-			return entry(<TranscriptNote align="center" testId="tool-retry">Retrying…</TranscriptNote>, "work", "notice");
+			return entry(<TranscriptNote align="center" testId="tool-retry">Neuer Versuch…</TranscriptNote>, "work", "notice");
 		}
 		switch (part.type) {
 			case "text": {
@@ -1944,7 +1944,7 @@ export function Chat({
 			case "tool-recall": {
 				const malformed = !busy && malformedQuestions.find(call => call.messageId === part.sourceMessageId && call.contentIndex === part.sourceContentIndex && call.toolCallId === part.toolCallId);
 				if (malformed) return entry(<MalformedQuestion disabled={!!pending || compacting}
-					reason={pending ? "Answer or discard the remaining question first." : undefined}
+					reason={pending ? "Beantworte oder verwirf zuerst die offene Frage." : undefined}
 					onRetry={() => {
 						draftRef.current = null;
 						void send({ type: "retry-question", messageId: malformed.messageId, contentIndex: malformed.contentIndex, toolCallId: malformed.toolCallId });
@@ -2105,7 +2105,7 @@ export function Chat({
 					}
 					case "data-practice-thinking": node = <ThinkingCard data={part.data as PracticeThinkingData} />; actionKind = "thinking"; author = "learner"; break;
 					case "data-practice-next": node = <div data-testid="practice-next-line" className="flex items-center justify-center gap-1.5 font-ui text-xs font-medium uppercase tracking-wide text-muted-foreground">
-						<ArrowRightIcon className="size-3" /> Next problem
+						<ArrowRightIcon className="size-3" /> Nächste Aufgabe
 					</div>; actionKind = "notice"; break;
 					default: return [];
 				}
@@ -2117,7 +2117,7 @@ export function Chat({
 		const learnerImages = m.parts.filter(part => part.type === "image");
 		const learner = single("learner", <div data-testid="user-message" data-learner-passage="" data-transcript-row="" data-older-transcript-row={older}
 			className="w-full border-l-[calc(3ch-14px)] border-muted-foreground/30 bg-card py-1 pl-[14px] pr-4 font-ui text-xs">
-			<div className="font-medium uppercase tracking-wide text-muted-foreground">You</div>
+			<div className="font-medium uppercase tracking-wide text-muted-foreground">Du</div>
 			<div className="lh-prose whitespace-pre-wrap text-foreground" data-transcript-entry-text="">
 				<PathText text={learnerText} />
 			</div>
@@ -2129,16 +2129,16 @@ export function Chat({
 
 	const transcriptTail: TranscriptEntry[] = [];
 	if (messages.length === 0 && !busy) transcriptTail.push({ key: "empty", kind: "block", node: <ConversationEmptyState
-		title="New session" description="The teacher will open by probing what you already know." /> });
+		title="Neue Sitzung" description="Der Tutor fragt zuerst nach deinem Vorwissen." /> });
 	// These cues use the spacing of reasoning but may disappear without
 	// leaving a row, so neither can commit a rule.
-	if (compacting) transcriptTail.push({ key: "compacting", kind: "work", provisional: true, node: <TranscriptWorkingNote label="Compacting context" /> });
+	if (compacting) transcriptTail.push({ key: "compacting", kind: "work", provisional: true, node: <TranscriptWorkingNote label="Kontext wird gekürzt" /> });
 	if (status === "submitted" || turnInFlight) transcriptTail.push({ key: "working", kind: "work", provisional: true, node: <PendingTurnIndicator evaluating={evaluating} /> });
 	if (openingError) transcriptTail.push({ key: "opening-error", kind: "block", node: <p role="alert" className="text-sm text-destructive">{openingError}</p> });
 	if (error) transcriptTail.push({ key: "error", kind: "block", node: (
 		<div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm">
-			<span>Something went wrong: {error.message}</span>
-			{retryable && <Button title="Retry the failed turn" variant="outline" size="xs" data-testid="retry-failed-turn" onClick={retryFailedTurn}>Retry</Button>}
+			<span>Ein Fehler ist aufgetreten: {error.message}</span>
+			{retryable && <Button title="Antwort erneut anfordern" variant="outline" size="xs" data-testid="retry-failed-turn" onClick={retryFailedTurn}>Erneut versuchen</Button>}
 		</div>
 	) });
 
@@ -2215,8 +2215,8 @@ export function Chat({
 								onBlur={() => void commitRename(titleDraft)}
 								spellCheck={false}
 								data-plugin-chrome-title
-								aria-label="Session title"
-								title="Rename this session"
+								aria-label="Sitzungstitel"
+								title="Diese Sitzung umbenennen"
 								className="lh-no-drag min-w-[8ch] max-w-[70%] shrink-0 bg-transparent font-title text-3xl tracking-tight caret-current outline-none [field-sizing:content]"
 							/>
 							{/* flex-1 spacer during rename too, so the chips stay at
@@ -2228,7 +2228,7 @@ export function Chat({
 					<>
 						<Hint
 							// F2 renames (registry) — surfaced on the hover.
-							label="Rename session"
+							label="Sitzung umbenennen"
 							action="rename-session"
 							side="bottom"
 						>
@@ -2253,7 +2253,7 @@ export function Chat({
 					    structure beside the phase chip — access to the full-DAG popup
 					    at every width; the marginalia is the wide-screen glance view. */}
 					{planTree && (
-						<Hint label={planOpen ? "Close the plan" : "Open the full plan"} side="bottom">
+						<Hint label={planOpen ? "Plan schliessen" : "Gesamten Plan öffnen"} side="bottom">
 							<button
 								type="button"
 								data-testid="plan-chip"
@@ -2285,7 +2285,7 @@ export function Chat({
 							className="pointer-events-none flex shrink-0 select-none items-center gap-1 text-xs font-medium uppercase tracking-wide text-muted-foreground"
 						>
 							<DumbbellIcon className="size-3" />
-							Practice
+							Üben
 						</span>
 					)}
 					<PluginSessionTopBarActions readContext={actionContext} captureContext={captureActionContext} refreshRef={refreshPluginActions} />
@@ -2392,13 +2392,13 @@ export function Chat({
 						) : (
 							!configured && (
 								<div className="pointer-events-auto mb-2 flex justify-center">
-									<button title="Choose a provider and configure your models"
+									<button title="Anbieter wählen und Modelle einrichten"
 										type="button"
 										data-testid="setup-cta"
 										onClick={() => setSetupOpen(true)}
 										className="rounded-sm border border-border bg-card px-3 py-1.5 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50 hover:bg-accent cursor-pointer"
 									>
-										Set up your models
+										Modelle einrichten
 									</button>
 								</div>
 							)
@@ -2427,7 +2427,7 @@ export function Chat({
 							// applies.
 							nextProblem={nextReady}
 							onNext={sendNext}
-							placeholder={nextReady ? "Ask anything, or press Enter for the next one." : undefined}
+							placeholder={nextReady ? "Stelle eine Frage oder drücke Enter für die nächste Aufgabe." : undefined}
 						/>
 					}
 					onSubmitAnswer={(output) => {
@@ -3268,7 +3268,7 @@ export function DockOverlay({
 					<div ref={viewportRef} data-dock-viewport="" className="pointer-events-auto">
 					<div ref={bodyRef}>
 					{setupCta}
-					{reconciliation === "failed" && <div role="alert" className="mb-2 rounded-2xl border bg-card px-4 py-3 text-sm">Could not sync the saved session. <Button title="Try syncing the session again" type="button" variant="ghost" onClick={onRetrySync}>Retry syncing</Button></div>}
+					{reconciliation === "failed" && <div role="alert" className="mb-2 rounded-2xl border bg-card px-4 py-3 text-sm">Die gespeicherte Sitzung konnte nicht synchronisiert werden. <Button title="Sitzung erneut synchronisieren" type="button" variant="ghost" onClick={onRetrySync}>Erneut synchronisieren</Button></div>}
 					{queuedMessages}
 					{/* The reading-thinking field (owner 2026-10-03): mounted while a
 					    teach-phase check waits — the same cue that collapses it. It
@@ -3318,8 +3318,8 @@ export function DockOverlay({
 								<PluginQuestionDockContent viewReader={customViewReader} widthPreference={widthPreference} registration={questionRegistration} snapshot={pluginQuestion} chatId={chatId} draft={pluginDraft} expanded={expanded} reveal={revealPending} onExpand={expandAndReveal} ready={pluginReady} available={pluginAvailable} reconciliation={reconciliation} readingRef={readingInputRef} onMicAvailable={onPluginMicAvailable} send={onPluginSend} dismiss={onPluginDismiss} prepareSubmission={onPreparePluginQuestion} />
 							) : unreadablePlugin ? (
 								<div className="px-4 py-3">
-									{reconciliation === "syncing" && <p role="status" className="text-sm text-muted-foreground">Preparing question…</p>}
-									{reconciliation === "ready" && <><p role="status" className="text-sm text-muted-foreground">Question unavailable</p><Button title="Close this question without submitting an answer" type="button" variant="ghost" disabled={!pluginReady} onClick={() => { void finishDictation().then(onPluginDismiss, () => {}); }}>Dismiss question</Button></>}
+									{reconciliation === "syncing" && <p role="status" className="text-sm text-muted-foreground">Frage wird vorbereitet…</p>}
+									{reconciliation === "ready" && <><p role="status" className="text-sm text-muted-foreground">Frage nicht verfügbar</p><Button title="Frage ohne Antwort schliessen" type="button" variant="ghost" disabled={!pluginReady} onClick={() => { void finishDictation().then(onPluginDismiss, () => {}); }}>Frage überspringen</Button></>}
 								</div>
 							) : pending ? (
 								<QuestionDock
@@ -3412,7 +3412,7 @@ export function DockOverlay({
 				    back in. Stop its left edge at right-4 when the flank runs
 				    out, so the button and its hidden SVG probe stay in the log. */}
 				{(pending || pluginQuestion) && plan && (
-					<Hint label="Open the full plan" side="bottom">
+					<Hint label="Gesamten Plan öffnen" side="bottom">
 <button
 						type="button"
 						data-testid="plan-marginalia"

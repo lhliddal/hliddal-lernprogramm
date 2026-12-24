@@ -444,7 +444,7 @@ try {
     else if (result.status === "failed") assert.equal(presentation.color, presentation.red);
     else { assert.notEqual(presentation.color, presentation.green); assert.notEqual(presentation.color, presentation.red); }
     const toggle = await output.$(".lh-coding-test-output > button");
-    assert.equal(await toggle.evaluate(node => node.textContent), "Test output");
+    assert.equal(await toggle.evaluate(node => node.textContent), "Testausgabe");
     assert.equal(await toggle.evaluate(node => node.getAttribute("aria-expanded")), "false", "Test output starts collapsed");
     assert.equal(await output.$$eval("pre", nodes => nodes.length), 0);
     const disclosure = await toggle.evaluate(node => {
@@ -472,7 +472,7 @@ try {
     assert.deepEqual(focus, { visible: true, outlineWidth: "2px", outlineStyle: "solid", outlineOffset: "2px" });
     await toggle.click();
     assert.equal(await toggle.evaluate(node => node.getAttribute("aria-expanded")), "true");
-    assert.equal(await toggle.evaluate(node => node.textContent), "Hide test output");
+    assert.equal(await toggle.evaluate(node => node.textContent), "Testausgabe ausblenden");
     const frames = await output.evaluate(root => {
       const answerFrame = root.closest('[data-testid="plugin-question-answered"]').querySelector('[aria-label="Submitted code"]').closest(".lh-coding-question");
       const frameKeys = ["backgroundColor", "color", "borderTopColor", "borderTopWidth", "borderTopStyle", "borderRadius", "overflow"];
@@ -495,7 +495,7 @@ try {
     assert.equal(await submitted.evaluate(node => node.getAttribute("contenteditable")), "false");
     assert.equal(await submitted.$$eval(".cm-line", lines => lines.map(line => line.textContent).join("\n")), answer);
     const model = await card.$(".lh-coding-model-solution"), modelToggle = await model.$("button");
-    assert.equal(await modelToggle.evaluate(node => node.textContent), "Model solution");
+    assert.equal(await modelToggle.evaluate(node => node.textContent), "Musterlösung");
     assert.equal(await modelToggle.evaluate(node => node.getAttribute("aria-expanded")), "false");
     const order = await card.evaluate(card => {
       const question = card.querySelector('.lh-coding-prompt'), code = card.querySelector('[aria-label="Submitted code"]'), output = card.querySelector('.lh-coding-test-result'), thinking = card.querySelector('[data-testid="your-thinking"]'), model = card.querySelector('.lh-coding-model-solution');

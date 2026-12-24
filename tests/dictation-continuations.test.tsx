@@ -103,7 +103,7 @@ function field(selector = "[data-file-path-input]") { return document.querySelec
 async function type(text: string, selector?: string) {
 	await act(async () => { const editor = field(selector); editor.textContent = text; editor.dispatchEvent(new window.Event("input", { bubbles: true })); });
 }
-function expectFailure() { assert.ok(document.querySelector(`[aria-label="Dictation failed: ${error}"]`)); }
+function expectFailure() { assert.ok(document.querySelector(`[aria-label="Diktat fehlgeschlagen · ${error}"]`)); }
 async function submitForm(button: HTMLButtonElement) {
 	assert.equal(button.disabled, false);
 	await act(async () => { button.closest("form")!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })); });
@@ -125,7 +125,7 @@ test("DraftShell aborts pending send on provider failure and allows an explicit 
 	function Draft() { const [text, setText] = useState("typed topic"); return <DraftShell busy={false} text={text} onChange={setText} onSend={() => { sent.push(text); }} />; }
 	const f = await fixture("/chat/new", <Draft />);
 	try {
-		await f.dictate(); const send = () => document.querySelector<HTMLButtonElement>('[aria-label="Send"]')!;
+		await f.dictate(); const send = () => document.querySelector<HTMLButtonElement>('[aria-label="Senden"]')!;
 		await submitForm(send()); assert.deepEqual(sent, []); await f.settle(); expectFailure();
 		assert.equal(field().textContent, "typed topic"); assert.deepEqual(sent, []);
 		await submitForm(send()); assert.deepEqual(sent, ["typed topic"]);
@@ -140,11 +140,11 @@ test("DraftShell retains salvaged speech without implicitly sending an incomplet
 		await f.dictate();
 		Worklet.current.port.onmessage({ data: { type: "audio", buffer: new Int16Array([1, 2]) } });
 		Worklet.current.failFlush = true;
-		const send = () => document.querySelector<HTMLButtonElement>('[aria-label="Send"]')!;
+		const send = () => document.querySelector<HTMLButtonElement>('[aria-label="Senden"]')!;
 		await submitForm(send());
 		await f.settle(Response.json({ text: "salvaged words" }));
 		assert.equal(field().textContent, "typed topic salvaged words");
-		assert.ok(document.querySelector('[aria-label^="Dictation failed: Audio capture did not finish"]'));
+		assert.ok(document.querySelector('[aria-label^="Diktat fehlgeschlagen · Die Aufnahme wurde nicht abgeschlossen"]'));
 		assert.deepEqual(sent, []);
 		await submitForm(send());
 		assert.deepEqual(sent, ["typed topic salvaged words"]);
@@ -189,7 +189,7 @@ test("Plugin standard composer keeps its draft and does not report transcription
 	function Draft() { const [value, setValue] = useState("typed message"); return <PluginStandardComposer composer={{ value, onChange: setValue, onSend: () => { sent.push(value); } }} dictation={{ onTranscript: setValue }} model={{ value: undefined, onChange() {} }} thinking={{ model: undefined, value: "off", onChange() {} }} onError={error => reported.push(error)} />; }
 	const f = await fixture("/plugins/fixture/overview", <Draft />);
 	try {
-		await f.dictate(); const send = () => document.querySelector<HTMLButtonElement>('[aria-label="Send"]')!;
+		await f.dictate(); const send = () => document.querySelector<HTMLButtonElement>('[aria-label="Senden"]')!;
 		await submitForm(send()); await f.settle(); expectFailure();
 		assert.equal(field('[role="textbox"]').textContent, "typed message"); assert.deepEqual(sent, []); assert.deepEqual(reported, []);
 		await submitForm(send()); assert.deepEqual(sent, ["typed message"]);
@@ -212,8 +212,8 @@ test("side send, close and navigation leave the companion and draft intact on fa
 		const mic = () => document.querySelector<HTMLElement>('[data-testid="side-dictation-toggle"]')!;
 		await f.click(mic()); await f.click(mic()); await f.settle(Response.json({ text: "existing question" }));
 		assert.equal(input().value, "existing question");
-		const send = () => document.querySelector<HTMLElement>('[aria-label="Send side question"]')!;
-		const close = () => document.querySelector<HTMLElement>('[aria-label="Close side conversation"]')!;
+		const send = () => document.querySelector<HTMLElement>('[aria-label="Zwischenfrage senden"]')!;
+		const close = () => document.querySelector<HTMLElement>('[aria-label="Nebenchat schliessen"]')!;
 		for (const action of [send, close, current]) {
 			await f.click(mic());
 			await f.click(action()); await f.settle();
@@ -242,9 +242,9 @@ test("a held side dictation close or switch cannot undo newer pin, float or hide
 	const dock = () => document.querySelector('[data-testid="side-thread-panel"]');
 	const step = () => document.querySelector('[data-testid="side-current-step"]');
 	const mic = () => click('[data-testid="side-dictation-toggle"]');
-	const pin = () => click('[aria-label="Dock side conversation"]');
-	const float = () => click('[aria-label="Float side conversation"]');
-	const close = () => click('[aria-label="Close side conversation"]');
+	const pin = () => click('[aria-label="Nebenchat anheften"]');
+	const float = () => click('[aria-label="Nebenchat als Fenster öffnen"]');
+	const close = () => click('[aria-label="Nebenchat schliessen"]');
 	const switchStep = () => click('[data-testid="side-current-step"]');
 	const finish = () => f.settle(Response.json({ text: "kept words" }));
 	try {
@@ -279,13 +279,13 @@ test("a held side dictation close or switch cannot undo newer pin, float or hide
 		assert.deepEqual(layout().entries, []);
 
 		await pin(); await mic(); await switchStep();
-		await click('[aria-label="Hide right panel"]');
+		await click('[aria-label="Rechte Seitenleiste ausblenden"]');
 		await finish();
 		assert.ok(dock()); assert.equal(step(), null, "chosen switch may still complete within the retained dock");
 		assert.deepEqual(layout().entries, [native("question")]);
 		assert.equal(layout().visible, false, "identity replacement must not reveal a panel hidden while dictation settles");
 		assert.equal(findCurrentSurfaceBoundary(document)?.rightPanel?.getSnapshot().visible, false);
-		await click('[aria-label="Show right panel"]'); await close();
+		await click('[aria-label="Rechte Seitenleiste anzeigen"]'); await close();
 		assert.equal(dock(), null); assert.deepEqual(layout().entries, []);
 		assert.equal(f.posts(), 0, "no side question or other record mutation was submitted");
 	} finally { await f.close(); }

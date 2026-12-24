@@ -20,7 +20,7 @@ function fixture(document) {
       activity: Array.from({ length: 14 }, (_, i) => ({ day: day(i - 13), count: i === 13 ? 1 : 0 })),
     },
     settings: { retention: .9, learningSteps: [1, 10], relearningSteps: [10], dayStart: 4, fuzz: false, chunkBudget: 4000, modelOverride: null },
-    decks: [{ id: 'd1', name: 'Notes', newLimit: 20, newToday: 0, due: 1, propositionIds: ['p1'] }, { id: 'd2', name: 'Custom', newLimit: 20, newToday: 0, due: 0, propositionIds: [] }],
+    decks: [{ id: 'd1', name: 'Notizen', newLimit: 20, newToday: 0, due: 1, propositionIds: ['p1'] }, { id: 'd2', name: 'Custom', newLimit: 20, newToday: 0, due: 0, propositionIds: [] }],
     propositions: [{ id: 'p1', name: 'Fact one', statement: 'A useful statement', memberships: ['d1'], cues: [{ id: 'c1', question: 'Question **one**?', answer: 'SECRET ANSWER' }], schedule: {}, archived: false, version: 1 }], batch: null,
   };
   const overrides = {};
@@ -47,7 +47,7 @@ function fixture(document) {
       update() {}, get disposed() { return disposed; },
     };
     handles.push(mount);
-    const close = document.createElement('button'); close.textContent = 'Close'; close.setAttribute('aria-label', 'Close');
+    const close = document.createElement('button'); close.textContent = 'Schliessen'; close.setAttribute('aria-label', 'Schliessen');
     close.onclick = () => mount.close(); container.append(close);
     cleanup = props.content(container, scope.signal);
     signal.addEventListener('abort', () => mount.dispose(), { once: true });
@@ -121,7 +121,7 @@ function fixture(document) {
           if (prior !== signature) throw new Error('This request ID was already used for different work.');
           return clone(state);
         }
-        if (['running', 'cancelling'].includes(state.batch?.status)) throw new Error('Wait for generation to finish or cancel it before deleting content.');
+        if (['running', 'cancelling'].includes(state.batch?.status)) throw new Error('Warte, bis die Karten erstellt sind, oder brich den Vorgang vor dem Löschen ab.');
         if (input.revision !== state.revision) throw new Error('The library changed. Reload and confirm the deletion again.');
         const whole = new Set(input.propositionIds ?? []), cues = new Set(input.cueIds ?? []), affected = new Set(input.deckIds ?? []);
         for (const d of state.decks) if (affected.has(d.id)) for (const id of d.propositionIds) whole.add(id);

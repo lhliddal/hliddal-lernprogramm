@@ -8,17 +8,17 @@ import { ThinSelect, Toggle } from "./controls";
 import { useChatGPTBridge } from "./subscription-client";
 import type { CloseOutcome } from "@/components/interaction-layers";
 
-export const CHATGPT_NOTICE = "LearnHarness stores your ChatGPT account details and credentials in an unencrypted local file on this device. When this connection is used, relevant conversation context, learning material, and tool results are sent directly to OpenAI. ChatGPT plan limits apply; any additional credits are authorized and managed in ChatGPT, not LearnHarness.";
-export function chatGPTNotice(web = false): string { return web ? `${CHATGPT_NOTICE.replace("on this device", "on the machine running LearnHarness")} Complete ChatGPT sign-in in a browser on that same machine.` : CHATGPT_NOTICE; }
-export const CHATGPT_BACKGROUND_HINT = "Background work counts toward your ChatGPT plan usage.";
-const BACKGROUND_LABEL = "Allow background use for all ChatGPT accounts";
-const REVOCATION_WARNING = "Account disconnected locally. Remote revocation could not be confirmed.";
-export const CHATGPT_DISCONNECT_COPY = { title: "Disconnect account?", body: "This removes the saved account and its credentials from this device." };
+export const CHATGPT_NOTICE = "LearnHarness speichert deine ChatGPT-Konto- und Zugangsdaten unverschlüsselt auf diesem Gerät. Bei der Nutzung sendet die App den relevanten Gesprächskontext, Lernmaterial und Werkzeugergebnisse direkt an OpenAI. Die Grenzen deines ChatGPT-Abos gelten. Zusätzliche Guthaben bewilligst und verwaltest du in ChatGPT.";
+export function chatGPTNotice(web = false): string { return web ? `${CHATGPT_NOTICE.replace("auf diesem Gerät", "auf dem Gerät, auf dem LearnHarness läuft")} Schliesse die ChatGPT-Anmeldung im Browser dieses Geräts ab.` : CHATGPT_NOTICE; }
+export const CHATGPT_BACKGROUND_HINT = "Hintergrundaufgaben zählen zum Verbrauch deines ChatGPT-Abos.";
+const BACKGROUND_LABEL = "Hintergrundnutzung für alle ChatGPT-Konten erlauben";
+const REVOCATION_WARNING = "Das Konto wurde lokal getrennt. Der Widerruf beim Anbieter konnte nicht bestätigt werden.";
+export const CHATGPT_DISCONNECT_COPY = { title: "Konto trennen?", body: "Dadurch entfernst du das gespeicherte Konto und seine Zugangsdaten von diesem Gerät." };
 const empty: ChatGPTStatus = { available: false, pending: false, allowBackgroundUse: true, activeId: null, accounts: [], error: null };
 type Account = ChatGPTStatus["accounts"][number];
 type Dialog = { kind: "connect" } | { kind: "manage"; accountId: string; account: Account; confirm?: boolean } | { kind: "warning" };
 type LoginAttempt = { generation: number; dialog: Dialog; registration: string; background: boolean; backgroundDirty: boolean; pending: boolean; accountId?: string; phase: "starting" | "pending" | "consent" };
-const CONTROL_ERROR = "The ChatGPT connection could not be changed. Try again.";
+const CONTROL_ERROR = "ChatGPT-Verbindung konnte nicht geändert werden. Versuche es erneut.";
 function isStatus(value: unknown): value is ChatGPTStatus {
 	if (!value || typeof value !== "object") return false;
 	const s = value as ChatGPTStatus;
@@ -130,7 +130,7 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 			try {
 				const next: unknown = await bridge?.status();
 				if (next && mounted.current && request === statusSequence.current) receive.current(next);
-			} catch { if (mounted.current && request === statusSequence.current) setError("The desktop connection is unavailable. Retry when the app is ready."); }
+			} catch { if (mounted.current && request === statusSequence.current) setError("Desktop-Verbindung nicht verfügbar. Versuche es erneut, sobald die App bereit ist."); }
 		};
 		void refresh();
 		const off = bridge?.onChange(() => void refresh());
@@ -262,22 +262,22 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 			<h2 className="text-sm font-semibold text-foreground">ChatGPT</h2>
 			{dialog.kind === "warning" ? <>
 				<p role="alert" className="rounded-sm border border-border px-3 py-2 text-xs text-foreground" data-testid="chatgpt-revocation-warning">{REVOCATION_WARNING}</p>
-				<div className="mt-4 flex justify-end"><Button title="Hide this notice" variant="outline" size="sm" onClick={() => { context.dismissWarning(); showDialog(null); }}>Dismiss</Button></div>
+				<div className="mt-4 flex justify-end"><Button title="Hinweis ausblenden" variant="outline" size="sm" onClick={() => { context.dismissWarning(); showDialog(null); }}>Ausblenden</Button></div>
 			</> : dialog.kind === "manage" && dialog.confirm ? <div data-testid="chatgpt-disconnect-confirmation">
 				<p className="mt-3 text-sm font-semibold text-error">{CHATGPT_DISCONNECT_COPY.title}</p>
-				<p className="mt-3 text-xs text-foreground">{managed?.email || "ChatGPT account"}</p>
-				<p className="mt-3 text-xs text-muted-foreground">{web ? CHATGPT_DISCONNECT_COPY.body.replace("from this device", "from the machine running LearnHarness") : CHATGPT_DISCONNECT_COPY.body}</p>
+				<p className="mt-3 text-xs text-foreground">{managed?.email || "ChatGPT-Konto"}</p>
+				<p className="mt-3 text-xs text-muted-foreground">{web ? CHATGPT_DISCONNECT_COPY.body.replace("von diesem Gerät", "vom Gerät, auf dem LearnHarness läuft") : CHATGPT_DISCONNECT_COPY.body}</p>
 				{context.error && <p role="alert" className="mt-3 text-xs text-error">{context.error}</p>}
 				<div className="mt-4 flex items-center justify-end gap-2">
-					<Button title="Keep this account connected" variant="ghost" size="sm" disabled={busy} onClick={close}>Cancel</Button>
-					<Button title="Disconnect this ChatGPT account from the app" variant="destructive" size="sm" data-testid="chatgpt-confirm-disconnect" disabled={busy || !managedPresent} onClick={() => bridge && managed && void control("disconnect", () => bridge.disconnect(managed.id), managed.id)}>Disconnect account</Button>
+					<Button title="Konto verbunden lassen" variant="ghost" size="sm" disabled={busy} onClick={close}>Abbrechen</Button>
+					<Button title="Dieses ChatGPT-Konto von der App trennen" variant="destructive" size="sm" data-testid="chatgpt-confirm-disconnect" disabled={busy || !managedPresent} onClick={() => bridge && managed && void control("disconnect", () => bridge.disconnect(managed.id), managed.id)}>Konto trennen</Button>
 				</div>
 			</div> : <>
 				{dialog.kind === "connect" ? <>
 					{status.accounts.length > 0 && <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
-						<ThinSelect ariaLabel="Saved ChatGPT account" value={registration} onChange={setRegistration} disabled={busy || status.pending}
-							options={[{ value: "", label: "Add another account or workspace" }, ...status.accounts.map(a => ({ value: a.id, label: a.email || "ChatGPT account" }))]} />
-						{registration && <Button title="Manage connected ChatGPT accounts" variant="ghost" size="xs" disabled={busy} onClick={() => context.manage(registration)}>Manage…</Button>}
+						<ThinSelect ariaLabel="Gespeichertes ChatGPT-Konto" value={registration} onChange={setRegistration} disabled={busy || status.pending}
+							options={[{ value: "", label: "Weiteres Konto oder weiteren Arbeitsbereich hinzufügen" }, ...status.accounts.map(a => ({ value: a.id, label: a.email || "ChatGPT-Konto" }))]} />
+						{registration && <Button title="Verbundene ChatGPT-Konten verwalten" variant="ghost" size="xs" disabled={busy} onClick={() => context.manage(registration)}>Verwalten…</Button>}
 					</div>}
 					<p className="mt-3 text-xs leading-relaxed text-muted-foreground" data-testid="chatgpt-privacy-notice">{chatGPTNotice(web)}</p>
 				</> : null}
@@ -289,24 +289,24 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 					<span>{BACKGROUND_LABEL}<span className="mt-1 block leading-relaxed text-muted-foreground">{CHATGPT_BACKGROUND_HINT}</span></span>
 				</div>
 				<div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-					<a href="https://openai.com/policies/privacy-policy/" target="_blank" rel="noreferrer" className="underline underline-offset-2">OpenAI privacy</a>
-					<a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer" className="underline underline-offset-2">Manage usage</a>
+					<a href="https://openai.com/policies/privacy-policy/" target="_blank" rel="noreferrer" className="underline underline-offset-2">Datenschutz bei OpenAI</a>
+					<a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer" className="underline underline-offset-2">Verbrauch verwalten</a>
 				</div>
-				{!status.available && <p className="mt-3 text-xs text-muted-foreground">ChatGPT sign-in is available only in the desktop app. API-key connections remain available here.</p>}
-				{status.pending && <p role="status" className="mt-3 text-xs text-muted-foreground">Waiting for browser sign-in…</p>}
+				{!status.available && <p className="mt-3 text-xs text-muted-foreground">Die ChatGPT-Anmeldung erfordert die Desktop-App. API-Schlüssel kannst du weiterhin verwenden.</p>}
+				{status.pending && <p role="status" className="mt-3 text-xs text-muted-foreground">Warten auf die Anmeldung im Browser…</p>}
 				{context.error && <p role="alert" className="mt-3 text-xs text-error">{context.error}</p>}
 				{dialog.kind === "manage" && managed && <div className="mt-4 flex flex-wrap items-center justify-between gap-3" data-testid="chatgpt-account-strip">
 					<div data-testid="chatgpt-managed-identity" className="flex min-w-0 items-center gap-2 text-xs text-foreground">
-						{status.accounts.length > 1 && managedPresent && !busy ? <ThinSelect ariaLabel="Manage ChatGPT account" value={managed.id} onChange={context.manage}
-							options={status.accounts.map(a => ({ value: a.id, label: a.email || "ChatGPT account" }))} /> : <span className="break-all">{managed.email || "ChatGPT account"}</span>}
+						{status.accounts.length > 1 && managedPresent && !busy ? <ThinSelect ariaLabel="ChatGPT-Konto verwalten" value={managed.id} onChange={context.manage}
+							options={status.accounts.map(a => ({ value: a.id, label: a.email || "ChatGPT-Konto" }))} /> : <span className="break-all">{managed.email || "ChatGPT-Konto"}</span>}
 					</div>
-					<Button title="Sign in to another ChatGPT account" variant="ghost" size="sm" data-testid="chatgpt-add-accounts" className="cursor-pointer text-muted-foreground disabled:cursor-not-allowed" onClick={() => openConnect()} disabled={busy || status.pending || !status.available}>Add accounts</Button>
+					<Button title="Mit einem anderen ChatGPT-Konto anmelden" variant="ghost" size="sm" data-testid="chatgpt-add-accounts" className="cursor-pointer text-muted-foreground disabled:cursor-not-allowed" onClick={() => openConnect()} disabled={busy || status.pending || !status.available}>Konten hinzufügen</Button>
 				</div>}
 				<ConnectionFooter testid="chatgpt-account-footer" leading={dialog.kind === "manage" && <div data-testid="chatgpt-account-actions">
-					<Button title="Review the account before disconnecting" variant="ghost" size="sm" className="cursor-pointer text-error hover:bg-error/10 hover:text-error" data-testid="chatgpt-disconnect" disabled={busy || status.pending || !managedPresent} onClick={() => showDialog({ ...dialog, confirm: true })}>Disconnect</Button>
+					<Button title="Verbindung vor dem Trennen prüfen" variant="ghost" size="sm" className="cursor-pointer text-error hover:bg-error/10 hover:text-error" data-testid="chatgpt-disconnect" disabled={busy || status.pending || !managedPresent} onClick={() => showDialog({ ...dialog, confirm: true })}>Trennen</Button>
 				</div>}>
-					{dialog.kind === "manage" && managedPresent && managed && !managed.connected && managed.canSignInAgain === true && status.available && <Button title="Refresh access by signing in again" variant="outline" size="sm" disabled={busy || status.pending || !status.available} onClick={() => openConnect(managed.id)}>Sign in again</Button>}
-					<Button title="Close account setup" variant={dialog.kind === "manage" ? "outline" : "ghost"} size="sm" onClick={close} disabled={busy && operation.current !== "login"}>{dialog.kind === "connect" ? "Cancel" : "Close"}</Button>
+					{dialog.kind === "manage" && managedPresent && managed && !managed.connected && managed.canSignInAgain === true && status.available && <Button title="Zugriff durch erneute Anmeldung aktualisieren" variant="outline" size="sm" disabled={busy || status.pending || !status.available} onClick={() => openConnect(managed.id)}>Erneut anmelden</Button>}
+					<Button title="Kontoeinrichtung schliessen" variant={dialog.kind === "manage" ? "outline" : "ghost"} size="sm" onClick={close} disabled={busy && operation.current !== "login"}>{dialog.kind === "connect" ? "Abbrechen" : "Schliessen"}</Button>
 					{dialog.kind === "connect" && <ContinueButton onClick={() => void login()} disabled={!status.available || busy || status.pending} testid="chatgpt-proceed" />}
 				</ConnectionFooter>
 			</>}
@@ -315,16 +315,16 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 }
 
 function ContinueButton({ onClick, disabled, testid = "chatgpt-login" }: { onClick: () => void; disabled: boolean; testid?: string }) {
-	return <Button title="Sign in with your ChatGPT account" type="button" variant="outline" size="sm" data-testid={testid} onClick={onClick} disabled={disabled} className="cursor-pointer disabled:cursor-not-allowed">
+	return <Button title="Mit deinem ChatGPT-Konto anmelden" type="button" variant="outline" size="sm" data-testid={testid} onClick={onClick} disabled={disabled} className="cursor-pointer disabled:cursor-not-allowed">
 		{/* Official unmodified mark; existing secondary button hover/focus treatment. */}
 		{/* eslint-disable-next-line @next/next/no-img-element */}
 		<img src="/siwc/chatgpt-logo-white.svg" width="16" height="16" alt="" aria-hidden="true" />
-		Continue with ChatGPT
+		Mit ChatGPT fortfahren
 	</Button>;
 }
 
 function AccountDialog({ children, onClose, busy }: { children: React.ReactNode; onClose: () => CloseOutcome; busy: boolean }) {
-	return <ConnectionDialog label="ChatGPT account" testid="chatgpt-account-dialog" backdropTestid="chatgpt-dialog-backdrop" onClose={onClose} busy={busy}>{children}</ConnectionDialog>;
+	return <ConnectionDialog label="ChatGPT-Konto" testid="chatgpt-account-dialog" backdropTestid="chatgpt-dialog-backdrop" onClose={onClose} busy={busy}>{children}</ConnectionDialog>;
 }
 
 /** Shared compact settings/setup row; account selection precedes the quiet action. */
@@ -333,12 +333,12 @@ export function ChatGPTConnection({ labelClassName }: { setup?: boolean; labelCl
 	const active = ui.status.accounts.find((a) => a.id === ui.status.activeId && a.connected);
 	const accounts = ui.status.accounts.filter((a) => a.connected);
 	return <div className="flex flex-col gap-2" data-testid="chatgpt-connection">
-		<ConnectionRow label="ChatGPT" labelClassName={labelClassName} actionTestid={active ? undefined : "chatgpt-login"} action={active ? "Manage…" : "Connect"} disabled={!ui.status.available || ui.busy || ui.status.pending} onAction={() => active ? ui.manage(active.id) : ui.connect()}>
-			{active && <ThinSelect ariaLabel="ChatGPT account" value={active.id} disabled={ui.busy || ui.status.pending} onChange={ui.select}
-				options={accounts.map(a => ({ value: a.id, label: a.email || "ChatGPT account" }))} />}
+		<ConnectionRow label="ChatGPT" labelClassName={labelClassName} actionTestid={active ? undefined : "chatgpt-login"} action={active ? "Verwalten…" : "Verbinden"} disabled={!ui.status.available || ui.busy || ui.status.pending} onAction={() => active ? ui.manage(active.id) : ui.connect()}>
+			{active && <ThinSelect ariaLabel="ChatGPT-Konto" value={active.id} disabled={ui.busy || ui.status.pending} onChange={ui.select}
+				options={accounts.map(a => ({ value: a.id, label: a.email || "ChatGPT-Konto" }))} />}
 		</ConnectionRow>
 		{ui.inlineError && <p role="alert" className="text-xs text-error">{ui.inlineError}</p>}
-		{ui.warning && <div role="alert" data-testid="chatgpt-revocation-warning" className="rounded-sm border border-border px-3 py-2 text-xs text-muted-foreground">{ui.warning}<button title="Hide this notice" type="button" className="ml-2 cursor-pointer underline underline-offset-2" onClick={ui.dismissWarning}>Dismiss</button></div>}
+		{ui.warning && <div role="alert" data-testid="chatgpt-revocation-warning" className="rounded-sm border border-border px-3 py-2 text-xs text-muted-foreground">{ui.warning}<button title="Hinweis ausblenden" type="button" className="ml-2 cursor-pointer underline underline-offset-2" onClick={ui.dismissWarning}>Ausblenden</button></div>}
 	</div>;
 }
 
@@ -347,5 +347,5 @@ export function ChatGPTBackgroundAccess({ provider }: { provider: string | undef
 	const ui = useContext(Context);
 	const account: Account | undefined = ui.status.accounts.find((a) => a.id === ui.status.activeId && a.connected);
 	if (provider !== "chatgpt" || !account || ui.status.allowBackgroundUse) return null;
-	return <Button title="Allow background tasks to use your ChatGPT account" type="button" size="xs" variant="ghost" className="cursor-pointer" disabled={ui.busy} onClick={() => ui.manage(account.id)}>Enable background use</Button>;
+	return <Button title="ChatGPT für Hintergrundaufgaben erlauben" type="button" size="xs" variant="ghost" className="cursor-pointer" disabled={ui.busy} onClick={() => ui.manage(account.id)}>Hintergrundnutzung erlauben</Button>;
 }

@@ -42,8 +42,8 @@ export type ConversationEmptyStateProps = ComponentProps<"div"> & {
 
 export const ConversationEmptyState = ({
   className,
-  title = "No messages yet",
-  description = "Start a conversation to see messages here",
+  title = "Noch keine Nachrichten",
+  description = "Beginne einen Chat, um hier Nachrichten zu sehen.",
   icon,
   children,
   ...props
@@ -83,7 +83,7 @@ export const ConversationScrollButton = ({
 
   return (
     !isAtBottom && (
-      <Button title="Jump to the latest message"
+      <Button title="Zur neuesten Nachricht"
         className={cn(
           "absolute bottom-4 left-[50%] translate-x-[-50%] rounded-full dark:bg-background dark:hover:bg-muted",
           className
@@ -92,7 +92,7 @@ export const ConversationScrollButton = ({
         size="icon"
         type="button"
         variant="outline"
-        aria-label="Scroll to bottom"
+        aria-label="Nach unten scrollen"
         {...props}
       >
         <ArrowDownIcon className="size-4" />
@@ -152,7 +152,7 @@ export const ConversationDownload = ({
   }, [messages, filename, formatMessage]);
 
   return (
-    <Button title="Download the conversation"
+    <Button title="Chat herunterladen"
       className={cn(
         "absolute top-4 right-4 rounded-full dark:bg-background dark:hover:bg-muted",
         className

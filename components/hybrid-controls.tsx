@@ -130,7 +130,7 @@ export function HybridControls({ value, isolated = false, onChange, onIsolate, d
 	onIsolate: () => void;
 	disabled?: boolean;
 }) {
-	const selectedLabel = value.selection === "auto" ? "Auto" : value.selection.toUpperCase();
+	const modeNames = { auto: "Automatisch", ilm: "ILM", teach: "Lernen", practice: "Üben" } as const;
 	const catalog = useSubjects(value.subject, isolated);
 
 	const [error, setError] = useState("");
@@ -147,12 +147,11 @@ export function HybridControls({ value, isolated = false, onChange, onIsolate, d
 			{!isolated && <div className="flex min-w-0 grow basis-60 items-center gap-1"><SubjectPicker catalog={catalog} disabled={disabled || saving} onChange={subject => void change({ subject })} /></div>}
 			<div className="ml-auto flex flex-wrap items-center justify-end gap-1">
 				<ReadingWidth/>
-				<LearningMenu title="Lernoptionen" hint="Lernmodus, Vorwissensdiagnose und Verständnisfragen einstellen. Der Pfeil zeigt den aktiven Modus." label={`${isolated ? "Isoliert · " : ""}Lernmodus · ${selectedLabel}${value.active && value.active !== value.selection ? " → " + value.active.toUpperCase() : ""}`}>
+				<LearningMenu title="Lernoptionen" hint="Lernmodus, Vorwissensdiagnose und Verständnisfragen einstellen. Der Pfeil zeigt den aktiven Modus." label={`${isolated ? "Isoliert · " : ""}Lernmodus · ${modeNames[value.selection]}${value.active && value.active !== value.selection ? " → " + modeNames[value.active] : ""}`}>
 					<label className="grid gap-1">Lernmodus
-						<select title="Auto kann bei unklaren Lernaufträgen kurz das gewählte Modell fragen. Das verbraucht zusätzliche Tokens. ILM hilft direkt, Teach gibt Lektionen und Practice stellt Aufgaben." className="rounded border bg-background p-1.5" disabled={disabled || saving} value={value.selection}
+						<select title="Bei unklaren Aufträgen kann «Automatisch» das gewählte Modell fragen. Das kostet zusätzliche Tokens. ILM hilft direkt, «Lernen» führt durch Lektionen und «Üben» stellt Aufgaben." className="rounded border bg-background p-1.5" disabled={disabled || saving} value={value.selection}
 							onChange={e => void change({ selection: e.target.value as HybridControlsValue["selection"] })}>
-							<option value="auto">Automatisch</option><option value="ilm">ILM</option>
-							<option value="teach">Teach</option><option value="practice">Practice</option>
+							{Object.entries(modeNames).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
 						</select>
 					</label>
 					<label className="grid gap-1">Vorwissensdiagnose

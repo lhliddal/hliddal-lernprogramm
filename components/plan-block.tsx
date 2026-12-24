@@ -383,7 +383,7 @@ export function PlanDiagram({
 						: {}),
 			}}
 			role={nodeLink ? "group" : "img"}
-			aria-label="Plan diagram"
+			aria-label="Plandiagramm"
 		>
 			<defs>
 				<marker
@@ -531,11 +531,11 @@ export function PlanBlock({ data, onOpen }: { data: PlanBlockData; onOpen: () =>
 	const plan = usePlanLayout(data);
 	const { appearance } = useAppearance();
 	return (
-		<Hint label="Open the full plan" side="bottom">
+		<Hint label="Gesamten Plan öffnen" side="bottom">
 <button
 			type="button"
 			data-testid="plan-block-full"
-			aria-label="Open the full plan"
+			aria-label="Gesamten Plan öffnen"
 			onClick={onOpen}
 			className="block w-full text-left"
 		>
@@ -810,9 +810,9 @@ export function PlanPopup({ messages, onClose, nodeLink, onFollowNode, dock, onD
 	return (
 		<InteractionLayerOwner.Provider value={docked ? null : layer.id}>
 		<PageSurfaceFrame ref={rootRef} data-testid="plan-popup" zIndex={layer.zIndex} docked={docked}
-			role="region" aria-label="The full plan" tabIndex={dock ? -1 : undefined} className={dock ? "outline-none" : undefined}
+			role="region" aria-label="Gesamter Plan" tabIndex={dock ? -1 : undefined} className={dock ? "outline-none" : undefined}
 			cornerPin={!docked && dock ? <PageWidgetPin title="Plan" dock={dock} corner /> : undefined}
-			cornerClose={{ onClose, testId: "plan-popup-close", wrap: button => <Hint label="Close" binding="escape" side={dock ? "bottom" : "left"}>{button}</Hint> }}>
+			cornerClose={{ onClose, testId: "plan-popup-close", wrap: button => <Hint label="Schliessen" binding="escape" side={dock ? "bottom" : "left"}>{button}</Hint> }}>
 			<div
 				ref={viewportRef}
 				data-plan-viewport=""
@@ -858,22 +858,22 @@ export function PlanPopup({ messages, onClose, nodeLink, onFollowNode, dock, onD
 						</div>
 						<PlanLayoutProbe probe={plan.probe} />
 						<div className="pointer-events-none absolute inset-x-2 bottom-2 flex flex-wrap items-end justify-between gap-2">
-							<span className="min-w-0 text-xs text-muted-foreground/60">Drag to pan · scroll to zoom</span>
+							<span className="min-w-0 text-xs text-muted-foreground/60">Ziehen zum Verschieben · Scrollen zum Zoomen</span>
 							<div className="ml-auto flex max-w-full flex-wrap justify-end gap-1">
-								<Hint label="Zoom out" side="bottom">
+								<Hint label="Verkleinern" side="bottom">
 									<button
 										type="button"
-										aria-label="Zoom out"
+										aria-label="Verkleinern"
 										onClick={() => stepZoom(1 / 1.25)}
 										className="pointer-events-auto flex size-7 items-center justify-center rounded-md border border-border/70 bg-card/80 text-muted-foreground backdrop-blur transition-colors hover:bg-accent hover:text-foreground"
 									>
 										<MinusIcon className="size-3.5" />
 									</button>
 								</Hint>
-								<Hint label="Fit plan to screen" side="bottom">
+								<Hint label="Plan einpassen" side="bottom">
 									<button
 										type="button"
-										aria-label="Fit plan to screen"
+										aria-label="Plan einpassen"
 										onClick={fitView}
 										data-testid="plan-popup-fit"
 										className="pointer-events-auto flex size-7 items-center justify-center rounded-md border border-border/70 bg-card/80 text-muted-foreground backdrop-blur transition-colors hover:bg-accent hover:text-foreground"
@@ -881,10 +881,10 @@ export function PlanPopup({ messages, onClose, nodeLink, onFollowNode, dock, onD
 										<MaximizeIcon className="size-3.5" />
 									</button>
 								</Hint>
-								<Hint label="Zoom in" side="bottom">
+								<Hint label="Vergrössern" side="bottom">
 									<button
 										type="button"
-										aria-label="Zoom in"
+										aria-label="Vergrössern"
 										onClick={() => stepZoom(1.25)}
 										className="pointer-events-auto flex size-7 items-center justify-center rounded-md border border-border/70 bg-card/80 text-muted-foreground backdrop-blur transition-colors hover:bg-accent hover:text-foreground"
 									>
@@ -896,7 +896,7 @@ export function PlanPopup({ messages, onClose, nodeLink, onFollowNode, dock, onD
 					</>
 				) : (
 					<div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-						No plan in this session yet.
+						Für diese Sitzung gibt es noch keinen Plan.
 					</div>
 				)}
 			</div>

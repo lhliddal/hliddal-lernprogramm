@@ -154,7 +154,7 @@ export function PluginTextarea({ label, value, onChange, report, disabled, readO
 }
 export function PluginDisclosure({ label, expanded, disabled, onChange, content, report, renderContent }: PluginDisclosureProps & { report: Report; renderContent: RenderContent }) {
 	return <Collapsible open={expanded} onOpenChange={next => request(onChange, next, report)} disabled={disabled}>
-		<CollapsibleTrigger asChild><Button title={`Show or hide ${label}`} data-plugin-disclosure-trigger="" type="button" variant="ghost" size="sm" disabled={disabled}>
+		<CollapsibleTrigger asChild><Button title={`${label} ein- oder ausblenden`} data-plugin-disclosure-trigger="" type="button" variant="ghost" size="sm" disabled={disabled}>
 			<ChevronRightIcon aria-hidden className={cn("transition-transform", expanded && "rotate-90")} />{label}
 		</Button></CollapsibleTrigger>
 		{expanded && <CollapsibleContent>{renderContent(content)}</CollapsibleContent>}
@@ -209,7 +209,7 @@ export function PluginAnsweredOptions({ label, options, renderContent }: PluginA
 	const descriptionPrefix = useId();
 	return <div role="list" aria-label={label} className={ANSWERED_OPTION_LIST}>{options.map((option, index) => {
 		const descriptionId = `${descriptionPrefix}-${index}`;
-		return <AnsweredOptionRow key={option.key} role="listitem" aria-label={`${option.label}, ${option.selected ? "selected" : "not selected"}${option.correct === undefined ? "" : option.correct ? ", correct option" : ", incorrect option"}`}
+		return <AnsweredOptionRow key={option.key} role="listitem" aria-label={`${option.label}, ${option.selected ? "ausgewählt" : "nicht ausgewählt"}${option.correct === undefined ? "" : option.correct ? ", richtige Antwort" : ", falsche Antwort"}`}
 			aria-describedby={option.description !== undefined ? descriptionId : undefined} selected={option.selected} correct={option.correct} letter={option.letter}>
 			<ChoiceLabel option={option} renderContent={renderContent} descriptionId={descriptionId} />
 		</AnsweredOptionRow>;
@@ -233,5 +233,5 @@ export function PluginConfidencePicker(props: PluginConfidencePickerProps & { re
 	}} />;
 }
 export function PluginConfidenceReadout({ label, value }: PluginConfidenceReadoutProps) {
-	return <ConfidenceReadout role="img" aria-label={`${label}: ${value} percent`} value={value} />;
+	return <ConfidenceReadout role="img" aria-label={`${label} · ${value} Prozent`} value={value} />;
 }

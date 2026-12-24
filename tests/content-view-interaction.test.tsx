@@ -74,14 +74,14 @@ for (const kind of ["chains", "diagram", "plan"] as const) {
 		sidebar.focus(); assert.equal(document.activeElement, sidebar, "no focus containment");
 		const event = await escape(sidebar);
 		assert.equal(event.defaultPrevented, true); assert.equal(closes, 1);
-		const closeButtons = frame.querySelectorAll<HTMLButtonElement>('button[aria-label="Close"],button[aria-label="Close chains"]');
+		const closeButtons = frame.querySelectorAll<HTMLButtonElement>('button[aria-label="Schliessen"],button[aria-label="Herleitungen schliessen"]');
 		assert.equal(closeButtons.length, 1, "only one host close per cover");
 		const button = closeButtons[0]!;
 		assert.equal(button.getAttribute("data-variant"), "ghost");
 		assert.equal(button.getAttribute("data-size"), "icon-xs");
 		assert.ok(button.querySelector('svg.lucide-x[aria-hidden="true"]'));
 		if (kind === "chains") {
-			assert.equal(button.getAttribute("title"), "Close chains");
+			assert.equal(button.getAttribute("title"), "Herleitungen schliessen");
 			assert.equal(button.closest("header")?.lastElementChild, button, "close remains at the end of the native TopBar");
 			assert.equal(button.hasAttribute("data-page-surface-corner-close"), false);
 		} else {
@@ -107,7 +107,7 @@ it("pans from a linked Plan node without following the click at the end of the d
 	function LinkedPlan() {
 		const [open, setOpen] = useState(true);
 		return open && <PlanPopup messages={messages} onClose={() => setOpen(false)}
-			nodeLink={() => ({ href, label: "Go to teaching step" })}
+			nodeLink={() => ({ href, label: "Zum Lernschritt" })}
 			onFollowNode={target => { followed = target; setOpen(false); }} />;
 	}
 	await mount(<LinkedPlan />);
@@ -126,7 +126,7 @@ it("pans from a linked Plan node without following the click at the end of the d
 	};
 
 	const fit = graph.style.transform;
-	await act(async () => { popup()!.querySelector<HTMLButtonElement>('[aria-label="Zoom in"]')!.click(); });
+	await act(async () => { popup()!.querySelector<HTMLButtonElement>('[aria-label="Vergrössern"]')!.click(); });
 	const zoomed = graph.style.transform;
 	assert.notEqual(zoomed, fit, "zooming above fit enables panning");
 	await fire("pointerdown", 10);

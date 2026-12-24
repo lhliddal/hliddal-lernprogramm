@@ -39,7 +39,7 @@ test("compact CLI context is numeric only; effective-window explanation appears 
 	const summary = document.querySelector<HTMLButtonElement>('[data-testid="stats-summary"]')!;
 	assert(!summary.textContent?.includes("window")); assert(!summary.textContent?.includes("budget"));
 	await act(async () => summary.click());
-	assert.match(document.querySelector('[data-testid="stats-detail"]')?.textContent ?? "", /Window reported by Claude Code; may be lower for auto-compaction\./);
+	assert.match(document.querySelector('[data-testid="stats-detail"]')?.textContent ?? "", /Kontextfenster gemäss Claude Code. Bei automatischer Kürzung eventuell kleiner\./);
 	assert.equal(document.querySelector('[data-testid="stats-detail"] li > span:last-child > span:last-child')?.textContent, "CLI");
 	assert.equal(document.querySelector('[data-testid="stats-context"]')?.textContent, "42k / 200k");
 	await act(async () => render(null));
@@ -62,6 +62,6 @@ test("Antigravity context labels the native CLI, not Claude Code", async () => {
 	host = document.createElement("div"); document.body.append(host); root = createRoot(host);
 	await act(async () => root!.render(<StatsBar chatId="agy-session" turns={[]} contextTokens={1000} cliContextWindow={{ model: "antigravity:fixture", tokens: 4000 }} />));
 	await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="stats-summary"]')!.click());
-	assert.match(document.querySelector('[data-testid="stats-detail"]')?.textContent ?? "", /Window reported by Antigravity\./);
+	assert.match(document.querySelector('[data-testid="stats-detail"]')?.textContent ?? "", /Kontextfenster gemäss Antigravity\./);
 	assert(!document.querySelector('[data-testid="stats-detail"]')?.textContent?.includes("Claude Code"));
 });

@@ -136,13 +136,13 @@ test("clearing or typing whitespace in custom API key input keeps API key mode s
 	connectRequests.length = 0;
 	globalThis.fetch = fixtureFetch;
 	await mountKeysSection();
-	// Open "+ Add a provider" -> "Custom endpoint"
+	// Open "+ Anbieter hinzufügen" -> "Eigener Endpunkt"
 	await act(async () => {
 		byTestid<HTMLButtonElement>("add-provider").click();
 	});
 	await waitFor(() => Boolean(document.querySelector('[data-testid="add-provider-menu"] button')), "add-provider menu opened");
 	const customMenuButton = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-testid="add-provider-menu"] button'))
-		.find((btn) => /custom/i.test(btn.textContent ?? ""));
+		.find((btn) => /Eigene/i.test(btn.textContent ?? ""));
 	assert.ok(customMenuButton, "expected Custom endpoint entry in add-provider menu");
 	await act(async () => {
 		customMenuButton.click();
@@ -161,7 +161,7 @@ test("clearing or typing whitespace in custom API key input keeps API key mode s
 		await act(async () => {
 			typeField(byTestid<HTMLInputElement>("custom-key-input"), blank);
 		});
-		assert.equal(modeLabel(), "API key", "blank draft must stay in API key mode");
+		assert.equal(modeLabel(), "API-Schlüssel", "blank draft must stay in API key mode");
 		assert.ok(host!.querySelector('[data-testid="custom-key-input"]'), "API key input must stay mounted");
 		assert.equal(byTestid<HTMLButtonElement>("custom-save").disabled, true, "Connect stays disabled without an entered or stored key");
 	}
@@ -182,7 +182,7 @@ test("clearing or typing whitespace in custom API key input keeps API key mode s
 		byTestid<HTMLButtonElement>("custom-endpoint-row-btn").click();
 	});
 	await waitFor(() => !byTestid<HTMLButtonElement>("custom-save").disabled, "effective key loaded");
-	assert.equal(modeLabel(), "API key");
+	assert.equal(modeLabel(), "API-Schlüssel");
 	for (const blank of ["   ", ""]) {
 		await act(async () => {
 			typeField(byTestid<HTMLInputElement>("custom-key-input"), "fixture-replacement");
@@ -190,7 +190,7 @@ test("clearing or typing whitespace in custom API key input keeps API key mode s
 		await act(async () => {
 			typeField(byTestid<HTMLInputElement>("custom-key-input"), blank);
 		});
-		assert.equal(modeLabel(), "API key", "clearing replacement draft must stay in API key mode");
+		assert.equal(modeLabel(), "API-Schlüssel", "clearing replacement draft must stay in API key mode");
 		assert.ok(host!.querySelector('[data-testid="custom-key-input"]'), "key input must stay mounted when cleared back to placeholder");
 		assert.equal(byTestid<HTMLButtonElement>("custom-save").disabled, false, "Connect stays enabled to keep effective key");
 	}

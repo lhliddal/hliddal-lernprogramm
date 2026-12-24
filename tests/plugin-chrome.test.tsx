@@ -71,9 +71,9 @@ describe("explicit plugin chrome", () => {
 	});
 
 	it("missing-provider shells stay safe and core doors remain first", () => {
-		const html = renderToStaticMarkup(<PluginSidebarActions><button>Teaching</button><button>Practice</button></PluginSidebarActions>);
+		const html = renderToStaticMarkup(<PluginSidebarActions><button>Lernen</button><button>Üben</button></PluginSidebarActions>);
 		assert.ok(html.includes("grid-cols-1"));
-		assert.ok(html.indexOf("Teaching") < html.indexOf("Practice"));
+		assert.ok(html.indexOf("Lernen") < html.indexOf("Üben"));
 		assert.equal(renderToStaticMarkup(<PluginGraphActions />), "");
 		assert.equal(renderToStaticMarkup(<PluginTopBarActions context={session} />), "");
 	});
@@ -138,7 +138,7 @@ describe("explicit plugin chrome", () => {
 			const control = () => f.document.querySelector<HTMLButtonElement>("[data-real-control]");
 			const popover = () => f.document.querySelector<HTMLElement>('[data-testid="plugin-top-bar-popover"]');
 			const child = () => f.document.querySelector('[aria-label="Child tool"]');
-			const more = () => f.document.querySelector<HTMLButtonElement>('[aria-label="More plugin actions"]')!;
+			const more = () => f.document.querySelector<HTMLButtonElement>('[aria-label="Weitere Plugin-Aktionen"]')!;
 			const key = (node: EventTarget, name: string) => {
 				const event = Object.assign(new window.Event("keydown", { bubbles: true, cancelable: true }), { key: name });
 				node.dispatchEvent(event); return event;
@@ -198,7 +198,7 @@ describe("explicit plugin chrome", () => {
 			ctx.placeAction({ id: "top", actionId: "run", location: "top-bar", sessions: ["teaching"], iconOnly: true });
 			ctx.registerAction({ id: "fallback", name: "Uses manifest icon", run() {} });
 			ctx.placeAction({ id: "fallback", actionId: "fallback", location: "top-bar", sessions: ["teaching"] });
-		} }, <><PluginSidebarActions><button>Teaching</button><button>Practice</button></PluginSidebarActions><PluginGraphActions /><TopBar><h1 data-plugin-chrome-title>Session</h1><div className="min-w-4 flex-1" aria-hidden="true" /><PluginTopBarActions context={session} /></TopBar></>,
+		} }, <><PluginSidebarActions><button>Lernen</button><button>Üben</button></PluginSidebarActions><PluginGraphActions /><TopBar><h1 data-plugin-chrome-title>Session</h1><div className="min-w-4 flex-1" aria-hidden="true" /><PluginTopBarActions context={session} /></TopBar></>,
 		{ catalogFetch: async () => { const info = pluginInfo(); return Response.json({ plugins: [{ ...info, manifest: { ...info.manifest!, icon: "layers" } }], directory: "/in-memory-plugins" }); } });
 		try {
 			const grid = () => f.document.querySelector('[data-testid="sidebar-actions"]')!;
@@ -207,7 +207,7 @@ describe("explicit plugin chrome", () => {
 			assert.equal(f.document.body.textContent?.includes("No automatic view link"), false);
 			await act(async () => { context.placeAction({ id: "sidebar-four", actionId: "run", location: "sidebar" }); });
 			assert.ok(grid().className.includes("grid-cols-2"), "six total actions is two columns");
-			assert.deepEqual([...grid().querySelectorAll("button")].slice(0, 2).map(button => button.textContent), ["Teaching", "Practice"]);
+			assert.deepEqual([...grid().querySelectorAll("button")].slice(0, 2).map(button => button.textContent), ["Lernen", "Üben"]);
 			await act(async () => { for (let i = 4; i < 10; i++) context.placeAction({ id: `sidebar-${i}`, actionId: "run", location: "sidebar" }); });
 			assert.equal(grid().querySelectorAll("button").length, 12);
 			assert.ok(grid().className.includes("max-h-[10.25rem]") && grid().className.includes("overflow-y-auto"));
@@ -244,10 +244,10 @@ describe("explicit plugin chrome", () => {
 			await act(async () => { release(); });
 			assert.equal(graphButton.disabled, false);
 			await f.resize(280);
-			const trigger = f.document.querySelector<HTMLButtonElement>('[aria-label="More plugin actions"]');
+			const trigger = f.document.querySelector<HTMLButtonElement>('[aria-label="Weitere Plugin-Aktionen"]');
 			assert.ok(trigger, "overflow trigger survives when the title consumes the available width");
 			await f.click(trigger);
-			assert.ok(f.document.querySelector('[data-testid="plugin-top-bar-menu"] [role="menu"][aria-label="More plugin actions"]'));
+			assert.ok(f.document.querySelector('[data-testid="plugin-top-bar-menu"] [role="menu"][aria-label="Weitere Plugin-Aktionen"]'));
 			const overflow = f.document.querySelector('[data-testid="plugin-top-bar-menu"] [data-plugin-action="fixture/top"]')!;
 			assert.equal(overflow.getAttribute("role"), "menuitem");
 			assert.equal(overflow.textContent, "Fixture action", "the More menu still shows the action name");
@@ -258,7 +258,7 @@ describe("explicit plugin chrome", () => {
 			assert.equal(f.document.querySelector('[data-testid="plugin-top-bar-menu"]'), null);
 			await act(async () => { release(); });
 			await f.resize(900);
-			assert.equal(f.document.querySelector('[aria-label="More plugin actions"]'), null, "wide header restores inline action");
+			assert.equal(f.document.querySelector('[aria-label="Weitere Plugin-Aktionen"]'), null, "wide header restores inline action");
 		} finally { await f.close(); }
 	});
 });

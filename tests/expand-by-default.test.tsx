@@ -14,7 +14,7 @@ import { ThinkingBlock } from "../components/thinking-block.tsx";
 
 const FACTORY = { userThinking: true, why: false, agentThinking: false };
 
-it("factory: your thinking expanded, Why and agent thinking collapsed, on both resolution paths", () => {
+it("factory: deine überlegungen expanded, Why and agent thinking collapsed, on both resolution paths", () => {
 	assert.deepEqual(FACTORY_SETTINGS.appearance.expandByDefault, FACTORY);
 	for (const appearance of [undefined, {}, { proseFontSize: 20 }, { expandByDefault: {} }]) {
 		assert.deepEqual(resolveSettings({ version: 1, appearance }).appearance.expandByDefault, FACTORY);
@@ -92,18 +92,18 @@ it("Start expanded: three switches that write the appearance section and apply l
 				<SettingsDialogBody initialSection="appearance" onClose={() => {}} /><ThinkingBlock testId="thinking" text="my thought" /><AnsweredCard answer={answer} />
 			</AppearanceProvider></InteractionLayersProvider>,
 		));
-		assert.ok(document.body.textContent?.includes("Start expanded"));
-		assert.deepEqual(rowLabels(), ["Your thinking", "Why explanations", "Agent thinking"]);
-		assert.deepEqual(["Your thinking", "Why explanations", "Agent thinking"].map(label => toggle(label).getAttribute("aria-checked")), ["true", "false", "false"]);
+		assert.ok(document.body.textContent?.includes("Standardmässig aufgeklappt"));
+		assert.deepEqual(rowLabels(), ["Deine Überlegungen", "Begründungen", "Überlegungen der KI"]);
+		assert.deepEqual(["Deine Überlegungen", "Begründungen", "Überlegungen der KI"].map(label => toggle(label).getAttribute("aria-checked")), ["true", "false", "false"]);
 		assert.ok(!document.body.textContent?.includes("Innermost orbit."));
 
-		await act(async () => toggle("Why explanations").click());
+		await act(async () => toggle("Begründungen").click());
 		assert.deepEqual(writes.at(-1), { proseFontSize: 20, expandByDefault: { why: true } });
-		await act(async () => toggle("Your thinking").click());
+		await act(async () => toggle("Deine Überlegungen").click());
 		assert.equal(writes.length, 1, "the second click waits for the first acknowledgement");
 		await act(async () => acknowledge());
 		assert.equal(writes.length, 2);
-		assert.equal(toggle("Why explanations").getAttribute("aria-checked"), "true");
+		assert.equal(toggle("Begründungen").getAttribute("aria-checked"), "true");
 		assert.deepEqual(writes.at(-1), { proseFontSize: 20, expandByDefault: { why: true, userThinking: false } });
 		assert.equal(document.querySelector('[data-testid="thinking-trigger"]')?.getAttribute("aria-expanded"), "false", "the mounted row collapses live");
 		assert.ok(document.body.textContent?.includes("Innermost orbit."), "the other kind is untouched");

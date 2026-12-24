@@ -53,9 +53,9 @@ export function CitationCommentEditor({ initial, onDraftChange, onSave, onCancel
 				ref={areaRef}
 				value={draft}
 				rows={2}
-				aria-label="Comment on selected text"
-				aria-description="Enter to save the citation comment; Command/Ctrl+Enter to save and send; Shift+Enter for a new line."
-				placeholder="Add an optional comment..."
+				aria-label="Auswahl kommentieren"
+				aria-description="Enter zum Speichern, ⌘/Ctrl+Enter zum Speichern und Senden, Umschalt+Enter für eine neue Zeile."
+				placeholder="Kommentar hinzufügen (optional)…"
 				className="field-sizing-content max-h-40 min-h-16 w-full resize-none rounded-md border bg-background px-2 py-1.5 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
 				onChange={(event) => { setDraft(event.target.value); onDraftChange(event.target.value); }}
 				onKeyDown={(event) => {
@@ -69,12 +69,12 @@ export function CitationCommentEditor({ initial, onDraftChange, onSave, onCancel
 				}}
 			/>
 			{tooLong ? (
-				<p role="status" className="text-xs text-destructive">Comments can contain up to 8,000 characters.</p>
+				<p role="status" className="text-xs text-destructive">Kommentare dürfen höchstens 8’000 Zeichen enthalten.</p>
 			) : null}
 			<div className="flex justify-end gap-2">
-				<Button title="Close without saving your changes" type="button" size="xs" variant="outline" onPointerDown={(event) => event.preventDefault()} onClick={onCancel}>Cancel</Button>
-				<Button title={tooLong ? "Shorten the comment before saving" : "Save comment (Enter) · ⌘/Ctrl + Enter to save and send"} type="button" size="xs" disabled={tooLong} onPointerDown={(event) => event.preventDefault()} onClick={() => onSave(draft, false)}>
-					{tooLong ? "Shorten comment" : "Save"}
+				<Button title="Ohne Speichern schliessen" type="button" size="xs" variant="outline" onPointerDown={(event) => event.preventDefault()} onClick={onCancel}>Abbrechen</Button>
+				<Button title={tooLong ? "Kürze den Kommentar vor dem Speichern" : "Kommentar speichern (Enter) · ⌘/Ctrl+Enter zum Speichern und Senden"} type="button" size="xs" disabled={tooLong} onPointerDown={(event) => event.preventDefault()} onClick={() => onSave(draft, false)}>
+					{tooLong ? "Kommentar kürzen" : "Speichern"}
 				</Button>
 			</div>
 		</div>

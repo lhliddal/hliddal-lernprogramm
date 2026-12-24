@@ -55,7 +55,7 @@ function PathField({ path, available, onChange }: { path: string; available?: bo
 			</label>
 			<PathPicker onPick={picked => onChange(picked, true)}/>
 		</div>
-		{path && available === false && <p className="mt-1 text-sm text-error">Pfad nicht erreichbar. Prüfe den Speicherort und die Dateifreigabe.</p>}
+		{path && available === false && <p className="mt-1 text-sm text-warning">Pfad nicht erreichbar. Prüfe den Speicherort und die Dateifreigabe.</p>}
 	</div>;
 }
 
@@ -72,7 +72,7 @@ function SourceEditor({ row, availability, change, remove }: {
 				<span className="block text-sm leading-snug text-muted-foreground">
 					{documentLabels[documentType(source)]} · {source.editable ? "Bearbeitbar" : "Fix"} · {source.exam && source.exam !== "unknown" ? examLabels[source.exam] : "Prüfungszulassung offen"}
 				</span>
-				{availability[source.path] === false && <span className="block text-sm text-error">Pfad prüfen</span>}
+				{availability[source.path] === false && <span className="block text-sm text-warning">Pfad prüfen</span>}
 			</span>
 			<ChevronRight size={17} className="shrink-0 group-open:rotate-90"/>
 		</summary>
@@ -91,7 +91,7 @@ function SourceEditor({ row, availability, change, remove }: {
 				<input type="checkbox" className="mt-1 size-4 shrink-0 accent-foreground" checked={source.editable === true} onChange={e => change({ editable: e.target.checked })}/>
 				<span>Selbst bearbeitbar<small className="block text-sm text-muted-foreground">Nur dann schlägt die KI auf Wunsch Änderungen am Dokument vor.</small></span>
 			</label>
-			<button type="button" className={subtle + " justify-self-start hover:text-error"} onClick={remove}>Hilfsmittel aus Fach entfernen</button>
+			<button type="button" className={"danger-action justify-self-start rounded-md px-2 py-1.5 text-sm font-medium"} onClick={remove}>Hilfsmittel aus Fach entfernen</button>
 		</div>
 	</details>;
 }
@@ -156,7 +156,7 @@ function SubjectForm({ subject, catalog, busy, conflict, onSave, onCancel }: {
 		});
 	}
 	return <form ref={form} onSubmit={submit} onInput={() => setError("")}><fieldset disabled={busy} className="grid min-w-0 gap-5">
-		{stale && <p role="alert" className="text-sm text-error">Dieses Fach wurde seit deinem Entwurf geändert. Kopiere benötigte Änderungen und öffne das Fach nach dem Verwerfen erneut.</p>}
+		{stale && <p role="alert" className="text-sm text-warning">Dieses Fach wurde seit deinem Entwurf geändert. Kopiere benötigte Änderungen und öffne das Fach nach dem Verwerfen erneut.</p>}
 		<div className="grid min-w-0 gap-4 @sm:grid-cols-[2fr_1fr]">
 			<Field name="Fachname"><input className={field} name="title" value={title} onChange={e => setTitle(e.target.value)} placeholder="z. B. Biochemie"/></Field>
 			<Field name="Semester (optional)"><input className={field} value={semester} onChange={e => setSemester(e.target.value)} placeholder="z. B. Herbst 2026" list="known-subject-semesters"/></Field>
@@ -177,7 +177,7 @@ function SubjectForm({ subject, catalog, busy, conflict, onSave, onCancel }: {
 		<Field name="Persönliche Fachanweisungen (optional)"><textarea rows={3} className={field} value={instructions} placeholder="z. B. Verwende die Notation aus der Vorlesung." onChange={e => setInstructions(e.target.value)}/></Field>
 		<div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 bg-card py-4">
 			{error && <p role="alert" className="w-full text-sm text-error">{error}</p>}
-			<button type="button" className={subtle} disabled={conflict} onClick={() => { drafts.delete(key); onCancel(); }}>{recovered ? "Entwurf verwerfen" : "Abbrechen"}</button>
+			<button type="button" className={recovered ? "danger-action rounded-md px-2 py-1 text-sm" : subtle} disabled={conflict} onClick={() => { drafts.delete(key); onCancel(); }}>{recovered ? "Entwurf verwerfen" : "Abbrechen"}</button>
 			<button type="submit" disabled={stale || conflict} className="rounded-lg bg-foreground px-4 py-2 text-sm font-semibold text-background hover:opacity-90 disabled:opacity-50">{busy ? "Speichert…" : "Fach speichern"}</button>
 		</div>
 	</fieldset></form>;
@@ -247,7 +247,7 @@ export function SubjectsSection({ initialRow }: { initialRow?: string | null }) 
 					<span className="flex min-w-0 flex-1 flex-col gap-x-3 @xl:flex-row @xl:items-center @xl:justify-between">
 						<span className="wrap-anywhere text-base font-medium">{row.title}{drafts.has(row.id) && " · Entwurf"}</span>
 						<span className="text-sm text-muted-foreground @xl:text-right">
-							{missing && <span className="text-error">Pfad prüfen · </span>}
+							{missing && <span className="text-warning">Pfad prüfen · </span>}
 							{row.archived && row.semester && row.semester + " · "}
 							{description || "Keine Hilfsmittel"}
 						</span>
@@ -273,10 +273,10 @@ export function SubjectsSection({ initialRow }: { initialRow?: string | null }) 
 			</>}
 		</header>
 		{error && <p role="alert" className="text-sm text-error">{error}</p>}
-		{(conflict || (!catalog && error)) && <button type="button" className={action + " self-start"} onClick={() => {
+		{(conflict || (!catalog && error)) && <button type="button" className={action + (editing && conflict ? " danger-action justify-self-start" : " justify-self-start")} onClick={() => {
 			drafts.delete(editing); setEditing(""); setCatalog(null); setError(""); setConflict(false); setReload(v => v + 1);
 		}}>{editing && conflict ? "Entwurf verwerfen und aktuellen Stand laden" : "Aktuellen Stand laden"}</button>}
-		{notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
+		{notice && <p role="status" className="text-sm font-medium text-success">{notice}</p>}
 		{!catalog ? (!error && <p role="status" className="text-sm">Lädt…</p>) : editing === NEW_SUBJECT || subject
 			? <SubjectForm key={editing} subject={subject} catalog={catalog} busy={busy} conflict={conflict} onSave={s => void save(s, `${s.title} gespeichert.`)} onCancel={() => start("")}/>
 			: <>

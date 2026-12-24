@@ -60,9 +60,9 @@ function fixture(supportsDocking = false, supportsClose = true) {
 it("frontend activates without browser globals and registers controlled color and scale settings", async () => {
   const f = fixture(), off = await activate(f.ctx);
   try {
-    assert.equal(f.actions.get("draw")!.name, "Draw"); assert.equal(f.schema()!.rows.length, 3);
+    assert.equal(f.actions.get("draw")!.name, "Zeichnen"); assert.equal(f.schema()!.rows.length, 3);
     assert.deepEqual(f.schema()!.rows.map(row => [row.type, row.label, row.value]), [
-      ["text", "Dark mode ink color", "#ffffff"], ["text", "Light mode ink color", "#000000"], ["number", "Image scale", 50],
+      ["text", "Stiftfarbe im Dunkelmodus", "#ffffff"], ["text", "Stiftfarbe im Hellmodus", "#000000"], ["number", "Bildgrösse", 50],
     ]);
     for (const [index, key, color] of [[0, "darkInkColor", "#123456"], [1, "lightInkColor", "#abcdef"]] as const) {
       const row = f.schema()!.rows[index]!;
@@ -104,7 +104,7 @@ it("Draw declares the approved session shortcut and keyboard invocation toggles 
     await toggle.run(context);
     assert.equal((hand.disabled as (context: PluginActionContext) => boolean)(context), true); await hand.run(context);
     assert.equal(disabled(context), true); await undo.run(context); assert.equal(f.surface(), undefined);
-    await draw.run(context); assert.equal(f.surface()?.title, "Drawing pad");
+    await draw.run(context); assert.equal(f.surface()?.title, "Zeichenfläche");
     assert.equal(disabled(context), true, "an unmounted/not-ready surface cannot claim drawing Undo");
     await draw.run(context); assert.equal(f.surface(), undefined); assert.equal(f.closes(), 1);
     assert.equal(disabled({ placement: "keyboard", surface: "app", pathname: "/" }), true);
@@ -200,7 +200,7 @@ it("registered Draw opens one exact session; navigation remounts fresh context w
     assert.equal(original.draft?.strokes.length, 1);
     assert.equal(probe.input, restored.view.input);
     assert.equal(probe.signal, restoredScope.signal);
-    assert.equal(draw.name, "Draw (unsent)");
+    assert.equal(draw.name, "Zeichnung (noch nicht gesendet)");
     assert.deepEqual(f.registeredOpens, [first.surfaceTarget], "passive restoration must not select or reveal the pin");
     cleanup?.(); // Late cleanup from the departed page cannot retire the restored mount.
     await draw.run(restored);
@@ -279,13 +279,13 @@ async function refreshFixture(kind: "teaching" | "practice") {
 it("teaching: only the first stroke, and Undo back to empty, refresh the host; later strokes, pans and tool switches do not", async () => {
   const f = await refreshFixture("teaching");
   try {
-    f.reset(); f.draw(0); assert.equal(f.pairs(), 1, "first stroke on an empty sheet"); assert.equal(f.actions.get("draw")!.name, "Draw (unsent)");
+    f.reset(); f.draw(0); assert.equal(f.pairs(), 1, "first stroke on an empty sheet"); assert.equal(f.actions.get("draw")!.name, "Zeichnung (noch nicht gesendet)");
     f.reset(); for (let i = 2; i <= 20; i++) f.draw(i * 10); assert.equal(f.pairs(), 0, "strokes 2-20");
     for (let i = 0; i < 50; i++) f.sheets.setPan(f.state, { x: i, y: -i });
     for (const tool of ["eraser", "hand", "pen"] as const) f.sheets.setTool(f.state, tool);
     assert.equal(f.pairs(), 0, "pan x50 and tool switches");
     for (let i = 0; i < 19; i++) f.sheets.undo(f.state); assert.equal(f.pairs(), 0);
-    f.sheets.undo(f.state); assert.equal(f.pairs(), 1, "undo back to empty"); assert.equal(f.actions.get("draw")!.name, "Draw");
+    f.sheets.undo(f.state); assert.equal(f.pairs(), 1, "undo back to empty"); assert.equal(f.actions.get("draw")!.name, "Zeichnen");
   } finally { f.off(); }
 });
 it("practice: sending, the next stroke, and Undo back to the sent drawing each refresh the host once", async () => {

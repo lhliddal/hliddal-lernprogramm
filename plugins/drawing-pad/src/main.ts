@@ -58,7 +58,7 @@ export async function activate(ctx: PluginFrontendContext): Promise<() => void> 
   }
   function mountPagePad(container: HTMLElement, context: PluginSidePanelContext): void | (() => void) {
     if (disposed || ctx.signal.aborted || context.signal.aborted) return;
-    if (context.surface !== "session") throw new Error("Drawing Pad requires a session view.");
+    if (context.surface !== "session") throw new Error("Öffne eine Sitzung, um zu zeichnen.");
     const { sessionId, kind, surfaceTarget: target, signal, view } = context;
     pendingOpens.delete(target);
     const hadState = sheets.sessions.has(sessionId);
@@ -94,7 +94,7 @@ export async function activate(ctx: PluginFrontendContext): Promise<() => void> 
     sheets.dropUntouched(pad.session);
   }
   function toggle(context: SessionAction): void {
-    if (!context.view) throw new Error("This LearnHarness build does not expose the session view context required by Drawing Pad.");
+    if (!context.view) throw new Error("Für die Zeichenfläche ist eine neuere Version von LearnHarness erforderlich.");
     if (pageWindow) {
       const target = context.surfaceTarget;
       if (pendingOpens.has(target) || livePagePad(target)) closeOpening(target);
@@ -119,7 +119,7 @@ export async function activate(ctx: PluginFrontendContext): Promise<() => void> 
     open = pad;
     try {
       pad.handle = ctx.ui.openSurface(context.surfaceTarget, {
-        title: "Drawing pad", background: "opaque",
+        title: "Zeichenfläche", background: "opaque",
         content(container, signal) {
           if (pad.closed || signal.aborted) return;
           const mounted = mountSheet(container, ctx, sheets, state, context.view.input, signal);
@@ -148,7 +148,7 @@ export async function activate(ctx: PluginFrontendContext): Promise<() => void> 
     get name() {
       const id = pageSessions.get(ctx.app.pathname());
       const state = id ? sheets.sessions.get(id) : undefined;
-      return state && sheets.pending(state) ? "Draw (unsent)" : "Draw";
+      return state && sheets.pending(state) ? "Zeichnung (noch nicht gesendet)" : "Zeichnen";
     },
     run(context) { if (context.surface === "session") toggle(context); },
   };
@@ -159,13 +159,13 @@ export async function activate(ctx: PluginFrontendContext): Promise<() => void> 
     return mounted?.canUseEditingShortcuts() ? mounted : undefined;
   }
   const undoAction: PluginAction = {
-    id: "undo", name: "Undo drawing",
+    id: "undo", name: "Zeichenschritt rückgängig machen",
     shortcut: { scope: { sessions: ["teaching", "practice"] }, defaultBinding: "mod+z" },
     disabled: context => !editingPad(context)?.canUndo(),
     run(context) { editingPad(context)?.undo(); },
   };
   const toggleToolsAction: PluginAction = {
-    id: "toggle-pen-eraser", name: "Toggle pen/eraser",
+    id: "toggle-pen-eraser", name: "Zwischen Stift und Radierer wechseln",
     shortcut: { scope: { sessions: ["teaching", "practice"] }, defaultBinding: "mod+shift+e" },
     disabled: context => !editingPad(context),
     run(context) { editingPad(context)?.togglePenEraser(); },
@@ -177,15 +177,15 @@ export async function activate(ctx: PluginFrontendContext): Promise<() => void> 
     run(context) { editingPad(context)?.selectHand(); },
   };
   const rows = (value: Settings): PluginSettingsSchema["rows"] => [...([
-    { key: "darkInkColor", label: "Dark mode ink color" },
-    { key: "lightInkColor", label: "Light mode ink color" },
+    { key: "darkInkColor", label: "Stiftfarbe im Dunkelmodus" },
+    { key: "lightInkColor", label: "Stiftfarbe im Hellmodus" },
   ] as const).map(({ key, label }) => ({
     key, type: "text" as const, label, value: value[key],
-    description: "Six-digit hex color. Recolors all unsent ink when this app theme mode is active.", validate: colorError,
+    description: "Sechsstelliger Hex-Farbwert. Ändert in diesem Modus auch die Farbe aller noch nicht gesendeten Striche.", validate: colorError,
     async onChange(color: string) { applySettings(await ctx.call("set-ink-color", { [key]: color })); },
   })), {
-    key: "imageScale", type: "number", label: "Image scale", value: value.imageScale, min: 0, max: 100,
-    description: "Export percentage (default 50%). Applied before the fixed 2000 × 2000 pixel cap. Does not change the drawing surface.",
+    key: "imageScale", type: "number", label: "Bildgrösse", value: value.imageScale, min: 0, max: 100,
+    description: "Exportgrösse in Prozent (Standard 50 %). Danach gilt die Obergrenze von 2’000 × 2’000 Pixeln. Die Zeichenfläche bleibt gleich gross.",
     validate: imageScaleError,
     async onChange(imageScale) { applySettings(await ctx.call("set-image-scale", { imageScale })); },
   }];
@@ -236,7 +236,7 @@ export async function activate(ctx: PluginFrontendContext): Promise<() => void> 
     if (disposed || sheets.sessions.get(state.id) !== state || ticket !== state.readTicket) return;
     sheets.observePoses(state, parsePoseResponse(value, state.id));
   }
-  const report = (error: unknown) => { if (!disposed && !ctx.signal.aborted) console.error("Drawing Pad resync failed; retaining existing work.", error); };
+  const report = (error: unknown) => { if (!disposed && !ctx.signal.aborted) console.error("Synchronisierung fehlgeschlagen. Die Zeichnung bleibt erhalten.", error); };
   const dispose = () => {
     if (disposed) return;
     disposed = true;
@@ -267,7 +267,7 @@ export async function activate(ctx: PluginFrontendContext): Promise<() => void> 
     await refreshSettings();
     if (disposed || ctx.signal.aborted) return dispose;
     if (typeof ctx.registerPageWindow === "function") {
-      const registration = ctx.registerPageWindow({ id: "drawing-pad", title: "Drawing pad", presentation: "surface", background: "opaque", dockable: true, mount: mountPagePad });
+      const registration = ctx.registerPageWindow({ id: "drawing-pad", title: "Zeichenfläche", presentation: "surface", background: "opaque", dockable: true, mount: mountPagePad });
       // Earlier development hosts offered registered windows without close;
       // they cannot toggle a passively restored pad without revealing its tab.
       if (typeof registration.close === "function") {
@@ -310,7 +310,7 @@ export async function activate(ctx: PluginFrontendContext): Promise<() => void> 
         if (!captured) return;
         const result = captured.sendImage ? appendDrawing(input, await exportSheet(captured, context.signal)) : input;
         context.signal.throwIfAborted();
-        if (state.draft?.id !== captured.draft.id) throw new Error("The captured drawing sheet was reset. Review the current input and submit again.");
+        if (state.draft?.id !== captured.draft.id) throw new Error("Die Zeichenfläche wurde zurückgesetzt. Prüfe deine Eingabe und sende sie erneut.");
         context.onAccepted(() => { if (!disposed && !ctx.signal.aborted) sheets.accepted(captured); });
         return result;
       },

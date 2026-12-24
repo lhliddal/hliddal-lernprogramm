@@ -204,7 +204,7 @@ describe("render — mermaid", () => {
 	});
 
 	it("renders $$...$$ TeX labels synchronously via Temml MathML Core and falls back cleanly on invalid TeX", () => {
-		const valid = render('```mermaid\nflowchart TD\nA["$$\\frac{a}{b} + \\mathbb{R}^n$$"] -->|"$$x^2$$"| B["Done"]\n```');
+		const valid = render('```mermaid\nflowchart TD\nA["$$\\frac{a}{b} + \\mathbb{R}^n$$"] -->|"$$x^2$$"| B["Fertig"]\n```');
 		assert.ok(valid.includes('class="pele-math"'), "diagram embeds Pele math foreignObject");
 		assert.ok(valid.includes('xmlns="http://www.w3.org/1998/Math/MathML"'), "emits XML-namespaced MathML Core");
 		assert.match(valid, /<mfrac[\s>]/, "renders fraction as MathML <mfrac>");
@@ -231,11 +231,11 @@ describe("render — mermaid", () => {
 				retry={() => {}}
 			/>,
 		);
-		assert.match(html, /Diagram failed to render/);
+		assert.match(html, /Diagramm konnte nicht angezeigt werden/);
 		assert.match(html, /Parse error on line 1/);
-		assert.match(html, /Show diagram source/);
+		assert.match(html, /Quelltext anzeigen/);
 		assert.match(html, /not a diagram/);
-		assert.match(html, />Retry</);
+		assert.match(html, />Erneut versuchen</);
 	});
 });
 

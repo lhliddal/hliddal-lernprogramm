@@ -192,7 +192,7 @@ describe("plan block layout fits any font (#671)", () => {
 		"",
 	];
 
-	for (const [name, measure] of [["chart (Source Sans)", chartMeasure], ["monospace", mono], ["CJK full-width", cjk]] as const) {
+	for (const [name, measure] of [["chart (Quelle Sans)", chartMeasure], ["monospace", mono], ["CJK full-width", cjk]] as const) {
 		it(`${name}: every line fits inside its box with the full padding`, () => {
 			for (const title of TITLES) {
 				const { lines, w, h, lineH } = single(title, measure);
@@ -296,7 +296,7 @@ describe("plan block render", () => {
 		// Snapshot statuses render as carried.
 		assert.match(html, /data-testid="plan-node-a" data-status="visited"/);
 		assert.match(html, /data-testid="plan-node-b" data-status="upcoming"/);
-		assert.ok(html.includes('aria-label="Open the full plan"'), "the trigger names itself (tooltip copy)");
+		assert.ok(html.includes('aria-label="Gesamten Plan öffnen"'), "the trigger names itself (tooltip copy)");
 	});
 
 });
@@ -359,9 +359,9 @@ describe("plan popup (live derivation)", () => {
 
 	it("links nodes to teaching steps without treating dependency edges as navigation", () => {
 		const html = renderToStaticMarkup(<PlanPopup messages={messages()} onClose={() => {}} nodeLink={id =>
-			id === "a" ? { href: "#message-step", label: "Go to teaching step" } : undefined} />);
-		assert.match(html, /role="group" aria-label="Plan diagram"/);
-		assert.match(html, /<a href="#message-step" aria-label="Alpha node: Go to teaching step"[^>]*><g[^>]*data-testid="plan-node-a"/);
+			id === "a" ? { href: "#message-step", label: "Zum Lernschritt" } : undefined} />);
+		assert.match(html, /role="group" aria-label="Plandiagramm"/);
+		assert.match(html, /<a href="#message-step" aria-label="Alpha node: Zum Lernschritt"[^>]*><g[^>]*data-testid="plan-node-a"/);
 		assert.equal(html.match(/<a href=/g)?.length, 1);
 		assert.match(html, /data-testid="plan-node-a"[^>]*><rect[^>]*group-hover\/plan-node:fill-accent[^>]*group-focus-visible\/plan-node:stroke-ring/);
 		assert.doesNotMatch(html, /underline|decoration-dotted/);
@@ -370,14 +370,14 @@ describe("plan popup (live derivation)", () => {
 
 	it("uses the named host cover without a visible heading or inner canvas box", () => {
 		const html = renderToStaticMarkup(<PlanPopup messages={messages()} onClose={() => {}} />);
-		assert.match(html, /role="region" aria-label="The full plan"/);
+		assert.match(html, /role="region" aria-label="Gesamter Plan"/);
 		assert.match(html, /data-page-surface-frame=""/);
 		assert.doesNotMatch(html, /(?:>The plan<|live — statuses derive from your check outcomes)/);
 		const viewport = /<div [^>]*data-plan-viewport=""[^>]*>/.exec(html)?.[0];
 		assert.ok(viewport);
 		assert.doesNotMatch(viewport, /\b(?:rounded\S*|border\S*)\b/);
-		assert.match(html, /Drag to pan · scroll to zoom/);
-		for (const label of ["Close", "Zoom out", "Fit plan to screen", "Zoom in"]) {
+		assert.match(html, /Ziehen zum Verschieben · Scrollen zum Zoomen/);
+		for (const label of ["Schliessen", "Verkleinern", "Plan einpassen", "Vergrössern"]) {
 			assert.equal(html.split(`aria-label="${label}"`).length - 1, 1);
 		}
 	});
@@ -421,6 +421,6 @@ describe("plan popup (live derivation)", () => {
 
 	it("renders the empty state when the session has no plan", () => {
 		const html = renderToStaticMarkup(<PlanPopup messages={[{ parts: [] }]} onClose={() => {}} />);
-		assert.match(html, /No plan in this session yet\./);
+		assert.match(html, /Für diese Sitzung gibt es noch keinen Plan\./);
 	});
 });

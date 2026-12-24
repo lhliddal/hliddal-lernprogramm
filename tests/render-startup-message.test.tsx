@@ -74,7 +74,7 @@ for (const method of ["button", "header button", "escape", "backdrop"]) it(`show
 	assert.deepEqual(f.dismissals, [], "showing does not count as dismissal");
 	if (method === "button") await act(async () => dialog()?.querySelector<HTMLButtonElement>("footer button")?.click());
 	else if (method === "header button") {
-		const close = dialog()?.querySelector<HTMLButtonElement>('header button[aria-label="Close announcement"]');
+		const close = dialog()?.querySelector<HTMLButtonElement>('header button[aria-label="Mitteilung schliessen"]');
 		assert.ok(close);
 		await act(async () => close.click());
 	} else if (method === "escape") await f.escape();
@@ -159,7 +159,7 @@ it("renders basic Markdown without executable HTML, remote embeds or unsafe link
 it("catalog Markdown keeps safe GitHub HTML and only approved repository images", () => {
 	const baseHref = `https://github.com/example/plugin/blob/${"a".repeat(40)}/README.md`;
 	const imageHref = (src: string) => src === "screenshot.png" ? "/api/plugin-catalog/example/image?path=screenshot.png" : undefined;
-	const markdown = `# README\n\n<h1 align="center">Title</h1>\n<p align="center"><img src="screenshot.png" width="320" alt="Preview" /></p>\n\n![Preview](screenshot.png)\n\n<details open><summary>More</summary><p>Details</p></details>\n\n<picture><source srcset="https://example.org/remote.png"><img src="screenshot.png" alt="Fallback"></picture>\n\n![Unlisted](https://example.org/remote.png)\n\n<p style="color:red" id="custom" class="custom" title="not needed">Ordinary text</p>\n\n<iframe src="https://example.org/"></iframe>\n<form><input /></form>\n<script>unrendered</script>\n\n[Guide](guide.md)`;
+	const markdown = `# README\n\n<h1 align="center">Title</h1>\n<p align="center"><img src="screenshot.png" width="320" alt="Vorschau" /></p>\n\n![Vorschau](screenshot.png)\n\n<details open><summary>More</summary><p>Details</p></details>\n\n<picture><source srcset="https://example.org/remote.png"><img src="screenshot.png" alt="Fallback"></picture>\n\n![Unlisted](https://example.org/remote.png)\n\n<p style="color:red" id="custom" class="custom" title="not needed">Ordinary text</p>\n\n<iframe src="https://example.org/"></iframe>\n<form><input /></form>\n<script>unrendered</script>\n\n[Guide](guide.md)`;
 	const html = renderToStaticMarkup(<CatalogReadmeMarkdown markdown={markdown} baseHref={baseHref} imageHref={imageHref} />);
 	const { document } = parseHTML(`<html><body>${html}</body></html>`);
 	assert.equal(document.querySelector('h1[align="center"]')?.textContent, "Title");

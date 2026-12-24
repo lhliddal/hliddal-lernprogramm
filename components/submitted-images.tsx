@@ -24,11 +24,11 @@ function ImagePreview({ image, label }: { image: Readonly<ImageContent>; label?:
 	const preview = (
 		// Native accepted bytes have no remote optimization or re-encoding.
 		// eslint-disable-next-line @next/next/no-img-element
-		<img src={src} alt={label ?? "Submitted image"} draggable={false} onError={() => setFailedSource(src)}
+		<img src={src} alt={label ?? "Eingereichtes Bild"} draggable={false} onError={() => setFailedSource(src)}
 			className="block h-auto max-w-full opacity-100" style={{ maxHeight: previewSize, maxWidth: `min(100%, ${previewSize})` }} />
 	);
 	return <figure className="mr-auto my-3 w-fit max-w-full">
-		{viewer?.openImage ? <button title={label ? `View ${label} fullscreen` : "View the submitted image fullscreen"} type="button" className="block max-w-full cursor-zoom-in" aria-label={label ? `Open ${label} fullscreen` : "Open submitted image fullscreen"}
+		{viewer?.openImage ? <button title={label ? `${label} im Vollbild anzeigen` : "Eingereichtes Bild im Vollbild anzeigen"} type="button" className="block max-w-full cursor-zoom-in" aria-label={label ? `${label} im Vollbild öffnen` : "Eingereichtes Bild im Vollbild öffnen"}
 			onClick={event => {
 				const element = event.currentTarget.querySelector("img");
 				if (element?.naturalWidth && element.naturalHeight) viewer.openImage?.({

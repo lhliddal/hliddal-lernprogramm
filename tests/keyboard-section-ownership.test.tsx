@@ -68,7 +68,7 @@ const byTest = (id: string) => {
 	assert.ok(element, `missing ${id}`); return element;
 };
 async function arm() { await act(async () => byTest("kbd-rebind-find").click()); }
-const isArmed = () => byTest("kbd-row-find").textContent!.includes("Press keys…");
+const isArmed = () => byTest("kbd-row-find").textContent!.includes("Tasten drücken…");
 afterEach(async () => {
 	await act(async () => root?.unmount()); root = undefined;
 	// Flush HostDialog/FocusScope cleanup before restoring this fixture's DOM.
@@ -82,7 +82,7 @@ it("a covered Settings recorder ignores child keys/Escape, and resumes recording
 	function Harness() {
 		const [child, setChild] = React.useState(false); openChild = () => setChild(true);
 		return <HostDialog open layerId="settings" onClose={() => { parentCloses++; return "blocked"; }}>
-			<h2>Settings</h2><KeyboardSection />
+			<h2>Einstellungen</h2><KeyboardSection />
 			<HostDialog open={child} layerId="plugin-dialog" onClose={() => { childCloses++; setChild(false); return "closed"; }}>
 				<h2 data-testid="child-heading">Plugin dialog</h2>
 			</HostDialog>
@@ -111,7 +111,7 @@ it("a covered Settings recorder ignores child keys/Escape, and resumes recording
 
 it("an active Settings recorder consumes Escape without dismissing Settings and still records Shift+Tab", async () => {
 	const f = fixture(); let closes = 0;
-	await f.render(<HostDialog open onClose={() => { closes++; return "blocked"; }}><h2>Settings</h2><KeyboardSection /></HostDialog>);
+	await f.render(<HostDialog open onClose={() => { closes++; return "blocked"; }}><h2>Einstellungen</h2><KeyboardSection /></HostDialog>);
 	await arm(); const escape = await f.key("Escape");
 	assert.equal(escape.defaultPrevented, true); assert.equal(isArmed(), false); assert.equal(closes, 0);
 	assert.deepEqual(loadOverrides(), {});

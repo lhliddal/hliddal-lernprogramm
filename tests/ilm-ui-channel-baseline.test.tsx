@@ -172,7 +172,7 @@ test("Teach and ILM show graph coverage, only Teach shows its teaching phase", a
       const phase = f.document.querySelector('[data-testid="phase-chip"]');
       assert.equal(phase?.getAttribute("data-phase"), active === "teach" ? "probe" : undefined);
       const mode = [...f.document.querySelectorAll('button[aria-haspopup="dialog"]')].find(b => b.textContent?.startsWith("Lernmodus"));
-      assert.ok(mode?.textContent?.includes(`Auto → ${active.toUpperCase()}`));
+      assert.ok(mode?.textContent?.includes(`Automatisch → ${active === "teach" ? "Lernen" : active === "practice" ? "Üben" : "ILM"}`));
     } finally { await f.close(); }
   }
 });

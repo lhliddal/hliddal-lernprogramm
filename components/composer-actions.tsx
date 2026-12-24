@@ -29,7 +29,7 @@ export function NodePickerControl({ count, onOpen, onClear, disabled, triggerRef
 }) {
 	return (
 		<div className="flex items-center gap-1.5">
-			<button title="Choose knowledge graph nodes for this session"
+			<button title="Knoten aus dem Wissensgraphen für diese Sitzung auswählen"
 				type="button"
 				data-testid="practice-props-chip"
 				ref={triggerRef}
@@ -43,17 +43,17 @@ export function NodePickerControl({ count, onOpen, onClear, disabled, triggerRef
 				}
 			>
 				<DumbbellIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
-				{count > 0 ? `${count} ${count === 1 ? "node" : "nodes"} selected` : "Pick nodes"}
+				{count > 0 ? `${count} Knoten ausgewählt` : "Knoten wählen"}
 			</button>
 			{count > 0 && (
-				<button title="Remove the selected nodes from this draft"
+				<button title="Ausgewählte Knoten aus diesem Entwurf entfernen"
 					type="button"
 					data-testid="practice-props-clear"
 					disabled={disabled}
 					onClick={onClear}
-					className="cursor-pointer rounded-full px-2 py-1 font-ui text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+					className="danger-action cursor-pointer rounded-full px-2 py-1 font-ui text-xs transition-colors"
 				>
-					Clear
+					Aufheben
 				</button>
 			)}
 		</div>

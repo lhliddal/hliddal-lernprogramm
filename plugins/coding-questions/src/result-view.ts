@@ -3,9 +3,9 @@ import { mountDisclosure } from "./disclosure.ts";
 import type { CodingTestResult } from "./test-result.ts";
 
 export function testResultBadge({ status }: CodingTestResult): PluginBadgeProps {
-  if (status === "passed") return { text: "Tests passed", color: "var(--lh-success)" };
-  if (status === "failed") return { text: "Tests failed", color: "var(--lh-error)" };
-  return { text: "Could not run tests" };
+  if (status === "passed") return { text: "Tests bestanden", color: "var(--lh-success)" };
+  if (status === "failed") return { text: "Tests fehlgeschlagen", color: "var(--lh-error)" };
+  return { text: "Tests konnten nicht ausgeführt werden" };
 }
 
 /** Output stays in the provided footer/body. Only legacy hosts need us to mount the badge. */
@@ -42,7 +42,7 @@ export function mountTestResult(container: HTMLElement, ui: Pick<PluginFrontendC
       if (disposed) { badge.dispose(); return dispose; }
     }
     if (result.stdout !== "" || result.stderr !== "" || result.message || result.stdoutTruncated || result.stderrTruncated) {
-      outputCleanup = mountDisclosure(root, "test-output", "Test output", signal, body => {
+      outputCleanup = mountDisclosure(root, "test-output", "Testausgabe", signal, body => {
         if (result.message) {
           const message = document.createElement("p");
           message.textContent = result.message;
@@ -62,7 +62,7 @@ export function mountTestResult(container: HTMLElement, ui: Pick<PluginFrontendC
           }
           if (truncated) {
             const notice = document.createElement("p");
-            notice.textContent = `${label} truncated at 64 KiB.`;
+            notice.textContent = `${label} nach 64 KiB gekürzt.`;
             body.append(notice);
           }
         }

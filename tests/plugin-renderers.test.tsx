@@ -123,7 +123,7 @@ describe("shared Markdown renderer dispatch", () => {
 				await h.render(<MessageResponse>{markdown}</MessageResponse>);
 				assert.deepEqual(seen, [expected]);
 				const mount = document.querySelector("[data-plugin-renderer]")!;
-				const copy = document.querySelector<HTMLButtonElement>('[aria-label="Copy source"]');
+				const copy = document.querySelector<HTMLButtonElement>('[aria-label="Quelltext kopieren"]');
 				assert.ok(copy);
 				assert.equal(mount.textContent, "Rendered by the plugin");
 				assert.ok(!mount.contains(copy), "the plugin does not own the host's copy action");
@@ -329,12 +329,12 @@ describe("plugin background result rendering", () => {
 		const savedFetch = globalThis.fetch;
 		const calls: { url: string; body: unknown }[] = [];
 		globalThis.fetch = async (url, options) => { calls.push({ url: String(url), body: JSON.parse(String(options?.body)) }); return new Response(null, { status: 204 }); };
-		const feed: ActivityFeed = { jobs: [{ id: "plugin-job", kind: "plugin", chatId: "session-1", toolCallId: "original-call", status: "running", activity: "reading", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), title: "Session title", contextLimit: null, plugin: { pluginId: packageInfo.id, toolName: "custom_tool", workerId: "worker-1", requestId: "request-1", label: "Source checker" } }], extractions: [] };
+		const feed: ActivityFeed = { jobs: [{ id: "plugin-job", kind: "plugin", chatId: "session-1", toolCallId: "original-call", status: "running", activity: "reading", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), title: "Sitzungstitel", contextLimit: null, plugin: { pluginId: packageInfo.id, toolName: "custom_tool", workerId: "worker-1", requestId: "request-1", label: "Source checker" } }], extractions: [] };
 		try {
 			await h.render(<ActivitySection feed={feed} />);
 			assert.ok(document.body.textContent?.includes("Source checker"));
 			const button = document.querySelector('[data-testid="activity-abort"]')!;
-			assert.equal(button.getAttribute("aria-label"), "End Plugin worker in Source checker");
+			assert.equal(button.getAttribute("aria-label"), "Plugin-Prozess in «Source checker» beenden");
 			await act(async () => { button.dispatchEvent(new window.Event("click", { bubbles: true })); });
 			assert.deepEqual(calls, [{ url: "/api/activity/abort", body: { kind: "job", id: "plugin-job" } }]);
 		} finally { globalThis.fetch = savedFetch; await h.close(); }

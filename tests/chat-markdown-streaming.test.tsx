@@ -68,7 +68,7 @@ test("the real transcript repairs only the arriving Markdown part, and finishes 
 		const thinking = { ...partial, content: [...partial.content, { type: "thinking" as const, thinking: "One more thought" }] };
 		await frame("message_update", thinking);
 		assert.equal(readSourceText(source()).text, "a **bold", "the preceding prose is already complete");
-		assert.match(document.body.textContent ?? "", /Thinking\.\.\./);
+		assert.match(document.body.textContent ?? "", /Denkt nach…/);
 
 		const output = { ...thinking, stopReason: "toolUse" as const, content: [...thinking.content, fauxToolCall("send_to_user", { message: "next **emphasis" }, { id: "send" })] };
 		await frame("message_update", output);
@@ -163,7 +163,7 @@ test("Retrying replaces a plain live tool trace without introducing a divider", 
 		assert.equal(countDividers(document), 0);
 		await emit({ type: "message_end", message: read });
 		await emit(reportExecution("read", true));
-		assert.equal(document.querySelector('[data-testid="tool-retry"]')?.textContent?.trim(), "Retrying…");
+		assert.equal(document.querySelector('[data-testid="tool-retry"]')?.textContent?.trim(), "Neuer Versuch…");
 		assert.equal(countDividers(document), 0, "after a plain tool fails");
 		await emit({ type: "message_start", message: toolStep("find") });
 		assert.ok(document.querySelector('[data-testid="live-tool-card"][data-tool="find"]'));
@@ -184,7 +184,7 @@ test("a special tool and its retry do not split non-prose activity", async () =>
 		assert.equal(countDividers(document), 0, "while the tool is executing");
 		await emit(reportExecution("probe_done", true));
 		assert.equal(document.querySelector(liveProbe), null);
-		assert.equal(document.querySelector('[data-testid="tool-retry"]')?.textContent?.trim(), "Retrying…");
+		assert.equal(document.querySelector('[data-testid="tool-retry"]')?.textContent?.trim(), "Neuer Versuch…");
 		assert.equal(countDividers(document), 0, "when the special card becomes a plain retry trace");
 	});
 });
@@ -197,7 +197,7 @@ for (const previous of ["plain tool", "prose"] as const) {
 			const read = toolStep("read");
 			const placeholder = '[data-slot="collapsible-trigger"]';
 			await emit({ type: "message_start", message: { ...read, content: [] } });
-			assert.equal(document.querySelector(placeholder)?.textContent, "Thinking...");
+			assert.equal(document.querySelector(placeholder)?.textContent, "Denkt nach…");
 			assert.equal(countDividers(document), 0, "while the Thinking row is empty");
 			await emit({ type: "message_update", message: read });
 			assert.equal(document.querySelector(placeholder), null);
@@ -213,7 +213,7 @@ for (const previous of ["plain tool", "prose"] as const) {
 
 test("Thinking keeps a full change-of-kind gap after the learner through the stream handoff", async () => {
 	const learner: LhMessage = { id: "learner", role: "user", content: "Why?", timestamp: 1 };
-	const cue = '[data-session-find-root] [data-testid="braille-spinner"]:is([aria-label="Thinking"],[aria-label="Antwort wird vorbereitet"])';
+	const cue = '[data-session-find-root] [data-testid="braille-spinner"]:is([aria-label="Überlegungen"],[aria-label="Antwort wird vorbereitet"])';
 	const empty = { ...fauxAssistantMessage([]), id: "thinking" };
 	const thought = { ...empty, content: [fauxThinking("First thought")] };
 	const assertGap = (row: Element | null, phase: string) => {
@@ -236,15 +236,15 @@ test("Thinking keeps a full change-of-kind gap after the learner through the str
 	});
 	await withStreamingTranscript([learner, thought], async document => {
 		const settled = document.querySelector('[data-session-find-root] [data-slot="collapsible-trigger"]');
-		assert.equal(settled?.textContent, "AGENT’S THINKING");
+		assert.equal(settled?.textContent, "ÜBERLEGUNGEN DER KI");
 		assertGap(settled?.closest(".lh-transcript-action-entry") ?? null, "settled reasoning");
 	});
 });
 
 test("Compacting context uses the spacing of Thinking without committing a rule", async () => {
 	await withStreamingTranscript(earlierProse, async document => {
-		const line = document.querySelector('[data-session-find-root] [data-testid="braille-spinner"][aria-label="Compacting context"]')?.parentElement;
-		assert.equal(line?.textContent, "COMPACTING CONTEXT…");
+		const line = document.querySelector('[data-session-find-root] [data-testid="braille-spinner"][aria-label="Kontext wird gekürzt"]')?.parentElement;
+		assert.equal(line?.textContent, "KONTEXT WIRD GEKÜRZT…");
 		assert.ok(line?.previousElementSibling?.classList.contains("lh-transcript-space-change"));
 		assert.equal(countDividers(document), 0);
 	}, undefined, { compacting: true, inFlight: false });
@@ -254,7 +254,7 @@ test("nonempty thinking after a tool is not a prose boundary", async () => {
 	await withStreamingTranscript(settledTool, async (document, emit) => {
 		const empty = { ...fauxAssistantMessage([]), id: "thinking" };
 		await emit({ type: "message_start", message: empty });
-		assert.equal(document.querySelector('[data-slot="collapsible-trigger"]')?.textContent, "Thinking...");
+		assert.equal(document.querySelector('[data-slot="collapsible-trigger"]')?.textContent, "Denkt nach…");
 		assert.equal(countDividers(document), 0, "while the Thinking row is empty");
 		const thought = { ...empty, content: [fauxThinking("First thought")] };
 		await emit({ type: "message_update", message: thought });
@@ -269,7 +269,7 @@ test("Thinking and a blank text frame do not flash a rule between adjacent prose
 		const empty = { ...fauxAssistantMessage([]), id: "next-prose" };
 		const placeholder = '[data-slot="collapsible-trigger"]';
 		await emit({ type: "message_start", message: empty });
-		assert.equal(document.querySelector(placeholder)?.textContent, "Thinking...");
+		assert.equal(document.querySelector(placeholder)?.textContent, "Denkt nach…");
 		assert.equal(countDividers(document), 0, "while the Thinking row is empty");
 		await emit({ type: "message_update", message: { ...empty, content: [fauxText("")] } });
 		assert.equal(document.querySelector(placeholder), null);
@@ -313,7 +313,7 @@ test("adjacent reasoning continues in the same open row before the stream settle
 		assert.match(content().textContent ?? "", /First \*\*literal/);
 		await emit({ type: "message_end", message: secondPart });
 		assert.equal(content().querySelector("strong"), null);
-		assert.equal(trigger.textContent, "Thinking...", "the group holds its working cue between live steps");
+		assert.equal(trigger.textContent, "Denkt nach…", "the group holds its working cue between live steps");
 
 		const next = { ...fauxAssistantMessage([]), id: "continued-thought" };
 		await emit({ type: "message_start", message: next });
@@ -370,7 +370,7 @@ for (const [label, before] of [["a learner message", { id: "learner", role: "use
 		await emit("[DONE]");
 		assert.ok(document.getElementById("message-saved-thought"), "the server-stamped step is now in the transcript");
 		const settled = document.querySelector(triggerSelector);
-		assert.equal(settled?.textContent, "AGENT’S THINKING");
+		assert.equal(settled?.textContent, "ÜBERLEGUNGEN DER KI");
 		assert.ok(settled === trigger, "adopting the saved reply keeps the same Thinking trigger");
 		assert.equal(settled.getAttribute("aria-expanded"), "true");
 		assert.equal(document.activeElement, settled);

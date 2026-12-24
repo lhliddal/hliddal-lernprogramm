@@ -147,7 +147,7 @@ export function PracticeDock({ draft, viewReader, problemCallId, input, expanded
 
 	/* ── the collapsed bar ── */
 	const bar = (
-			<button title="Review the problem statement"
+			<button title="Aufgabenstellung ansehen"
 				ref={element => { if (!customInput) rootRef.current = element; }}
 				type="button"
 				data-testid="practice-dock-bar"
@@ -155,7 +155,7 @@ export function PracticeDock({ draft, viewReader, problemCallId, input, expanded
 				className="flex w-full cursor-pointer items-center gap-2 px-4 py-3 text-left text-sm text-muted-foreground transition-colors hover:text-foreground"
 			>
 				<ChevronRightIcon className="size-4 shrink-0 rotate-90" />
-				<span className="font-medium">Problem</span>
+				<span className="font-medium">Aufgabe</span>
 				<span className="min-w-0 flex-1 truncate">{input.statement}</span>
 			</button>
 		);
@@ -171,7 +171,7 @@ export function PracticeDock({ draft, viewReader, problemCallId, input, expanded
 			    markdown + LaTeX rendered, capped by the measured column
 			    (--dock-max-h; the old fixed 40vh cut long problems short). */}
 			<div data-dock-scroll-area="" className="max-h-[var(--dock-max-h,40vh)] overflow-y-auto px-4 pt-3 pb-2">
-				<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Problem</div>
+				<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Aufgabe</div>
 				<div className="lh-prose text-[15px]">
 					<ToolContentResponse>{input.statement}</ToolContentResponse>
 				</div>
@@ -186,7 +186,7 @@ export function PracticeDock({ draft, viewReader, problemCallId, input, expanded
 				className="m-1.5 rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
 			>
 				<div className="px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-					YOUR THINKING
+					DEINE ÜBERLEGUNGEN
 				</div>
 				<LearnerImageStrip clipboard={clipboard} />
 				<PathInput
@@ -215,7 +215,7 @@ export function PracticeDock({ draft, viewReader, problemCallId, input, expanded
 							submit();
 						}
 					}}
-					placeholder="Work here, think out loud."
+					placeholder="Zeige hier deinen Lösungsweg."
 					className={cn(
 						"field-sizing-content lh-input max-h-64 min-h-16 w-full resize-none bg-transparent px-2.5 pb-2 outline-none placeholder:text-muted-foreground",
 					)}
@@ -226,16 +226,16 @@ export function PracticeDock({ draft, viewReader, problemCallId, input, expanded
 				    field 10 − p-1 (4) = button 6. */}
 				<div className="flex items-center justify-between gap-2 p-1">
 					<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
-						{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
+						{compactionRunning ? "Sitzung wird gekürzt…" : "↵ senden · ⇧↵ neue Zeile"}
 					</span>
-					<Button title="Send your work for feedback"
+					<Button title="Lösungsweg zur Rückmeldung senden"
 						type="button"
 						data-testid="practice-send"
 						disabled={(customInput ? !customInput.ready : (!thinking.trim() && !hasPendingInput && !clipboard.images.length)) || compactionRunning || preparing}
 						onClick={() => submit()}
 						className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium"
 					>
-						{customInput ? "Submit" : "Submit thinking"}
+						{customInput ? "Einreichen" : "Überlegungen senden"}
 					</Button>
 				</div>
 			</div>

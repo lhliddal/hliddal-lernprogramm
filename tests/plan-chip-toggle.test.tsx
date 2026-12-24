@@ -176,7 +176,7 @@ test("clicking the Plan chip toggles the plan popup and aria-expanded state", as
 		assert.ok(canvas);
 		await fixture.click(canvas);
 		assert.ok(popup(), "blank canvas click should not close Plan");
-		await fixture.click(popup()!.querySelector<HTMLButtonElement>('[aria-label="Zoom in"]')!);
+		await fixture.click(popup()!.querySelector<HTMLButtonElement>('[aria-label="Vergrössern"]')!);
 		assert.ok(popup(), "zooming should not close Plan");
 		await fixture.click(popup()!);
 		assert.ok(popup(), "even a click on the frame itself does not dismiss Plan");

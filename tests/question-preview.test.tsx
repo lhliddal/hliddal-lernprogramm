@@ -149,7 +149,7 @@ describe("collapsed question inline preview", () => {
 			assert.equal(document.querySelectorAll("a, [data-testid=md-copy], pre").length, 0);
 			assert.ok(document.body.textContent.includes("the docs"));
 			assert.ok(!document.body.textContent.includes("BLOCK"));
-			assert.ok(document.body.textContent.includes(variant === "reveal" ? "Open" : "Answer"));
+			assert.ok(document.body.textContent.includes(variant === "reveal" ? "Öffnen" : "Antwort"));
 		}
 	});
 
@@ -322,7 +322,7 @@ describe("probe conclusion Markdown", () => {
 			for (const css of ["overflow-hidden", "rounded-xl", "border", "bg-card/60"]) assert.ok(card.classList.contains(css));
 			assert.ok(!card.classList.contains("bg-background/60"), "keep the original card color, not the page background");
 			const summary = card.querySelector("summary")!;
-			assert.match(summary.textContent, /Probe assessment/);
+			assert.match(summary.textContent, /Auswertung/);
 			assert.ok(summary.textContent.includes(`${count} strand${count === 1 ? "" : "s"}`));
 			assert.ok(!summary.textContent.includes("·") && !summary.textContent.includes("BODY"));
 			assert.ok(summary.classList.contains("hover:bg-accent/40"));

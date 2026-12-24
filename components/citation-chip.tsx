@@ -33,8 +33,8 @@ export function CitationQuoteCard({ citation, onOpenSource }: { citation: TutorC
 		<div className="flex flex-col gap-2">
 			<blockquote className="max-h-64 overflow-y-auto whitespace-pre-wrap border-l-2 border-muted-foreground/30 pl-2 text-sm">{citation.text}</blockquote>
 			{citation.comment ? <p className="whitespace-pre-wrap text-sm">{citation.comment}</p> : null}
-			<button title="Jump to the cited passage" type="button" className="inline-flex items-center gap-1 self-start text-xs font-medium text-muted-foreground hover:text-foreground" onClick={onOpenSource}>
-				<ArrowUpRight aria-hidden="true" className="size-3.5" />Go to source
+			<button title="Zur zitierten Stelle springen" type="button" className="inline-flex items-center gap-1 self-start text-xs font-medium text-muted-foreground hover:text-foreground" onClick={onOpenSource}>
+				<ArrowUpRight aria-hidden="true" className="size-3.5" />Zur Quelle
 			</button>
 		</div>
 	);
@@ -68,7 +68,7 @@ export function CitationChip({ citation, variant, contentEditable, source }: Cit
 			<button
 				ref={labelRef}
 				type="button"
-				aria-label={variant === "composer" ? `View cited tutor text: ${label}` : `Quoted tutor text: ${label}`}
+				aria-label={variant === "composer" ? `Zitat des Tutors anzeigen · ${label}` : `Zitat des Tutors · ${label}`}
 				aria-expanded={variant === "transcript" ? cardOpen : undefined}
 				title={citation.text}
 				className="inline-flex min-w-0 items-center gap-1 text-left"
@@ -79,9 +79,9 @@ export function CitationChip({ citation, variant, contentEditable, source }: Cit
 				<span className="min-w-0 truncate">{label}</span>
 			</button>
 			{variant === "composer" ? (
-				<button title={citation.comment ? "Edit your note on this passage" : "Add a note to this passage"}
+				<button title={citation.comment ? "Notiz zu dieser Stelle bearbeiten" : "Notiz zu dieser Stelle hinzufügen"}
 					type="button"
-					aria-label={citation.comment ? "Edit citation comment" : "Add comment to citation"}
+					aria-label={citation.comment ? "Kommentar bearbeiten" : "Zitat kommentieren"}
 					className="shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground"
 					onPointerDown={(event) => event.preventDefault()}
 					onClick={() => { if (source) actions?.editComment?.(citation, source); }}

@@ -18,7 +18,7 @@ const directory: SourceDirectory = {
 		{ id: "f1", name: "Outer", parentId: null, createdAt: "2026-10-30" },
 		{ id: "f2", name: "Inner", parentId: "f1", createdAt: "2026-10-30" },
 	], placements: { a: { folderId: "f2" }, b: { folderId: null } } },
-	sources: [{ id: "a", kind: "notes", label: "Source A", createdAt: "2026-10-30" }, { id: "b", kind: "notes", label: "Source B", createdAt: "2026-10-30" }],
+	sources: [{ id: "a", kind: "notes", label: "Quelle A", createdAt: "2026-10-30" }, { id: "b", kind: "notes", label: "Quelle B", createdAt: "2026-10-30" }],
 };
 let root: Root | undefined, host: HTMLDivElement | undefined;
 let actions: OrganizationAction[];
@@ -46,9 +46,9 @@ async function fire(selector: string, type: string, data: ReturnType<typeof tran
 
 it("dragging the name moves the item with an icon/name-only preview, not the whole row", async () => {
 	await mount(); const data = transfer();
-	await fire('[data-source-drag-row="b"] button[title="Rename"]', "dragstart", data);
+	await fire('[data-source-drag-row="b"] button[title="Umbenennen"]', "dragstart", data);
 	assert.deepEqual(JSON.parse(data.getData("application/x-learnharness-source")), { kind: "source", id: "b" });
-	assert.equal(data.effectAllowed, "move"); assert.equal(data.preview?.textContent, "Source B");
+	assert.equal(data.effectAllowed, "move"); assert.equal(data.preview?.textContent, "Quelle B");
 	assert.equal(data.preview?.querySelectorAll("svg").length, 1); assert.equal(data.preview?.querySelectorAll("input,button").length, 0);
 	assert.equal(document.querySelector('[data-testid="source-name-input"]'), null, "a drag does not enter rename mode");
 });
@@ -80,7 +80,7 @@ it("dragging a folder onto its descendants neither highlights nor performs an in
 });
 
 it("rename mode removes the drag surface and input chrome, retaining native text-selection gestures", async () => {
-	await mount(); await act(async () => { (document.querySelector('[data-source-drag-row="b"] button[title="Rename"]') as HTMLElement).click(); });
+	await mount(); await act(async () => { (document.querySelector('[data-source-drag-row="b"] button[title="Umbenennen"]') as HTMLElement).click(); });
 	const row = document.querySelector('[data-source-drag-row="b"]')!;
 	assert.equal(row.getAttribute("draggable"), "false");
 	const input = row.querySelector('[data-testid="source-name-input"]')!; assert.match(input.className, /border-0 bg-transparent p-0/); assert.doesNotMatch(input.className, /rounded|focus:border/);

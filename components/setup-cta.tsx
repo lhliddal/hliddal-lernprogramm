@@ -81,13 +81,13 @@ export function useZeroKeys(): boolean {
  *  "setup-cta"; probes can tell them apart). */
 export function ZeroKeysPill({ onOpen, inline = false }: { onOpen: () => void; inline?: boolean }) {
 	const button = (
-		<button title="Configure an API key for a provider"
+		<button title="API-Schlüssel für einen Anbieter einrichten"
 			type="button"
 			data-testid="setup-cta-keys"
 			onClick={onOpen}
 			className="rounded-sm border border-border bg-card px-3 py-1.5 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50 hover:bg-accent cursor-pointer"
 		>
-			Add a provider key
+			Anbieterschlüssel hinzufügen
 		</button>
 	);
 	return inline ? button : <div className="pointer-events-auto mb-2 flex justify-center">{button}</div>;

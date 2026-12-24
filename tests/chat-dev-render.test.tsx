@@ -60,7 +60,7 @@ const toolStep = (toolName: string): LhMessage[] => [
 	assistant(toolName, [{ type: "toolCall", id: `call-${toolName}`, name: toolName, arguments: {} }], "toolUse"),
 	{ id: `result-${toolName}`, role: "toolResult", toolName, toolCallId: `call-${toolName}`, content: [{ type: "text", text: "Fixture result" }], details: null, isError: false, timestamp: 3 },
 ];
-const stepsInOrder = (html: string) => [...html.matchAll(/data-testid="(transcript-prose-rule|user-message|phase-divider-plan|phase-divider-teach|compaction-cut-divider|compaction-divider|answered-card|research-complete-badge)"|data-tool="([^"]+)"|fixture prose (?:before|after)|AGENT’S THINKING/g)].map(match => match[1] ?? match[2] ?? match[0]);
+const stepsInOrder = (html: string) => [...html.matchAll(/data-testid="(transcript-prose-rule|user-message|phase-divider-plan|phase-divider-teach|compaction-cut-divider|compaction-divider|answered-card|research-complete-badge)"|data-tool="([^"]+)"|fixture prose (?:before|after)|ÜBERLEGUNGEN DER KI/g)].map(match => match[1] ?? match[2] ?? match[0]);
 
 const researchJob: JobRecord = {
 	id: "job-research", kind: "research", chatId: "chat_dev_render", toolCallId: "call-research", status: "running",
@@ -101,13 +101,13 @@ describe("chat server render (React development build)", () => {
 
 	it("shows successful file reads and failed reads, never counts the dispatch ACK or learner abort as evidence", () => {
 		const pdf = { ...researchJob, kind: "pdf" as const, id: "pdf-2", toolCallId: "call-pdf" };
-		assert.doesNotMatch(renderChat([...toolStep("pdf"), buildAbortSteer(pdf), prose("a", "Done")]), /read-evidence/);
+		assert.doesNotMatch(renderChat([...toolStep("pdf"), buildAbortSteer(pdf), prose("a", "Fertig")]), /read-evidence/);
 		const read = (id: string, isError: boolean): LhMessage[] => [
 			assistant(id, [{ type: "toolCall", name: "read", arguments: { path: `/course/${id}.md` }, id: "legacy" }], "toolUse"),
 			{ role: "toolResult", id: "result" + id, toolName: "read", toolCallId: "legacy", isError,
 				content: [{ type: "text", text: "Result" }], details: "Result", timestamp: 4 },
 		];
-		const { document } = parseHTML(renderChat([...read("index", false), ...read("chapter", false), ...read("missing", true), prose("a", "Done")]));
+		const { document } = parseHTML(renderChat([...read("index", false), ...read("chapter", false), ...read("missing", true), prose("a", "Fertig")]));
 		const audit = document.querySelector('[data-testid="read-evidence"]')!;
 		assert.match(audit.firstElementChild!.textContent!, /missing.md · Leseversuch fehlgeschlagen/);
 		assert.match(audit.querySelector("summary")!.textContent!, /Quellenzugriffe · 3/);
@@ -119,7 +119,7 @@ describe("chat server render (React development build)", () => {
 		const request: LhMessage = { id: "file-question", role: "user", timestamp: 1, content: "Can you read this file?" };
 		const failed = { ...assistant("tool-refusal", [], "error"), provider: "antigravity", errorMessage: ANTIGRAVITY_TOOL_REQUEST_UNANSWERED };
 		const html = renderChat([request, failed]);
-		assert.match(html, /border-destructive\/50 bg-destructive\/10[^>]*><span>Something went wrong: /);
+		assert.match(html, /border-destructive\/50 bg-destructive\/10[^>]*><span>Ein Fehler ist aufgetreten: /);
 		assert.ok(html.includes(ANTIGRAVITY_TOOL_REQUEST_UNANSWERED));
 		assert.match(html, /data-testid="retry-failed-turn"/);
 	});
@@ -133,40 +133,40 @@ describe("chat server render (React development build)", () => {
 			createdAt: time, updatedAt: time, activity: "working on the fixture",
 		}));
 		const html = renderChat(jobs.flatMap(job => toolStep(job.kind)), jobs);
-		assert.match(html, /data-testid="dispatch-settled"[^>]*>.*?Research agent<\/span><span>finished<\/span>/);
-		assert.match(html, /data-testid="dispatch-settled"[^>]*>.*?Demo agent<\/span><span>failed<\/span>/);
+		assert.match(html, /data-testid="dispatch-settled"[^>]*>.*?Recherche<\/span><span>abgeschlossen<\/span>/);
+		assert.match(html, /data-testid="dispatch-settled"[^>]*>.*?Demo<\/span><span>fehlgeschlagen<\/span>/);
 		assert.equal(html.match(/data-testid="dispatch-card"/g)?.length, 1);
-		assert.match(html, /aria-label="Figure agent running"/);
+		assert.match(html, /aria-label="Grafik läuft"/);
 		assert.doesNotMatch(html, /data-testid="dispatch-unavailable"|· \d+s/);
 	});
 
 	for (const [result, status, returnCard] of [
-		[researchFinished, "finished", "research-complete-badge"], [researchFailed, "failed", "research-brief-card"],
+		[researchFinished, "abgeschlossen", "research-complete-badge"], [researchFailed, "fehlgeschlagen", "research-brief-card"],
 	] as const) {
 		it(`shows ${status} from the saved research return with no matching job`, () => {
 			const html = renderChat([...toolStep("research"), buildSubagentSteer(researchJob, result)]);
-			assert.match(html, new RegExp(`data-testid="dispatch-settled"[^>]*>.*?Research agent</span><span>${status}</span>`));
+			assert.match(html, new RegExp(`data-testid="dispatch-settled"[^>]*>.*?Recherche</span><span>${status}</span>`));
 			assert.match(html, new RegExp(`data-testid="${returnCard}"`));
-			assert.doesNotMatch(html, /aria-label="Research agent running"|Status unavailable/);
+			assert.doesNotMatch(html, /aria-label="Recherche running"|Status nicht verfügbar/);
 		});
 	}
 
 	it("uses the exact saved return over a running or contradictory terminal job", () => {
 		for (const [jobStatus, expected, result] of [
-			["running", "finished", researchFinished], ["running", "failed", researchFailed],
-			["done", "failed", researchFailed], ["error", "finished", researchFinished],
+			["running", "abgeschlossen", researchFinished], ["running", "fehlgeschlagen", researchFailed],
+			["done", "fehlgeschlagen", researchFailed], ["error", "abgeschlossen", researchFinished],
 		] as const) {
 			const html = renderChat([...toolStep("research"), buildSubagentSteer(researchJob, result)], [{ ...researchJob, status: jobStatus }]);
-			assert.match(html, new RegExp(`data-testid="dispatch-settled"[^>]*>.*?Research agent</span><span>${expected}</span>`));
-			assert.doesNotMatch(html, /aria-label="Research agent running"|checking sources/);
+			assert.match(html, new RegExp(`data-testid="dispatch-settled"[^>]*>.*?Recherche</span><span>${expected}</span>`));
+			assert.doesNotMatch(html, /aria-label="Recherche running"|checking sources/);
 		}
 	});
 
 	it("shows a static unknown status with neither a job nor an exact return", () => {
 		for (const notices of [[], [buildSubagentSteer({ ...researchJob, toolCallId: "call-other" }, researchFinished)]]) {
 			const html = renderChat([...toolStep("research"), ...notices]);
-			assert.match(html, /data-testid="dispatch-unavailable"[^>]*>.*?Research agent<\/span><span>Status unavailable<\/span>/);
-			assert.doesNotMatch(html, /aria-label="Research agent running"|data-testid="dispatch-settled"/);
+			assert.match(html, /data-testid="dispatch-unavailable"[^>]*>.*?Recherche<\/span><span>Status nicht verfügbar<\/span>/);
+			assert.doesNotMatch(html, /aria-label="Recherche running"|data-testid="dispatch-settled"/);
 		}
 	});
 
@@ -203,7 +203,7 @@ describe("chat server render (React development build)", () => {
 			return renderChat([...step, buildSubagentSteer(pluginJob, result)]);
 		}
 		const html = renderWithAck(pluginJob.id);
-		assert.match(html, /data-testid="dispatch-settled"[^>]*>.*?Plugin worker<\/span><span>finished<\/span>/);
+		assert.match(html, /data-testid="dispatch-settled"[^>]*>.*?Plugin-Prozess<\/span><span>abgeschlossen<\/span>/);
 		assert.equal(html.match(/data-testid="dispatch-settled"/g)?.length, 1);
 		assert.match(html, /data-testid="plugin-worker-result"/);
 		const mismatched = renderWithAck("job-another-plugin-task");
@@ -217,9 +217,9 @@ describe("chat server render (React development build)", () => {
 	] as const) {
 		it(`shows failed from the saved ${testId} notice without changing the notice`, () => {
 			const html = renderChat([...toolStep("research"), notice]);
-			assert.match(html, /data-testid="dispatch-settled"[^>]*>.*?Research agent<\/span><span>failed<\/span>/);
+			assert.match(html, /data-testid="dispatch-settled"[^>]*>.*?Recherche<\/span><span>fehlgeschlagen<\/span>/);
 			assert.match(html, new RegExp(`data-testid="${testId}"`));
-			assert.doesNotMatch(html, /aria-label="Research agent running"|Status unavailable/);
+			assert.doesNotMatch(html, /aria-label="Recherche running"|Status nicht verfügbar/);
 		});
 	}
 
@@ -256,7 +256,7 @@ describe("chat server render (React development build)", () => {
 			], "toolUse"), ...toolStep("grep"),
 			assistant("think-again", [{ type: "thinking", thinking: "More thinking after the tools" }]),
 		]);
-		assert.deepEqual(stepsInOrder(html), ["AGENT’S THINKING", "fixture prose before", "transcript-prose-rule", "read", "ls", "grep", "AGENT’S THINKING"]);
+		assert.deepEqual(stepsInOrder(html), ["ÜBERLEGUNGEN DER KI", "fixture prose before", "transcript-prose-rule", "read", "ls", "grep", "ÜBERLEGUNGEN DER KI"]);
 		assert.match(html, /visible\.txt/);
 	});
 
@@ -293,7 +293,7 @@ describe("chat server render (React development build)", () => {
 	it("keeps a READ between thinking disclosures even across provider steps", () => {
 		const thought = (id: string) => assistant(id, [{ type: "thinking", thinking: `Thought ${id}` }]);
 		const html = renderChat([thought("a"), thought("b"), ...toolStep("read"), thought("c"), thought("d")]);
-		assert.deepEqual(stepsInOrder(html), ["AGENT’S THINKING", "read", "AGENT’S THINKING"]);
+		assert.deepEqual(stepsInOrder(html), ["ÜBERLEGUNGEN DER KI", "read", "ÜBERLEGUNGEN DER KI"]);
 	});
 
 	it("keeps the teaching cut after the plan presentation inside an assistant group", () => {
@@ -318,7 +318,7 @@ describe("chat server render (React development build)", () => {
 			const { document } = parseHTML(renderChat([buildSubagentSteer(job, result), thought]));
 			assert.ok(document.querySelector(`[data-testid="${testId}"]`), `renders ${testId}`);
 			const row = document.querySelector('[data-slot="collapsible-trigger"]')?.closest(".lh-transcript-action-entry");
-			assert.ok(row, `Thinking follows ${testId}`);
+			assert.ok(row, `Überlegungen follows ${testId}`);
 			assert.equal(row.previousElementSibling?.className, full ? "lh-transcript-space lh-transcript-space-change" : "lh-transcript-space", testId);
 			assert.equal(document.querySelector('[data-testid="transcript-prose-rule"]'), null, "neither seam is a prose boundary");
 		}

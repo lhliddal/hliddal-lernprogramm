@@ -62,7 +62,7 @@ it("keyless settings keep Research interactive while search-engine setup retains
 		assert.ok(engine.className.includes("cursor-not-allowed"), "search engine preference retains its own key gate");
 		act(() => { engine.click(); });
 		assert.equal(document.querySelector('[data-testid="search-engine-menu"]'), null, "keyless engine preference does not open");
-		assert.ok(document.querySelector('[data-testid="search-engine-row"]')?.textContent?.includes(reason));
+		assert.ok(document.querySelector('[data-testid="search-engine-row"]')?.textContent?.includes("Schlüssel für die Websuche"));
 	} finally {
 		act(() => { root.unmount(); });
 		for (const [key, descriptor] of previous) {
@@ -114,7 +114,7 @@ it(`a ${label}-only key enables the engine menu and selecting ${label} saves the
 		const option = document.querySelector<HTMLButtonElement>(`[data-testid="engine-option-${id}"]`);
 		assert.ok(option);
 		assert.ok(option.textContent?.includes(label));
-		assert.match(option.textContent ?? "", /key/);
+		assert.match(option.textContent ?? "", /Schlüssel/);
 		act(() => option.click());
 		assert.deepEqual(written?.search, { engine: id });
 		await act(async () => trigger.click());

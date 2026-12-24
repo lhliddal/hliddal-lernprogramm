@@ -52,7 +52,7 @@ for (const [name, results] of [
 	["invalid error", [{ ...completed(), error: 42 }, completed(1)]],
 	["invalid notice", [{ ...completed(), notice: 42 }, completed(1)]],
 	["missing failure error", [{ ...completed(), ok: false, outcome: "failed" }, completed(1)]],
-] as const) it(`malformed response (${name}) warns to inspect before retrying`, () => { assert.throws(() => parseNotesImportResults({ results }, files), /Check the graph before retrying/); });
+] as const) it(`malformed response (${name}) warns to inspect before retrying`, () => { assert.throws(() => parseNotesImportResults({ results }, files), /Prüfe vor einem neuen Versuch den Graphen/); });
 
 it("POST includes captured files and relative identities, preserving provider details", async () => {
 	const file = new File(["two"], "same.md"); Object.defineProperty(file, "webkitRelativePath", { value: "Course/Week/same.md" });
@@ -76,7 +76,7 @@ for (const outcome of ["completed", "failed", "partial", "aborted", "busy"] as c
 	assert.equal(current.importing, false); assert.equal(starts, 1); assert.equal(finishes, 1);
 	assert.deepEqual(Object.keys(current).sort(), ["errors", "importing", "notices", "onImportFiles"]);
 	const html = host!.innerHTML;
-	assert.doesNotMatch(html, /<button|<section|<ul|border|bg-card|rounded|shadow|Retry|Dismiss|Import complete/);
+	assert.doesNotMatch(html, /<button|<section|<ul|border|bg-card|rounded|shadow|Erneut versuchen|Überspringen|Import complete/);
 	if (outcome === "completed") { assert.equal(html, ""); assert.deepEqual(current.errors, []); }
 	else {
 		assert.deepEqual(current.errors, [`${file.name}: ${result.error}\nprovider_key_missing — openai — OPENAI_API_KEY — cheap, strong`]);
@@ -109,7 +109,7 @@ for (const kind of ["network", "non-JSON", "non-2xx", "malformed", "duplicate in
 		return Response.json({ results: kind === "duplicate index" ? [completed(), completed()] : [] });
 	};
 	await mount(); await submit();
-	const message = kind === "network" ? "synthetic offline" : kind === "non-2xx" ? "Import request failed (HTTP 503): synthetic refused. Check the graph before retrying." : "Invalid import response. Check the graph before retrying.";
+	const message = kind === "network" ? "synthetic offline" : kind === "non-2xx" ? "Import fehlgeschlagen (HTTP 503): synthetic refused. Prüfe vor einem neuen Versuch den Graphen." : "Ungültige Antwort beim Import. Prüfe vor einem neuen Versuch den Graphen.";
 	assert.deepEqual(current.errors, files.map((file) => `${file.name}: ${message}`));
 	assert.equal(calls, 2); assert.equal(finishes, 1); assert.equal(current.importing, false);
 });
@@ -133,7 +133,7 @@ it("PDF notices and failures survive per-file requests, in selection order", asy
 for (const [status, error] of [[413, "Too big. Max 25 MB."], [413, "Import request is too large. Select fewer files."], [400, "Could not read the upload. It may be incomplete; please select the files again."]] as const) it(`server refusal remains readable (${error})`, async () => {
 	globalThis.fetch = async () => Response.json({ results: [], error }, { status });
 	await mount(); await submit();
-	assert.deepEqual(current.errors, files.map((file) => `${file.name}: Import request failed (HTTP ${status}): ${error} Check the graph before retrying.`));
+	assert.deepEqual(current.errors, files.map((file) => `${file.name}: Import fehlgeschlagen (HTTP ${status}): ${error} Prüfe vor einem neuen Versuch den Graphen.`));
 	assert.deepEqual(current.notices, []); assert.equal(current.importing, false);
 });
 it("25 MiB is per file, not per selection; oversized files fail locally while smaller siblings upload", async () => {
@@ -158,16 +158,16 @@ it("graph menu clearly distinguishes extraction from lesson material, above unch
 	host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
 	await act(async () => { root!.render(<InteractionLayersProvider><NotesImportControl importing={false} onImportFiles={(files) => selected.push(files)} /></InteractionLayersProvider>); });
 	const trigger = host.querySelector<HTMLButtonElement>('[data-testid="import-notes"]')!;
-	assert.equal(trigger.textContent, "Extract files…");
+	assert.equal(trigger.textContent, "Dateien auswerten…");
 	assert.ok(trigger.querySelector(".lucide-waypoints"));
 	await act(async () => { trigger.click(); });
 	const menu = host.querySelector('[role="menu"]')!;
-	assert.equal(menu.getAttribute("aria-label"), "Extract files into the graph");
-	assert.equal(menu.querySelector("p")!.textContent, "For lessons, attach material to a session instead.");
+	assert.equal(menu.getAttribute("aria-label"), "Wissen aus Dateien in den Graphen übernehmen");
+	assert.equal(menu.querySelector("p")!.textContent, "Für eine Lektion kannst du Unterlagen direkt im Chat anhängen.");
 	assert.equal(menu.getAttribute("aria-describedby"), menu.querySelector("p")!.id);
 	assert.ok(menu.className.includes("w-52"), "compact width wraps the short hint");
-	assert.deepEqual(Array.from(menu.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent), ["Files", "Folder"]);
-	assert.equal(menu.firstElementChild!.textContent, "For lessons, attach material to a session instead.");
+	assert.deepEqual(Array.from(menu.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent), ["Dateien", "Ordner"]);
+	assert.equal(menu.firstElementChild!.textContent, "Für eine Lektion kannst du Unterlagen direkt im Chat anhängen.");
 	const inputs = host.querySelectorAll<HTMLInputElement>('input[type="file"]');
 	let filesClicks = 0, folderClicks = 0;
 	inputs[0]!.click = () => { filesClicks++; }; inputs[1]!.click = () => { folderClicks++; };
@@ -180,7 +180,7 @@ it("graph menu clearly distinguishes extraction from lesson material, above unch
 });
 it("busy graph action names extraction, and preserves the enabled queue picker", () => {
 	const html = renderToStaticMarkup(<NotesImportControl importing onImportFiles={() => {}} />);
-	assert.match(html, /Extracting…/);
+	assert.match(html, /Wird ausgewertet…/);
 	assert.doesNotMatch(html, /Import notes|Importing…|disabled/);
 });
 

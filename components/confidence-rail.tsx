@@ -83,7 +83,7 @@ export function ConfidenceControl({ label, ariaLabel, title, value, disabled, on
 				className="pointer-events-none absolute top-1/2 left-2 right-2 h-1.5 -translate-y-1/2 rounded-full border border-border"
 				style={confidenceRailStyle(value)} />
 			<input type="range" min={0} max={100} step={1} value={value} disabled={disabled}
-				aria-label={ariaLabel ?? label} aria-valuetext={`${value} percent`} title={title} data-testid="confidence-slider"
+				aria-label={ariaLabel ?? label} aria-valuetext={`${value} Prozent`} title={title} data-testid="confidence-slider"
 				onChange={event => onChange(nearestConfidenceStop(Number(event.target.value)))} onKeyDown={onKeyDown}
 				style={{ color: CONFIDENCE_COLORS[CONFIDENCE_STOPS.indexOf(value)] }}
 				className={cn(

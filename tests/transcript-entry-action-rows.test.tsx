@@ -217,7 +217,7 @@ test("the page seed preserves ordinary saved JSON without normalising strings, i
 	assert.equal(JSON.stringify(decoded), JSON.stringify(saved), "the seed keeps the same field order and optional fields as GET JSON");
 });
 
-for (const terminal of ["[DONE]", "turn-settled", "retry attach after EOF", "Stop and idle sync", "error and idle sync"] as const) {
+for (const terminal of ["[DONE]", "turn-settled", "retry attach after EOF", "Stopp and idle sync", "error and idle sync"] as const) {
 	test(`an append-only read defers saved reasoning until ${terminal}`, async () => {
 		const live = thoughtStep("wire");
 		const saved = { ...live, id: "saved" };
@@ -254,7 +254,7 @@ for (const terminal of ["[DONE]", "turn-settled", "retry attach after EOF", "Sto
 		} else if (terminal === "retry attach after EOF") {
 			wire.close();
 			await consumed;
-		} else if (terminal === "Stop and idle sync") {
+		} else if (terminal === "Stopp and idle sync") {
 			model.stop();
 			wire.close();
 			await consumed;
@@ -676,7 +676,7 @@ test("production Chat admits real transcript rows and isolates a scoped refresh 
 		await f.click(trigger);
 		const menu = f.document.querySelector('[data-testid="transcript-action-menu"]')!;
 		const [nativeItem, pluginItem] = menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]');
-		assert.equal(nativeItem?.textContent, "Ask a side question");
+		assert.equal(nativeItem?.textContent, "Zwischenfrage stellen");
 		assert.equal(pluginItem?.textContent, "Inspect notice");
 		await f.click(pluginItem!);
 		assert.equal(seen[2]?.entry.kind, "notice");

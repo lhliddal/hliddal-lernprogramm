@@ -57,16 +57,16 @@ describe("SettingsDialog (the designed surface, SSR)", () => {
 		const expected = [
 			["subjects", "Fächer & Hilfsmittel", "book-open"],
 			["learning", "Lernen & ILM", "graduation-cap"],
-			["keys", "Providers", "key"],
-			["agent", "Agent", "bot"],
-			["appearance", "Appearance", "palette"],
-			["graph", "Graph", "waypoints"],
-			["keyboard", "Keyboard", "keyboard"],
-			["general", "General", "settings"],
-			["core-plugins", "Core plugins", "plug"],
-			["plugins", "Community plugins", "puzzle"],
+			["keys", "Anbieter", "key"],
+			["agent", "KI-Agent", "bot"],
+			["appearance", "Darstellung", "palette"],
+			["graph", "Wissensgraph", "waypoints"],
+			["keyboard", "Tastatur", "keyboard"],
+			["general", "Allgemein", "settings"],
+			["core-plugins", "Integrierte Plugins", "plug"],
+			["plugins", "Community-Plugins", "puzzle"],
 		];
-		const picker = document.querySelector('select[aria-label="Settings sections"]')!;
+		const picker = document.querySelector('select[aria-label="Einstellungsbereiche"]')!;
 		assert.deepEqual([...picker.querySelectorAll("option")].map(option => option.getAttribute("value")), expected.map(([id]) => id));
 		const buttons = [...document.querySelectorAll('[data-testid="settings-nav"] button')];
 		assert.deepEqual(buttons.map(button => button.textContent), expected.map(([, label]) => label));
@@ -91,7 +91,7 @@ describe("SettingsDialog (the designed surface, SSR)", () => {
 		const html = renderToStaticMarkup(<SettingsDialogBody onClose={() => {}} />);
 		assert.ok(html.includes('role="dialog"'));
 		assert.ok(html.includes('aria-modal="true"'));
-		assert.ok(html.includes('aria-label="Close settings"'));
+		assert.ok(html.includes('aria-label="Einstellungen schliessen"'));
 		for (const id of ["general", "keys", "agent", "appearance", "graph", "keyboard"]) {
 			assert.ok(html.includes(`data-testid="settings-nav-${id}"`), id);
 		}
@@ -100,7 +100,7 @@ describe("SettingsDialog (the designed surface, SSR)", () => {
 		assert.ok(html.indexOf('data-testid="settings-nav-keys"') < html.indexOf('data-testid="settings-nav-general"'));
 		assert.ok(tagOf(html, "settings-nav-keyboard").includes('aria-current="false"'));
 		// Fetches don't run under SSR — the loading state IS the SSR state.
-		assert.ok(html.includes("Loading settings…"));
+		assert.ok(html.includes("Einstellungen werden geladen…"));
 		// Modal-only doctrine: no link back to /settings anywhere in it.
 		assert.ok(!html.includes('href="/settings"'));
 	});
@@ -125,7 +125,7 @@ describe("the shared settings dropdown trigger", () => {
 
 	it("preserves native disabling separately from callers' existing click-gated unavailable state", () => {
 		const disabled = tagOf(renderToStaticMarkup(<SettingsMenuTrigger value="English" disabled data-testid="disabled-trigger" />), "disabled-trigger");
-		const unavailable = tagOf(renderToStaticMarkup(<SettingsMenuTrigger value="Automatic" unavailable data-testid="unavailable-trigger" />), "unavailable-trigger");
+		const unavailable = tagOf(renderToStaticMarkup(<SettingsMenuTrigger value="Automatisch" unavailable data-testid="unavailable-trigger" />), "unavailable-trigger");
 		assert.ok(disabled.includes('disabled=""'));
 		assert.ok(!unavailable.includes('disabled=""'));
 		assert.ok(unavailable.includes("cursor-not-allowed"));
@@ -136,7 +136,7 @@ describe("the shared settings dropdown trigger", () => {
 describe("Providers settings-label typography", () => {
 	it("Language uses the standard sans SettingsRow label without changing its mono trigger", () => {
 		const html = renderToStaticMarkup(<DictationLanguageSetting />);
-		assert.ok(html.includes('<span class="block font-prose text-(length:--lh-prose-size)">Dictation language</span>'));
+		assert.ok(html.includes('<span class="block font-prose text-(length:--lh-prose-size)">Diktiersprache</span>'));
 		assert.ok(tagOf(html, "dictation-language").includes("font-ui text-xs"));
 	});
 
@@ -147,8 +147,8 @@ describe("Providers settings-label typography", () => {
 			assert.ok(settings.includes(`<span class="font-prose text-(length:--lh-prose-size) text-foreground">${label}</span>`), `${label}: settings sans label`);
 			assert.ok(setup.includes(`<span class="font-ui text-xs text-foreground">${label}</span>`), `${label}: unchanged setup label`);
 		}
-		assert.equal((settings.match(/>Connect<\/button>/g) ?? []).length, 3);
-		assert.equal((setup.match(/>Connect<\/button>/g) ?? []).length, 3);
+		assert.equal((settings.match(/>Verbinden<\/button>/g) ?? []).length, 3);
+		assert.equal((setup.match(/>Verbinden<\/button>/g) ?? []).length, 3);
 	});
 });
 
@@ -161,12 +161,12 @@ describe("AgentSection (thin SSR)", () => {
 				onSectionChange={() => {}} onModelsChange={() => {}} onCompactionChange={() => {}}
 			/>);
 			const context = html.split('data-testid="group-context"')[1]?.split('data-testid="group-prompts"')[0] ?? "";
-			const toggle = tagOf(context, "toggle-include-reasoning-in-token-estimates-openai-responses-only-");
+			const toggle = tagOf(context, "toggle-denkprozesse-bei-der-tokensch-tzung-ber-cksichtigen-nur-openai-responses-");
 			assert.ok(toggle.includes('role="switch"'));
 			assert.ok(toggle.includes(`aria-checked="${includeReasoning === true}"`));
-			assert.ok(toggle.includes('aria-label="Include reasoning in token estimates (OpenAI Responses only)"'));
-			assert.ok(context.includes(">Include reasoning in token estimates (OpenAI Responses only)</span>"));
-			assert.ok(context.includes("Off uses the original text-based estimate."));
+			assert.ok(toggle.includes('aria-label="Denkprozesse bei der Tokenschätzung berücksichtigen (nur OpenAI Responses)"'));
+			assert.ok(context.includes(">Denkprozesse bei der Tokenschätzung berücksichtigen (nur OpenAI Responses)</span>"));
+			assert.ok(context.includes("Sonst schätzt sie nur den Text."));
 			assert.ok(context.indexOf('data-testid="compaction-row-threshold"') < context.indexOf('data-testid="compaction-row-reasoning"'),
 				"the opt-in sits below the threshold within Context");
 		}
@@ -176,8 +176,8 @@ describe("AgentSection (thin SSR)", () => {
 			<AgentSection agent={agent} models={undefined} graph={undefined} compaction={undefined} onSectionChange={() => true} onModelsChange={() => {}} onCompactionChange={() => true} />,
 		);
 		const html = render(undefined);
-		assert.ok(html.includes("Concurrent worker requests"));
-		assert.ok(html.includes("Maximum simultaneous background-worker model requests. Direct conversations are not limited."));
+		assert.ok(html.includes("Parallele Hintergrundanfragen"));
+		assert.ok(html.includes("Begrenzt die gleichzeitigen Anfragen im Hintergrund. Direkte Gespräche bleiben uneingeschränkt."));
 		const input = tagOf(html, "input-worker-request-concurrency");
 		for (const attribute of ['type="number"', 'min="1"', 'step="1"', 'placeholder="8"', 'value=""']) assert.ok(input.includes(attribute), attribute);
 		assert.ok(!input.includes('max="'), "no arbitrary ceiling");
@@ -194,12 +194,12 @@ describe("AgentSection (thin SSR)", () => {
 			assert.ok(html.includes(`data-testid="slot-model-${slot}"`), `${slot} model trigger`);
 			assert.ok(html.includes(`data-testid="slot-thinking-${slot}"`), `${slot} thinking trigger`);
 			// the roster hint rides every row
-			assert.ok(html.includes("The main model for your sessions") || slot !== "strong", "strong roster");
+			assert.ok(html.includes("Führt deine Lernsitzungen.") || slot !== "strong", "strong roster");
 		}
 		// Fix wave: no Default anywhere — an unpicked slot reads "—"
 		// (the owner's no-factory-fallback language), and no menu
 		// carries a Default row (menu-default testid is retired).
-		assert.equal((html.match(/>Default<\/span>/g) ?? []).length, 0, "no Default trigger");
+		assert.equal((html.match(/>Standard<\/span>/g) ?? []).length, 0, "no Default trigger");
 		assert.ok(!html.includes('data-testid="menu-default"'), "no Default row");
 		assert.equal((html.match(/>—<\/span>/g) ?? []).length, 6, "three slots × two — triggers");
 		// the per-role rows are GONE (slots-only)
@@ -216,7 +216,7 @@ describe("AgentSection (thin SSR)", () => {
 		assert.ok(html.includes('data-testid="search-engine-row"'), "the row");
 		assert.ok(html.includes('data-testid="search-engine-trigger"'), "the trigger");
 		// SSR: /api/search never fired → no reason line yet, trigger reads Automatic
-		assert.ok(html.includes("Automatic"), "unset engine reads Automatic");
+		assert.ok(html.includes("Automatisch"), "unset engine reads Automatic");
 		// the explicit preference shows the chosen engine in the trigger
 		const html2 = renderToStaticMarkup(
 			<AgentSection agent={{ search: { engine: "tavily" } }} models={undefined} graph={undefined} onSectionChange={() => true} onModelsChange={() => {}} />,
@@ -248,7 +248,7 @@ describe("AgentSection (thin SSR)", () => {
 		const rows = [...toolsGroup.matchAll(/data-testid="(graph-tools-row|session-tools-row|quiz-mechanics-row|tool-row-\w+)"/g)].map((m) => m[1]);
 		assert.equal(rows[0], "graph-tools-row", "graph tools is the FIRST row of the Tools group");
 		// (the apostrophe in "sessions'" HTML-escapes — match up to it)
-		assert.ok(html.includes("Lets the tutor consult your knowledge map between sessions"), "the describing hint");
+		assert.ok(html.includes("Der Tutor kann Wissen aus früheren Sitzungen abrufen."), "the describing hint");
 		assert.ok((html.split('data-testid="graph-tools-row"')[1] ?? "").includes('aria-checked="true"'), "absent = on");
 		const rowHtml = html.split('data-testid="graph-tools-row"')[1]?.split('data-testid="session-tools-row"')[0] ?? "";
 		assert.ok(!rowHtml.includes("opacity-40"), "lit while the graph is on (the search row may dim — no keys in SSR)");
@@ -260,7 +260,7 @@ describe("AgentSection (thin SSR)", () => {
 		);
 		const row = html.split('data-testid="graph-tools-row"')[1]?.split('data-testid="session-tools-row"')[0] ?? "";
 		assert.ok(row.includes("opacity-40"), "row dims when the graph is off");
-		assert.ok(row.includes("Graph is disabled"), "the reason hint replaces the description");
+		assert.ok(row.includes("Der Wissensgraph ist deaktiviert."), "the reason hint replaces the description");
 		assert.ok(row.includes("disabled"), "toggle untouchable while the graph is off");
 	});
 
@@ -294,14 +294,14 @@ describe("AgentSection (thin SSR)", () => {
 			const row = rows[0]!;
 			assert.equal(row.previousElementSibling?.getAttribute("data-testid"), "graph-tools-row");
 			assert.equal(row.nextElementSibling?.getAttribute("data-testid"), "quiz-mechanics-row");
-			assert.equal(row.firstElementChild?.firstElementChild?.textContent, "Session tools");
+			assert.equal(row.firstElementChild?.firstElementChild?.textContent, "Sitzungen durchsuchen");
 			const switches = row.querySelectorAll('[role="switch"]');
 			assert.equal(switches.length, 1);
-			assert.equal(switches[0]!.getAttribute("aria-label"), "Session tools");
+			assert.equal(switches[0]!.getAttribute("aria-label"), "Sitzungen durchsuchen");
 			assert.equal(switches[0]!.getAttribute("aria-checked"), String(value ?? true));
 			assert.equal(switches[0]!.hasAttribute("disabled"), false, "session tools remain available while graph tools are disabled");
 			assert.ok(!document.querySelector('[data-testid="tool-row-grep_sessions"]'));
-			assert.equal(row.firstElementChild?.lastElementChild?.textContent, "Lets the main session agent search and query saved learning sessions.");
+			assert.equal(row.firstElementChild?.lastElementChild?.textContent, "Der KI-Agent kann gespeicherte Lernsitzungen durchsuchen.");
 		}
 	});
 
@@ -315,7 +315,7 @@ describe("AgentSection (thin SSR)", () => {
 			/>,
 		);
 		// The trigger shows the stored id even with no catalog loaded (a
-		// trigger reading "Default" over a live override would lie).
+		// trigger reading "Standard" over a live override would lie).
 		assert.ok(html.includes("glm-4.7-flash"), "the override id is visible (prettyModel form, no auto-caps)");
 		assert.ok(tagOf(html, "toggle-tool-demo").includes('aria-checked="false"'), "demo off");
 		assert.ok(tagOf(html, "toggle-tool-visual").includes('aria-checked="true"'), "visual still on");
@@ -323,7 +323,7 @@ describe("AgentSection (thin SSR)", () => {
 
 	it("prompts show the loading state under SSR (effects never fire)", () => {
 		const html = renderToStaticMarkup(<AgentSection agent={undefined} models={undefined} graph={undefined} onSectionChange={() => true} onModelsChange={() => {}} />);
-		assert.ok(html.includes("Loading prompt segments"));
+		assert.ok(html.includes("Anweisungen werden geladen"));
 	});
 });
 
@@ -338,27 +338,27 @@ describe("GraphSection — master switch + chunk budget (wave 7 + 2026-10-02)", 
 	it("renders the master-switch row — EXTRACTION since 2026-10-06 (the data channel, renamed when rendering split off)", () => {
 		const html = renderToStaticMarkup(<GraphSection graph={undefined} onSectionChange={() => true} />);
 		assert.ok(html.includes('data-testid="graph-row-enabled"'));
-		assert.ok(html.includes(">Extraction<"), "the row names the DATA channel, not 'Graph'");
+		assert.ok(html.includes(">Wissen extrahieren<"), "the row names the DATA channel, not 'Wissensgraph'");
 		assert.ok(!html.includes("graph-row-embedding"), "the dead rungs render nothing");
 		assert.ok(!html.includes("Embedding model"), "the picker is gone");
 		assert.ok(!html.includes("graph-row-clustering"));
 		assert.ok(!html.includes("graph-row-labeling"));
-		assert.ok(tagOf(html, "toggle-extraction-enabled").includes('aria-checked="true"'), "absent record = factory ON");
+		assert.ok(tagOf(html, "toggle-wissen-extrahieren").includes('aria-checked="true"'), "absent record = factory ON");
 	});
 
 	it("a stored off record shows the extraction switch off", () => {
 		const html = renderToStaticMarkup(<GraphSection graph={{ enabled: false }} onSectionChange={() => true} />);
-		assert.ok(tagOf(html, "toggle-extraction-enabled").includes('aria-checked="false"'));
+		assert.ok(tagOf(html, "toggle-wissen-extrahieren").includes('aria-checked="false"'));
 	});
 
 	it("the GRAPH RENDERING row (2026-10-06): display-only — absent record = factory ON, stored off shows off", () => {
 		const html = renderToStaticMarkup(<GraphSection graph={undefined} onSectionChange={() => true} />);
 		assert.ok(html.includes('data-testid="graph-row-rendering"'));
-		assert.ok(html.includes(">Graph rendering<"));
-		assert.ok(tagOf(html, "toggle-graph-rendering-enabled").includes('aria-checked="true"'), "the home defaults to the canvas");
+		assert.ok(html.includes(">Wissensgraph anzeigen<"));
+		assert.ok(tagOf(html, "toggle-wissensgraph-anzeigen").includes('aria-checked="true"'), "the home defaults to the canvas");
 		const off = renderToStaticMarkup(<GraphSection graph={{ rendering: false }} onSectionChange={() => true} />);
-		assert.ok(tagOf(html, "toggle-extraction-enabled").includes('aria-checked="true"'), "rendering off does NOT touch extraction");
-		assert.ok(tagOf(off, "toggle-graph-rendering-enabled").includes('aria-checked="false"'));
+		assert.ok(tagOf(html, "toggle-wissen-extrahieren").includes('aria-checked="true"'), "rendering off does NOT touch extraction");
+		assert.ok(tagOf(off, "toggle-wissensgraph-anzeigen").includes('aria-checked="false"'));
 	});
 
 	it("the chunk-budget row: unset shows EMPTY with the factory placeholder + hint — one truth with the trigger", () => {
@@ -366,7 +366,7 @@ describe("GraphSection — master switch + chunk budget (wave 7 + 2026-10-02)", 
 		const input = tagOf(html, "input-chunk-tokens");
 		assert.ok(input.includes('placeholder="4096"'), "the placeholder IS the resolved factory default");
 		assert.ok(!/value="\d/.test(input), "unset renders EMPTY, not a materialized 4096");
-		assert.ok(html.includes(">4096 tok</"), "the hint reports the resolved truth");
+		assert.ok(html.includes(">4096 Token</"), "the hint reports the resolved truth");
 	});
 
 	it("a stored budget shows its value and denominates the hint", () => {
@@ -374,14 +374,14 @@ describe("GraphSection — master switch + chunk budget (wave 7 + 2026-10-02)", 
 			<GraphSection graph={{ enabled: true, extractionChunkTokens: 6000 }} onSectionChange={() => true} />,
 		);
 		assert.ok(tagOf(html, "input-chunk-tokens").includes('value="6000"'));
-		assert.ok(html.includes(">6000 tok</"));
+		assert.ok(html.includes(">6000 Token</"));
 	});
 });
 
 describe("KeysSection (thin SSR)", () => {
 	it("SSR = the loading state (effects never fire)", () => {
 		const html = renderToStaticMarkup(<KeysSection />);
-		assert.ok(html.includes("Loading keys…"));
+		assert.ok(html.includes("Schlüssel werden geladen…"));
 	});
 });
 
@@ -414,7 +414,7 @@ describe("AppearanceSection (thin SSR)", () => {
 			assert.ok(tagOf(html, `theme-card-${t.id}`).includes('aria-pressed="false"'), t.id);
 		}
 		assert.equal((html.match(/lucide-check/g) ?? []).length, 1, "one check, on the selected card");
-		assert.match(html, /Catppuccin Latte · light · sets every color below/);
+		assert.match(html, /Catppuccin Latte · Hell · bestimmt die Standardfarben/);
 		assert.ok(html.includes('data-testid="theme-import"'));
 		assert.ok(html.includes('data-testid="theme-export"'));
 		assert.ok(!html.includes("theme-remove-"), "presets cannot be removed");
@@ -430,7 +430,7 @@ describe("AppearanceSection (thin SSR)", () => {
 		const html = renderAppearance({ theme: "my-ayu" }, [custom]);
 		assert.ok(tagOf(html, "theme-card-my-ayu").includes('aria-pressed="true"'));
 		assert.ok(html.includes('data-testid="theme-remove-my-ayu"'));
-		assert.match(html, />custom</);
+		assert.match(html, />Eigenes</);
 	});
 
 	it("the Colors block has one override row per theme color, hinting the theme's own hex", () => {
@@ -440,7 +440,7 @@ describe("AppearanceSection (thin SSR)", () => {
 		for (const id of ["input-background", "input-bold-color", "input-italic-color", "input-color-warning"]) {
 			assert.ok(html.includes(`data-testid="${id}"`), id);
 		}
-		assert.match(html, new RegExp(`Empty = ${mocha.colors.warning}`));
+		assert.match(html, new RegExp(`Standardwert ${mocha.colors.warning}`));
 		assert.ok(tagOf(html, "input-color-surface").includes(`placeholder="${mocha.colors.surface}"`));
 		assert.ok(html.includes('data-testid="colors-reset"'));
 	});
@@ -450,7 +450,7 @@ describe("AppearanceSection (thin SSR)", () => {
 		assert.ok(tagOf(html, "input-background").includes('value="#101010"'));
 		assert.ok(tagOf(html, "input-color-warning").includes('value="#fab387"'));
 		assert.ok(tagOf(html, "swatch-warning").includes("#fab387"));
-		assert.match(html, /Empty = #1e1e2e/, "the background hint is Mocha's, not the override");
+		assert.match(html, /Standardwert #1e1e2e/, "the background hint is Mocha's, not the override");
 	});
 
 	it("typography keeps its rows; prose size resolves against the factory", () => {
@@ -482,7 +482,7 @@ describe("KeyboardSection (thin SSR)", () => {
 
 	it("displayOnly actions list but never offer Rebind", () => {
 		const html = renderToStaticMarkup(<KeyboardSection />);
-		assert.ok(html.includes("Fixed — part of this screen"));
+		assert.ok(html.includes("Fest zugeordnet"));
 		assert.ok(!html.includes(`data-testid="kbd-rebind-question-next-row"`), "surface keys stay put");
 		for (const action of ["composer-send", "composer-queue", "composer-steer", "composer-newline"]) {
 			assert.ok(html.includes(`data-testid="kbd-row-${action}"`));

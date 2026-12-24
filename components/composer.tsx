@@ -118,11 +118,11 @@ export function Composer({
 	sendAllowed = true,
 	onSteer,
 	starting = false,
-	sendLabel = "Send",
+	sendLabel = "Senden",
 	autoFocus,
 	inputRef,
 	onEscape,
-	placeholder = "Ask, answer, or steer the lesson…",
+	placeholder = "Frage, antworte oder gib die Richtung vor…",
 	nextProblem = false,
 	onNext,
 	defaultDropTarget = true,
@@ -196,12 +196,12 @@ export function Composer({
 	};
 	const stop = busy && !canSend;
 	const SendIcon = stop ? SquareIcon : !followUp ? CornerDownLeftIcon : modifier ? SendHorizontalIcon : ListPlusIcon;
-	const buttonLabel = stop ? "Stop" : !followUp ? sendLabel : modifier ? "Steer now" : "Queue message";
-	const hint = starting ? "Starting the session…"
-		: stop ? "Stop the current response"
-		: followUp ? "Enter to queue · ⌘/Ctrl+Enter to steer now"
-		: busy ? "Send instructions while the answer is running"
-		: `${sendLabel} with Enter · Shift+Enter for a new line`;
+	const buttonLabel = stop ? "Stopp" : !followUp ? sendLabel : modifier ? "Jetzt eingreifen" : "Einreihen";
+	const hint = starting ? "Sitzung wird gestartet…"
+		: stop ? "Laufende Antwort stoppen"
+		: followUp ? "Enter zum Einreihen · ⌘/Ctrl+Enter zum Eingreifen"
+		: busy ? "Während der Antwort Anweisungen senden"
+		: `${sendLabel} mit Enter · Umschalt+Enter für eine neue Zeile`;
 	const ownInputRef = useRef<HTMLDivElement>(null);
 	const editorRef = inputRef ?? ownInputRef;
 	return (
@@ -251,14 +251,14 @@ export function Composer({
 			/>
 			<AttachFilesButton editorRef={editorRef} />
 				{nextProblem && !busy && !canSend ? (
-					<Hint label="Start the next practice problem" binding="enter">
+					<Hint label="Nächste Übungsaufgabe starten" binding="enter">
 						<button
 							type="submit"
 							data-testid="next-problem-button"
-							aria-label="Next problem"
+							aria-label="Nächste Aufgabe"
 							className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[10px] bg-success px-4 font-ui text-xs font-medium uppercase tracking-wide text-background transition-colors hover:bg-success/85"
 						>
-							Next problem
+							Nächste Aufgabe
 							<ArrowRightIcon className="size-4" />
 						</button>
 					</Hint>

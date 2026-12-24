@@ -242,7 +242,7 @@ it("a focused menu action's tooltip never intercepts the menu's first physical E
 
 it("a visible tooltip cannot preempt CommitInput Escape's field blur/save path or close the dialog", async () => {
 	const f = fixture(); const commits: string[] = []; let closes = 0;
-	await f.render(<HostDialog open onClose={() => { closes++; return "blocked"; }}><h2>Settings</h2>
+	await f.render(<HostDialog open onClose={() => { closes++; return "blocked"; }}><h2>Einstellungen</h2>
 		<CommitInput value="before" ariaLabel="Field" testid="commit-field" onCommit={next => { commits.push(next); return true; }} />
 		<TooltipProvider><Tooltip defaultOpen><TooltipTrigger>Field help</TooltipTrigger><TooltipContent>Field hint</TooltipContent></Tooltip></TooltipProvider>
 	</HostDialog>);
@@ -261,7 +261,7 @@ it("explains the folder shortcut on the desktop paperclip without opening a choo
 		const trigger = element('[data-testid="attach-files"]');
 		await f.event(trigger, "pointermove");
 		await f.advance(TOOLTIP_DELAY_MS);
-		assert.match(element('[role="tooltip"]').textContent ?? "", /Attach files.*Shift-click.*folder/);
+		assert.match(element('[role="tooltip"]').textContent ?? "", /Dateien anhängen.*Umschalttaste.*Ordner/);
 		assert.equal(trigger.hasAttribute("title"), false);
 		assert.equal(document.querySelector('[role="menu"]'), null);
 	} finally {

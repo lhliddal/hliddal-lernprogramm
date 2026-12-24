@@ -54,29 +54,29 @@ export function KnowledgeSummary({
 			    list) rides after the same parting. */}
 			<div className="flex flex-col gap-1">
 				<p className="font-ui text-sm text-muted-foreground">
-					{propositions} {propositions === 1 ? "proposition" : "propositions"}
+					{propositions} {propositions === 1 ? "Aussage" : "Aussagen"}
 				</p>
 				<p className="font-ui text-sm text-muted-foreground">
-					{chains} {chains === 1 ? "chain" : "chains"}
+					{chains} {chains === 1 ? "Herleitung" : "Herleitungen"}
 				</p>
 			</div>
 			<div className="h-4" aria-hidden="true" />
 			<div className="flex flex-col gap-1">
 				<p className="font-ui text-sm text-muted-foreground">
-					{teachSessions} {teachSessions === 1 ? "teaching session" : "teaching sessions"}
+					{teachSessions} {teachSessions === 1 ? "Lernsitzung" : "Lernsitzungen"}
 				</p>
 				<p className="font-ui text-sm text-muted-foreground">
-					{practiceSessions} {practiceSessions === 1 ? "practice session" : "practice sessions"}
+					{practiceSessions} {practiceSessions === 1 ? "Übungssitzung" : "Übungssitzungen"}
 				</p>
 			</div>
 			<div className="h-4" aria-hidden="true" />
 			<p className="font-ui text-sm text-muted-foreground">
-				{importedNotes} {importedNotes === 1 ? "imported note" : "imported notes"}
+				{importedNotes} {importedNotes === 1 ? "importierte Notiz" : "importierte Notizen"}
 			</p>
 			{empty && (
 				<div className="pt-2 font-ui text-xs text-muted-foreground/70">
-					<p>Start a session to begin learning.</p>
-					<p className="mt-1">Attach your material with the paperclip or drag and drop.</p>
+					<p>Starte eine Sitzung, um mit dem Lernen zu beginnen.</p>
+					<p className="mt-1">Hänge Unterlagen über die Büroklammer an oder ziehe sie hierher.</p>
 				</div>
 			)}
 		</div>
@@ -159,7 +159,7 @@ export function MinimalHome({
 			<div data-graph-right-chrome="" className="lh-no-drag lh-wco-floating absolute top-2 z-10 flex flex-col items-end gap-2">
 				<div className="flex min-w-0 items-start gap-2">
 					<div className="graph-chrome-fade-in shrink-0 rounded-xl border bg-card/85 px-1 py-[3px] shadow-lg backdrop-blur">
-						<Hint label="Every reasoning chain" side="bottom">
+						<Hint label="Alle Herleitungen" side="bottom">
 							<button
 								type="button"
 								onClick={() => setChainsOpen(true)}
@@ -167,7 +167,7 @@ export function MinimalHome({
 								className="flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent"
 							>
 								<ListTreeIcon className="size-3" />
-								Chains
+								Herleitungen
 							</button>
 						</Hint>
 					</div>

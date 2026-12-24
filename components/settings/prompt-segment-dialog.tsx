@@ -35,7 +35,7 @@ export function PromptSegmentDialog({ name, source, override, mode, returnFocusF
 	const field = useRef<HTMLTextAreaElement>(null);
 	const titleId = useId(), nameId = useId();
 	const dirty = editing && text !== (savedText ?? source);
-	const title = !editing ? "View default" : savedText === null ? "Add override" : "Edit override";
+	const title = !editing ? "Original anzeigen" : savedText === null ? "Eigene Version erstellen" : "Eigene Version bearbeiten";
 
 	useLayoutEffect(() => {
 		if (confirmDiscard) keepEditing.current?.focus();
@@ -75,8 +75,8 @@ export function PromptSegmentDialog({ name, source, override, mode, returnFocusF
 			else if (result === "activation-failed") {
 				setSavedText(text);
 				setActivationFailed(true);
-				setError("Override saved, but it couldn't be put in use. Retry activation below.");
-			} else setError("Couldn't save the override. Your edits are still here.");
+				setError("Die eigene Version wurde gespeichert. Versuche die Aktivierung unten erneut.");
+			} else setError("Speichern fehlgeschlagen. Deine Änderungen bleiben erhalten.");
 		} finally {
 			pending.current = false;
 			setBusy(null);
@@ -91,8 +91,8 @@ export function PromptSegmentDialog({ name, source, override, mode, returnFocusF
 		try {
 			const result = await onDelete();
 			if (result === "deleted") onClose();
-			else if (result === "settings-busy") setError("Settings is still saving. Try deleting the override again after the save finishes.");
-			else setError("Couldn't delete the override.");
+			else if (result === "settings-busy") setError("Die Einstellungen werden noch gespeichert. Versuche das Löschen danach erneut.");
+			else setError("Eigene Version konnte nicht gelöscht werden.");
 		} finally {
 			pending.current = false;
 			setBusy(null);
@@ -107,8 +107,8 @@ export function PromptSegmentDialog({ name, source, override, mode, returnFocusF
 				<h2 id={titleId} className="text-sm font-semibold">{title}</h2>
 				<p id={nameId} className="mt-0.5 font-prose text-(length:--lh-prose-size) text-muted-foreground">{name}</p>
 			</div>
-			<SettingsSegmentedControl label="Prompt display" disabled={confirmDiscard}
-				options={[{ value: "markdown", label: "Markdown" }, { value: "preview", label: "Preview" }]}
+			<SettingsSegmentedControl label="Darstellung der Anweisung" disabled={confirmDiscard}
+				options={[{ value: "markdown", label: "Markdown" }, { value: "preview", label: "Vorschau" }]}
 				value={preview ? "preview" : "markdown"} onChange={next => setPreview(next === "preview")} />
 		</header>
 		<div className="flex min-h-0 flex-1 flex-col px-4 pt-4" inert={confirmDiscard}>
@@ -117,17 +117,17 @@ export function PromptSegmentDialog({ name, source, override, mode, returnFocusF
 		<footer className="flex shrink-0 flex-col gap-2 px-4 py-3">
 			{error && <p role="alert" className="text-xs text-error">{error}</p>}
 			{confirmDiscard ? <div className="flex flex-wrap items-center justify-between gap-2">
-				<p role="status" className="text-xs">Discard unsaved changes?</p>
-				<div className="ml-auto flex gap-2">
-					<Button title="Return to your unsaved changes" ref={keepEditing} type="button" variant="outline" size="sm" onClick={resumeEditing}>Keep editing</Button>
-					<Button title="Close without saving your edits" type="button" variant="destructive" size="sm" onClick={onClose}>Discard changes</Button>
+				<p role="status" className="text-xs">Ungespeicherte Änderungen verwerfen?</p>
+				<div className="ml-auto flex flex-wrap gap-2">
+					<Button title="Zurück zu deinen Änderungen" ref={keepEditing} type="button" variant="outline" size="sm" onClick={resumeEditing}>Weiter bearbeiten</Button>
+					<Button title="Ohne Speichern schliessen" type="button" variant="destructive" size="sm" onClick={onClose}>Änderungen verwerfen</Button>
 				</div>
 			</div> : <div className="flex flex-wrap items-center justify-between gap-2">
-				{editing && savedText !== null && <button title="Remove this override and restore the default prompt" type="button" className="rounded-sm border border-destructive/50 bg-destructive/10 px-3 py-1.5 text-xs text-destructive transition-colors hover:bg-destructive/20 disabled:opacity-40" disabled={busy !== null || dirty} onClick={() => void remove()}>{busy === "delete" ? "Deleting…" : "Delete override"}</button>}
-				<div className="ml-auto flex gap-2">
-					<Button title="Close the prompt editor" ref={closeButton} type="button" variant="ghost" size="sm" disabled={busy !== null} onClick={requestClose}>Close</Button>
-					{editing && <Button title="Save and apply this prompt override" type="button" size="sm" disabled={busy !== null || (!dirty && !activationFailed)} onClick={() => void save()}>
-						{busy === "save" ? "Saving…" : activationFailed && !dirty ? "Retry activation" : "Save and activate"}
+				{editing && savedText !== null && <button title="Eigene Version löschen und Original wiederherstellen" type="button" className="rounded-sm border border-destructive/50 bg-destructive/10 px-3 py-1.5 text-xs text-destructive transition-colors hover:bg-destructive/20 disabled:opacity-40" disabled={busy !== null || dirty} onClick={() => void remove()}>{busy === "delete" ? "Wird gelöscht…" : "Eigene Version löschen"}</button>}
+				<div className="ml-auto flex flex-wrap gap-2">
+					<Button title="Editor schliessen" ref={closeButton} type="button" variant="ghost" size="sm" disabled={busy !== null} onClick={requestClose}>Schliessen</Button>
+					{editing && <Button title="Eigene Version speichern und anwenden" type="button" size="sm" disabled={busy !== null || (!dirty && !activationFailed)} onClick={() => void save()}>
+						{busy === "save" ? "Wird gespeichert…" : activationFailed && !dirty ? "Aktivierung erneut versuchen" : "Speichern und aktivieren"}
 					</Button>}
 				</div>
 			</div>}

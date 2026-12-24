@@ -23,24 +23,24 @@ describe("floating/docked raw side conversation", () => {
 		assert.ok(doc.querySelector('[data-testid="side-learner-message"]')!.classList.contains("max-w-[70%]"));
 		assert.ok(doc.querySelector('[data-testid="side-learner-message"]')!.classList.contains("ml-auto"));
 		assert.equal(doc.querySelector('[data-testid="side-helper-message"]')!.classList.contains("bg-muted"), false);
-		assert.ok(doc.querySelector('[aria-label="Send side question"]')!.classList.contains("bg-primary"));
-		assert.ok(doc.querySelector('[title="Pin to side"] svg.lucide-pin'));
-		assert.ok(doc.querySelector('[aria-label="Close side conversation"]'));
-		assert.ok(doc.querySelector('[aria-label="Dock side conversation"]'));
+		assert.ok(doc.querySelector('[aria-label="Zwischenfrage senden"]')!.classList.contains("bg-primary"));
+		assert.ok(doc.querySelector('[title="Rechts anheften"] svg.lucide-pin'));
+		assert.ok(doc.querySelector('[aria-label="Nebenchat schliessen"]'));
+		assert.ok(doc.querySelector('[aria-label="Nebenchat anheften"]'));
 		assert.equal(doc.querySelector('[data-testid="side-note"]'), null);
-		assert.doesNotMatch(doc.body.textContent!, /Tell tutor|Send to tutor|Delete/);
+		assert.doesNotMatch(doc.body.textContent!, /Tell tutor|Senden to tutor|Löschen/);
 	});
 	it("keeps an old conversation editable without adding a context-status line", () => {
 		const doc = render(state, undefined, () => {});
 		assert.equal(doc.querySelector('[data-testid="side-context-status"]'), null);
 		assert.equal(doc.querySelector('textarea')!.hasAttribute("disabled"), false);
-		assert.equal(doc.querySelector('[data-testid="side-current-step"]')!.textContent?.trim(), "Go to current step");
+		assert.equal(doc.querySelector('[data-testid="side-current-step"]')!.textContent?.trim(), "Zum aktuellen Schritt");
 		assert.equal(render().querySelector('[data-testid="side-current-step"]'), null, "current conversations need no navigation row");
 	});
 	it("offers Stop while streaming, never blocks the main answer, and preserves draft editing", () => {
 		const doc = render({ ...state, answering: true, streamText: "Partial helper reply" });
 		assert.match(doc.querySelector('[data-testid="side-streaming-answer"]')!.textContent!, /Partial helper reply/);
-		assert.ok(doc.querySelector('[aria-label="Stop side answer"]'));
+		assert.ok(doc.querySelector('[aria-label="Antwort stoppen"]'));
 		assert.equal(doc.querySelector('textarea')!.hasAttribute("disabled"), false);
 	});
 	it("repairs only the arriving helper reply, not finished or stopped history", () => {
@@ -57,13 +57,13 @@ describe("floating/docked raw side conversation", () => {
 	});
 	it("can return a docked conversation to its floating window", () => {
 		const doc = render({ ...state, mode: "panel" });
-		assert.ok(doc.querySelector('[aria-label="Float side conversation"]'));
-		assert.ok(doc.querySelector('[title="Unpin to float"] svg.lucide-pin-off'));
+		assert.ok(doc.querySelector('[aria-label="Nebenchat als Fenster öffnen"]'));
+		assert.ok(doc.querySelector('[title="Als Fenster öffnen"] svg.lucide-pin-off'));
 	});
 	it("places the side microphone inside the input and uses the error token while recording", () => {
 		const dictation = { phase: "idle" as const, active: false, blocked: false, error: null, toggle() {}, finish: async () => {} };
 		const idle = render(state, dictation);
-		assert.ok(idle.querySelector("textarea")!.parentElement!.querySelector('[aria-label="Start side dictation"]'));
+		assert.ok(idle.querySelector("textarea")!.parentElement!.querySelector('[aria-label="Diktat starten"]'));
 		const active = render(state, { ...dictation, phase: "recording", active: true });
 		assert.equal(active.querySelector('[data-testid="side-dictation-toggle"]')!.getAttribute("aria-pressed"), "true");
 		assert.ok(active.querySelector('[data-testid="side-dictation-toggle"]')!.classList.contains("text-error"));
@@ -72,7 +72,7 @@ describe("floating/docked raw side conversation", () => {
 		const doc = render({ ...state, messages: [...state.messages, { id: "failed", role: "assistant", text: "Partial…", error: "Request failed", at: "" }] });
 		assert.match(doc.body.textContent!, /Partial…/);
 		assert.match(doc.querySelector('[role="alert"]')!.textContent!, /Request failed/);
-		assert.ok(Array.from(doc.querySelectorAll("button")).some((button) => button.textContent === "Retry answer"));
+		assert.ok(Array.from(doc.querySelectorAll("button")).some((button) => button.textContent === "Antwort erneut anfordern"));
 	});
 	it("keeps a historical native failure visible without blocking Retry", () => {
 		for (const error of [ANTIGRAVITY_SIDE_METADATA_UNAVAILABLE, ANTIGRAVITY_SIDE_UNSYNCHRONIZED]) {
@@ -80,23 +80,23 @@ describe("floating/docked raw side conversation", () => {
 			for (const extra of [[], [{ id: "local-question", role: "user" as const, text: "Pending local question", at: "" }]]) {
 				const doc = render({ ...state, messages: [...state.messages, unavailable, ...extra] });
 				assert.match(doc.body.textContent!, /Completed native answer/);
-				assert.match(doc.querySelector('[role="alert"]')!.textContent!, /could not be linked to a reusable Antigravity session/);
-				assert.doesNotMatch(doc.body.textContent!, /Refresh the model catalog|cannot be continued/);
-				assert.ok(Array.from(doc.querySelectorAll("button")).some(button => button.textContent === "Retry answer"));
+				assert.match(doc.querySelector('[role="alert"]')!.textContent!, /keiner wiederverwendbaren Antigravity-Sitzung zugeordnet/);
+				assert.doesNotMatch(doc.body.textContent!, /Aktualisieren the model catalog|cannot be continued/);
+				assert.ok(Array.from(doc.querySelectorAll("button")).some(button => button.textContent === "Antwort erneut anfordern"));
 			}
 		}
 	});
 	it("uses short contextual placeholders without a create-new-thread limit", () => {
-		assert.equal(sideThreadPlaceholder({ ...state, messages: [] }), "Ask a side question…");
-		assert.equal(sideThreadPlaceholder(state), "Ask a follow-up…");
-		assert.equal(sideThreadPlaceholder({ ...state, pendingPassage: { text: "Quote", sourceMessageId: "lesson" } }), "Ask about this passage…");
+		assert.equal(sideThreadPlaceholder({ ...state, messages: [] }), "Zwischenfrage stellen…");
+		assert.equal(sideThreadPlaceholder(state), "Nachfrage stellen…");
+		assert.equal(sideThreadPlaceholder({ ...state, pendingPassage: { text: "Quote", sourceMessageId: "lesson" } }), "Frage zu dieser Stelle…");
 	});
 });
 
 describe("side entry points", () => {
 	it("has one quiet selection Ask action, independent of whether a companion is already open", () => {
 		const actions = createSideQuestionActions({ open() {} });
-		assert.deepEqual(actions.map((action) => action.name), ["Ask"]);
+		assert.deepEqual(actions.map((action) => action.name), ["Fragen"]);
 		const doc = render();
 		assert.deepEqual(actions[0]!.availability({ viewport: doc.body, messageId: "lesson", range: doc.createRange(), selector: { text: "Words", start: 0, end: 5, prefix: "", suffix: "" } }), { disabledLabel: null, busy: false });
 	});

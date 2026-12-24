@@ -1,7 +1,7 @@
 import type { NoteSnapshot, NoteStorage } from "./storage.ts";
 
 export const AUTOSAVE_MS = 500;
-export const CONFLICT_MESSAGE = "This note changed outside this editor. Your text is still here, but it was not saved.";
+export const CONFLICT_MESSAGE = "Die Notiz wurde in einem anderen Editor geändert. Dein Text ist noch hier und wurde nicht gespeichert.";
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 type Schedule = (run: () => void, delay: number) => () => void;
@@ -179,7 +179,7 @@ export class NoteDocument {
       this.error = null;
       this.reset++;
     } catch (error) {
-      this.error = { kind: "conflict", message: `${CONFLICT_MESSAGE} Could not load the saved note: ${message(error)}` };
+      this.error = { kind: "conflict", message: `${CONFLICT_MESSAGE} Gespeicherte Notiz konnte nicht geladen werden. ${message(error)}` };
     } finally {
       this.reloading = false;
       this.publish();

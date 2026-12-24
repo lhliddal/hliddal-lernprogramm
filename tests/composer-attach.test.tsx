@@ -146,10 +146,10 @@ describe("composer attach button", () => {
 
 	it("server render is the browser case: a disabled-looking paperclip between the input and Send", () => {
 		const html = renderToStaticMarkup(<Composer busy={false} value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} canSend={false} />);
-		assert.match(html, /aria-label="Attach files"[^>]*aria-disabled="true"|aria-disabled="true"[^>]*aria-label="Attach files"/);
+		assert.match(html, /aria-label="Dateien anhängen"[^>]*aria-disabled="true"|aria-disabled="true"[^>]*aria-label="Dateien anhängen"/);
 		const editor = html.indexOf("data-file-path-input");
 		const attach = html.indexOf('data-testid="attach-files"');
-		const send = html.indexOf('aria-label="Send"');
+		const send = html.indexOf('aria-label="Senden"');
 		assert.ok(editor >= 0 && editor < attach && attach < send, "the paperclip follows the input and precedes Send");
 		assert.ok(html.includes('type="file"') && !html.includes("accept="), "any file type");
 	});

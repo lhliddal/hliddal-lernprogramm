@@ -21,7 +21,7 @@ import { SessionMermaidContext } from "../components/session-overlay.tsx";
 import type { PluginFrontendModule, PluginInfo } from "../src/core/index.ts";
 import { installModalDom } from "./modal-dom.ts";
 
-const source = "## Heading **ink**\n\nFirst line\nsecond line with `inline` and *emphasis*.\n\n> [!IMPORTANT]\n> Preserve this idea.\n\n| A | B |\n| --- | --- |\n| one | two |\n\n$x^2$ and \\(y^2\\).\n\n$$\n\\int_0^1 x^2\\,dx = \\tfrac13\n$$\n\n```js startLine=4\nconst answer = 42;\n```\n\n![Alt text](https://example.invalid/image.png \"Image title\")\n\n[Ordinary link](https://example.invalid/page)";
+const source = "## Heading **ink**\n\nFirst line\nsecond line with `inline` and *emphasis*.\n\n> [!IMPORTANT]\n> Preserve this idea.\n\n| A | B |\n| --- | --- |\n| one | two |\n\n$x^2$ and \\(y^2\\).\n\n$$\n\\int_0^1 x^2\\,dx = \\tfrac13\n$$\n\n```js startLine=4\nconst answer = 42;\n```\n\n![Alt text](https://example.invalid/image.png \"Bild title\")\n\n[Ordinary link](https://example.invalid/page)";
 const noControls = (container: ParentNode) => {
 	assert.equal(container.querySelector("button, details, summary, input, select, textarea, [role='button'], [data-streamdown='link-safety-modal']"), null, "display-only means controls never mount, not CSS-hidden controls");
 	assert.equal(container.querySelector("[data-testid='md-copy'], [data-testid='md-mermaid-expand'], [data-plugin-renderer], [data-streamdown='code-block-actions']"), null);
@@ -115,17 +115,17 @@ it("does not make ordinary transcript/static MessageResponse controls display-on
 	const html = renderToStaticMarkup(<><section id="host"><HostMarkdown text={source} /></section><section id="chat"><MessageResponse mode="static">{source}</MessageResponse></section></>);
 	const doc = parseHTML(`<html><body>${html}</body></html>`).document;
 	noControls(doc.querySelector("#host")!);
-	for (const label of ["Copy code", "Copy table", "Copy equation source"]) assert.ok(doc.querySelector(`#chat button[aria-label='${label}']`));
+	for (const label of ["Code kopieren", "Tabelle kopieren", "Formelquelltext kopieren"]) assert.ok(doc.querySelector(`#chat button[aria-label='${label}']`));
 });
 
 it("keeps invalid Mermaid heading/message and source visible with no disclosure or retry", () => {
 	const html = renderToStaticMarkup(<MermaidError displayOnly chart={"invalid <chart>\nA --> B"} error="Parse error on line 1" retry={() => assert.fail("static errors never retry")} />);
 	const doc = parseHTML(`<html><body>${html}</body></html>`).document;
-	assert.ok(doc.body.textContent?.includes("Diagram failed to render")); assert.ok(doc.body.textContent?.includes("Parse error on line 1"));
+	assert.ok(doc.body.textContent?.includes("Diagramm konnte nicht angezeigt werden")); assert.ok(doc.body.textContent?.includes("Parse error on line 1"));
 	assert.equal(doc.querySelector("pre")?.textContent, "invalid <chart>\nA --> B"); assert.equal(doc.querySelector("chart"), null);
 	noControls(doc);
 	const interactive = renderToStaticMarkup(<MermaidError chart="broken" error="bad" retry={() => {}} />);
-	assert.match(interactive, /<details/); assert.match(interactive, /Show diagram source/); assert.match(interactive, />Retry</);
+	assert.match(interactive, /<details/); assert.match(interactive, /Quelltext anzeigen/); assert.match(interactive, />Erneut versuchen</);
 });
 
 it("blocks remote, same-origin and relative Markdown images before mounting any image or preload", async () => {
@@ -167,7 +167,7 @@ it("static and interactive instances isolate registered code renderers, controls
 		assert.equal(mounted, 1); assert.equal(cleaned, 0, "a static snapshot update does not remount or revoke its interactive sibling");
 		assert.ok(document.querySelector("#host")?.textContent?.includes("replacement raw source")); noControls(document.querySelector("#host")!);
 		await f.render(<MessageResponse mode="static">{"```js\nordinary transcript code\n```"}</MessageResponse>);
-		assert.equal(cleaned, 1); assert.ok(document.querySelector("button[aria-label='Copy code']"));
+		assert.equal(cleaned, 1); assert.ok(document.querySelector("button[aria-label='Code kopieren']"));
 	} finally { await f.close(); }
 });
 
@@ -175,12 +175,12 @@ it("static Mermaid uses the shared Pele renderer, suppresses overlay/copy contro
 	const f = await fixture(); const expanded: string[] = [];
 	const tree = (text: string) => <SessionMermaidContext.Provider value={{ openMermaid: chart => { expanded.push(chart); }, openFigure() {} }}><section id="host"><HostMarkdown text={text} /></section><section id="chat"><MessageResponse mode="static">{"```mermaid\ngraph TD\nA[Shared chart] --> B[End]\n```"}</MessageResponse></section></SessionMermaidContext.Provider>;
 	try {
-		await f.render(tree("```mermaid\ngraph TD\nA[Shared chart] --> B[End]\n```"));
+		await f.render(tree("```mermaid\ngraph TD\nA[Gemeinsam chart] --> B[End]\n```"));
 		const hostSvg = document.querySelector("#host svg.pele");
 		assert.ok(hostSvg, "Pele SVG renders inside #host");
-		assert.ok(hostSvg.textContent?.includes("Shared chart"));
+		assert.ok(hostSvg.textContent?.includes("Gemeinsam chart"));
 		noControls(document.querySelector("#host")!);
-		assert.ok(document.querySelector("#chat [data-testid='md-mermaid-expand']")); assert.ok(document.querySelector("#chat [aria-label='Copy diagram source']"));
+		assert.ok(document.querySelector("#chat [data-testid='md-mermaid-expand']")); assert.ok(document.querySelector("#chat [aria-label='Diagrammquelltext kopieren']"));
 		assert.deepEqual(expanded, []);
 		await f.render(tree("```mermaid\ninvalid <diagram>\n```"));
 		const host = document.querySelector("#host")!;

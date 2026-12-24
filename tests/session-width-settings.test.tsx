@@ -45,7 +45,7 @@ it("valid widths: even rem steps 46-120; writes round-trip through parse, saniti
 });
 
 it("invalid widths/toggles are rejected on save and dropped on read (= Full / on)", () => {
-	for (const value of [44, 47, 122, 64.5, 0, -46, null, "80", "Full", [], {}, Number.NaN, Infinity]) {
+	for (const value of [44, 47, 122, 64.5, 0, -46, null, "80", "Volle Breite", [], {}, Number.NaN, Infinity]) {
 		assert.equal(isTranscriptMaxWidth(value), false, String(value));
 		const parsed = parseAppearanceSettingsBody({ transcriptMaxWidth: value });
 		assert.equal(parsed.ok, false, JSON.stringify(value));
@@ -85,7 +85,7 @@ it("session inline code, math and glued punctuation share a bounded box, except 
 });
 
 it("labels: px at 16px per rem, or Full", () => {
-	assert.equal(transcriptWidthLabel(null), "Full");
+	assert.equal(transcriptWidthLabel(null), "Volle Breite");
 	assert.equal(transcriptWidthLabel(46), "736px");
 	assert.equal(transcriptWidthLabel(120), "1920px");
 });
@@ -118,13 +118,13 @@ it("Appearance rows: the slider commits on release (Full = absent) and the toggl
 			slider().dispatchEvent(new dom.window.Event("change", { bubbles: true }));
 		});
 	};
-	const toggle = () => document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Adapt question layout"]')!;
+	const toggle = () => document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Fragenlayout anpassen"]')!;
 	try {
 		await act(async () => root.render(<InteractionLayersProvider><AppearanceProvider initialAppearance={{ proseFontSize: 20 }} initialTheme={DEFAULT_THEME}><Panel /></AppearanceProvider></InteractionLayersProvider>));
 		assert.equal(slider().getAttribute("min"), "46");
 		assert.equal(slider().getAttribute("max"), "122", "one step past 120rem is Full");
 		assert.equal(slider().getAttribute("step"), "2");
-		assert.equal(label(), "Full");
+		assert.equal(label(), "Volle Breite");
 		await release(64);
 		assert.deepEqual(writes.at(-1), { proseFontSize: 20, transcriptMaxWidth: 64 });
 		assert.equal(document.documentElement.style.getPropertyValue("--lh-transcript-max"), "64rem");
@@ -132,7 +132,7 @@ it("Appearance rows: the slider commits on release (Full = absent) and the toggl
 		await release(122);
 		assert.equal("transcriptMaxWidth" in JSON.parse(JSON.stringify(writes.at(-1))), false, "Full is absence");
 		assert.equal(document.documentElement.style.getPropertyValue("--lh-transcript-max"), "", "the stale cap is removed");
-		assert.equal(label(), "Full");
+		assert.equal(label(), "Volle Breite");
 		assert.equal(toggle().getAttribute("aria-checked"), "true");
 		await act(async () => toggle().click());
 		assert.equal(writes.at(-1)?.adaptiveQuestions, false);

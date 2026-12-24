@@ -48,8 +48,8 @@ export class ClipboardImageDraft {
 		let size = next.reduce((sum, image) => sum + encodedSize(image.file), 0);
 		const notices = new Set<string>();
 		for (const file of files) {
-			if (!file.size || !isSubmissionImageMimeType(file.type)) notices.add("Paste a PNG, JPEG, WebP, or GIF image.");
-			else if (size + encodedSize(file) >= MAX_IMPORT_BODY_BYTES) notices.add("The pasted images are too large to submit together. Remove an image or paste a smaller one.");
+			if (!file.size || !isSubmissionImageMimeType(file.type)) notices.add("Füge ein Bild im Format PNG, JPEG, WebP oder GIF ein.");
+			else if (size + encodedSize(file) >= MAX_IMPORT_BODY_BYTES) notices.add("Die eingefügten Bilder sind zusammen zu gross. Entferne ein Bild oder füge ein kleineres ein.");
 			else { next.push({ id: ++this.nextId, file }); size += encodedSize(file); }
 		}
 		this.images = next;

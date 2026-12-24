@@ -21,7 +21,7 @@ const METER_CEILING_DB = -10;
 export const METER_TICK_MS = 60;
 export const METER_CELLS = 48;
 export const DEEPGRAM_KEY_ID = "DEEPGRAM_API_KEY";
-export const DICTATION_ACTIVE_ELSEWHERE = "Dictation is active elsewhere";
+export const DICTATION_ACTIVE_ELSEWHERE = "Diktat ist bereits an anderer Stelle aktiv";
 
 let recordingOwner: symbol | null = null;
 let recordingTarget: ((text: string) => unknown) | null = null;
@@ -190,7 +190,7 @@ export function useDictation({ append, destination = "primary", disabled = false
 		workletRef.current?.disconnect(); workletRef.current = null;
 		let appended: unknown;
 		let deliveryFailure = appendPendingRef.current;
-		if (deliveryFailure) failure = { error: new DOMException("Dictation transcript delivery canceled", "AbortError") };
+		if (deliveryFailure) failure = { error: new DOMException("Übertragung des Diktats abgebrochen", "AbortError") };
 		appendPendingRef.current = false;
 		if (text && !deliveryFailure) {
 			try { appended = (destinationRef.current?.append ?? appendRef.current)(text); }
@@ -202,7 +202,7 @@ export function useDictation({ append, destination = "primary", disabled = false
 			appendFailureRef.current = deliveryFailure && failed ? failed : null;
 			if (failed) {
 				if (failed.error instanceof DictationSetupError) setSetupRow("dictation");
-				setError(failed.error instanceof Error ? failed.error.message : "Dictation failed");
+				setError(failed.error instanceof Error ? failed.error.message : "Diktat fehlgeschlagen");
 			}
 			if (recordingOwner === owner) {
 				recordingOwner = null; recordingTarget = null; setDictationActive(false);
@@ -240,7 +240,7 @@ export function useDictation({ append, destination = "primary", disabled = false
 			if (gen !== genRef.current) return;
 			// Salvage the captured audio, but don't implicitly submit or leave
 			// the draft when the final audio frame may not have arrived.
-			if (incomplete) captureFailureRef.current = { error: new Error("Audio capture did not finish. Review the draft before continuing.") };
+			if (incomplete) captureFailureRef.current = { error: new Error("Die Aufnahme wurde nicht abgeschlossen. Prüfe deinen Entwurf, bevor du fortfährst.") };
 			stopMic();
 			worklet.disconnect();
 			if (workletRef.current === worklet) workletRef.current = null;
@@ -267,7 +267,7 @@ export function useDictation({ append, destination = "primary", disabled = false
 		try {
 			const config = await confirmRecordingConfig();
 			if (gen !== genRef.current) return;
-			if (!config) throw new DictationSetupError("Choose a dictation engine in Settings.", "dictation");
+			if (!config) throw new DictationSetupError("Wähle in den Einstellungen einen Diktierdienst.", "dictation");
 			const session = await startDictationSession(config, {
 				ready: () => { if (gen === genRef.current && phaseRef.current === "connecting") setPhase("recording"); },
 				limit: () => { if (gen === genRef.current) stop(); },
@@ -308,7 +308,7 @@ export function useDictation({ append, destination = "primary", disabled = false
 				return;
 			}
 			const message = error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "SecurityError")
-				? "Microphone permission denied" : error instanceof Error ? error.message : "Dictation unavailable";
+				? "Mikrofonzugriff verweigert" : error instanceof Error ? error.message : "Diktat nicht verfügbar";
 			cleanup("", { error: new Error(message) });
 		}
 	}, [confirmRecordingConfig, cleanup, owner, primary, setPhase, stop]);
@@ -363,29 +363,29 @@ export function DictationBar({ dictation, disabled = false }: { dictation: Dicta
 		return () => ro.disconnect();
 	}, [active]);
 	if (!active) {
-		return <Hint label={error ?? "Dictate a message into the draft"} action={error ? undefined : "toggle-dictation"} side="top">
+		return <Hint label={error ?? "Nachricht diktieren"} action={error ? undefined : "toggle-dictation"} side="top">
 			<button type="button" onClick={() => {
 				if (row) { clearError(); openSettings("keys", row); } else toggle();
-			}} disabled={disabled || blocked} aria-label={error ? `Dictation failed: ${error}` : "Dictate"}
+			}} disabled={disabled || blocked} aria-label={error ? `Diktat fehlgeschlagen · ${error}` : "Diktieren"}
 				data-testid="dictation-toggle" data-dictation-error={error ? "" : undefined}
 				className="flex h-7 w-full items-center justify-center gap-1.5 rounded-md border border-border/50 bg-card/50 text-xs text-muted-foreground/70 shadow-lg backdrop-blur transition-colors hover:border-border hover:text-muted-foreground">
 				<MicIcon aria-hidden className="size-3.5 shrink-0" />
 				<span className="lh-dictate-label max-w-full truncate">
-					<span className={error ? "lh-dictate-error" : undefined}>{error ?? "Dictate a message into the draft"}</span>
-					{error && <span className="lh-dictate-retry hidden">Dictate</span>}
+					<span className={error ? "lh-dictate-error" : undefined}>{error ?? "Nachricht diktieren"}</span>
+					{error && <span className="lh-dictate-retry hidden">Diktieren</span>}
 				</span>
 			</button>
 		</Hint>;
 	}
 	return <div className="flex w-full min-w-0 items-center gap-2" data-testid="dictation-bar">
-		<Hint label="Stop dictation (Esc)" side="top">
-			<button type="button" onClick={toggle} disabled={phase === "stopping"} aria-label="Stop dictation" data-testid="dictation-toggle"
+		<Hint label="Diktat beenden (Esc)" side="top">
+			<button type="button" onClick={toggle} disabled={phase === "stopping"} aria-label="Diktat beenden" data-testid="dictation-toggle"
 				className="lh-dictation-stop flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-destructive/10 px-2 text-xs font-medium text-destructive transition-colors hover:bg-destructive/20">
 				{phase === "stopping" ? <Loader2Icon aria-hidden className="size-3.5 animate-spin" /> : <>
 					<MicIcon aria-hidden className="lh-dictation-stop-mic size-3.5" />
 					<SquareIcon aria-hidden className="lh-dictation-stop-square hidden size-3.5" fill="currentColor" />
 				</>}
-				<span className="lh-dictation-stop-label">Stop</span>
+				<span className="lh-dictation-stop-label">Stopp</span>
 			</button>
 		</Hint>
 		<span className="lh-dictation-recording-dot size-1.5 shrink-0 animate-pulse rounded-full bg-destructive" aria-hidden />

@@ -209,8 +209,8 @@ it("passes the same pasteable block Markdown and selector to real Ask, Cite and 
 		const cell = message.querySelector("td strong")!.firstChild!;
 		const prose = (value: string) => [...message.querySelectorAll("p")].find(p => p.textContent === value)!.firstChild!;
 		const mermaid = message.querySelector('[data-testid="md-mermaid"]')!;
-		const mounted = message.querySelector('[data-plugin-renderer="Plugin code block (lesson)"]')!;
-		for (const name of ["Ask", "Cite", "Save selection"]) {
+		const mounted = message.querySelector('[data-plugin-renderer="Codeblock des Plugins (lesson)"]')!;
+		for (const name of ["Fragen", "Zitieren", "Save selection"]) {
 			await act(async () => {
 				dom.select(prose("Opening"), 2, 6, prose("Ending"), cell, mermaid, mounted);
 				f.document.dispatchEvent(new window.Event("selectionchange"));
@@ -236,7 +236,7 @@ it("passes the same pasteable block Markdown and selector to real Ask, Cite and 
 		const legacy = { version: 1 as const, chatId: "lesson", messageId: "m1", ...createTextSelector(legacyText, idx, idx + 4)! };
 		await f.render(<Page saved={[legacy, cited]} />);
 		const links = [...f.document.querySelectorAll<HTMLButtonElement>('[data-testid="side-passage-link"]')];
-		assert.deepEqual(links.map(link => link.title), ["Show in the lesson", "Show in the lesson"]);
+		assert.deepEqual(links.map(link => link.title), ["In der Lektion anzeigen", "In der Lektion anzeigen"]);
 		for (const link of links) await f.click(link);
 		assert.deepEqual(shown.map(range => range && [range.startContainer, range.startOffset, range.endContainer, range.endOffset]), [
 			[cell, 0, cell, 4], [prose("Opening"), 2, prose("Ending"), 6],

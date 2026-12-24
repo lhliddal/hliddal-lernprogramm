@@ -11,8 +11,8 @@ import type { ChatDeleteMode, ChatListItem, FolderDeletionScope } from "@/src/co
 export const TRACES_COPY = {
 	testid: "delete-traces",
 	checkbox: "delete-traces-checkbox",
-	title: "Also remove its graph traces",
-	body: "This session’s topics, links, and events leave the graph too. Topics other sessions or imported notes also cover survive; topics only this session created are removed entirely.",
+	title: "Auch Einträge im Wissensgraphen entfernen",
+	body: "Themen, Verbindungen und Ereignisse aus dieser Sitzung werden entfernt. Themen aus anderen Sitzungen oder importierten Notizen bleiben erhalten.",
 };
 
 export interface DeleteDialogCopy {
@@ -24,10 +24,10 @@ export interface DeleteDialogCopy {
 }
 
 export const SESSION_DELETE_COPY: DeleteDialogCopy = {
-	label: "Delete session",
+	label: "Sitzung löschen",
 	testid: "delete-session-dialog",
-	heading: "Delete session?",
-	body: "This permanently removes the session — its messages, background jobs, and extraction records. Everything it added to the graph stays unless you check below. This cannot be undone.",
+	heading: "Sitzung löschen?",
+	body: "Die Sitzung wird mit Nachrichten, Hintergrundaufgaben und Extraktionsdaten unwiderruflich gelöscht. Die Einträge im Wissensgraphen bleiben erhalten, ausser du wählst die Option unten.",
 	traces: TRACES_COPY,
 };
 
@@ -36,18 +36,18 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 /** The folder Delete's wording (owner, 2026-11-18): the session dialog's
  *  shape, plural, saying what goes and where notes move. */
 export function folderDeleteCopy(input: { sessions: number; subfolders: number; notes: number; parentName: string | null }): DeleteDialogCopy {
-	const what = [count(input.sessions, "session", "sessions"), ...(input.subfolders ? [count(input.subfolders, "subfolder", "subfolders")] : [])].join(" and ");
+	const what = [count(input.sessions, "Sitzung", "Sitzungen"), ...(input.subfolders ? [count(input.subfolders, "Unterordner", "Unterordner")] : [])].join(" und ");
 	const notes = input.notes
-		? ` ${count(input.notes, "imported notes file", "imported notes files")} inside ${input.notes === 1 ? "moves" : "move"} to ${input.parentName === null ? "the top level" : `“${input.parentName}”`}.`
+		? ` ${count(input.notes, "importierte Notizdatei", "importierte Notizdateien")} ${input.notes === 1 ? "wird" : "werden"} ${input.parentName === null ? "auf die oberste Ebene" : `nach «${input.parentName}»`} verschoben.`
 		: "";
 	return {
-		label: "Delete folder",
+		label: "Ordner löschen",
 		testid: "delete-folder-dialog",
-		heading: "Delete folder?",
-		body: `This permanently removes the folder and the ${what} inside — the sessions’ messages, background jobs, and extraction records. Everything they added to the graph stays unless you check below.${notes} This cannot be undone.`,
+		heading: "Ordner löschen?",
+		body: `Der Ordner und sein Inhalt (${what}) werden samt Nachrichten, Hintergrundaufgaben und Extraktionsdaten unwiderruflich gelöscht. Die Einträge im Wissensgraphen bleiben erhalten, ausser du wählst die Option unten.${notes}`,
 		traces: {
-			title: "Also remove their graph traces",
-			body: "These sessions’ topics, links, and events leave the graph too. Topics other sessions or imported notes also cover survive; topics only these sessions created are removed entirely.",
+			title: "Auch Einträge im Wissensgraphen entfernen",
+			body: "Themen, Verbindungen und Ereignisse dieser Sitzungen werden entfernt. Themen aus anderen Sitzungen oder importierten Notizen bleiben erhalten.",
 		},
 	};
 }
@@ -119,13 +119,13 @@ export function DeleteSessionDialog({
 			if (!res.ok) {
 				// 409 (turn/jobs running) and 503 (extraction winding down) are
 				// both retryable — keep the dialog open, show the server's line.
-				setFailure({ code: body.code ?? "error", error: body.error ?? `Delete failed (${res.status})` });
+				setFailure({ code: body.code ?? "error", error: body.error ?? `Löschen fehlgeschlagen (${res.status})` });
 				setBusy(false);
 				return;
 			}
 			onDeleted(chat.id, mode, body.graphRevision ?? 0);
 		} catch {
-			setFailure({ code: "network", error: "Delete failed — network error. Try again." });
+			setFailure({ code: "network", error: "Netzwerkfehler beim Löschen. Versuche es erneut." });
 			setBusy(false);
 		}
 	};
@@ -217,14 +217,14 @@ export function DeleteSessionBody({
 					className="mt-3 rounded-sm border border-border/60 px-3 py-2 text-xs"
 				>
 					<span className="text-foreground">{failure.error}</span>
-					<button title="Retry the failed request"
+					<button title="Anfrage wiederholen"
 						type="button"
 						data-testid="delete-retry"
 						onClick={onRun}
 						disabled={busy}
 						className="ml-3 text-xs text-foreground underline-offset-2 hover:underline disabled:opacity-40"
 					>
-						Try again
+						Erneut versuchen
 					</button>
 				</div>
 			)}
@@ -232,23 +232,23 @@ export function DeleteSessionBody({
 			    red Delete (border + text, fill on hover — the app's
 			    established destructive pair). */}
 			<div className="mt-4 flex justify-end gap-2">
-				<button title="Keep the session"
+				<button title="Sitzung behalten"
 					type="button"
 					data-testid="delete-cancel"
 					onClick={onClose}
 					disabled={busy}
 					className="rounded-sm px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
 				>
-					Cancel
+					Abbrechen
 				</button>
-				<button title="Delete the session with the selected options"
+				<button title="Sitzung mit den gewählten Optionen löschen"
 					type="button"
 					data-testid="delete-confirm"
 					onClick={onRun}
 					disabled={busy}
 					className="rounded-sm border border-destructive/50 bg-destructive/10 px-3 py-1.5 text-xs text-destructive transition-colors hover:bg-destructive/20 disabled:opacity-40"
 				>
-					{busy ? "Deleting…" : "Delete"}
+					{busy ? "Wird gelöscht…" : "Löschen"}
 				</button>
 			</div>
 		</div>
@@ -292,17 +292,17 @@ export function DeleteFolderDialog({
 			});
 			const body = (await res.json()) as { error?: string; code?: string; graphRevision?: number; deletedChatIds?: string[] };
 			if (body.code === "folder_scope_changed" || body.code === "not_found") {
-				onStale(body.error ?? "This folder changed. Nothing was deleted.");
+				onStale(body.error ?? "Dieser Ordner hat sich geändert. Es wurde nichts gelöscht.");
 				return;
 			}
 			if (!res.ok) {
-				setFailure({ code: body.code ?? "error", error: body.error ?? `Delete failed (${res.status})` });
+				setFailure({ code: body.code ?? "error", error: body.error ?? `Löschen fehlgeschlagen (${res.status})` });
 				setBusy(false);
 				return;
 			}
 			onDeleted({ deletedChatIds: body.deletedChatIds ?? [], graphRevision: body.graphRevision ?? 0 });
 		} catch {
-			setFailure({ code: "network", error: "Delete failed — network error. Try again." });
+			setFailure({ code: "network", error: "Netzwerkfehler beim Löschen. Versuche es erneut." });
 			setBusy(false);
 		}
 	};

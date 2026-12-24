@@ -58,8 +58,8 @@ test("plan plus unknown graph rows keep the existing unknown suffix without fabr
  await act(async () => { document.querySelector("button")!.click(); });
  const recent = [...document.querySelectorAll(".border-t .shrink-0.tabular-nums")];
  assert.equal(recent.length, 2);
- for (const row of recent) assert.equal(row.textContent, "ChatGPT +1 unpriced", "both recent two-stage runs disclose their unknown stage");
- assert.equal((document.body.textContent?.match(/\+1 unpriced/g) ?? []).length, 4, "both mixed stage rows also retain their unknown suffix");
+ for (const row of recent) assert.equal(row.textContent, "ChatGPT +1 ohne Preis", "both recent two-stage runs disclose their unknown stage");
+ assert.equal((document.body.textContent?.match(/\+1 ohne Preis/g) ?? []).length, 4, "both mixed stage rows also retain their unknown suffix");
  assert(!document.body.textContent?.includes("$0.00"));
 });
 
@@ -78,7 +78,7 @@ test("root-lifetime safe bridge publishes with Connections unmounted; commands/p
  await act(async () => root!.render(<InteractionLayersProvider><SidebarProvider><Reader id="root" /><ChatGPTUIProvider><ChatGPTConnection /></ChatGPTUIProvider></SidebarProvider></InteractionLayersProvider>));
  assert.equal(subscriptions, 2);
  const mounted = fetches;
- safe.catalogError = "The ChatGPT account model catalog is unavailable.";
+ safe.catalogError = "The ChatGPT-Konto model catalog is unavailable.";
  await act(async () => { for (const callback of pushes) callback(false); });
  assert.equal(fetches, mounted, "status-only pushes must not replace the catalog request");
  assert.match(document.querySelector('[role="alert"]')?.textContent ?? "", /model catalog is unavailable/);

@@ -193,13 +193,13 @@ export function DraftShell({
 						<Conversation className="h-full min-w-0 flex-1" initial="instant">
 							<ConversationContent className="min-h-full gap-0 p-0">
 								<ConversationEmptyState
-									title={mode === "practice" ? "New practice session" : "New session"}
+									title={mode === "practice" ? "Neue Übungssitzung" : "Neue Sitzung"}
 									description={
 										mode === "practice"
 											? isolated
-												? "Describe what you want to practice or bring your own problem."
-												: "Pick nodes from your knowledge graph, describe what you want to practice, or bring your own problem."
-											: "Ask a question, attach your material, or describe what you want to learn."
+												? "Beschreibe, was du üben möchtest, oder bring eine eigene Aufgabe mit."
+												: "Wähle Knoten im Wissensgraphen, beschreibe dein Übungsziel oder bring eine eigene Aufgabe mit."
+											: "Stelle eine Frage, hänge Unterlagen an oder beschreibe dein Lernziel."
 									}
 								/>
 							</ConversationContent>
@@ -231,7 +231,7 @@ export function DraftShell({
 										// input (owner refinement round, 2026-09-24) — no lesson has
 										// started yet, so the composer must not read like one is in
 										// flight.
-										placeholder={mode === "practice" ? "What do you want to practice?" : "Ask a question or describe your learning goal"}
+										placeholder={mode === "practice" ? "Was möchtest du üben?" : "Stelle eine Frage oder beschreibe dein Lernziel"}
 									/>
 								</div>
 								<StatsBar
@@ -401,13 +401,13 @@ export function NewSession({ initialConfigured, mode = "teach", isolated = false
 						<ZeroKeysPill inline onOpen={() => setSetupOpen(true)} />
 					) : (
 						!configured && (
-							<button title="Choose a provider and configure your models"
+							<button title="Anbieter wählen und Modelle einrichten"
 								type="button"
 								data-testid="setup-cta"
 								onClick={() => setSetupOpen(true)}
 								className="rounded-sm border border-border bg-card px-3 py-1.5 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50 hover:bg-accent cursor-pointer"
 							>
-								Set up your models
+								Modelle einrichten
 							</button>
 						)
 					)

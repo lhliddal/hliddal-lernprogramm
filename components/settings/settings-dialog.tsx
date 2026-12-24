@@ -74,12 +74,12 @@ import { NativeSubscriptionUIProvider } from "./subscription-connections.tsx";
 const SECTIONS = [
 	{ id: "subjects", label: "Fächer & Hilfsmittel", icon: BookOpenIcon },
 	{ id: "learning", label: "Lernen & ILM", icon: GraduationCapIcon },
-	{ id: "keys", label: "Providers", icon: KeyIcon },
-	{ id: "agent", label: "Agent", icon: BotIcon },
-	{ id: "appearance", label: "Appearance", icon: PaletteIcon },
-	{ id: "graph", label: "Graph", icon: WaypointsIcon },
-	{ id: "keyboard", label: "Keyboard", icon: KeyboardIcon, hint: "Stored on this device" },
-	{ id: "general", label: "General", icon: SettingsIcon },
+	{ id: "keys", label: "Anbieter", icon: KeyIcon },
+	{ id: "agent", label: "KI-Agent", icon: BotIcon },
+	{ id: "appearance", label: "Darstellung", icon: PaletteIcon },
+	{ id: "graph", label: "Wissensgraph", icon: WaypointsIcon },
+	{ id: "keyboard", label: "Tastatur", icon: KeyboardIcon, hint: "Auf diesem Gerät gespeichert" },
+	{ id: "general", label: "Allgemein", icon: SettingsIcon },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]["id"] | "plugins" | "core-plugins" | `plugin:${string}`;
 
@@ -198,7 +198,7 @@ export function useSettingsWriter() {
 				const stored = reply?.settings;
 				if (!stored || typeof stored !== "object" || Array.isArray(stored) || stored.version !== 1 ||
 					!stored[section] || typeof stored[section] !== "object" || Array.isArray(stored[section])) {
-					if (ticket === writeOrder.current.issued) setError(`${section}: Could not confirm saved settings. Your input has been kept.`);
+					if (ticket === writeOrder.current.issued) setError(`Die Einstellungen konnten nicht bestätigt werden. Deine Eingaben bleiben erhalten.`);
 					return false;
 				}
 				if (ticket >= writeOrder.current.acknowledged) {
@@ -243,7 +243,7 @@ function SettingsDialog({
 	return <SettingsDialogBody onClose={onClose} initialSection={initialSection}
 		initialRow={initialRow} navigationRequest={navigationRequest}
 		renderFrame={frame => <HostDialog open layerId={layerId} ownerId={null}
-			onClose={onClose} frame={frame} aria-label="Settings"
+			onClose={onClose} frame={frame} aria-label="Einstellungen"
 			backdropProps={{
 				className: "fixed inset-0 z-50 flex items-center justify-center bg-background/80",
 				"data-testid": "settings-backdrop",
@@ -333,8 +333,8 @@ export function SettingsDialogBody({
 	const selected = missingPlugin ? management : active;
 	const navSections: ({ id: SectionId; label: string } & ({ icon: LucideIcon } | { plugin: PluginInfo }))[] = [
 		...SECTIONS,
-		{ id: "core-plugins", label: "Core plugins", icon: PlugIcon },
-		{ id: "plugins", label: "Community plugins", icon: PuzzleIcon },
+		{ id: "core-plugins", label: "Integrierte Plugins", icon: PlugIcon },
+		{ id: "plugins", label: "Community-Plugins", icon: PuzzleIcon },
 		...enabledPlugins.map(({ info }) => ({ id: `plugin:${info.id}` as const, label: info.manifest?.name ?? info.id, plugin: info })),
 	];
 
@@ -425,40 +425,40 @@ export function SettingsDialogBody({
 	}, [selected, loaded, navigationRequest, refreshGroups]);
 
 	const categories: Partial<Record<SectionId, string>> = {
-		subjects: "Studium", keys: "AI", appearance: "App", "core-plugins": "Plugins",
+		subjects: "Studium", keys: "KI", appearance: "App", "core-plugins": "Plugins",
 	};
 	const frame = (
 		<div
 			tabIndex={-1}
 			role="dialog"
 			aria-modal="true"
-			aria-label="Settings"
+			aria-label="Einstellungen"
 			data-testid="settings-dialog"
 			className="settings-dialog-pop settings-frame flex h-[min(740px,90dvh)] w-[1000px] max-w-[94vw] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl max-md:h-dvh max-md:max-w-full max-md:rounded-none max-md:border-0"
 			onClick={e => e.stopPropagation()}
 		>
 			<header className="flex min-h-15 shrink-0 items-center border-b border-border/70 md:min-h-17">
-				<h2 className="hidden w-56 shrink-0 self-stretch items-center border-r border-border/60 bg-background/65 px-6 font-title text-xl tracking-tight md:flex">Settings</h2>
+				<h2 className="hidden w-56 shrink-0 self-stretch items-center border-r border-border/60 bg-background/65 px-6 font-title text-xl tracking-tight md:flex">Einstellungen</h2>
 				<div className="flex min-w-0 flex-1 items-center gap-3 px-4 md:pl-8 md:pr-5">
 					<h3 className="hidden min-w-0 flex-1 truncate font-sans text-2xl font-semibold tracking-tight md:block">
-						{navSections.find(s => s.id === selected)?.label ?? "Settings"}
+						{navSections.find(s => s.id === selected)?.label ?? "Einstellungen"}
 					</h3>
-					<select aria-label="Settings sections" className="min-w-0 flex-1 rounded-lg border bg-background px-2 py-2 font-sans text-base font-semibold md:hidden"
+					<select aria-label="Einstellungsbereiche" className="min-w-0 flex-1 rounded-lg border bg-background px-2 py-2 font-sans text-base font-semibold md:hidden"
 						value={selected} onChange={event => setActive(event.target.value as SectionId)}>
 						{navSections.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
 					</select>
-					{groups.length > 1 && <select aria-label="Jump to group" value="" className="w-26 shrink-0 rounded-lg border border-border/70 bg-card px-2 py-1.5 font-sans text-sm hover:bg-accent md:w-32"
+					{groups.length > 1 && <select aria-label="Zum Abschnitt springen" value="" className="w-29 shrink-0 rounded-lg border border-border/70 bg-card px-2 py-1.5 font-sans text-sm hover:bg-accent md:w-36"
 						onChange={event => {
 							const group = contentRef.current?.querySelectorAll<HTMLElement>("[data-settings-group]")[Number(event.target.value)];
 							group?.focus({ preventScroll: true });
 							group?.scrollIntoView?.({ block: "start" });
 						}}>
-						<option value="" disabled>Jump to…</option>
+						<option value="" disabled>Springen zu…</option>
 						{groups.map((label, index) => <option key={index} value={index}>{label}</option>)}
 					</select>}
 					<LearningGuideButton />
-					<Hint label="Close" binding="escape" side="left">
-						<button type="button" aria-label="Close settings" data-testid="settings-close"
+					<Hint label="Schliessen" binding="escape" side="left">
+						<button type="button" aria-label="Einstellungen schliessen" data-testid="settings-close"
 							className="grid size-9 shrink-0 place-items-center rounded-lg text-foreground/75 transition-colors hover:bg-accent hover:text-foreground"
 							onClick={onClose}>
 							<XIcon className="size-5" aria-hidden="true"/>
@@ -468,14 +468,14 @@ export function SettingsDialogBody({
 			</header>
 
 			<div className="flex min-h-0 flex-1">
-				<nav aria-label="Settings sections" data-testid="settings-nav"
+				<nav aria-label="Einstellungsbereiche" data-testid="settings-nav"
 					className="hidden min-h-0 w-56 shrink-0 flex-col gap-0.5 overflow-y-auto overscroll-contain border-r border-border/60 bg-background/65 px-3 py-5 md:flex">
 					{navSections.map(s => (
 						<div key={s.id} className="shrink-0 not-first:has-[h4]:mt-5">
 							{categories[s.id] && <h4 className="mb-1.5 px-3 font-ui text-xs font-medium uppercase tracking-wider text-muted-foreground">{categories[s.id]}</h4>}
 							<button type="button" data-testid={`settings-nav-${s.id}`} aria-current={selected === s.id}
 								className={`flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 text-left font-sans text-base transition-colors ${
-									selected === s.id ? "bg-accent font-semibold text-foreground" : "text-foreground/75 hover:bg-accent/60 hover:text-foreground"
+									selected === s.id ? "bg-accent font-semibold text-foreground ring-1 ring-inset ring-foreground/10" : "text-foreground/75 hover:bg-accent/60 hover:text-foreground"
 								}`}
 								onClick={() => setActive(s.id)}
 							>
@@ -509,16 +509,16 @@ export function SettingsDialogBody({
 					)}
 					{selected === "plugins" || selected === "core-plugins" ? <PluginsSection origin={selected === "core-plugins" ? "core" : "community"} onOpenSettings={pluginId => setActive(`plugin:${pluginId}`)} />
 						: activePlugin ? <PluginSettingsPage key={`${activePlugin.info.id}/${activePlugin.info.revision}`} plugin={activePlugin} />
-							: activePluginId !== null ? <p role="status" className="px-6 py-5 text-xs text-muted-foreground">Loading plugins…</p>
+							: activePluginId !== null ? <p role="status" className="px-6 py-5 text-xs text-muted-foreground">Plugins werden geladen…</p>
 								: record === undefined ? (
 						<p className="px-6 py-5 text-xs text-muted-foreground/70">
-							Loading settings…
+							Einstellungen werden geladen…
 						</p>
 					) : record === null ? (
 						<div className="flex flex-wrap items-center gap-3 px-6 py-5">
-							<p role="alert" className="text-sm">Settings could not be loaded.</p>
+							<p role="alert" className="text-sm">Die Einstellungen konnten nicht geladen werden.</p>
 							<button type="button" className="rounded-lg border px-3 py-1.5 text-sm hover:bg-accent"
-								onClick={() => { setRecord(undefined); setRetry(n => n + 1); }}>Retry</button>
+								onClick={() => { setRecord(undefined); setRetry(n => n + 1); }}>Erneut versuchen</button>
 						</div>
 					) : (
 						<div>
@@ -526,7 +526,7 @@ export function SettingsDialogBody({
 							{active === "learning" && <LearningSection record={record} write={write} />}
 							{active === "general" && (
 								<SettingsSection
-									title="General"
+									title="Allgemein"
 									testid="section-general"
 								>
 									<UpdateSettings
@@ -538,13 +538,13 @@ export function SettingsDialogBody({
 								</SettingsSection>
 							)}
 							{active === "keys" && (
-								<SettingsSection title="Providers" testid="section-keys">
+								<SettingsSection title="Anbieter" testid="section-keys">
 									<KeysSection initialRow={initialSection === "keys" ? initialRow ?? undefined : undefined} onReady={refreshGroups} />
 								</SettingsSection>
 							)}
 							{active === "agent" && (
 								<SettingsSection
-									title="Agent"
+									title="KI-Agent"
 									testid="section-agent"
 								>
 									<AgentSection
@@ -568,7 +568,7 @@ export function SettingsDialogBody({
 							)}
 							{active === "appearance" && (
 								<SettingsSection
-									title="Appearance"
+									title="Darstellung"
 									testid="section-appearance"
 								>
 									<AppearanceSection
@@ -582,7 +582,7 @@ export function SettingsDialogBody({
 							)}
 							{active === "graph" && (
 								<SettingsSection
-									title="Graph"
+									title="Wissensgraph"
 									testid="section-graph"
 								>
 									<GraphSection
@@ -595,8 +595,8 @@ export function SettingsDialogBody({
 							)}
 							{active === "keyboard" && (
 								<SettingsSection
-									title="Keyboard"
-									hint="Stored on this device"
+									title="Tastatur"
+									hint="Auf diesem Gerät gespeichert"
 									testid="section-keyboard"
 								>
 									<KeyboardSection />

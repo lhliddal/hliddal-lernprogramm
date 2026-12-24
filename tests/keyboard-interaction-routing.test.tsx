@@ -122,16 +122,16 @@ it("one Escape closes only the cheat sheet's original owner and cannot reach abo
 	} finally { window.removeEventListener("lh:kbd-abort-turn", onAbort); }
 });
 
-it("the cheat sheet lists right-panel defaults, Toggle all Why and unbound core actions", async () => {
+it("the cheat sheet lists right-panel defaults, Alle Begründungen ein- oder ausblenden and unbound core actions", async () => {
 	const f = fixture();
 	await f.render(<Shortcuts />);
 	await f.key(document.body, "?", { code: "Slash" });
 	const keyFor = (label: string) => [...document.querySelectorAll("[data-testid='cheat-sheet'] div")]
 		.find(row => row.firstElementChild?.textContent === label)?.querySelector("kbd")?.textContent;
-	assert.equal(keyFor("Toggle right panel"), formatBinding("mod+shift+b"));
-	assert.equal(keyFor("Close right panel tab"), formatBinding("mod+w"));
-	assert.equal(keyFor("Toggle all Why"), formatBinding("mod+y"));
-	assert.equal(keyFor("Toggle all agent thinking"), "Unbound");
+	assert.equal(keyFor("Rechte Seitenleiste ein- oder ausblenden"), formatBinding("mod+shift+b"));
+	assert.equal(keyFor("Tab rechts schliessen"), formatBinding("mod+w"));
+	assert.equal(keyFor("Alle Begründungen ein- oder ausblenden"), formatBinding("mod+y"));
+	assert.equal(keyFor("Alle KI-Überlegungen ein- oder ausblenden"), "Nicht zugewiesen");
 });
 
 it("Shift+Tab resolves a portaled plugin origin, while rebinding still receives and claims prevented Tab", async () => {

@@ -367,7 +367,7 @@ try {
     await page.mouse.move(row.x,row.y);
     await page.waitForFunction(()=>getComputedStyle(document.querySelector('#answered-footer .lh-coding-test-output > button')).color==='rgb(141, 141, 141)');
     await page.locator(toggle).click();
-    assert.equal(await page.$eval(toggle,node=>node.textContent),'Hide test output');
+    assert.equal(await page.$eval(toggle,node=>node.textContent),'Testausgabe ausblenden');
     await page.focus(toggle);
     await page.keyboard.press('Enter');
     assert.equal(await page.$eval(toggle,node=>node.getAttribute('aria-expanded')),'false');
@@ -448,7 +448,7 @@ try {
   assert.deepEqual(solutionFont,whyFont,'Both controls match the native Why typography');
   await page.screenshot({path:path.join(evidence,'quiet-disclosures-collapsed.png')});
   await page.locator(solution).click();
-  assert.equal(await page.$eval(solution,node=>node.textContent),'Hide model solution');
+  assert.equal(await page.$eval(solution,node=>node.textContent),'Musterlösung ausblenden');
   assert.equal(await page.evaluate(()=>window.activeMarkdownCount),1);
   assert.equal(await page.evaluate(()=>window.markdownMounts.at(-1)),modelSolution,'Public Markdown helper receives exact authored text');
   assert.equal(await page.$eval('#answered-footer .lh-coding-test-output > button',node=>node.getAttribute('aria-expanded')),'false','Solution and output expand independently');

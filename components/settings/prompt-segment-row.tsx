@@ -5,9 +5,20 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Toggle } from "./controls";
 
+const segmentLabels: Record<string, string> = {
+	accuracy: "Genauigkeit", base: "Grundlagen", confidence: "Sicherheit", doctrine: "Grundsätze",
+	formatting: "Formatierung", images: "Bilder", jobs: "Aufträge", "learner files": "Lerndateien",
+	"learning evidence": "Lernnachweise", "mental model": "Denkmodell", method: "Methode",
+	"motivated steps": "Schritte begründen", pdf: "PDF", planning: "Planung", predictions: "Vorhersagen",
+	"probe doctrine": "Verständnis prüfen", "question principles": "Grundsätze für Fragen",
+	"question tools": "Fragewerkzeuge", "saved session evidence": "Nachweise aus früheren Sitzungen",
+	"side conversations": "Nebengespräche", style: "Stil", teaching: "Erklären", voice: "Tonfall",
+	wegpruefung: "Wegprüfung", "system prompt": "Systemanweisung",
+};
+
 export function promptSegmentName(path: string): string {
 	const name = (path.split("/").at(-1) ?? "").replace(/\.[^.]+$/, "").replace(/^[\d-]+/, "").replace(/-+/g, " ");
-	return name.charAt(0).toUpperCase() + name.slice(1);
+	return segmentLabels[name] ?? name.charAt(0).toUpperCase() + name.slice(1);
 }
 
 export function PromptSegmentRow({ path, usageHint, hasOverride, enabled, busy, switching, error, onView, onEdit, onToggle }: {
@@ -31,14 +42,14 @@ export function PromptSegmentRow({ path, usageHint, hasOverride, enabled, busy, 
 				{usageHint && <p className="mt-0.5 text-xs text-muted-foreground">{usageHint}</p>}
 			</div>
 			<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-				<Button title="Read the original prompt text" type="button" size="xs" variant="ghost" disabled={busy} onClick={() => { if (row.current) onView(row.current); }}>View default</Button>
-				<Button title={hasOverride ? "Edit your custom prompt" : "Create a custom version of this prompt"} type="button" size="xs" variant="outline" className={cn("w-[17ch]", switching && !busy && "disabled:opacity-100")} disabled={busy || switching} onClick={() => { if (row.current) onEdit(row.current); }}>
-					{hasOverride ? "Edit override" : "+ Add override"}
+				<Button title="Originalanweisung lesen" type="button" size="xs" variant="ghost" disabled={busy} onClick={() => { if (row.current) onView(row.current); }}>Original anzeigen</Button>
+				<Button title={hasOverride ? "Eigene Anweisung bearbeiten" : "Eigene Version dieser Anweisung erstellen"} type="button" size="xs" variant="outline" className={cn("min-w-[17ch]", switching && !busy && "disabled:opacity-100")} disabled={busy || switching} onClick={() => { if (row.current) onEdit(row.current); }}>
+					{hasOverride ? "Eigene Version bearbeiten" : "+ Eigene Version"}
 				</Button>
 				<div className="flex items-center gap-2 sm:ml-2">
-					<span className="w-[20ch] text-xs text-muted-foreground">In use: <span className="text-foreground">{enabled ? "Your version" : "Default"}</span></span>
+					<span className="w-[20ch] text-xs text-muted-foreground">Aktiv: <span className="text-foreground">{enabled ? "Deine Version" : "Standard"}</span></span>
 					<span className={cn("flex", !hasOverride && "opacity-40")}>
-						<Toggle label={`Use your override for ${name}`} title="Use your override instead of the default" checked={enabled} disabled={!hasOverride || busy || switching} onChange={onToggle} />
+						<Toggle label={`Deine Version für ${name} verwenden`} title="Eigene Version anstelle des Originals verwenden" checked={enabled} disabled={!hasOverride || busy || switching} onChange={onToggle} />
 					</span>
 				</div>
 			</div>

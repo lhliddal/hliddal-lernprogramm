@@ -217,13 +217,13 @@ function SessionStatus({ busy }: { busy: boolean }) {
  *  — trivial, a format function swap). Pure — exported for tests. */
 export function timeAgo(iso: string, now = new Date()): string {
 	const ms = now.getTime() - new Date(iso).getTime();
-	if (ms < 60_000) return "just now";
+	if (ms < 60_000) return "gerade eben";
 	const min = Math.floor(ms / 60_000);
-	if (min < 60) return `${min}m ago`;
+	if (min < 60) return `vor ${min} Min.`;
 	const h = Math.floor(min / 60);
-	if (h < 24) return `${h}h ago`;
+	if (h < 24) return `vor ${h} Std.`;
 	const d = Math.floor(h / 24);
-	if (d < 7) return `${d}d ago`;
+	if (d < 7) return `vor ${d} Tg.`;
 	const date = new Date(iso);
 	const mm = String(date.getMonth() + 1).padStart(2, "0");
 	const dd = String(date.getDate()).padStart(2, "0");
@@ -236,11 +236,11 @@ export function timeAgo(iso: string, now = new Date()): string {
  *  still rides the API payload, so this is a one-line flip back if it's
  *  ever wanted. */
 function sessionMeta(chat: ChatListItem): string {
-	if (chat.compacting) return `Compacting context · ${timeAgo(chat.updatedAt)}`;
-	if (chat.busy) return "Working…";
-	if (chat.pendingQuestion) return `Waiting for input · ${timeAgo(chat.updatedAt)}`;
+	if (chat.compacting) return `Kontext wird gekürzt · ${timeAgo(chat.updatedAt)}`;
+	if (chat.busy) return "In Arbeit…";
+	if (chat.pendingQuestion) return `Wartet auf Eingabe · ${timeAgo(chat.updatedAt)}`;
 	if (sessionMode(chat) === "practice" && chat.pendingProblem) {
-		return `Problem waiting · ${timeAgo(chat.updatedAt)}`;
+		return `Aufgabe offen · ${timeAgo(chat.updatedAt)}`;
 	}
 	return timeAgo(chat.updatedAt);
 }
@@ -276,7 +276,7 @@ export function SessionRow({
 	onContextMenu?: (e: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
 	return (
-		<button title={`Open ${chat.title} · Right-click to rename, export or delete`}
+		<button title={`${chat.title} öffnen · Rechtsklick zum Umbenennen, Exportieren oder Löschen`}
 			type="button"
 			onClick={onOpen}
 			onContextMenu={onContextMenu}
@@ -299,7 +299,7 @@ export function SessionRow({
 			    was left of the name; right-aligned keeps the titles flush with
 			    the teaching rows and reads cleaner. */}
 			{sessionMode(chat) === "practice" && (
-				<DumbbellIcon className="size-3.5 shrink-0 text-muted-foreground/70" aria-label="Practice session" />
+				<DumbbellIcon className="size-3.5 shrink-0 text-muted-foreground/70" aria-label="Übungssitzung" />
 			)}
 		</button>
 	);
@@ -349,7 +349,7 @@ export function RenameRow({ chat, onCommit, onCancel, depth = 0, compact = false
 							onCancel();
 						}
 					}}
-					aria-label="Rename session"
+					aria-label="Sitzung umbenennen"
 					data-testid="session-rename-input"
 					className={cn("w-full min-w-0 truncate border-0 border-b border-border bg-transparent px-0 text-foreground outline-none", compact ? sidebarNameFont(true) : "lh-input")}
 				/>
@@ -359,7 +359,7 @@ export function RenameRow({ chat, onCommit, onCancel, depth = 0, compact = false
 	);
 }
 
-const SESSION_FILTER_LABELS = { teach: "Teaching", practice: "Practice", ilm: "ILM", all: "All" } as const;
+const SESSION_FILTER_LABELS = { teach: "Lernen", practice: "Üben", ilm: "ILM", all: "Alle" } as const;
 export type SessionKindFilter = keyof typeof SESSION_FILTER_LABELS;
 const KIND_FILTER_KEY = "lh:session-kind-filter";
 
@@ -701,8 +701,8 @@ function SessionsSidebar() {
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify(scope),
 			})
-				.then(async (res) => { if (!res.ok) reportFolderFailure(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Could not delete the folder (${res.status}).`); })
-				.catch(() => reportFolderFailure("Could not delete the folder — network error."));
+				.then(async (res) => { if (!res.ok) reportFolderFailure(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Ordner konnte nicht gelöscht werden (${res.status}).`); })
+				.catch(() => reportFolderFailure("Netzwerkfehler beim Löschen des Ordners."));
 			return;
 		}
 		const copy = folderDeleteCopy({
@@ -783,19 +783,19 @@ function SessionsSidebar() {
 		);
 	});
 
-	const toggleLabel = open ? "Close sidebar" : "Open sidebar";
+	const toggleLabel = open ? "Seitenleiste schliessen" : "Seitenleiste öffnen";
 	return (
 		<aside
-			aria-label="Learning"
+			aria-label="Lernen"
 			className="sidebar-motion flex w-[var(--lh-sidebar-width)] shrink-0 flex-col overflow-x-hidden overflow-y-auto border-r bg-background motion-safe:duration-200"
 		>
 			<div className="lh-sidebar-band lh-drag shrink-0 px-2 pb-2 pt-3">
-				<Hint label="Explore connections between concepts in your knowledge graph" action="jump-graph" side="right">
-					<Link href="/" aria-label="Home" aria-description="Knowledge graph" aria-current={pathname === "/" ? "page" : undefined}
+				<Hint label="Zusammenhänge im Wissensgraphen erkunden" action="jump-graph" side="right">
+					<Link href="/" aria-label="Home" aria-description="Wissensgraph" aria-current={pathname === "/" ? "page" : undefined}
 						className="flex h-9 w-fit items-center gap-2 whitespace-nowrap rounded-lg px-1 text-sm font-medium hover:bg-accent">
 						{/* eslint-disable-next-line @next/next/no-img-element -- Local asset is pre-sized. */}
 						<img src="/branding/mark.png" alt="" width={28} height={28} className="size-7 max-w-none shrink-0" />
-						{open && <span className="pr-2">Knowledge graph</span>}
+						{open && <span className="pr-2">Wissensgraph</span>}
 					</Link>
 				</Hint>
 			</div>
@@ -806,28 +806,28 @@ function SessionsSidebar() {
 						{open ? <PanelLeftCloseIcon /> : <PanelLeftOpenIcon />}
 					</Button>
 				</Hint>
-				{open && <span className="text-xs uppercase tracking-widest text-muted-foreground/80">Sessions</span>}
+				{open && <span className="text-xs uppercase tracking-widest text-muted-foreground/80">Sitzungen</span>}
 			</div>
 
 			<PluginSidebarActions collapsed={!open}>
-				<Hint label="Start a guided lesson or ask a question" action="new-session" side="right">
-					<button type="button" data-testid="new-session" aria-label="New teaching session" onClick={newSession} className={sidebarAction}>
+				<Hint label="Geführte Lektion starten oder eine Frage stellen" action="new-session" side="right">
+					<button type="button" data-testid="new-session" aria-label="Neue Lernsitzung" onClick={newSession} className={sidebarAction}>
 						<PlusIcon className="size-4 shrink-0" />
-						{open && <span className="truncate">Teaching</span>}
+						{open && <span className="truncate">Lernen</span>}
 					</button>
 				</Hint>
-				<Hint label="Start a practice session with exercises and feedback" side="right">
-					<button type="button" data-testid="new-session-practice" aria-label="New practice session"
+				<Hint label="Übungssitzung mit Aufgaben und Rückmeldungen starten" side="right">
+					<button type="button" data-testid="new-session-practice" aria-label="Neue Übungssitzung"
 						onClick={() => router.push("/chat/new?mode=practice")} className={sidebarAction}>
 						<DumbbellIcon className="size-4 shrink-0" />
-						{open && <span className="truncate">Practice</span>}
+						{open && <span className="truncate">Üben</span>}
 					</button>
 				</Hint>
 			</PluginSidebarActions>
 
 			{!open && (
-				<Hint label="Find a session in the current filter" action="sessions-search" side="right">
-					<Button type="button" variant="ghost" size="icon" aria-label="Search sessions" onClick={focusSearch}
+				<Hint label="Im aktuellen Filter nach Sitzungen suchen" action="sessions-search" side="right">
+					<Button type="button" variant="ghost" size="icon" aria-label="Sitzungen suchen" onClick={focusSearch}
 						className="ml-2 rounded-lg text-muted-foreground">
 						<SearchIcon />
 					</Button>
@@ -836,7 +836,7 @@ function SessionsSidebar() {
 			{/* Preserve search, scroll position and activity state without focusable offscreen rows. */}
 			<div id="sidebar-sessions" hidden={!open} className="flex min-h-40 w-72 flex-1 flex-col pr-px">
 				<div className="mx-2 mb-2 flex shrink-0 items-center gap-2">
-					<Hint label="Find a session in the current filter" action="sessions-search" side="bottom">
+					<Hint label="Im aktuellen Filter nach Sitzungen suchen" action="sessions-search" side="bottom">
 					<span className="relative flex-1">
 						<Input
 							ref={searchRef}
@@ -888,18 +888,18 @@ function SessionsSidebar() {
 									e.currentTarget.blur();
 								}
 							}}
-							placeholder="Search…"
-							aria-label="Search sessions"
+							placeholder="Suchen…"
+							aria-label="Sitzungen suchen"
 							className="h-9 rounded-lg border-border bg-background pl-9 text-xs placeholder:text-muted-foreground/60"
 						/>
 						<SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
 					</span>
 					</Hint>
 					{organization && (
-						<Hint label="Create a folder for sessions" side="bottom">
+						<Hint label="Ordner für Sitzungen erstellen" side="bottom">
 							<button
 								type="button"
-								aria-label="Add folder"
+								aria-label="Ordner hinzufügen"
 								data-testid="sidebar-add-folder"
 								onClick={() => setCreatingFolder({ parentId: null })}
 								className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
@@ -914,7 +914,7 @@ function SessionsSidebar() {
 				<div data-testid="session-kind-filter-band" className="pb-2">
 				<div className="mx-3 flex items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5" data-testid="session-kind-filter">
 					{(Object.keys(SESSION_FILTER_LABELS) as SessionKindFilter[]).map((f) => (
-						<button title={f === "all" ? "Show sessions in all modes" : `Show sessions currently in ${SESSION_FILTER_LABELS[f]} mode`}
+						<button title={f === "all" ? "Alle Lernmodi anzeigen" : `Sitzungen im Modus «${SESSION_FILTER_LABELS[f]}» anzeigen`}
 							key={f}
 							type="button"
 							data-testid={`kind-filter-${f}`}
@@ -936,7 +936,7 @@ function SessionsSidebar() {
 				{folderFailure && (
 					<div role="alert" data-testid="sidebar-folder-error" className="mx-3 mt-2 flex items-start gap-2 text-xs text-error">
 						<span className="min-w-0 flex-1">{folderFailure}</span>
-						<button title="Hide the folder error" type="button" onClick={clearFolderFailure} className="shrink-0 text-muted-foreground hover:text-foreground">Dismiss</button>
+						<button title="Ordnerfehler ausblenden" type="button" onClick={clearFolderFailure} className="shrink-0 text-muted-foreground hover:text-foreground">Schliessen</button>
 					</div>
 				)}
 
@@ -956,15 +956,15 @@ function SessionsSidebar() {
 						</div>
 					)}
 					{rows === null ? (
-						<div className="px-4 py-4 text-xs text-muted-foreground">Loading…</div>
+						<div className="px-4 py-4 text-xs text-muted-foreground">Wird geladen…</div>
 					) : rows.length === 0 && (
 						<div className="px-4 py-4 text-xs text-muted-foreground">
-							{query.trim() ? "No sessions match." : "No sessions yet."}
+							{query.trim() ? "Keine passenden Sitzungen." : "Noch keine Sitzungen."}
 						</div>
 					)}
 					{/* Empty space below the list: drop here to move out of all folders. */}
 					{organization && (
-						<div data-testid="sidebar-root-drop" aria-label="Move outside folders" data-drop-active={folderDrop.dropTarget === null}
+						<div data-testid="sidebar-root-drop" aria-label="Aus Ordner verschieben" data-drop-active={folderDrop.dropTarget === null}
 							className={cn("min-h-16 flex-1 transition-colors", folderDrop.dropTarget === null && "bg-accent/30")}
 							{...folderDrop.dropProps(null)} />
 					)}
@@ -974,11 +974,11 @@ function SessionsSidebar() {
 			</div>
 
 			<div className={cn("mt-auto flex shrink-0 justify-between gap-1 px-2 pb-3 pt-1", !open && "flex-col")}>
-				<Hint label="Configure models, shortcuts and appearance" action="open-settings" side="right">
-					<button type="button" aria-label="Settings" onClick={() => openSettings()} data-testid="settings-entry"
+				<Hint label="Modelle, Tastenkombinationen und Darstellung einrichten" action="open-settings" side="right">
+					<button type="button" aria-label="Einstellungen" onClick={() => openSettings()} data-testid="settings-entry"
 						className={sidebarAction}>
 						<SettingsIcon className="size-4 shrink-0" />
-						{open && "Settings"}
+						{open && "Einstellungen"}
 					</button>
 				</Hint>
 				<LearningGuideButton />
@@ -1001,7 +1001,7 @@ function SessionsSidebar() {
 						    hairline — the block is info + a stateful affordance, the
 						    actions above it. Fetched on menu open (the block mounts WITH
 						    the menu); 409 = benign. Renders nothing on a failed read. */}
-						<button title="Change the session title"
+						<button title="Sitzungstitel ändern"
 							type="button"
 							data-testid="ctx-rename"
 							onClick={() => {
@@ -1010,14 +1010,14 @@ function SessionsSidebar() {
 							}}
 							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent"
 						>
-							Rename
+							Umbenennen
 						</button>
 						{/* Export as Markdown (owner, release polish 2026-10-06): the
 					    session-markdown engine's user-facing debut — same-origin
 						    anchor download; the route's Content-Disposition names the
 						    file. Sits with the management actions, above Delete (the
 						    destructive action stays last — the danger-fence law). */}
-						<button title="Save this conversation as a Markdown file"
+						<button title="Chat als Markdown-Datei speichern"
 							type="button"
 							data-testid="ctx-export-md"
 							onClick={() => {
@@ -1032,9 +1032,9 @@ function SessionsSidebar() {
 							}}
 							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent"
 						>
-							Export as Markdown…
+							Als Markdown exportieren…
 						</button>
-						<button title="Review this session before deleting it"
+						<button title="Sitzung vor dem Löschen prüfen"
 							type="button"
 							data-testid="ctx-delete"
 							onClick={() => {
@@ -1042,9 +1042,9 @@ function SessionsSidebar() {
 								if (target) setDeleting(target);
 								setCtxChatId(null);
 							}}
-							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-muted-foreground/80 transition-colors hover:bg-accent hover:text-foreground"
+							className="flex items-center rounded-lg px-2.5 py-1.5 text-left danger-action transition-colors"
 						>
-							Delete…
+							Löschen…
 						</button>
 						{chats?.some((c) => c.id === ctxChatId && !c.learningIsolated && sessionMode(c) !== "practice") && (
 							<>
@@ -1065,15 +1065,15 @@ function SessionsSidebar() {
 						preferredSide="down"
 						menuClass="flex w-52 flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs shadow-xl"
 					>
-						<button title="Change the folder name"
+						<button title="Ordnernamen ändern"
 							type="button"
 							data-testid="folder-ctx-rename"
 							onClick={() => { setRenamingFolderId(ctxFolderId); setCtxFolderId(null); }}
 							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent"
 						>
-							Rename
+							Umbenennen
 						</button>
-						<button title="Create a folder inside this folder"
+						<button title="Unterordner erstellen"
 							type="button"
 							data-testid="folder-ctx-new-subfolder"
 							onClick={() => {
@@ -1085,15 +1085,15 @@ function SessionsSidebar() {
 							}}
 							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent"
 						>
-							New subfolder
+							Neuer Unterordner
 						</button>
-						<button title="Delete this folder"
+						<button title="Diesen Ordner löschen"
 							type="button"
 							data-testid="folder-ctx-delete"
 							onClick={() => deleteFolder(ctxFolderId)}
-							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-muted-foreground/80 transition-colors hover:bg-accent hover:text-foreground"
+							className="flex items-center rounded-lg px-2.5 py-1.5 text-left danger-action transition-colors"
 						>
-							Delete
+							Löschen
 						</button>
 					</MenuShell>
 				)}

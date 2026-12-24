@@ -833,34 +833,34 @@ export class PluginFrontendManager {
 		const { id, name } = listing;
 		// Owned by this window, not by Browse. Dismissing the dialog neither
 		// cancels the request nor claims to undo a completed publication.
-		this.publish({ catalogOperation: { id, phase: "pending", message: `${action === "Update" ? "Updating" : "Installing"} ${name}…` } });
+		this.publish({ catalogOperation: { id, phase: "pending", message: `${name} wird ${action === "Update" ? "aktualisiert" : "installiert"}…` } });
 		try {
 			const { restartRequired } = await this.json(`/api/plugin-catalog/${encodeURIComponent(id)}`, {
 				method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, sha256: release.sha256 }),
 			}) as { restartRequired: boolean };
 			this.publish({ catalogOperation: { id, phase: "success", message: restartRequired
-				? `${name} was updated and is off. Restart LearnHarness before enabling it.`
-				: `${name} was installed and is off. Enable it from Installed if you trust it.` } });
+				? `${name} wurde aktualisiert und ist deaktiviert. Starte LearnHarness vor dem Aktivieren neu.`
+				: `${name} wurde installiert und ist deaktiviert. Wenn du dem Plugin vertraust, kannst du es unter «Installierte Plugins» aktivieren.` } });
 			await this.reload(false);
 		} catch (error) {
-			this.publish({ catalogOperation: { id, phase: "error", message: `Could not ${action.toLowerCase()} ${name}: ${message(error)}` } });
+			this.publish({ catalogOperation: { id, phase: "error", message: `${name} konnte nicht ${action === "Update" ? "aktualisiert" : "installiert"} werden. ${message(error)}` } });
 		}
 	}
 	async uninstallFromCatalog(info: PluginInfo) {
 		const { id, repository, revision } = info;
 		if (this.disposed || !this.snapshot.communityEnabled || this.snapshot.communityChanging || !repository || !this.snapshot.catalogUninstallableIds?.includes(id) || this.snapshot.catalogOperation?.phase === "pending" || this.pending.has(id)) return;
 		const name = info.manifest?.name ?? id;
-		this.publish({ catalogOperation: { id, phase: "pending", message: `Uninstalling ${name}…` } });
+		this.publish({ catalogOperation: { id, phase: "pending", message: `${name} wird deinstalliert…` } });
 		try {
 			await this.json(`/api/plugin-catalog/${encodeURIComponent(id)}`, {
 				method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ repository, revision }),
 			});
 			this.host.pruneSidePanelIntents?.(pluginId => pluginId !== id);
 			this.host.prunePageWindowIntents?.(pluginId => pluginId !== id);
-			this.publish({ catalogOperation: { id, phase: "success", message: `${name} was uninstalled. Its saved data was kept.` } });
+			this.publish({ catalogOperation: { id, phase: "success", message: `${name} wurde deinstalliert. Die gespeicherten Daten bleiben erhalten.` } });
 			await this.reload(false);
 		} catch (error) {
-			this.publish({ catalogOperation: { id, phase: "error", message: `Could not uninstall ${name}: ${message(error)}` } });
+			this.publish({ catalogOperation: { id, phase: "error", message: `${name} konnte nicht deinstalliert werden. ${message(error)}` } });
 		}
 	}
 	async refresh() {

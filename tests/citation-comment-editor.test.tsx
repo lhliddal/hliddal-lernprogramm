@@ -42,15 +42,15 @@ describe("CitationCommentEditor", () => {
 	it("renders the labelled textarea and both buttons", () => {
 		const document = documentFor(<CitationCommentEditor initial={undefined} onDraftChange={() => {}} onSave={() => {}} onCancel={() => {}} />);
 		const area = document.querySelector("textarea")!;
-		assert.equal(area.getAttribute("aria-label"), "Comment on selected text");
-		assert.equal(area.getAttribute("placeholder"), "Add an optional comment...");
-		assert.deepEqual([...document.querySelectorAll("button")].map((b) => b.textContent), ["Cancel", "Save"]);
+		assert.equal(area.getAttribute("aria-label"), "Auswahl kommentieren");
+		assert.equal(area.getAttribute("placeholder"), "Kommentar hinzufügen (optional)…");
+		assert.deepEqual([...document.querySelectorAll("button")].map((b) => b.textContent), ["Abbrechen", "Speichern"]);
 	});
 	it("blocks saving an over-length comment and says why", () => {
 		const document = documentFor(<CitationCommentEditor initial={"x".repeat(8_001)} onDraftChange={() => {}} onSave={() => {}} onCancel={() => {}} />);
 		const save = [...document.querySelectorAll("button")].at(-1)!;
-		assert.equal(save.textContent, "Shorten comment");
+		assert.equal(save.textContent, "Kommentar kürzen");
 		assert.ok(save.hasAttribute("disabled"));
-		assert.match(document.body.textContent!, /Comments can contain up to 8,000 characters\./);
+		assert.match(document.body.textContent!, /Kommentare dürfen höchstens 8’000 Zeichen enthalten\./);
 	});
 });

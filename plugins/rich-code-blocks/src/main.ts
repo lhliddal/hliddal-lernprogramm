@@ -56,7 +56,7 @@ export async function activate(ctx: PluginFrontendContext): Promise<() => void> 
     if (event.topic === "settings-changed") apply(event.data);
   }));
   subscriptions.push(ctx.onResync(() => {
-    void refresh().catch(error => { if (!disposed) console.error("Rich code blocks settings resync failed; retaining the last accepted settings.", error); });
+    void refresh().catch(error => { if (!disposed) console.error("Die Einstellungen für Codeblöcke konnten nicht synchronisiert werden. Die bisherigen Werte bleiben erhalten.", error); });
   }));
   try { await refresh(); }
   catch (error) { dispose(); throw error; }

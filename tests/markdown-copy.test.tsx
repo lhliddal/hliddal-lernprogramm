@@ -49,7 +49,7 @@ test("display equation copies pasteable display Markdown, including from legacy 
 		const markdown = `$$\n${tex}\n$$`;
 		await render(<MessageResponse>{markdown}</MessageResponse>);
 		assert.equal(host.querySelector("annotation"), null, "the current renderer does not need MathML");
-		const copied = await copy("Copy equation source");
+		const copied = await copy("Formelquelltext kopieren");
 		assert.equal(copied, markdown);
 		await render(<MessageResponse>{copied}</MessageResponse>);
 		assert.ok(host.querySelector(".katex-display"));
@@ -57,7 +57,7 @@ test("display equation copies pasteable display Markdown, including from legacy 
 		await render(<MathDisplay className="katex-display">
 			<span className="katex" dangerouslySetInnerHTML={{ __html: '<math><semantics><annotation encoding="application/x-tex">legacy TeX</annotation></semantics></math>' }} />
 		</MathDisplay>);
-		assert.equal(await copy("Copy equation source"), "$$\nlegacy TeX\n$$");
+		assert.equal(await copy("Formelquelltext kopieren"), "$$\nlegacy TeX\n$$");
 	});
 });
 
@@ -65,7 +65,7 @@ test("Mermaid copies its whole fence, including info-string meta", async () => {
 	await withCopy(async ({ host, render, copy }) => {
 		const markdown = '```mermaid title="Proof chart"\nflowchart LR\nAlpha --> Beta\n```';
 		await render(<MessageResponse>{markdown}</MessageResponse>);
-		const copied = await copy("Copy diagram source");
+		const copied = await copy("Diagrammquelltext kopieren");
 		assert.equal(copied, markdown);
 		await render(<MessageResponse>{copied}</MessageResponse>);
 		assert.ok(host.querySelector('[data-testid="md-mermaid"] svg.pele'));
@@ -76,7 +76,7 @@ test("table copy writes GFM, while ordinary code copy still writes just the code
 	await withCopy(async ({ render, copy }) => {
 		const table = "| A | B |\n| :--- | ---: |\n| `f()` | **bold** and $x^2$ |";
 		await render(<MessageResponse>{`${table}\n\n\`\`\`js startLine=3\nconst n = 1;\n\`\`\``}</MessageResponse>);
-		assert.equal(await copy("Copy table"), table);
-		assert.equal(await copy("Copy code"), "const n = 1;\n");
+		assert.equal(await copy("Tabelle kopieren"), table);
+		assert.equal(await copy("Code kopieren"), "const n = 1;\n");
 	});
 });

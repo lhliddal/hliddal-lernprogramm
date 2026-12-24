@@ -33,43 +33,43 @@ export const AUTH_KEYS: readonly AuthKeyInfo[] = [
 	{
 		id: "DEEPGRAM_API_KEY",
 		label: "Deepgram",
-		description: "Speech-to-text key for dictation — needs ≥ Member permission in the Deepgram console to mint tokens.",
+		description: "Für das Diktat braucht der Schlüssel in der Deepgram-Konsole mindestens die Rolle «Member».",
 		docsUrl: "https://console.deepgram.com/",
 	},
 	{
 		id: "TAVILY_API_KEY",
 		label: "Tavily",
-		description: "Web-search engine for the researcher sub-agent (AI-native search API). Setting the key activates it — no engine toggle needed.",
+		description: "Der Schlüssel aktiviert die Websuche über Tavily.",
 		docsUrl: "https://app.tavily.com/",
 	},
 	{
 		id: "BRAVE_API_KEY",
 		label: "Brave Search",
-		description: "Web-search engine for the researcher sub-agent — the alternative to Tavily. Setting the key activates it.",
+		description: "Der Schlüssel aktiviert die Websuche über Brave Search.",
 		docsUrl: "https://brave.com/search/api/",
 	},
 	{
 		id: "EXA_API_KEY",
 		label: "Exa",
-		description: "Web-search engine for the researcher. Search requests use your Exa account and its pricing.",
+		description: "Für die Websuche gelten die Preise deines Exa-Kontos.",
 		docsUrl: "https://dashboard.exa.ai/api-keys",
 	},
 	{
 		id: "FIRECRAWL_API_KEY",
 		label: "Firecrawl",
-		description: "Web-search engine for the researcher sub-agent — an alternative to Tavily and Brave. Setting the key activates it.",
+		description: "Der Schlüssel aktiviert die Websuche über Firecrawl.",
 		docsUrl: "https://www.firecrawl.dev/app/api-keys",
 	},
 	{
 		id: "OLLAMA_API_KEY",
 		label: "Ollama",
-		description: "Hosted web search at ollama.com — requires an Ollama API key. Setting it activates search, not local models.",
+		description: "Der Ollama-Schlüssel aktiviert die Websuche auf ollama.com. Lokale Modelle bleiben unverändert.",
 		docsUrl: "https://ollama.com/settings/keys",
 	},
 	{
 		id: "DEEPSEEK_SEARCH_API_KEY",
 		label: "DeepSeek Search",
-		description: "Search queries are sent to DeepSeek and billed to your DeepSeek account.",
+		description: "Suchanfragen werden an DeepSeek gesendet und über dein DeepSeek-Konto abgerechnet.",
 		docsUrl: "https://platform.deepseek.com/api_keys",
 	},
 ] as const;
@@ -160,7 +160,7 @@ export const AUTH_PROVIDER_KEYS: readonly AuthProviderInfo[] = [
 export const CUSTOM_PROVIDER = {
 	id: "custom",
 	envVar: "CUSTOM_OPENAI_API_KEY",
-	label: "Custom endpoint",
+	label: "Eigener Endpunkt",
 } as const;
 
 /** Every distinct env var a model-provider key rides in (the write side's

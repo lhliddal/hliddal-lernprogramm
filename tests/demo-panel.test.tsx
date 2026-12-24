@@ -43,8 +43,8 @@ function Session({ id = "first", count = 2, model, withPanel = true }: { id?: st
 }
 
 const visible = (element: HTMLElement) => Boolean(isInteractionElementVisible(element));
-const open = (title: string) => `[aria-label="Open ${title} in right panel"]`;
-const close = (title: string) => `[aria-label="Close ${title}"]`;
+const open = (title: string) => `[aria-label="${title} rechts öffnen"]`;
+const close = (title: string) => `[aria-label="${title} schliessen"]`;
 const panelIframe = '[data-right-panel] [data-testid="demo-iframe"]';
 const inlineIframe = '[data-testid="transcript"] [data-testid="demo-iframe"]';
 
@@ -82,26 +82,26 @@ it("opens demos lazily in separate tabs and moves the same iframe to and from th
 		await click(button(open("Oscillator")));
 		assert.equal(frames().length, 2);
 		assert.ok(visible(oscillator));
-		await click(button('[aria-label="Hide right panel"]'));
+		await click(button('[aria-label="Rechte Seitenleiste ausblenden"]'));
 		assert.ok(!visible(oscillator));
 		await click(button(open("Oscillator")));
 		assert.ok(visible(oscillator));
-		await click(button('[aria-label="Show Oscillator inline"]'));
+		await click(button('[aria-label="Oscillator im Chat anzeigen"]'));
 		assert.equal(document.querySelector(inlineIframe), oscillator);
 		assert.equal(oscillator.getAttribute("scrolling"), "no");
 		assert.ok(!visible(button(open("Oscillator"))));
 		assert.ok(visible(interference), "the other demo stays open");
-		await click(button('[aria-label="Pin Oscillator to right panel"]'));
+		await click(button('[aria-label="Oscillator rechts anheften"]'));
 		assert.deepEqual(frames(), [interference, oscillator]);
 		assert.equal(oscillator.getAttribute("scrolling"), "auto");
 		assert.ok(visible(button(open("Oscillator"))));
 		await click(button(close("Oscillator")));
 		assert.ok(!oscillator.isConnected);
 		assert.deepEqual(frames(), [interference]);
-		assert.deepEqual(panel.getLayout().entries, [{ id: ["native-demo", second.id] }], "Close forgets only its own tab");
+		assert.deepEqual(panel.getLayout().entries, [{ id: ["native-demo", second.id] }], "Schliessen forgets only its own tab");
 		await click(button(open("Oscillator")));
 		assert.equal(frames().length, 2);
-		assert.notEqual(frames()[1], oscillator, "Close ends the live instance");
+		assert.notEqual(frames()[1], oscillator, "Schliessen ends the live instance");
 		await render(<Session id="other" />);
 		assert.equal(document.querySelectorAll("iframe").length, 0, "no demo crosses the exact session boundary");
 		assert.equal(findCurrentSurfaceBoundary(document)?.rightPanel?.getSnapshot().entries.length, 0);
@@ -117,7 +117,7 @@ it("restores the same ordered tabs and selection on return, but not a live ifram
 		const firstInstance = document.querySelector(panelIframe)!;
 		await click(button(open("Interference")));
 		await click(button(open("Oscillator")));
-		await click(button('[aria-label="Hide right panel"]'));
+		await click(button('[aria-label="Rechte Seitenleiste ausblenden"]'));
 		await render(<Session id="other" />);
 		assert.equal(document.querySelector(panelIframe), null);
 		assert.equal(firstInstance.isConnected, false);
@@ -129,14 +129,14 @@ it("restores the same ordered tabs and selection on return, but not a live ifram
 		assert.deepEqual(entries.map(entry => entry.title), ["Oscillator", "Interference"]);
 		assert.equal(panel.getSnapshot().active, entries[0]!.id);
 		assert.ok(document.querySelector(panelIframe) !== firstInstance);
-		await click(button('[aria-label="Show right panel"]'));
+		await click(button('[aria-label="Rechte Seitenleiste anzeigen"]'));
 		assert.equal(panel.getSnapshot().visible, true);
 
 		await render(<Session id="other" />);
 		await render(<Session count={1} />);
 		assert.equal(document.querySelectorAll(panelIframe).length, 1);
 		assert.deepEqual(rightPanelLayouts(document).get(["session", "first"]).entries, [{ id: ["native-demo", first.id] }], "definitively deleted demo intent is removed");
-		await click(button('[aria-label="Show Oscillator inline"]'));
+		await click(button('[aria-label="Oscillator im Chat anzeigen"]'));
 		assert.ok(document.querySelector(inlineIframe));
 		await render(<Session id="other" />);
 		await render(<Session count={1} />);
@@ -171,7 +171,7 @@ it("Open can request room in a narrow desktop window without mounting a second i
 		await click(trigger);
 		assert.equal(expands, 1);
 		assert.equal(panel.getSnapshot().visible, false);
-		assert.match(document.querySelector('[data-testid="transcript"] [role="status"]')?.textContent ?? "", /Widen the window/);
+		assert.match(document.querySelector('[data-testid="transcript"] [role="status"]')?.textContent ?? "", /Vergrössere das Fenster/);
 		const iframe = document.querySelector(panelIframe);
 		assert.ok(iframe);
 		await act(async () => panel.setNarrow(false));

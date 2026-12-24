@@ -240,7 +240,7 @@ export function toBlobs(feed: ActivityFeed): ActivityBlob[] {
 			id: job.id,
 			process: "job",
 			jobKind: job.kind,
-			title: job.kind === "plugin" ? job.plugin?.label || job.plugin?.toolName || "Plugin worker" : job.title,
+			title: job.kind === "plugin" ? job.plugin?.label || job.plugin?.toolName || "Plugin-Prozess" : job.title,
 			chatId: job.chatId,
 			sessionId: job.chatId,
 			startedAt: Date.parse(job.createdAt) || 0,
@@ -253,9 +253,9 @@ export function toBlobs(feed: ActivityFeed): ActivityBlob[] {
 			// 66dbea9): a pinned model whose key is gone reads as the key
 			// being needed, same quiet tone.
 			activity: isModelsRefusal(job.error)
-				? "needs model setup"
+				? "Modelle einrichten"
 				: isProviderKeyRefusal(job.error)
-					? "needs a provider key"
+					? "Anbieterschlüssel fehlt"
 					: (job.activity ?? ""),
 			model: usage?.model,
 			steps: usage?.steps,
@@ -385,9 +385,9 @@ export function ActivitySection({ feed: feedProp }: { feed?: ActivityFeed }) {
 		<section data-testid="activity-section" className="border-t border-border px-3 pb-3 pt-2">
 			<div className="mb-1 flex items-center gap-1.5 text-xs uppercase tracking-widest text-muted-foreground/70">
 				<ActivityIcon className="size-3" />
-				Background agents
+				Hintergrundaufgaben
 				{blobs.length > 0 && (
-					<span className="ml-auto tabular-nums" data-testid="activity-total-cost" title="Total running cost (inferred)">
+					<span className="ml-auto tabular-nums" data-testid="activity-total-cost" title="Geschätzte Gesamtkosten">
 						{planCostLabel(totalCost, subscriptionLabels(blobs.map((blob) => blob.model)))}
 				</span>
 				)}
@@ -430,18 +430,18 @@ function ActivityBlobRow({
 	const Icon = blob.process === "extraction" ? WaypointsIcon : (blob.jobKind && KIND_ICON[blob.jobKind]) || BotIcon;
 	const label =
 		blob.process === "extraction"
-			? `Extraction — ${blob.phase ?? "running"}`
+			? `Extraktion · ${blob.phase ?? "läuft"}`
 			: blob.jobKind === "research"
-				? "Researcher"
+				? "Recherche"
 				: blob.jobKind === "demo"
-					? "Demo builder"
+					? "Demo erstellen"
 					: blob.jobKind === "visual"
-						? "Figure maker"
+						? "Grafik erstellen"
 						: blob.jobKind === "pdf"
-							? "PDF reader"
+							? "PDF lesen"
 							: blob.jobKind === "plugin"
-								? "Plugin worker"
-								: "Sub-agent";
+								? "Plugin-Prozess"
+								: "Unteragent";
 	return (
 		<div
 			data-testid={`activity-blob-${blob.process}`}
@@ -449,7 +449,7 @@ function ActivityBlobRow({
 			className="rounded-lg px-2 py-1.5 text-xs transition-colors hover:bg-accent"
 		>
 			<div className="relative">
-				<button title={detailOpen ? "Hide background task details" : "Show background task details"}
+				<button title={detailOpen ? "Details ausblenden" : "Details anzeigen"}
 					type="button"
 					onClick={onToggleDetail}
 					aria-expanded={detailOpen}
@@ -481,9 +481,9 @@ function ActivityBlobRow({
 					data-testid="activity-abort"
 					onClick={onAbort}
 					disabled={abortState !== undefined}
-					title={abortState === "failed" ? "Abort failed — try again" : "End this background process"}
-					aria-label={`End ${label} in ${blob.title}`}
-					className="absolute right-1 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground/70 transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
+					title={abortState === "failed" ? "Abbruch fehlgeschlagen. Versuche es erneut." : "Hintergrundprozess beenden"}
+					aria-label={`${label} in «${blob.title}» beenden`}
+					className="absolute right-1 top-1/2 -translate-y-1/2 rounded-md p-1 danger-action transition-colors disabled:opacity-50"
 				>
 					<SquareIcon className="size-3" />
 				</button>
@@ -504,13 +504,13 @@ function ActivityBlobRow({
 					<div className="flex flex-col gap-1 text-muted-foreground">
 						{blob.activity && <div className="break-words">{blob.activity}</div>}
 						<div className="flex justify-between gap-2">
-							<span>Cost</span>
+							<span>Kosten</span>
 							<span className="tabular-nums text-card-foreground">
 								{planCostLabel(blob.cost, subscriptionLabel(blob.model))}
 							</span>
 						</div>
 						<div className="flex justify-between gap-2">
-							<span>Context</span>
+							<span>Kontext</span>
 							<span className="tabular-nums text-card-foreground" data-testid="activity-blob-context">
 								{blob.context === null
 									? "—"
@@ -519,25 +519,25 @@ function ActivityBlobRow({
 						</div>
 						{blob.model && (
 							<div className="flex justify-between gap-2">
-								<span>Model</span>
+								<span>Modell</span>
 								<span className="truncate text-card-foreground">{blob.model}</span>
 							</div>
 						)}
 						{blob.steps !== undefined && (
 							<div className="flex justify-between gap-2">
-								<span>Steps</span>
+								<span>Schritte</span>
 								<span className="tabular-nums text-card-foreground">{blob.steps}</span>
 							</div>
 						)}
 						{blob.sessionId && (
 							<a href={`/chat/${encodeURIComponent(blob.sessionId)}`} className="text-primary hover:underline">
-								Open session →
+								Sitzung öffnen →
 							</a>
 						)}
 					</div>
 					<div className="mt-2 text-muted-foreground/80">
-					{abortState === "failed" && "Abort failed — try again"}
-					{abortState === "pending" && "Stopping…"}
+					{abortState === "failed" && "Abbruch fehlgeschlagen. Versuche es erneut."}
+					{abortState === "pending" && "Wird beendet…"}
 				</div>
 				</div>
 			)}

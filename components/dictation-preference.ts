@@ -44,11 +44,11 @@ export function createDictationLanguageStore(request: typeof fetch, saved: () =>
 				needsRead = false;
 				unconfirmedSelection = false;
 				const selectedEngine = isDictationEngineId(body.dictationEngine) || body.dictationEngine === null ? body.dictationEngine : undefined;
-				publish({ section, language: resolve(section).language, selectedEngine, error: preserveSaveError && snapshot.error === "Could not save dictation settings. Try again." ? snapshot.error : null });
+				publish({ section, language: resolve(section).language, selectedEngine, error: preserveSaveError && snapshot.error === "Die Diktateinstellungen konnten nicht gespeichert werden. Versuche es erneut." ? snapshot.error : null });
 				return resolve(section);
 			} catch {
 				if (version !== revision) return getConfig();
-				const message = "Could not load dictation settings. Try again.";
+				const message = "Die Diktateinstellungen konnten nicht geladen werden. Versuche es erneut.";
 				publish({ selectedEngine: undefined, error: message });
 				throw new Error(message);
 			} finally {
@@ -81,7 +81,7 @@ export function createDictationLanguageStore(request: typeof fetch, saved: () =>
 				return true;
 			} catch {
 				if (changesRouting) unconfirmedSelection = true;
-				publish({ error: "Could not save dictation settings. Try again." });
+				publish({ error: "Die Diktateinstellungen konnten nicht gespeichert werden. Versuche es erneut." });
 				return false;
 			} finally {
 				writing = null;

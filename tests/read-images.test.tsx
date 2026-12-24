@@ -211,8 +211,8 @@ test("only the opened READ trace mounts previews and launches the shared viewer"
 		assert.match(read.textContent!, /Read image file \[image\/png\]/);
 		assert.equal(read.querySelector("figcaption")?.textContent, "photo.png (1)");
 		const summary = read.querySelector("summary")!;
-		const thumbnail = read.querySelector<HTMLButtonElement>('[aria-label="Open photo.png (1) fullscreen"]')!;
-		const otherThumbnail = read.querySelector<HTMLButtonElement>('[aria-label="Open photo.png (2) fullscreen"]')!;
+		const thumbnail = read.querySelector<HTMLButtonElement>('[aria-label="photo.png (1) im Vollbild öffnen"]')!;
+		const otherThumbnail = read.querySelector<HTMLButtonElement>('[aria-label="photo.png (2) im Vollbild öffnen"]')!;
 		assert.equal(thumbnail.querySelector("img")?.getAttribute("src"), source);
 		summary.focus();
 		assert.ok((await key(summary, "ArrowDown")).defaultPrevented);

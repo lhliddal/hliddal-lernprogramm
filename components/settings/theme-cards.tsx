@@ -95,7 +95,7 @@ export function ThemeCards({
 		try {
 			body = JSON.parse(await file.text());
 		} catch {
-			setImportError(`${file.name} is not valid JSON`);
+			setImportError(`${file.name} enthält kein gültiges JSON.`);
 			return;
 		}
 		setBusy(true);
@@ -107,12 +107,12 @@ export function ThemeCards({
 			});
 			const out = (await res.json().catch(() => ({}))) as { theme?: Theme; error?: string };
 			if (!res.ok || !out.theme) {
-				setImportError(out.error ?? `import failed (${res.status})`);
+				setImportError(out.error ?? `Import fehlgeschlagen (${res.status})`);
 				return;
 			}
 			onImported(out.theme);
 		} catch {
-			setImportError("import failed (network)");
+			setImportError("Netzwerkfehler beim Import");
 		} finally {
 			setBusy(false);
 		}
@@ -127,19 +127,19 @@ export function ThemeCards({
 		<div data-testid="row-theme" className="flex flex-col gap-3 py-1">
 			<div className="flex items-end justify-between gap-4">
 				<span className="min-w-0">
-					<span tabIndex={-1} data-settings-group="Theme" className="block text-lg font-semibold">Theme</span>
+					<span tabIndex={-1} data-settings-group="Design" className="block text-lg font-semibold">Design</span>
 					<span data-testid="theme-hint" className="block text-sm text-muted-foreground">
-						{active.name} · {active.mode} · sets every color below
+						{active.name} · {active.mode === "dark" ? "Dunkel" : "Hell"} · bestimmt die Standardfarben
 					</span>
 				</span>
-				<button title="Save the theme as a JSON file"
+				<button title="Design als JSON-Datei speichern"
 					type="button"
 					data-testid="theme-export"
 					onClick={() => downloadJson(`${active.id}.json`, exportThemeFile(active, appearance))}
 					className="flex h-7 shrink-0 items-center gap-2 rounded-sm border border-border bg-background px-2 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50"
 				>
 					<DownloadIcon className="size-3.5" />
-					Export JSON
+					JSON exportieren
 				</button>
 			</div>
 			<div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12.5rem),1fr))] gap-3">
@@ -147,7 +147,7 @@ export function ThemeCards({
 					const selected = theme.id === active.id;
 					return (
 						<div key={theme.id} className="relative min-w-0">
-							<button title={`Apply the ${theme.name} theme`}
+							<button title={`Design «${theme.name}» anwenden`}
 								type="button"
 								data-testid={`theme-card-${theme.id}`}
 								aria-pressed={selected}
@@ -164,17 +164,17 @@ export function ThemeCards({
 										<span className="truncate">{theme.name}</span>
 									</span>
 									<span className="shrink-0 rounded-sm border border-border px-1.5 font-ui text-xs uppercase tracking-wider text-muted-foreground">
-										{theme.builtin ? theme.mode : "custom"}
+										{theme.builtin ? theme.mode === "dark" ? "Dunkel" : "Hell" : "Eigenes"}
 									</span>
 								</span>
 							</button>
 							{!theme.builtin && (
-								<button title={`Remove the ${theme.name} theme`}
+								<button title={`Design «${theme.name}» entfernen`}
 									type="button"
-									aria-label={`Remove ${theme.name}`}
+									aria-label={`${theme.name} entfernen`}
 									data-testid={`theme-remove-${theme.id}`}
 									onClick={() => void remove(theme)}
-									className="absolute right-3 bottom-3 flex size-5 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:text-error"
+									className="absolute right-3 bottom-3 flex size-5 items-center justify-center rounded-sm danger-action transition-colors"
 								>
 									<Trash2Icon className="size-3.5" />
 								</button>
@@ -182,7 +182,7 @@ export function ThemeCards({
 						</div>
 					);
 				})}
-				<button title="Load a theme from a JSON file"
+				<button title="Design aus einer JSON-Datei laden"
 					type="button"
 					data-testid="theme-import"
 					disabled={busy}
@@ -190,11 +190,11 @@ export function ThemeCards({
 					className="flex min-h-27 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-muted-foreground/50 p-3 text-center font-ui text-xs text-muted-foreground transition-colors hover:text-foreground"
 				>
 					<UploadIcon className="size-4" />
-					<span>Import JSON</span>
+					<span>JSON importieren</span>
 					{importError ? (
 						<span data-testid="theme-import-error" className="text-error">{importError}</span>
 					) : (
-						<span className="text-muted-foreground/70">name · mode · colors</span>
+						<span className="text-muted-foreground/70">Name · Modus · Farben</span>
 					)}
 				</button>
 				<input

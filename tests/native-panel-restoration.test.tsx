@@ -114,14 +114,14 @@ test("actual Chat restores a hidden older native dock beside a registered tab ac
 		assert.match(document.querySelector('[data-testid="side-thread"]')!.textContent!, /Saved earlier answer/);
 		assert.deepEqual(f.layout().entries, [{ id: pluginIdentity }], "floating is not a docked entry");
 		assert.deepEqual(f.layout().floating?.[0]?.nativeThread, nativeIntent.nativeThread);
-		await f.clickSelector('[aria-label="Dock side conversation"]');
+		await f.clickSelector('[aria-label="Nebenchat anheften"]');
 		const panel = f.panel();
 		assert.ok(nativeRoot());
 		assert.deepEqual(f.layout().entries, [{ id: pluginIdentity }, nativeIntent]);
 		assert.equal(f.layout().floating?.length ?? 0, 0, "pinning removes the floating layout atomically");
 		assert.equal(panel.getSnapshot().active, NATIVE_SIDE_PANEL);
 		await act(async () => panel.setPreferredWidth(445));
-		await f.clickSelector('[aria-label="Hide right panel"]');
+		await f.clickSelector('[aria-label="Rechte Seitenleiste ausblenden"]');
 		const layout = { ...f.layout() }, serialized = storage.get(KEY);
 		assert.deepEqual(layout, { entries: [{ id: pluginIdentity }, nativeIntent], recent: [pluginIdentity, NATIVE_SIDE_PANEL_IDENTITY], active: NATIVE_SIDE_PANEL_IDENTITY, visible: false, width: 445 });
 		assert.ok(serialized && !serialized.includes("Saved earlier answer") && !serialized.includes("Earlier synthetic explanation"));
@@ -163,23 +163,23 @@ test("actual Chat restores a hidden older native dock beside a registered tab ac
 		assert.ok(nativeRoot()!.querySelector('[data-testid="side-current-step"]'), "restored conversation stays on the older teaching segment");
 		await act(async () => writer.enqueue(new TextEncoder().encode(`${JSON.stringify({ type: "text", text: "Live restored stream" })}\n`)));
 		assert.match(nativeRoot()!.textContent!, /Live restored stream/);
-		await f.clickSelector('[aria-label="Show right panel"]');
+		await f.clickSelector('[aria-label="Rechte Seitenleiste anzeigen"]');
 		assert.equal(panel.getSnapshot().visible, true);
 		assert.equal(f.layout().visible, true);
 		await f.clickSelector('[data-testid="side-current-step"]');
 		assert.deepEqual(f.layout().entries, [{ id: pluginIdentity }, blankIntent], "switch replaces only the exact native thread identity");
 		assert.equal(panel.getSnapshot().active, NATIVE_SIDE_PANEL);
-		assert.equal(sideInput()?.placeholder, "Ask a side question…");
+		assert.equal(sideInput()?.placeholder, "Zwischenfrage stellen…");
 		assert.equal(nativeRoot()!.querySelector('[data-testid="side-current-step"]'), null);
 		await act(async () => { writer.enqueue(new TextEncoder().encode(`${JSON.stringify({ type: "text", text: "STALE OLD STREAM" })}\n`)); writer.close(); });
 		assert.doesNotMatch(nativeRoot()!.textContent!, /STALE OLD STREAM/);
-		await f.clickSelector('[aria-label="Float side conversation"]');
+		await f.clickSelector('[aria-label="Nebenchat als Fenster öffnen"]');
 		assert.deepEqual(f.layout().entries, [{ id: pluginIdentity }]);
 		assert.deepEqual(f.layout().floating?.[0]?.nativeThread, blankIntent.nativeThread);
 		assert.ok(document.querySelector('[data-testid="side-thread-popover"]'));
-		await f.clickSelector('[aria-label="Dock side conversation"]');
+		await f.clickSelector('[aria-label="Nebenchat anheften"]');
 		assert.deepEqual(f.layout().entries, [{ id: pluginIdentity }, blankIntent]);
-		await f.clickSelector('[aria-label="Close side conversation"]');
+		await f.clickSelector('[aria-label="Nebenchat schliessen"]');
 		assert.equal(sideInput(), null);
 		assert.deepEqual(f.layout().entries, [{ id: pluginIdentity }]);
 		assert.equal(panel.getSnapshot().entries.length, 1);
@@ -249,8 +249,8 @@ test("actual Chat restores Plan straight into its tab from saved session content
 		assert.equal(findCurrentSurfaceBoundary(document)?.controller.getTopLayer(), null, "pinned restoration does not register a cover");
 		assert.deepEqual(f.layout(), planLayout);
 		await act(async () => panel.select(plan.id));
-		await f.clickSelector('[aria-label="Unpin Plan"]');
-		assert.equal(planPopup(), popup, "Unpin moves the live diagram back to a cover without remounting it");
+		await f.clickSelector('[aria-label="Plan lösen"]');
+		assert.equal(planPopup(), popup, "Lösen moves the live diagram back to a cover without remounting it");
 		assert.ok(popup.closest('[data-session-surface-mounts]'));
 		assert.equal(f.layout().entries.some(entry => entry.id[0] === NATIVE_PLAN_IDENTITY[0]), false);
 		assert.equal(f.layout().floating?.some(entry => entry.id[0] === NATIVE_PLAN_IDENTITY[0]) ?? false, false);
@@ -307,7 +307,7 @@ test("actual Chat restores an exact floating conversation after restart without 
 		assert.deepEqual(f.layout().floating, [intent], "an unfinished gesture does not change saved geometry");
 		await act(async () => pointer("pointerup", 542, 472));
 		assert.deepEqual(f.layout().floating, [{ ...intent, frame: { x: 8, y: 8, width: 534, height: 464 } }]);
-		await f.clickSelector('[aria-label="Close side conversation"]');
+		await f.clickSelector('[aria-label="Nebenchat schliessen"]');
 		assert.equal(float(), null);
 		assert.equal(f.layout().floating?.length ?? 0, 0);
 		await f.clickSelector('[data-side-segment-id="earlier"]');
@@ -348,10 +348,10 @@ for (const interaction of ["untouched", "synthetic input", "typed", "typed then 
 				if (interaction === "typed then blurred") mainInput().focus();
 			});
 		}
-		if (interaction === "typed then hidden") await f.clickSelector('[aria-label="Hide right panel"]');
+		if (interaction === "typed then hidden") await f.clickSelector('[aria-label="Rechte Seitenleiste ausblenden"]');
 		const focused = document.activeElement;
 		assert.equal(focused, interaction === "typed" ? input : interaction === "typed then hidden"
-			? document.querySelector('[aria-label="Show right panel"]') : mainInput());
+			? document.querySelector('[aria-label="Rechte Seitenleiste anzeigen"]') : mainInput());
 		f.setList(() => listed());
 		await act(async () => pending.resolve(listed()));
 		const native = nativeRoot();
@@ -365,7 +365,7 @@ for (const interaction of ["untouched", "synthetic input", "typed", "typed then 
 		assert.equal(input.value, interaction.startsWith("typed") ? "A draft in progress" : interaction === "synthetic input" ? "Plugin hydrated value" : "");
 		if (interaction === "typed then hidden") {
 			assert.equal(panel.getSnapshot().visible, false);
-			await f.clickSelector('[aria-label="Show right panel"]');
+			await f.clickSelector('[aria-label="Rechte Seitenleiste anzeigen"]');
 			assert.equal(panel.getSnapshot().visible, true);
 			assert.equal(panel.getSnapshot().active, fallback.id);
 			assert.equal(native.hidden, true);

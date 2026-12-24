@@ -16,11 +16,11 @@ import { TranscriptNote } from "@/components/transcript-entry";
  * live or terminal status. If neither knows, the card is static.
  */
 const KIND_LABEL: Record<JobKind, string> = {
-	research: "Research agent",
-	demo: "Demo agent",
-	visual: "Figure agent",
-	pdf: "PDF reader",
-	plugin: "Plugin worker",
+	research: "Recherche",
+	demo: "Demo",
+	visual: "Grafik",
+	pdf: "PDF lesen",
+	plugin: "Plugin-Prozess",
 };
 
 export function showsToolDispatch(part: { state?: string }): boolean {
@@ -43,10 +43,10 @@ export function DispatchCard({ toolCallId, kind }: { toolCallId: string; kind: J
 	// whose key is gone reads as the key being needed — the deep-link
 	// lands on the SetupDialog's first-key stage on its own.
 	if (isModelsRefusal(job.error)) {
-		return <DispatchRefusedCard label={label} line="needs model setup" button="Set up models" />;
+		return <DispatchRefusedCard label={label} line="Modelle fehlen" button="Modelle einrichten" />;
 	}
 	if (isProviderKeyRefusal(job.error)) {
-		return <DispatchRefusedCard label={label} line="needs a provider key" button="Add a key" />;
+		return <DispatchRefusedCard label={label} line="Anbieterschlüssel fehlt" button="Schlüssel hinzufügen" />;
 	}
 	return <DispatchStatusLine label={label} outcome={job.status} />;
 }
@@ -57,7 +57,7 @@ function DispatchStatusLine({ label, outcome }: { label: string; outcome?: Dispa
 		<TranscriptNote testId={outcome ? "dispatch-settled" : "dispatch-unavailable"} className="whitespace-nowrap">
 			<Icon aria-hidden="true" className={outcome === "error" ? "size-3.5 shrink-0 text-error" : "size-3.5 shrink-0"} />
 			<span className="min-w-0 truncate font-medium uppercase tracking-wide">{label}</span>
-			<span>{outcome === "error" ? "failed" : outcome === "done" ? "finished" : "Status unavailable"}</span>
+			<span>{outcome === "error" ? "fehlgeschlagen" : outcome === "done" ? "abgeschlossen" : "Status nicht verfügbar"}</span>
 		</TranscriptNote>
 	);
 }
@@ -71,7 +71,7 @@ function DispatchRefusedCard({ label, line, button }: { label: string; line: str
 			<span className="font-medium uppercase tracking-wide">{label}</span>
 			<span>{line}</span>
 			{ctx && (
-				<button title="Open model setup for this task"
+				<button title="Modelle für diese Aufgabe einrichten"
 					type="button"
 					data-testid="dispatch-setup-link"
 					onClick={ctx.openSetup}
@@ -101,7 +101,7 @@ function DispatchActivityCard({ job, label }: { job: DispatchJobStatus; label: s
 	return (
 		<TranscriptNote testId="dispatch-card">
 			{/* Keep the label at the same x-position when the spinner becomes the settled icon. */}
-			<span className="flex w-3.5 shrink-0 justify-center"><BrailleSpinner label={`${label} running`} /></span>
+			<span className="flex w-3.5 shrink-0 justify-center"><BrailleSpinner label={`${label} läuft`} /></span>
 			<span className="min-w-0 truncate font-medium uppercase tracking-wide">{label}</span>
 			{elapsed !== null && <span className="shrink-0">· {elapsed}s</span>}
 			{job.activity && <span data-testid="dispatch-activity-line" className="min-w-0 truncate">· {job.activity}</span>}

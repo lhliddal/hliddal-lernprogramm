@@ -26,7 +26,7 @@ export const MermaidError = ({
 		data-streamdown="mermaid-error"
 	>
 		<p className="text-sm font-medium text-destructive">
-			Diagram failed to render
+			Diagramm konnte nicht angezeigt werden
 		</p>
 		<p className="mt-1 font-mono text-xs break-words text-muted-foreground">
 			{error}
@@ -37,14 +37,14 @@ export const MermaidError = ({
 			</pre>
 		) : <details className="mt-3">
 			<TranscriptSummary>
-				Show diagram source <TranscriptChevron />
+				Quelltext anzeigen <TranscriptChevron />
 			</TranscriptSummary>
 			<pre className="mt-2 overflow-x-auto rounded-lg bg-muted p-3 font-mono text-xs text-foreground">
 				{chart}
 			</pre>
 		</details>}
-		{!displayOnly && <Button title="Try rendering the diagram again" className="mt-3" onClick={retry} size="sm" variant="outline">
-			Retry
+		{!displayOnly && <Button title="Diagramm erneut laden" className="mt-3" onClick={retry} size="sm" variant="outline">
+			Erneut versuchen
 		</Button>}
 	</div>
 );

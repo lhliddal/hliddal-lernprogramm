@@ -214,7 +214,7 @@ test("abort route validates namespaced END, handles completed tasks as 404, and 
 
 test("successful completion drops rows; usage/model remain metadata and registry reads never announce", () => {
 	const activation = new AbortController();
-	const changed = registerPluginWorkerActivity({ pluginId: "usage", pluginName: "Usage", signal: activation.signal, cancel() {} });
+	const changed = registerPluginWorkerActivity({ pluginId: "usage", pluginName: "Nutzung", signal: activation.signal, cancel() {} });
 	let events = 0; const off = subscribe(event => { if (event.type === "activity-changed") events++; });
 	try {
 		changed(metadata({ status: "running", usage: { model: "offline-fixture:held", steps: 1,
@@ -249,7 +249,7 @@ test("native row displays standalone metadata, has no session link, and END uses
 		await act(async () => { detail.dispatchEvent(new window.Event("click", { bubbles: true })); });
 		assert.equal(document.querySelector("a[href^='/chat/']"), null);
 		assert.match(document.body.textContent!, /offline-fixture:held/);
-		assert.match(document.body.textContent!, /Context—/);
+		assert.match(document.body.textContent!, /Kontext—/);
 		await act(async () => { document.querySelector("[data-testid='activity-abort']")!.dispatchEvent(new window.Event("click", { bubbles: true })); });
 		assert.deepEqual(calls, [{ url: "/api/activity/abort", body: { kind: "plugin-worker", id: `view-fixture:${task.id}` } }]);
 	} finally {

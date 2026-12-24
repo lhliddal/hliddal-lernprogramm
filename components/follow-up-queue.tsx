@@ -83,17 +83,17 @@ export function FollowUps({ queue, busy, blocked, failed, send, steer }: {
 	const locked = sending !== undefined || editing !== undefined;
 	return <div className="mb-1 max-h-40 overflow-y-auto rounded-xl border bg-card px-3 py-1 text-xs text-muted-foreground" data-testid="follow-ups">
 		<div className="flex items-center justify-between py-1">
-			<span>{paused ? "Queue paused" : "Queued"} · {entries.length}</span>
+			<span>{paused ? "Warteschlange pausiert" : "Eingereiht"} · {entries.length}</span>
 			{paused && <button type="button" disabled={locked || blocked || (failed && busy)} className="underline disabled:opacity-50" onClick={() => {
 				queue.resume();
 				if (failed) void queue.deliver(first, send);
-			}}>Resume queue</button>}
+			}}>Fortsetzen</button>}
 		</div>
 		{entries.map((entry, index) => {
 			const { text, images } = entry.input;
-			const action = busy ? "Steer now" : "Send now";
+			const action = busy ? "Jetzt eingreifen" : "Jetzt senden";
 			return <div key={entry.id} className="flex items-center gap-1 border-t py-1 text-foreground [&_button]:rounded-md [&_button]:p-1.5 [&_button:hover]:bg-accent [&_button:disabled]:opacity-30 [&_svg]:size-3.5">
-				{images?.length ? <span className="shrink-0">{images.length} {images.length === 1 ? "image" : "images"}</span> : null}
+				{images?.length ? <span className="shrink-0">{images.length} {images.length === 1 ? "Bild" : "Bilder"}</span> : null}
 				{editing === entry.id ? <form className="flex min-w-0 flex-1 items-center" onSubmit={event => {
 					event.preventDefault();
 					const value = event.currentTarget.querySelector("textarea")!.value;
@@ -101,22 +101,22 @@ export function FollowUps({ queue, busy, blocked, failed, send, steer }: {
 					queue.edit(entry, value);
 					setEditing(undefined);
 				}}>
-					<textarea autoFocus aria-label="Queued message" defaultValue={text} className="min-w-0 flex-1 rounded border p-1" onKeyDown={event => {
+					<textarea autoFocus aria-label="Eingereihte Nachricht" defaultValue={text} className="min-w-0 flex-1 rounded border p-1" onKeyDown={event => {
 						if (event.nativeEvent.isComposing) return;
 						if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setEditing(undefined); }
 						if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
 					}} />
-					<button type="submit" title="Save changes"><CheckIcon /></button>
-					<button type="button" title="Cancel editing" onClick={() => setEditing(undefined)}><XIcon /></button>
+					<button type="submit" title="Änderungen speichern"><CheckIcon /></button>
+					<button type="button" title="Bearbeiten abbrechen" onClick={() => setEditing(undefined)}><XIcon /></button>
 				</form> : <>
 					<span className="min-w-0 flex-1 truncate" title={text}>{text}</span>
 					{entries.length > 1 && <>
-						<button type="button" title="Move up" disabled={locked || !index} onClick={() => queue.move(entry, -1)}><ArrowUpIcon /></button>
-						<button type="button" title="Move down" disabled={locked || index === entries.length - 1} onClick={() => queue.move(entry, 1)}><ArrowDownIcon /></button>
+						<button type="button" title="Nach oben" disabled={locked || !index} onClick={() => queue.move(entry, -1)}><ArrowUpIcon /></button>
+						<button type="button" title="Nach unten" disabled={locked || index === entries.length - 1} onClick={() => queue.move(entry, 1)}><ArrowDownIcon /></button>
 					</>}
-					<button type="button" title="Edit message" disabled={locked} onClick={() => setEditing(entry.id)}><PencilIcon /></button>
+					<button type="button" title="Nachricht bearbeiten" disabled={locked} onClick={() => setEditing(entry.id)}><PencilIcon /></button>
 					<button type="button" title={action} disabled={locked || blocked} onClick={() => void queue.deliver(entry, busy ? steer : send)}><SendHorizontalIcon /></button>
-					<button type="button" title="Remove message" disabled={locked} onClick={() => queue.remove(entry)}><XIcon /></button>
+					<button type="button" className="danger-action" title="Nachricht entfernen" disabled={locked} onClick={() => queue.remove(entry)}><XIcon /></button>
 				</>}
 			</div>;
 		})}

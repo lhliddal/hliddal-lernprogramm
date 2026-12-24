@@ -71,11 +71,11 @@ test("a second frontend retains its editable dirty draft across close/reopen wit
   await first.flush();
   closeFirst();
   second.edit("second window");
-  await assert.rejects(second.append("selected passage"), /changed outside this editor/);
+  await assert.rejects(second.append("selected passage"), /in einem anderen Editor geändert/);
   assert.equal(snapshot?.error?.kind, "conflict");
   assert.equal(snapshot?.text, "second window\n\nselected passage");
   off();
-  await assert.rejects(second.flush(), /changed outside this editor/);
+  await assert.rejects(second.flush(), /in einem anderen Editor geändert/);
   const offAgain = openSecond("teach").observe(state => { snapshot = state; });
   assert.equal(snapshot?.text, "second window\n\nselected passage");
   assert.equal(snapshot?.dirty, true);

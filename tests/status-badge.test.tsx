@@ -91,7 +91,7 @@ function question(kind: QuestionData["kind"] = "quiz"): QuestionData {
 const quizBadges: Array<[string, Parameters<typeof buildAnswer>[1], string | undefined]> = [
 	["correct", { values: ["a"] }, "var(--lh-success)"],
 	["incorrect", { values: ["b"] }, "var(--lh-error)"],
-	["Didn't know", { dontKnow: true }, "var(--muted-foreground)"],
+	["Wusste ich nicht", { dontKnow: true }, "var(--muted-foreground)"],
 ];
 for (const [label, submission, color] of quizBadges) {
 	it(`AnsweredCard preserves the ${label} badge label and color`, () => {
@@ -116,7 +116,7 @@ it("AnsweredCard shows only the neutral Dismissed badge, never a quiz verdict", 
 	assert.equal(card.querySelectorAll(badgeSelector).length, 1);
 	const badge = summary.querySelector<HTMLElement>(badgeSelector);
 	assert.ok(badge);
-	assertAppearance(badge, "Dismissed", "var(--muted-foreground)");
+	assertAppearance(badge, "Übersprungen", "var(--muted-foreground)");
 	assert.doesNotMatch(summary.textContent ?? "", /Which answer\?/);
 });
 
@@ -132,15 +132,15 @@ function conclude(outcome?: string) {
 }
 
 for (const [outcome, label, color] of [
-	["solved", "Solved", "var(--lh-success)"],
-	["solvedWithHints", "Solved with hints", "var(--lh-warning)"],
-	["surrendered", "Surrendered", "var(--lh-error)"],
-	["movedOn", "Moved on", undefined],
+	["solved", "Gelöst", "var(--lh-success)"],
+	["solvedWithHints", "Mit Hinweisen gelöst", "var(--lh-warning)"],
+	["surrendered", "Aufgegeben", "var(--lh-error)"],
+	["movedOn", "Weitergegangen", undefined],
 ] as const) {
 	it(`ConcludeCard preserves the ${outcome} badge and surrounding content`, () => {
 		const html = conclude(outcome);
 		assertAppearance(badgeFrom(html), label, color);
-		assert.match(html, /Concluded/);
+		assert.match(html, /Abgeschlossen/);
 		assert.match(html, /Verdict fixture/);
 		assert.match(html, /Reveal fixture/);
 	});
@@ -148,9 +148,9 @@ for (const [outcome, label, color] of [
 
 it("ConcludeCard preserves dismissal as one muted line without badge, verdict or reveal", () => {
 	const html = conclude("dismissed");
-	assert.match(html, /Problem dismissed\./);
+	assert.match(html, /Aufgabe verworfen\./);
 	assert.equal(parseHTML(html).document.querySelector(badgeSelector), null);
-	assert.doesNotMatch(html, /Verdict fixture|Reveal fixture|Concluded/);
+	assert.doesNotMatch(html, /Verdict fixture|Reveal fixture|Abgeschlossen/);
 });
 
 it("ConcludeCard keeps absent and unknown outcomes free of badges", () => {

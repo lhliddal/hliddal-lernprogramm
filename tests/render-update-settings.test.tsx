@@ -87,13 +87,13 @@ describe("version and contextual copy", () => {
 		assert.equal(updateStatusText(null), null);
 		assert.equal(updateStatusText(state()), null);
 		assert.equal(updateStatusText(state({ status: "disabled" })), null);
-		assert.equal(updateStatusText(state({ status: "checking" })), "Checking for updates…");
-		assert.equal(updateStatusText(state({ status: "downloading", version: "0.3.8" })), "Downloading version 0.3.8…");
-		assert.equal(updateStatusText(state({ status: "up-to-date" })), "No newer version was found at the last check.");
-		assert.equal(updateStatusText(state({ status: "downloaded", version: "0.3.8" })), "Version 0.3.8 is ready. It will install when you quit the app.");
-		assert.equal(updateStatusText(state({ status: "error" })), "Couldn’t check for updates. Try again later.");
-		assert.equal(updateStatusText(state({ status: "downloading" })), "Downloading an update…");
-		assert.equal(updateStatusText(state({ status: "downloaded" })), "An update is ready. It will install when you quit the app.");
+		assert.equal(updateStatusText(state({ status: "checking" })), "Updates werden gesucht…");
+		assert.equal(updateStatusText(state({ status: "downloading", version: "0.3.8" })), "Version 0.3.8 wird heruntergeladen…");
+		assert.equal(updateStatusText(state({ status: "up-to-date" })), "Bei der letzten Prüfung wurde keine neuere Version gefunden.");
+		assert.equal(updateStatusText(state({ status: "downloaded", version: "0.3.8" })), "Version 0.3.8 ist bereit und wird beim Beenden der App installiert.");
+		assert.equal(updateStatusText(state({ status: "error" })), "Updates konnten nicht geprüft werden. Versuche es später erneut.");
+		assert.equal(updateStatusText(state({ status: "downloading" })), "Update wird heruntergeladen…");
+		assert.equal(updateStatusText(state({ status: "downloaded" })), "Ein Update ist bereit und wird beim Beenden der App installiert.");
 	});
 });
 
@@ -119,13 +119,13 @@ describe("General update rows", () => {
 		assert.ok(q(host, "row-version")!.contains(q(host, "update-check")));
 		assert.ok(host.textContent!.includes(MANUAL_UPDATE_HINT)); assert.ok(host.textContent!.includes(AUTO_UPDATE_HINT));
 		assert.equal(q(host, "update-status"), null); assert.equal(b.calls.check, 0);
-		await click(q(host, "toggle-auto-update")); assert.deepEqual(seen, [false]);
+		await click(q(host, "toggle-automatische-updates")); assert.deepEqual(seen, [false]);
 		await click(q(host, "update-check")); assert.equal(b.calls.check, 1);
 	});
 
 	it("manual check remains available while automatic checks are OFF", async () => {
 		const b = bridge(); const host = await mount(<UpdateSettings {...props} autoUpdate={false} />);
-		assert.equal(q(host, "toggle-auto-update")!.getAttribute("aria-checked"), "false");
+		assert.equal(q(host, "toggle-automatische-updates")!.getAttribute("aria-checked"), "false");
 		await click(q(host, "update-check")); assert.equal(b.calls.check, 1);
 	});
 
@@ -134,29 +134,29 @@ describe("General update rows", () => {
 		await b.push(state({ status: "checking", revision: 1 }));
 		assert.equal((q(host, "update-check") as HTMLButtonElement).disabled, true);
 		assert.equal(q(host, "update-check")!.getAttribute("aria-busy"), "true");
-		assert.equal(q(host, "update-status")!.textContent, "Checking for updates…");
+		assert.equal(q(host, "update-status")!.textContent, "Updates werden gesucht…");
 		await b.push(state({ status: "downloading", version: "0.3.8", revision: 2 }));
-		assert.equal(q(host, "update-status")!.textContent, "Downloading version 0.3.8…");
+		assert.equal(q(host, "update-status")!.textContent, "Version 0.3.8 wird heruntergeladen…");
 		assert.equal((q(host, "update-check") as HTMLButtonElement).disabled, true);
 		await b.push(state({ status: "downloaded", version: "0.3.8", revision: 3 }));
-		assert.equal(q(host, "update-check"), null); assert.ok(q(host, "update-status")!.textContent!.includes("quit the app"));
+		assert.equal(q(host, "update-check"), null); assert.ok(q(host, "update-status")!.textContent!.includes("Beenden der App"));
 		await click(q(host, "update-restart")); assert.equal(b.calls.install, 1);
 	});
 
 	it("up-to-date and failure statuses allow another manual check", async () => {
 		const b = bridge(); const host = await mount(<UpdateSettings {...props} />);
 		await b.push(state({ status: "up-to-date", revision: 1 }));
-		assert.equal(q(host, "update-status")!.textContent, "No newer version was found at the last check.");
+		assert.equal(q(host, "update-status")!.textContent, "Bei der letzten Prüfung wurde keine neuere Version gefunden.");
 		await b.push(state({ status: "error", revision: 2 }));
 		assert.equal((q(host, "update-check") as HTMLButtonElement).disabled, false);
-		assert.equal(q(host, "update-status")!.textContent, "Couldn’t check for updates. Try again later.");
+		assert.equal(q(host, "update-status")!.textContent, "Updates konnten nicht geprüft werden. Versuche es später erneut.");
 		await click(q(host, "update-check")); assert.equal(b.calls.check, 1);
 	});
 
 	it("bridge command rejection is handled without exposing raw diagnostics", async () => {
 		const b = bridge(); b.failCheck(); const host = await mount(<UpdateSettings {...props} />);
 		await click(q(host, "update-check"));
-		assert.equal(q(host, "update-status")!.textContent, "Couldn’t check for updates. Try again later.");
+		assert.equal(q(host, "update-status")!.textContent, "Updates konnten nicht geprüft werden. Versuche es später erneut.");
 		assert.ok(!host.textContent!.includes("sensitive"));
 	});
 
@@ -173,7 +173,7 @@ describe("General update rows", () => {
 		it(`dismisses ${version ?? "an unnamed update"} without installing, keeps Settings available, and shows a new version`, async () => {
 			const b = bridge(state({ status: "downloaded", version, revision: 1 }));
 			const host = await mount(<><UpdateSettings {...props} /><UpdateBanner /></>);
-			const dismiss = host.querySelector<HTMLElement>("[aria-label='Dismiss update notification']");
+			const dismiss = host.querySelector<HTMLElement>("[aria-label='Update-Hinweis schliessen']");
 			await click(dismiss);
 			assert.equal(q(host, "update-banner"), null);
 			assert.equal(b.calls.install, 0, "dismiss must not restart or install");
@@ -182,7 +182,7 @@ describe("General update rows", () => {
 			await b.push(state({ status: "downloaded", version, revision: 2 }));
 			assert.equal(q(host, "update-banner"), null, "repeated status must stay dismissed");
 			await click(q(host, "update-restart"));
-			assert.equal(b.calls.install, 1, "Settings still offers installation");
+			assert.equal(b.calls.install, 1, "Einstellungen still offers installation");
 
 			await b.push(state({ status: "downloaded", version: "0.4.0", revision: 3 }));
 			assert.ok(q(host, "update-banner")!.textContent!.includes("0.4.0"));
@@ -192,7 +192,7 @@ describe("General update rows", () => {
 	it("dismissal survives status transitions but is forgotten when the banner remounts", async () => {
 		const b = bridge(state({ status: "downloaded", version: "0.4.1", revision: 1 }));
 		const host = await mount(<UpdateBanner />);
-		await click(host.querySelector("[aria-label='Dismiss update notification']"));
+		await click(host.querySelector("[aria-label='Update-Hinweis schliessen']"));
 		await b.push(state({ status: "checking", revision: 2 }));
 		await b.push(state({ status: "downloaded", version: "0.4.1", revision: 3 }));
 		assert.equal(q(host, "update-banner"), null, "the same staged version stays hidden");
@@ -228,7 +228,7 @@ describe("General update rows", () => {
 		const snapshot = deferred<UpdateState>(); bridge(state(), snapshot.promise);
 		const host = await mount(<UpdateSettings {...props} />);
 		await act(async () => { snapshot.reject(new Error("sensitive error")); });
-		assert.equal(q(host, "update-status")!.textContent, "Couldn’t check for updates. Try again later.");
+		assert.equal(q(host, "update-status")!.textContent, "Updates konnten nicht geprüft werden. Versuche es später erneut.");
 		assert.ok(!host.textContent!.includes("sensitive"));
 	});
 });
@@ -249,9 +249,9 @@ describe("Settings integration", () => {
 			return Response.json({ settings: record });
 		};
 		const host = await mount(<SettingsDialogBody initialSection="general" onClose={() => {}} />);
-		await click(q(host, "toggle-auto-update"));
+		await click(q(host, "toggle-automatische-updates"));
 		assert.deepEqual(puts, [{ autoUpdate: false, futureSibling: "keep" }]);
-		assert.equal(q(host, "toggle-auto-update")!.getAttribute("aria-checked"), "false");
+		assert.equal(q(host, "toggle-automatische-updates")!.getAttribute("aria-checked"), "false");
 	});
 
 	it("the shell's navigation request opens General, but opening alone never checks", async () => {

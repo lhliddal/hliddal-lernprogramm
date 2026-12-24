@@ -61,7 +61,7 @@ function ModalMenu({ blocked = false, searchable = false }: { blocked?: boolean;
 			{searchable && <input data-testid="search" onKeyDown={event => {
 				if (event.key === "Escape" && edited) { controller.claimEscape(event); event.stopPropagation(); setEdited(false); }
 			}} data-edited={edited} />}
-			<button data-testid="first">First</button><button disabled>Disabled</button><button data-testid="last">Last</button>
+			<button data-testid="first">First</button><button disabled>Deaktiviert</button><button data-testid="last">Last</button>
 		</MenuShell>}
 	</HostDialog>;
 }
@@ -124,15 +124,15 @@ test("graph folder filter has scoped keyboard focus, including Show all and Esca
 	await key(controller(), trigger, "ArrowDown");
 	assert.equal(focusedTestId(), "graph-folder-filter-clear");
 	await key(controller(), document.activeElement!, "ArrowDown");
-	assert.equal(focusedLabel(), "Show folder Alpha");
+	assert.equal(focusedLabel(), "Ordner «Alpha» anzeigen");
 	await key(controller(), document.activeElement!, "End");
-	assert.equal(focusedLabel(), "Show folder Beta");
+	assert.equal(focusedLabel(), "Ordner «Beta» anzeigen");
 	await key(controller(), document.activeElement!, "ArrowDown");
 	assert.equal(focusedTestId(), "graph-folder-filter-clear");
 	await click('[data-testid="graph-folder-filter-clear"]');
-	assert.equal(focusedLabel(), "Show folder Alpha", "focus survives removal of Show all");
+	assert.equal(focusedLabel(), "Ordner «Alpha» anzeigen", "focus survives removal of Alle anzeigen");
 	assert.equal((await key(controller(), document.activeElement!, "Tab")).defaultPrevented, true);
-	assert.equal(focusedLabel(), "Show folder Alpha");
+	assert.equal(focusedLabel(), "Ordner «Alpha» anzeigen");
 	await key(controller(), document.activeElement!, "Escape");
 	assert.equal(document.querySelector('[data-testid="graph-folder-filter-panel"]'), null);
 	assert.equal(document.activeElement, trigger);
@@ -203,7 +203,7 @@ function LegacyMetadata() {
 	const root = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null);
 	const controller = useInteractionLayers();
 	usePopoverDismiss(root, open, () => setOpen(false), { layerRootRef: panel });
-	return <div ref={root}><button data-testid="metadata-trigger" onClick={() => setOpen(true)}>Metadata</button>
+	return <div ref={root}><button data-testid="metadata-trigger" onClick={() => setOpen(true)}>Details</button>
 		{open && createPortal(<div ref={panel} data-testid="metadata-panel">Existing panel</div>, controller.getPortalContainer(root.current)!)}
 	</div>;
 }
@@ -218,7 +218,7 @@ test("separate popup registration ref preserves legacy metadata outside-pointer 
 
 function KeysSettings() {
 	const [open, setOpen] = useState(true);
-	return <HostDialog open={open} onClose={() => { setOpen(false); return "closed"; }} aria-label="Settings"><KeysSection /></HostDialog>;
+	return <HostDialog open={open} onClose={() => { setOpen(false); return "closed"; }} aria-label="Einstellungen"><KeysSection /></HostDialog>;
 }
 const byTest = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
 async function type(id: string, value: string) {
@@ -294,7 +294,7 @@ test("Keys popup precedes editor Escape; per-provider drafts last until Settings
 		assert.equal(document.querySelector('[role="dialog"]'), null);
 		await render(<KeysSettings key="fresh-settings" />);
 		await chooseProvider("beta");
-		assert.equal((byTest("key-beta-input") as HTMLInputElement).value, "", "Settings unmount destroys the draft cache");
+		assert.equal((byTest("key-beta-input") as HTMLInputElement).value, "", "Einstellungen unmount destroys the draft cache");
 	} finally { mock.restore(); }
 }));
 
@@ -380,9 +380,9 @@ test("ordinary credential mutations keep drafts and signal only acknowledged sav
 		assert.equal((byTest(`${row}-delete`) as HTMLButtonElement).disabled, false);
 		outcome = "network";
 		await clickRow("save");
-		assert.match(byTest(`${row}-error`).textContent ?? "", /Could not confirm save/);
+		assert.match(byTest(`${row}-error`).textContent ?? "", /Speichern nicht bestätigt/);
 		await clickRow("delete");
-		assert.match(byTest(`${row}-error`).textContent ?? "", /Could not confirm deletion/);
+		assert.match(byTest(`${row}-error`).textContent ?? "", /Löschen nicht bestätigt/);
 		assert.equal(draft(), "synthetic-draft");
 		assert.equal(signals, 0);
 		assert.equal(reads, before, "failed mutations do not reload or imply acknowledgement");
@@ -404,7 +404,7 @@ test("ordinary credential mutations keep drafts and signal only acknowledged sav
 		assert.equal(byTest("key-alpha-error").textContent, storageError);
 		outcome = "network";
 		await click('[data-testid="key-alpha-save"]');
-		assert.match(byTest("key-alpha-error").textContent ?? "", /Could not confirm save/);
+		assert.match(byTest("key-alpha-error").textContent ?? "", /Speichern nicht bestätigt/);
 		assert.equal((byTest("key-alpha-input") as HTMLInputElement).value, "synthetic-new-provider");
 		assert.equal(signals, 2);
 		outcome = "ok";

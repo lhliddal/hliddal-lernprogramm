@@ -49,7 +49,7 @@ it("a misspelled word offers suggestions and edit commands without Add to Dictio
 it("a misspelled word without suggestions says so and offers only the edit commands", () => {
 	const { webContents, calls } = fixture();
 	const template: Item[] = contextMenuTemplate({ isEditable: true, misspelledWord: "qzxv", dictionarySuggestions: [], editFlags: allEdits }, webContents);
-	assert.deepEqual(shape(template), ["No Spelling Suggestions (disabled)", "cut", "copy", "paste", "---", "selectAll"]);
+	assert.deepEqual(shape(template), ["Keine Korrekturvorschläge (disabled)", "cut", "copy", "paste", "---", "selectAll"]);
 	assert.deepEqual(calls, []);
 });
 

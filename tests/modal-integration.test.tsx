@@ -170,10 +170,10 @@ for (const provider of ["chatgpt", "native"] as const) it(`${provider} return-to
 		login: async () => {}, consent: async () => {}, disconnect: async () => {}, retry: async () => {}, respond: async () => {}, open: async () => {},
 	} };
 	const button = (text: string) => { const node = [...document.querySelectorAll<HTMLButtonElement>("button")].find(node => node.textContent === text); assert(node, `missing ${text}`); return node; };
-	await f.render(<HostDialog open layerId="settings" onClose={() => assert.fail("must not close target")}><h2>Settings</h2>
+	await f.render(<HostDialog open layerId="settings" onClose={() => assert.fail("must not close target")}><h2>Einstellungen</h2>
 		{provider === "chatgpt" ? <ChatGPTUIProvider><ChatGPTConnection /></ChatGPTUIProvider> : <NativeSubscriptionUIProvider><NativeSubscriptionConnection providerId="xai" /></NativeSubscriptionUIProvider>}
 	</HostDialog>);
-	await click(button("Manage…")); await click(button("Disconnect"));
+	await click(button("Verwalten…")); await click(button("Trennen"));
 	let result: string | undefined;
 	await act(async () => { result = f.controller().popTo("settings"); });
 	assert.equal(result, "handled-without-close"); assert.equal(cancelCalls, 0); assert.equal(f.controller().getSnapshot().length, 2);

@@ -30,7 +30,7 @@ async function click(id: string) { await act(async () => element(id).dispatchEve
 const selectMode = (value: string) => chooseDropdown(element("custom-auth-mode"), value);
 afterEach(async () => { await act(async () => root?.unmount()); host?.remove(); root = undefined; host = undefined; globalThis.fetch = originalFetch; });
 for (const setup of [false, true]) {
-	test(`${setup ? "Setup" : "Settings"} hides key input in Keyless and reveals it only in API key mode`, async () => {
+	test(`${setup ? "Setup" : "Einstellungen"} hides key input in Keyless and reveals it only in API key mode`, async () => {
 		await mount(setup);
 		assert.equal(document.querySelector('[data-testid="custom-key-input"]'), null);
 		await selectMode("apiKey"); assert.equal(element("custom-key-input").getAttribute("type"), "password");
@@ -41,13 +41,13 @@ for (const setup of [false, true]) {
 test("model controls use approved effort labels, right-align Save limits, and group help below", async () => {
 	await mount();
 	const select = element("custom-pin-reasoning-fixture-model");
-	assert.equal(select.getAttribute("aria-label"), "fixture-model reasoning effort support");
+	assert.equal(select.getAttribute("aria-label"), "Unterstützung für Denkstufen bei fixture-model");
 	await click("custom-pin-reasoning-fixture-model");
 	const options = [...dropdownMenu(select).querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
-	assert.deepEqual(options.map(option => option.firstElementChild?.textContent), ["Reasoning effort: Use reported", "Reasoning effort: Supported", "Reasoning effort: Not supported"]);
+	assert.deepEqual(options.map(option => option.firstElementChild?.textContent), ["Denkstufe: Wie gemeldet", "Denkstufe: Unterstützt", "Denkstufe: Nicht unterstützt"]);
 	assert.deepEqual(options.map(option => option.getAttribute("value")), ["", "on", "off"], "capability values unchanged");
 	const save = element("custom-pins-save"); assert.ok(save.classList.contains("ml-auto")); assert.equal(save.parentElement!.lastElementChild, save);
 	const help = element("custom-help"); assert.equal(element("custom-budget-help").parentElement, help); assert.equal(element("custom-reasoning-help").parentElement, help);
 	const children = Array.from(element("custom-endpoint-editor").children); assert.ok(children.indexOf(help) > children.indexOf(element("custom-pins")));
-	assert.match(help.textContent ?? "", /do not resize backend context/); assert.match(help.textContent ?? "", /Off may not disable/);
+	assert.match(help.textContent ?? "", /ändern das Kontextfenster des Servers nicht/); assert.match(help.textContent ?? "", /Auch bei «Aus»/);
 });

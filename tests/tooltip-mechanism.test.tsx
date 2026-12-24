@@ -23,12 +23,12 @@ import { IS_MAC } from "../src/core/keyboard.ts";
 describe("hintText — the parenthesized composition", () => {
 	it("a registry action appends the LIVE binding (override-aware source)", () => {
 		assert.equal(hintText("Dictate", "toggle-dictation"), IS_MAC ? "Dictate (⌘D)" : "Dictate (Ctrl+D)");
-		assert.equal(hintText("Settings", "open-settings"), IS_MAC ? "Settings (⌘,)" : "Settings (Ctrl+,)");
-		assert.equal(hintText("Search sessions", "sessions-search"), IS_MAC ? "Search sessions (⌘⇧F)" : "Search sessions (Ctrl+Shift+F)");
+		assert.equal(hintText("Einstellungen", "open-settings"), IS_MAC ? "Einstellungen (⌘,)" : "Einstellungen (Ctrl+,)");
+		assert.equal(hintText("Sitzungen durchsuchen", "sessions-search"), IS_MAC ? "Sitzungen durchsuchen (⌘⇧F)" : "Sitzungen durchsuchen (Ctrl+Shift+F)");
 	});
 
 	it("surface-owned keys ride the binding prop (no registry entry)", () => {
-		assert.equal(hintText("Close", undefined, "escape"), "Close (Esc)");
+		assert.equal(hintText("Schliessen", undefined, "escape"), "Schliessen (Esc)");
 		assert.equal(hintText("Send", undefined, "enter"), "Send (↵)");
 	});
 
@@ -46,7 +46,7 @@ describe("subtlety round pins (owner 2026-09-25)", () => {
 
 describe("spot-pins: the dev-speak cull (owner copy review at merge)", () => {
 	it("the auto-update hint is honest user language — no stream jargon", () => {
-		assert.equal(AUTO_UPDATE_HINT, "Check at startup and every 24 hours. Turning this off does not stop updates already in progress or ready to install.");
+		assert.equal(AUTO_UPDATE_HINT, "Die App sucht beim Start und alle 24 Stunden nach Updates. Wenn du die Suche deaktivierst, werden laufende und bereits heruntergeladene Updates weiterhin installiert.");
 		assert.ok(!AUTO_UPDATE_HINT.includes("wave"), "no stream vocabulary");
 	});
 });

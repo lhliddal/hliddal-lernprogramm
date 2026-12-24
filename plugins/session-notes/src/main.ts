@@ -8,18 +8,18 @@ const sessions = ["teaching", "practice"] as const;
 const icon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4"/><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"/></svg>';
 
 function draftDialog(ui: PluginUi, note: NoteDocument, draft: string, signal: AbortSignal, load: boolean) {
-  const title = load ? "Load saved note?" : "Copy unsaved draft";
+  const title = load ? "Gespeicherte Notiz laden?" : "Ungespeicherten Entwurf kopieren";
   const dialog = ui.openDialog({ title, content(container, childSignal) {
     const doc = container.ownerDocument;
     const body = doc.createElement("div"); body.className = "lh-session-notes-recovery";
     const heading = doc.createElement("h2"); heading.textContent = title;
     const description = doc.createElement("p");
-    description.textContent = load ? "Copy anything you want to keep. Loading the saved note replaces only this unsaved draft; it does not write to the file."
-      : "Clipboard access was unavailable. Select and copy the draft below.";
+    description.textContent = load ? "Kopiere zuerst alles, was du behalten möchtest. Die gespeicherte Notiz ersetzt deinen Entwurf. Die Datei bleibt unverändert."
+      : "Kein Zugriff auf die Zwischenablage. Markiere und kopiere den Entwurf unten.";
     const source = doc.createElement("textarea"); source.readOnly = true; source.value = draft;
-    source.setAttribute("aria-label", "Unsaved Markdown draft");
+    source.setAttribute("aria-label", "Ungespeicherter Markdown-Entwurf");
     body.append(heading, description, source);
-    if (load) ui.mountButton(body, { label: "Replace draft with saved note", variant: "destructive", onClick() {
+    if (load) ui.mountButton(body, { label: "Entwurf durch gespeicherte Notiz ersetzen", variant: "destructive", onClick() {
       dialog.dispose();
       return note.loadSaved(draft);
     } }, { signal: childSignal });
@@ -85,24 +85,24 @@ function mountNotes(container: HTMLElement, ui: PluginUi, note: NoteDocument, si
     const error = state.error;
     if (error?.kind === "read") cancelFocus();
     const conflict = error?.kind === "conflict";
-    const notice = conflict ? (copied !== null && copied === state.text ? `Draft copied. ${error.message}` : error.message)
-      : error ? `${error.kind === "read" ? "Could not open notes." : "Could not save notes."} ${error.message}` : "";
+    const notice = conflict ? (copied !== null && copied === state.text ? `Entwurf kopiert. ${error.message}` : error.message)
+      : error ? `${error.kind === "read" ? "Notizen konnten nicht geöffnet werden." : "Notizen konnten nicht gespeichert werden."} ${error.message}` : "";
     status.hidden = !error;
     if (feedback.textContent !== notice) feedback.textContent = notice;
-    const retry = error?.kind === "read" ? "Retry load" : "Retry save";
-    const labels = conflict ? ["Copy draft", "Load saved note"] : error ? [retry] : [];
+    const retry = error?.kind === "read" ? "Erneut laden" : "Erneut speichern";
+    const labels = conflict ? ["Entwurf kopieren", "Gespeicherte Notiz laden"] : error ? [retry] : [];
     for (const [label, handle] of buttons) if (!labels.includes(label)) { handle.dispose(); buttons.delete(label); }
     if (conflict && state.text !== null) {
       const draft = state.text;
-      button("Copy draft", state.reloading, async () => {
+      button("Entwurf kopieren", state.reloading, async () => {
         try {
           const clipboard = doc.defaultView?.navigator.clipboard;
-          if (!clipboard) throw new Error("Clipboard unavailable");
+          if (!clipboard) throw new Error("Zwischenablage nicht verfügbar");
           await clipboard.writeText(draft);
           if (!signal.aborted) { copied = draft; update(current); }
         } catch { if (!signal.aborted) draftDialog(ui, note, draft, signal, false); }
       });
-      button("Load saved note", state.reloading, () => draftDialog(ui, note, draft, signal, true));
+      button("Gespeicherte Notiz laden", state.reloading, () => draftDialog(ui, note, draft, signal, true));
     } else if (error) button(retry, state.saving, () => note.flush().catch(() => { /* Inline feedback reports the failure. */ }));
   };
   const off = note.observe(update);
@@ -153,7 +153,7 @@ export function activate(ctx: PluginFrontendContext): void {
   ctx.cleanup(() => window.removeEventListener("beforeunload", beforeUnload));
   const mounts = new WeakMap<PluginSurfaceTarget, NonNullable<ReturnType<typeof mountNotes>>>();
   const panel = ctx.registerSidePanel({
-    id: "notes", title: "Notes",
+    id: "notes", title: "Notizen",
     mount(container, context) {
       if (context.surface !== "session") return;
       const { sessionId, signal, surfaceTarget } = context;
@@ -167,7 +167,7 @@ export function activate(ctx: PluginFrontendContext): void {
     },
   });
   ctx.registerAction({
-    id: "open-notes", name: "Open Notes", icon,
+    id: "open-notes", name: "Notizen öffnen", icon,
     shortcut: { scope: { sessions }, defaultBinding: "mod+shift+n" },
     run(context) {
       if (context.surface !== "session") return;
@@ -179,7 +179,7 @@ export function activate(ctx: PluginFrontendContext): void {
     },
   });
   ctx.placeAction({ id: "open-notes", actionId: "open-notes", location: "top-bar", sessions: [...sessions], iconOnly: true });
-  ctx.registerSelectionAction({ id: "add-to-notes", name: "Add to Notes", icon,
+  ctx.registerSelectionAction({ id: "add-to-notes", name: "Zu Notizen hinzufügen", icon,
     run: selection => notes(selection.sessionId).append(selection.markdown ?? selection.text),
   });
 }

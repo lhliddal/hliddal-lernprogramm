@@ -11,7 +11,7 @@ function recordedTestResult(outcome: RecordedOutcome): CodingTestResult {
   const result = "result" in outcome ? readTestResult(outcome.result) : null;
   return result ?? {
     status: "error", exitCode: null, stdout: "", stderr: "", stdoutTruncated: false, stderrTruncated: false,
-    message: "error" in outcome ? outcome.error : "Saved test result is unavailable.",
+    message: "error" in outcome ? outcome.error : "Das gespeicherte Testergebnis ist nicht verfügbar.",
   };
 }
 const formatTestBadge = (outcome: Readonly<RecordedOutcome>) => testResultBadge(recordedTestResult(outcome));

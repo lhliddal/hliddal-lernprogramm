@@ -1005,8 +1005,19 @@ blockquote[data-streamdown="blockquote"] { padding-left: var(--lh-md-quote-inset
 	}
 }
 
-/* The settings pane follows the theme while keeping secondary labels legible. */
+/* Secondary destructive actions remain identifiable before hover. */
+.danger-action,
+.danger-action:enabled {
+	color: light-dark(#b42332, #ff858b);
+}
+.danger-action:enabled:hover {
+	background-color: color-mix(in srgb, currentColor 12%, transparent);
+}
 .settings-frame {
+	--lh-success: light-dark(#146c43, #63d69a);
+	--lh-warning: light-dark(#854806, #ffc36b);
+	--lh-error: light-dark(#b42332, #ff858b);
+
 	--muted-foreground: color-mix(in srgb, var(--foreground) 80%, var(--card));
 }
 .settings-frame :is(button, select, input[type="checkbox"], input[type="radio"]):enabled:not([aria-disabled="true"], .cursor-not-allowed) {

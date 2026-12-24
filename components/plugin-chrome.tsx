@@ -107,7 +107,7 @@ export function PluginGraphActions({ folderFilterVisible = false }: { folderFilt
 	// bubble to this scroll container; transparent gaps target the canvas.
 	// Reserve the header's h-9 control + top-2 inset when the filter is
 	// mounted. The sidebar owns its toggle even when collapsed.
-	return <div data-testid="plugin-graph-actions" aria-label="Plugin graph actions"
+	return <div data-testid="plugin-graph-actions" aria-label="Plugin-Aktionen im Graphen"
 		className={`lh-plugin-scroll lh-no-drag pointer-events-none absolute bottom-0 left-0 z-10 flex w-[3.25rem] flex-col gap-2 overflow-y-auto p-2 ${folderFilterVisible ? "top-11" : "top-0"} ${open ? "" : "lh-plugin-graph-closed"}`}>
 		{actions.map(item => <ActionButton key={item.key} item={item} context={GRAPH_CONTEXT} iconOnly
 			className="pointer-events-auto flex size-9 shrink-0 items-center justify-center rounded-xl border bg-card/85 text-muted-foreground shadow-lg backdrop-blur transition-colors hover:bg-accent hover:text-foreground" />)}
@@ -168,7 +168,7 @@ function TopBarMount({ item, page, readContext }: { item: RegisteredTopBarItem; 
 	return <div data-plugin-top-bar-item={item.key} role="group" aria-label={item.label} className="relative flex max-w-full shrink-0 items-center overflow-hidden"
 		style={{ width: item.width, height: 36 }}>
 		<div ref={container} className="flex min-w-0 flex-1 items-center" />
-		{error && <span role="status" title={error} className="truncate text-xs text-destructive">{item.label}: unavailable</span>}
+		{error && <span role="status" title={error} className="truncate text-xs text-destructive">{item.label}: nicht verfügbar</span>}
 	</div>;
 }
 
@@ -279,10 +279,10 @@ export function PluginTopBarActions({ context, captureContext, surfaceTarget }: 
 		{actions.slice(0, actionCount).map(item => <ActionButton key={item.key} item={item} context={context} captureContext={captureContext}
 			iconOnly={item.iconOnlyInTopBar} className={topButtonClass(item)} />)}
 		{page && items.slice(0, itemCount).map(item => <TopBarMount key={item.key} item={item} page={page} readContext={readContext} />)}
-		{hasOverflow && <Hint label="More plugin actions" side="bottom"><button ref={trigger} type="button" aria-label="More plugin actions"
+		{hasOverflow && <Hint label="Weitere Plugin-Aktionen" side="bottom"><button ref={trigger} type="button" aria-label="Weitere Plugin-Aktionen"
 			aria-haspopup={mixed ? "dialog" : "menu"} aria-expanded={menuOpen} onClick={() => setMenuOpen(open => !open)}
 			className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"><EllipsisIcon className="size-4" /></button></Hint>}
-		{menuOpen && mixed && page && <AnchoredPopover anchorRef={trigger} title="More plugin actions" testid="plugin-top-bar-popover"
+		{menuOpen && mixed && page && <AnchoredPopover anchorRef={trigger} title="Weitere Plugin-Aktionen" testid="plugin-top-bar-popover"
 			onClose={() => { setMenuOpen(false); return "closed"; }} returnFocus
 			initialFocusSelector="[data-plugin-overflow-actions] button[data-plugin-action]"
 			className="w-64 rounded-xl border border-border bg-popover p-1 shadow-lg">
@@ -298,7 +298,7 @@ export function PluginTopBarActions({ context, captureContext, surfaceTarget }: 
 		</AnchoredPopover>}
 		{menuOpen && !mixed && excess.length > 0 && <MenuShell anchorRef={trigger} testid="plugin-top-bar-menu" onClose={(reason) => { setMenuOpen(false); if (reason === "escape") trigger.current?.focus(); return "closed"; }} preferredSide="down" align="right"
 			menuClass="lh-no-drag w-64 rounded-xl border border-border bg-popover p-1 shadow-lg">
-			<div role="menu" aria-label="More plugin actions">
+			<div role="menu" aria-label="Weitere Plugin-Aktionen">
 			{excess.map(item => <ActionButton key={item.key} item={item} context={context} captureContext={captureContext} menuItem onRun={() => setMenuOpen(false)}
 				className={OVERFLOW_ACTION} />)}
 			</div>

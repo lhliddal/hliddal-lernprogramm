@@ -73,7 +73,7 @@ interface CustomStatus {
 
 async function readCustomStatus(inspectKey = false): Promise<CustomStatus> {
 	const response = await fetch(`/api/custom-provider${inspectKey ? "?authMode=apiKey" : ""}`);
-	if (!response.ok) throw new Error("Unable to load custom configuration.");
+	if (!response.ok) throw new Error("Eigene Konfiguration konnte nicht geladen werden.");
 	const cp = await response.json() as Partial<CustomStatus>;
 	return { keyReuseRequired: Boolean(cp.keyReuseRequired), revision: response.headers.get("etag") ?? "", authMode: cp.authMode ?? "keyless", keySource: cp.keySource ?? "none", baseUrl: cp.baseUrl ?? "", models: cp.models ?? [], overrides: cp.overrides ?? {}, manualModels: cp.manualModels ?? [], keyPresent: Boolean(cp.keyPresent) };
 }
@@ -157,7 +157,7 @@ export function providerKeyLabel(id: string, providers: readonly ProviderKeyInfo
 /** The minimal status line, e.g. "…ab12 · 64 chars" (" · env" marks an
  *  environment-owned value — the row itself is read-only then). Pure. */
 export function keyStatusLine(status: AuthKeyStatus): string {
-	if (!status.present || !status.masked) return "not set";
+	if (!status.present || !status.masked) return "fehlt";
 	const tail = status.masked.replace(/ \((\d+) chars\)$/, "");
 	const chars = status.masked.match(/\((\d+) chars\)$/)?.[1] ?? "?";
 	return `${tail} · ${chars}${status.source === "env" ? " · env" : ""}`;
@@ -238,40 +238,40 @@ function KeyTableRow({
 						onKeyDown={(e) => {
 							if (e.key === "Enter") void save();
 						}}
-						placeholder="Paste key…"
-						aria-label={`${label} key`}
+						placeholder="Schlüssel einfügen…"
+						aria-label={`Schlüssel für ${label}`}
 						data-testid={`${testid}-input`}
 						disabled={busy}
 						autoFocus
 						className="h-7 min-w-0 flex-1 rounded-sm border border-border bg-background px-1.5 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50"
 					/>
-					<button title="Save this provider key"
+					<button title="Schlüssel speichern"
 						type="button"
 						onClick={() => void save()}
 						disabled={busy || !value.trim()}
 						data-testid={`${testid}-save`}
 						className="shrink-0 text-xs text-foreground underline-offset-2 hover:underline disabled:text-muted-foreground/40 disabled:no-underline"
 					>
-						Save
+						Speichern
 					</button>
-					<button title="Discard your changes to the key"
+					<button title="Änderungen am Schlüssel verwerfen"
 						type="button"
 						onClick={onCancel}
 						disabled={busy}
 						data-testid={`${testid}-cancel`}
 						className="shrink-0 text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
 					>
-						Cancel
+						Abbrechen
 					</button>
 					{status.present && status.source === "file" && onDelete && (
-						<button title="Remove the saved provider key"
+						<button title="Gespeicherten Schlüssel entfernen"
 							type="button"
 							onClick={() => void remove()}
 							disabled={busy}
 							data-testid={`${testid}-delete`}
-							className="shrink-0 text-xs text-muted-foreground/70 underline-offset-2 hover:text-error hover:underline"
+							className="shrink-0 text-xs danger-action underline-offset-2 hover:underline"
 						>
-							Delete
+							Löschen
 						</button>
 					)}
 				</div>
@@ -287,7 +287,7 @@ function KeyTableRow({
 
 	return (
 		<div data-testid={testid} className={envOwned ? "opacity-40" : undefined}>
-			<button title={`Configure ${label} credentials`}
+			<button title={`Zugangsdaten für ${label} bearbeiten`}
 				type="button"
 				aria-expanded={expanded}
 				data-testid={`${testid}-row`}
@@ -306,7 +306,7 @@ function KeyTableRow({
 							onClick={(e) => e.stopPropagation()}
 							className="text-[10px] text-muted-foreground/60 underline-offset-2 hover:text-foreground hover:underline"
 						>
-							key ↗
+							Schlüssel ↗
 						</a>
 					)}
 					<span data-testid={`${testid}-status`} className="font-mono text-[11px] text-muted-foreground">
@@ -351,15 +351,15 @@ function AddProviderRow({
 
 	return (
 		<div ref={anchorRef} className="relative">
-			<button title="Choose another provider to configure"
+			<button title="Weiteren Anbieter einrichten"
 				type="button"
 				aria-expanded={open}
 				data-testid="add-provider"
 				onClick={() => setOpen((v) => !v)}
 				className="flex w-full items-center justify-between gap-3 rounded-lg border border-border bg-background/40 px-3 py-2.5 text-left text-base font-medium transition-colors hover:bg-accent"
 			>
-				<span>+ Add a provider</span>
-				{addable.length > 0 && <span className="text-sm text-muted-foreground">{addable.length} available</span>}
+				<span>+ Anbieter hinzufügen</span>
+				{addable.length > 0 && <span className="text-sm text-muted-foreground">{addable.length} verfügbar</span>}
 			</button>
 			{open && (
 				<MenuShell
@@ -385,9 +385,9 @@ function AddProviderRow({
 }
 
 const DICTATION_KEY_ROWS = [
-	{ engine: "deepgram", id: "DEEPGRAM_API_KEY", row: "DEEPGRAM_API_KEY", label: "Deepgram API key", testid: "key-deepgram_api_key" },
-	{ engine: "openai", id: "OPENAI_API_KEY", row: "dictation:OPENAI_API_KEY", label: "OpenAI API key", testid: "dictation-key-openai" },
-	{ engine: "groq", id: "GROQ_API_KEY", row: "dictation:GROQ_API_KEY", label: "Groq API key", testid: "dictation-key-groq" },
+	{ engine: "deepgram", id: "DEEPGRAM_API_KEY", row: "DEEPGRAM_API_KEY", label: "API-Schlüssel für Deepgram", testid: "key-deepgram_api_key" },
+	{ engine: "openai", id: "OPENAI_API_KEY", row: "dictation:OPENAI_API_KEY", label: "API-Schlüssel für OpenAI", testid: "dictation-key-openai" },
+	{ engine: "groq", id: "GROQ_API_KEY", row: "dictation:GROQ_API_KEY", label: "API-Schlüssel für Groq", testid: "dictation-key-groq" },
 ] as const;
 const CUSTOM_DICTATION_ROW = "dictation:custom";
 const isDictationEditor = (row: string | null) => row === CUSTOM_DICTATION_ROW || DICTATION_KEY_ROWS.some(item => item.row === row);
@@ -495,10 +495,10 @@ export function KeysSection({
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify({ value }),
 		}).catch(() => null);
-		if (!res) return "Could not confirm save. Check your connection and try again.";
+		if (!res) return "Speichern nicht bestätigt. Prüfe deine Verbindung und versuche es erneut.";
 		if (!res.ok) {
 			const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
-			return typeof body?.error === "string" ? body.error : `Save failed (${res.status})`;
+			return typeof body?.error === "string" ? body.error : `Speichern fehlgeschlagen (${res.status})`;
 		}
 		await reload();
 		// The cross-surface keys signal (zero-keys wave): the zero-keys pill,
@@ -510,10 +510,10 @@ export function KeysSection({
 
 	async function deleteKey(id: string): Promise<string | null> {
 		const res = await fetch(`/api/keys/${id}`, { method: "DELETE" }).catch(() => null);
-		if (!res) return "Could not confirm deletion. Check your connection and try again.";
+		if (!res) return "Löschen nicht bestätigt. Prüfe deine Verbindung und versuche es erneut.";
 		if (!res.ok) {
 			const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
-			return typeof body?.error === "string" ? body.error : `Delete failed (${res.status})`;
+			return typeof body?.error === "string" ? body.error : `Löschen fehlgeschlagen (${res.status})`;
 		}
 		await reload();
 		notifySettingsSaved("keys");
@@ -524,7 +524,7 @@ export function KeysSection({
 	 *  deleteKey: fire, re-read, broadcast so the catalog narrows everywhere. */
 	async function disconnectCustom(revision: string): Promise<string | null> {
 		const res = await fetch("/api/custom-provider", { method: "DELETE", headers: { "content-type": "application/json", "if-match": revision }, body: JSON.stringify({}) }).catch(() => null);
-		if (!res?.ok) return res ? ((await res.json().catch(() => ({}))).error ?? "Disconnect failed.") : "Disconnect failed. Check your connection.";
+		if (!res?.ok) return res ? ((await res.json().catch(() => ({}))).error ?? "Verbindung konnte nicht getrennt werden.") : "Trennen fehlgeschlagen. Prüfe deine Verbindung.";
 		discardCustomEditor();
 		await reload();
 		notifySettingsSaved("keys");
@@ -532,7 +532,7 @@ export function KeysSection({
 	}
 
 	if (loading || statuses === null) {
-		return <p className="px-6 py-5 text-xs text-muted-foreground/70">Loading keys…</p>;
+		return <p className="px-6 py-5 text-xs text-muted-foreground/70">Schlüssel werden geladen…</p>;
 	}
 
 	const { providerRows, toolRows, unknownRows, addable } = classifyKeys(statuses, providers);
@@ -550,7 +550,7 @@ export function KeysSection({
 
 	return (
 		<div ref={editorScopeRef} className="contents">
-			<SettingsGroup label="Model API keys" testid="group-provider-keys">
+			<SettingsGroup label="API-Schlüssel für Modelle" testid="group-provider-keys">
 				{providerRows.map((status) => (
 					<KeyTableRow
 						key={status.id}
@@ -638,16 +638,16 @@ export function KeysSection({
 				</div>}
 			</SettingsGroup>
 
-			<SettingsGroup label="Subscriptions" testid="group-subscriptions">
+			<SettingsGroup label="Abonnemente" testid="group-subscriptions">
 				<SubscriptionConnections />
 			</SettingsGroup>
 
-			<SettingsGroup label="External CLI" testid="group-external-cli">
+			<SettingsGroup label="Externe Befehlszeile" testid="group-external-cli">
 				<ClaudeCodeInstallationStatus />
 				<AntigravityInstallationStatus />
 			</SettingsGroup>
 
-			<SettingsGroup label="Dictation" testid="group-dictation">
+			<SettingsGroup label="Diktat" testid="group-dictation">
 				<DictationEngineSetting />
 				{DICTATION_KEY_ROWS.map(item => {
 					const status = item.engine === "deepgram" ? deepgram : statuses.find(value => value.id === item.id) ?? { id: item.id, info: null, present: false, masked: null, source: "none" as const, shadowedByEnv: false };
@@ -664,12 +664,12 @@ export function KeysSection({
 					{engine === "groq" && <GroqDictationModelSetting />}
 					<DictationLanguageSetting />
 					{engine === "deepgram" && <p data-testid="dictation-setup-hint" className="px-1 text-[11px] leading-relaxed text-muted-foreground/70">
-						Create a <a href="https://console.deepgram.com/" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">Deepgram API key</a> with the Member role or higher, then add it above.
+						Erstelle einen <a href="https://console.deepgram.com/" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">API-Schlüssel für Deepgram</a> mit der Rolle «Member» oder höher und füge ihn oben ein.
 					</p>}
-					{(engine === "openai" || engine === "groq") && <p className="text-[11px] text-muted-foreground/70">Audio is sent to {engine === "openai" ? "OpenAI" : "Groq"} using your API key.</p>}
+					{(engine === "openai" || engine === "groq") && <p className="text-[11px] text-muted-foreground/70">Deine Aufnahme wird an {engine === "openai" ? "OpenAI" : "Groq"} gesendet. Dafür wird dein API-Schlüssel verwendet.</p>}
 				</>}
 			</SettingsGroup>
-			<SettingsGroup label="Search" testid="group-search">
+			<SettingsGroup label="Suche" testid="group-search">
 				{toolRows.filter(status => status.id !== "DEEPGRAM_API_KEY").map((status) => (
 					<KeyTableRow
 						key={status.id}
@@ -726,28 +726,28 @@ function AddProviderEditor({
 				onKeyDown={(e) => {
 					if (e.key === "Enter" && value.trim()) onSave(value);
 				}}
-				placeholder="Paste key…"
-				aria-label={`${provider.label} key`}
+				placeholder="Schlüssel einfügen…"
+				aria-label={`Schlüssel für ${provider.label}`}
 				data-testid={`key-${provider.id}-input`}
 				autoFocus={active}
 				className="h-7 min-w-0 flex-1 rounded-sm border border-border bg-background px-1.5 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50"
 			/>
-			<button title="Save this provider key"
+			<button title="Schlüssel speichern"
 				type="button"
 				onClick={() => value.trim() && onSave(value)}
 				disabled={!value.trim()}
 				data-testid={`key-${provider.id}-save`}
 				className="shrink-0 text-xs text-foreground underline-offset-2 hover:underline disabled:text-muted-foreground/40 disabled:no-underline"
 			>
-				Save
+				Speichern
 			</button>
-			<button title="Discard changes to this key"
+			<button title="Änderungen an diesem Schlüssel verwerfen"
 				type="button"
 				onClick={onCancel}
 				data-testid={`key-${provider.id}-cancel`}
 				className="shrink-0 text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
 			>
-				Cancel
+				Abbrechen
 			</button>
 			{error && (
 				<p role="alert" className="w-full pl-0 text-xs text-error" data-testid={`key-${provider.id}-error`}>
@@ -768,7 +768,7 @@ export function CustomEndpointSetup({ onSaved }: { onSaved: () => void | Promise
 		catch { setError(true); }
 	}
 	useEffect(() => { void reload(); }, []);
-	if (!status || error) return <div className="text-xs">{error ? "Unable to load custom configuration." : "Loading custom configuration…"}{error && <button title="Reload endpoint settings" onClick={() => void reload()}>Retry</button>}</div>;
+	if (!status || error) return <div className="text-xs">{error ? "Eigene Konfiguration konnte nicht geladen werden." : "Eigene Konfiguration wird geladen…"}{error && <button title="Verbindungseinstellungen neu laden" onClick={() => void reload()}>Erneut versuchen</button>}</div>;
 	return <CustomEndpointEditor key={status.revision} setup revision0={status.revision} authMode0={status.authMode} keySource0={status.keySource} keyReuseRequired0={status.keyReuseRequired} baseUrl0={status.baseUrl} keyPresent={status.keyPresent} models={status.models} overrides={status.overrides} manualModels0={status.manualModels} onSaved={onSaved} onPinsSaved={reload} onReload={reload} onCancel={reload} />;
 }
 
@@ -783,17 +783,17 @@ function CustomEndpointRow({
 	onToggle: () => void;
 }) {
 	const count = status.models.length;
-	const line = `${status.baseUrl} · ${count} model${count === 1 ? "" : "s"} · ${status.authMode === "keyless" ? "keyless" : status.keyPresent ? "API key" : "API key missing"}`;
+	const line = `${status.baseUrl} · ${count} ${count === 1 ? "Modell" : "Modelle"} · ${status.authMode === "keyless" ? "ohne Schlüssel" : status.keyPresent ? "API-Schlüssel" : "API-Schlüssel fehlt"}`;
 	return (
 		<div data-testid="custom-endpoint-row">
-			<button title="Configure the custom model endpoint"
+			<button title="Eigenen Modellzugang einrichten"
 				type="button"
 				data-testid="custom-endpoint-row-btn"
 				aria-expanded={expanded}
 				onClick={onToggle}
 				className="flex w-full items-center justify-between gap-3 rounded-sm px-1 py-1.5 text-left cursor-pointer transition-colors hover:bg-accent/50"
 			>
-				<span className="font-ui text-xs text-foreground">Custom endpoint</span>
+				<span className="font-ui text-xs text-foreground">Eigener Endpunkt</span>
 				<span data-testid="custom-endpoint-status" className="max-w-[60%] truncate font-mono text-[11px] text-muted-foreground">
 					{line}
 				</span>
@@ -901,7 +901,7 @@ function CustomEndpointEditor({
 			setKeyPresent(status.keyPresent);
 			setKeyReuseRequired(status.keyReuseRequired);
 			if (status.keySource === "env") setKey("");
-		}).catch(() => { if (!cancelled) setError("Unable to inspect effective key. Reload configuration and retry."); })
+		}).catch(() => { if (!cancelled) setError("Schlüssel konnte nicht geprüft werden. Lade die Konfiguration neu."); })
 			.finally(() => { if (!cancelled) setAuthLoading(false); });
 		return () => { cancelled = true; };
 	}, [authMode]);
@@ -937,7 +937,7 @@ function CustomEndpointEditor({
 		}).catch(() => null);
 		if (!res || !res.ok) {
 			const b = (await res?.json().catch(() => ({}))) as { error?: string } | undefined;
-			setPinsError(res ? (b?.error ?? `Save failed (${res.status})`) : "Save failed. Check your connection.");
+			setPinsError(res ? (b?.error ?? `Speichern fehlgeschlagen (${res.status})`) : "Speichern fehlgeschlagen. Prüfe deine Verbindung.");
 			setPinsBusy(false);
 			return;
 		}
@@ -962,7 +962,7 @@ function CustomEndpointEditor({
 		}).catch(() => null);
 		if (!res || !res.ok) {
 			const b = (await res?.json().catch(() => ({}))) as { error?: string } | undefined;
-			setError(res ? (b?.error ?? `Connect failed (${res.status})`) : "Connect failed. Check your connection.");
+			setError(res ? (b?.error ?? `Verbindung fehlgeschlagen (${res.status})`) : "Verbindung fehlgeschlagen. Prüfe deine Verbindung.");
 			setBusy(false);
 			return;
 		}
@@ -973,14 +973,14 @@ function CustomEndpointEditor({
 	return (
 		<div data-testid="custom-endpoint-editor" className="flex flex-col gap-2 rounded-sm px-1 py-1.5">
 			<div className="flex items-center gap-2">
-				<span className="shrink-0 font-ui text-xs text-foreground">Custom endpoint</span>
+				<span className="shrink-0 font-ui text-xs text-foreground">Eigener Endpunkt</span>
 				<input
 					ref={baseUrlRef}
 					type="text"
 					value={baseUrl}
 					onChange={(e) => setBaseUrl(e.target.value)}
-					placeholder="Base URL, e.g. http://localhost:11434/v1"
-					aria-label="Custom endpoint base URL"
+					placeholder="Basis-URL, z. B. http://localhost:11434/v1"
+					aria-label="Basis-URL des eigenen Endpunkts"
 					data-testid="custom-baseurl-input"
 					disabled={busy}
 					autoFocus={active}
@@ -991,19 +991,19 @@ function CustomEndpointEditor({
 				type="text"
 				value={manualModels}
 				onChange={(e) => setManualModels(e.target.value)}
-				placeholder="Model IDs, comma-separated — optional, needed when the endpoint has no /models list"
-				aria-label="Custom endpoint model IDs"
+				placeholder="Modell-IDs mit Komma trennen. Nur nötig, wenn /models fehlt."
+				aria-label="Modell-IDs des eigenen Endpunkts"
 				data-testid="custom-models-input"
 				disabled={busy}
 				className="h-7 min-w-0 rounded-sm border border-border bg-background px-1.5 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50"
 			/>
-			<div className="flex items-center gap-2 text-xs">Authentication
-				<ThinSelect ariaLabel="Custom endpoint authentication" testid="custom-auth-mode" value={authMode} disabled={busy || pinsBusy}
-					options={[{ value: "keyless", label: "Keyless" }, { value: "apiKey", label: "API key" }]}
+			<div className="flex items-center gap-2 text-xs">Authentifizierung
+				<ThinSelect ariaLabel="Authentifizierung des eigenen Endpunkts" testid="custom-auth-mode" value={authMode} disabled={busy || pinsBusy}
+					options={[{ value: "keyless", label: "Ohne Schlüssel" }, { value: "apiKey", label: "API-Schlüssel" }]}
 					onChange={value => { setAuthMode(value); setReuseKey(false); }} />
 			</div>
-			{authMode === "apiKey" && keySource === "env" && <p className="text-[11px] text-muted-foreground" data-testid="custom-env-owned">Environment supplies the effective key. Change the environment to replace it.</p>}
-			{authMode === "apiKey" && keyPresent && (changedTarget || keyReuseRequired) && <label className="text-[11px]"><input type="checkbox" data-testid="custom-reuse-key" checked={reuseKey} onChange={(e) => setReuseKey(e.target.checked)} /> Allow reuse of the effective existing key for this URL</label>}
+			{authMode === "apiKey" && keySource === "env" && <p className="text-[11px] text-muted-foreground" data-testid="custom-env-owned">Der Schlüssel stammt aus der Umgebung. Ändere ihn dort.</p>}
+			{authMode === "apiKey" && keyPresent && (changedTarget || keyReuseRequired) && <label className="text-[11px]"><input type="checkbox" data-testid="custom-reuse-key" checked={reuseKey} onChange={(e) => setReuseKey(e.target.checked)} /> Vorhandenen Schlüssel für diese URL weiterverwenden</label>}
 			<div className="flex items-center gap-2">
 				{authMode === "apiKey" && <input
 					type="password"
@@ -1012,42 +1012,42 @@ function CustomEndpointEditor({
 						setKey(e.target.value);
 						setKeyTouched(true);
 					}}
-					placeholder={keyPresent ? "Leave blank to keep effective key" : "API key"}
-					aria-label="Custom endpoint API key"
+					placeholder={keyPresent ? "Leer lassen, um den Schlüssel zu behalten" : "API-Schlüssel"}
+					aria-label="API-Schlüssel des eigenen Endpunkts"
 					data-testid="custom-key-input"
 					disabled={busy || pinsBusy || keySource === "env"}
 					className="h-7 min-w-0 flex-1 rounded-sm border border-border bg-background px-1.5 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50"
 				/>}
-				<button title="Start connecting to this provider"
+				<button title="Mit diesem Anbieter verbinden"
 					type="button"
 					onClick={() => void save()}
 					disabled={busy || pinsBusy || !canConnect}
 					data-testid="custom-save"
 					className="shrink-0 text-xs text-foreground underline-offset-2 hover:underline disabled:text-muted-foreground/40 disabled:no-underline"
 				>
-					{busy ? "Connecting…" : "Connect"}
+					{busy ? "Verbindung wird hergestellt…" : "Verbinden"}
 				</button>
-				<button title="Cancel the connection attempt"
+				<button title="Verbindungsversuch abbrechen"
 					type="button"
 					onClick={onCancel}
 					disabled={busy}
 					data-testid="custom-cancel"
 					className="shrink-0 text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
 				>
-					Cancel
+					Abbrechen
 				</button>
 				{/* Disconnect rides beside Connect, exactly the stored-key rows' Delete:
 				    quiet text, one click, no confirm — and only once there IS an
 				    endpoint (a fresh add has nothing to delete). */}
 				{onDelete && baseUrl0.trim() && (
-					<button title="Disconnect this provider from the app"
+					<button title="Diesen Anbieter trennen"
 						type="button"
 						onClick={async () => { setBusy(true); const err = await onDelete(revision); if (err) setError(err); setBusy(false); }}
 						disabled={busy || pinsBusy}
 						data-testid="custom-delete"
-						className="shrink-0 text-xs text-muted-foreground/70 underline-offset-2 hover:text-error hover:underline"
+						className="shrink-0 text-xs danger-action underline-offset-2 hover:underline"
 					>
-						Disconnect
+						Trennen
 					</button>
 				)}
 			</div>
@@ -1060,7 +1060,7 @@ function CustomEndpointEditor({
 								<div key={m.id} className="flex items-center gap-2" data-testid={pinTestid("custom-pin-row", m.id)}>
 									<span className="min-w-0 flex-1 truncate font-mono text-[11px] text-foreground" title={m.id}>
 										{m.id}
-										<span className="block text-[10px] text-muted-foreground">Context: {d.context.trim() ? "user pin" : m.context ? `reported ${m.context}` : `fallback ${CUSTOM_MODEL_DEFAULT_CONTEXT_WINDOW}`} · Output: {d.maxTokens.trim() ? "user pin" : m.maxTokens ? `reported ${m.maxTokens}` : `fallback ${CUSTOM_MODEL_DEFAULT_MAX_TOKENS}`}</span>
+										<span className="block text-[10px] text-muted-foreground">Kontext: {d.context.trim() ? "Eigene Vorgabe" : m.context ? `Gemeldet: ${m.context}` : `Ersatzwert: ${CUSTOM_MODEL_DEFAULT_CONTEXT_WINDOW}`} · Ausgabe: {d.maxTokens.trim() ? "Eigene Vorgabe" : m.maxTokens ? `Gemeldet: ${m.maxTokens}` : `Ersatzwert: ${CUSTOM_MODEL_DEFAULT_MAX_TOKENS}`}</span>
 									</span>
 									<input
 										type="text"
@@ -1068,7 +1068,7 @@ function CustomEndpointEditor({
 										value={d.context}
 										onChange={(e) => setDraft(m, { context: e.target.value })}
 										placeholder={String(m.context ?? CUSTOM_MODEL_DEFAULT_CONTEXT_WINDOW)}
-										aria-label={`${m.id} context window in tokens`}
+										aria-label={`Kontextfenster von ${m.id} in Token`}
 										data-testid={pinTestid("custom-pin-context", m.id)}
 										disabled={pinsBusy}
 										className="h-7 w-20 shrink-0 rounded-sm border border-border bg-background px-1.5 text-right font-mono text-[11px] text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50"
@@ -1079,14 +1079,14 @@ function CustomEndpointEditor({
 										value={d.maxTokens}
 										onChange={(e) => setDraft(m, { maxTokens: e.target.value })}
 										placeholder={String(m.maxTokens ?? CUSTOM_MODEL_DEFAULT_MAX_TOKENS)}
-										aria-label={`${m.id} max output tokens`}
+										aria-label={`Maximale Ausgabetoken für ${m.id}`}
 										data-testid={pinTestid("custom-pin-maxtokens", m.id)}
 										disabled={pinsBusy}
 										className="h-7 w-20 shrink-0 rounded-sm border border-border bg-background px-1.5 text-right font-mono text-[11px] text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50"
 									/>
 									<ThinSelect value={d.reasoning} onChange={reasoning => setDraft(m, { reasoning })}
-										ariaLabel={`${m.id} reasoning effort support`} testid={pinTestid("custom-pin-reasoning", m.id)} disabled={pinsBusy}
-										options={[{ value: "", label: "Reasoning effort: Use reported" }, { value: "on", label: "Reasoning effort: Supported" }, { value: "off", label: "Reasoning effort: Not supported" }]} />
+										ariaLabel={`Unterstützung für Denkstufen bei ${m.id}`} testid={pinTestid("custom-pin-reasoning", m.id)} disabled={pinsBusy}
+										options={[{ value: "", label: "Denkstufe: Wie gemeldet" }, { value: "on", label: "Denkstufe: Unterstützt" }, { value: "off", label: "Denkstufe: Nicht unterstützt" }]} />
 								</div>
 							);
 						})}
@@ -1097,23 +1097,23 @@ function CustomEndpointEditor({
 								{pinsError}
 							</p>
 						)}
-						<button title="Save the model limits"
+						<button title="Modellgrenzen speichern"
 							type="button"
 							onClick={() => void savePins()}
 							disabled={pinsBusy || !dirty}
 							data-testid="custom-pins-save"
 							className="ml-auto shrink-0 text-xs text-foreground underline-offset-2 hover:underline disabled:text-muted-foreground/40 disabled:no-underline"
 						>
-							{pinsBusy ? "Saving…" : "Save limits"}
+							{pinsBusy ? "Wird gespeichert…" : "Grenzen speichern"}
 						</button>
 					</div>
 				</div>
 			)}
 			<div className="flex flex-col gap-1 text-[11px] text-muted-foreground" data-testid="custom-help">
-				{!setup && models.length > 0 && <p data-testid="custom-budget-help">Budget pins do not resize backend context. Blank uses reported limits, then fallback (8192 context / 4096 output). Custom pricing is unknown.</p>}
-				<p data-testid="custom-reasoning-help">Reasoning support is a capability declaration. The effort picker’s Off may not disable a custom backend’s default thinking.</p>
+				{!setup && models.length > 0 && <p data-testid="custom-budget-help">Diese Vorgaben ändern das Kontextfenster des Servers nicht. Leere Felder übernehmen gemeldete Werte, ersatzweise 8192 Token für den Kontext und 4096 für die Ausgabe. Die Kosten sind unbekannt.</p>}
+				<p data-testid="custom-reasoning-help">Die Angabe beschreibt die Unterstützung für Denkstufen. Auch bei «Aus» kann der Server weiter Denkprozesse ausführen.</p>
 			</div>
-			{(error || pinsError) && <button title="Read the current configuration again" type="button" data-testid="custom-reload" onClick={() => void onReload()} className="text-left text-xs underline">Reload configuration</button>}
+			{(error || pinsError) && <button title="Aktuelle Konfiguration erneut abrufen" type="button" data-testid="custom-reload" onClick={() => void onReload()} className="text-left text-xs underline">Konfiguration neu laden</button>}
 			{error && (
 				<p role="alert" data-testid="custom-error" className="text-xs text-error">
 					{error}

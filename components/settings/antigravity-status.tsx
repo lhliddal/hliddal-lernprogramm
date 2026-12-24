@@ -8,10 +8,10 @@ import { Toggle } from "./controls";
 
 export function antigravityStatusLabel(status: AntigravityStatus | null): string {
 	switch (status?.state) {
-		case "not-found": return "Not found";
-		case "meets-minimum": return `Version ${status.version} · ${status.modelCount === undefined ? "meets minimum" : `${status.modelCount} ${status.modelCount === 1 ? "model" : "models"} discovered`}`;
-		case "update-required": return `Version ${status.version} · update required`;
-		default: return "Version could not be checked";
+		case "not-found": return "Nicht gefunden";
+		case "meets-minimum": return `Version ${status.version} · ${status.modelCount === undefined ? "Mindestversion erfüllt" : `${status.modelCount} ${status.modelCount === 1 ? "Modell" : "Modelle"} gefunden`}`;
+		case "update-required": return `Version ${status.version} · Update erforderlich`;
+		default: return "Version konnte nicht geprüft werden";
 	}
 }
 
@@ -41,7 +41,7 @@ export function AntigravityInstallationStatus() {
 				setError(null);
 			}
 		} catch {
-			if (!controller.signal.aborted) setError("Could not load Antigravity settings.");
+			if (!controller.signal.aborted) setError("Antigravity-Einstellungen konnten nicht geladen werden.");
 		}
 	}, []);
 	useEffect(() => {
@@ -71,7 +71,7 @@ export function AntigravityInstallationStatus() {
 				notifySettingsSaved("antigravity");
 			}
 		} catch {
-			if (!controller.signal.aborted) setError("Could not save Antigravity settings.");
+			if (!controller.signal.aborted) setError("Antigravity-Einstellungen konnten nicht gespeichert werden.");
 		} finally {
 			if (!controller.signal.aborted) setSaving(false);
 		}
@@ -106,13 +106,13 @@ export function AntigravityInstallationStatus() {
 		{error && <p role="alert" className="text-xs text-error">{error}</p>}
 		{enabled && <>
 			<div className="flex flex-wrap items-center gap-3">
-				<span role="status" className="text-xs text-muted-foreground">{busy ? "Checking…" : antigravityStatusLabel(status)}</span>
-				<Button title="Recheck the Antigravity connection" type="button" size="xs" variant="outline" className="cursor-pointer disabled:cursor-not-allowed" disabled={busy} onClick={() => void refresh(true)} data-testid="antigravity-check-again">Check again</Button>
+				<span role="status" className="text-xs text-muted-foreground">{busy ? "Wird geprüft…" : antigravityStatusLabel(status)}</span>
+				<Button title="Antigravity-Verbindung erneut prüfen" type="button" size="xs" variant="outline" className="cursor-pointer disabled:cursor-not-allowed" disabled={busy} onClick={() => void refresh(true)} data-testid="antigravity-check-again">Erneut prüfen</Button>
 			</div>
 			{!busy && status?.catalogError && <p role="alert" className="text-xs text-error">{status.catalogError}</p>}
-			<p className="text-xs leading-relaxed text-muted-foreground"><strong className="font-medium">Install and sign in to Antigravity CLI (agy) in your terminal, then select a model in Models.</strong> LearnHarness starts it on demand; no background process required.</p>
-			<p className="text-xs leading-relaxed text-muted-foreground">Checks version and discovers models without inference—not a guarantee of quota or successful inference. Antigravity controls billing. Requires v{ANTIGRAVITY_MINIMUM_VERSION}+. <a href="https://antigravity.google/docs/getting-started" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">Setup ↗</a></p>
-			<p className="text-xs leading-relaxed text-muted-foreground">Antigravity uses its native tool permissions. Actions already allowed by the CLI may not request LearnHarness approval.</p>
+			<p className="text-xs leading-relaxed text-muted-foreground"><strong className="font-medium">Installiere die Antigravity CLI (agy) im Terminal, melde dich an und wähle unter «Modelle» ein Modell.</strong> LearnHarness startet Antigravity bei Bedarf. Es ist kein Hintergrunddienst nötig.</p>
+			<p className="text-xs leading-relaxed text-muted-foreground">Die Prüfung ermittelt Version und Modelle ohne Modellanfrage. Sie garantiert weder Kontingent noch erfolgreiche Anfragen. Antigravity verwaltet die Abrechnung. Benötigt v{ANTIGRAVITY_MINIMUM_VERSION}+. <a href="https://antigravity.google/docs/getting-started" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">Einrichtung ↗</a></p>
+			<p className="text-xs leading-relaxed text-muted-foreground">Antigravity nutzt eigene Werkzeugrechte. Bereits in der CLI erlaubte Aktionen können ohne erneute Zustimmung in LearnHarness ausgeführt werden.</p>
 		</>}
 	</div>;
 }

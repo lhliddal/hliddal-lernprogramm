@@ -104,7 +104,7 @@ function ToolCallTrace({ part: p, tool, arg }: { part: ToolCallPart; tool: strin
 	const readContent = tool === "read" && !failed && p.state === "output-available" ? storedReadContent(p) : undefined;
 	const hasReadImage = Array.isArray(readContent) && readContent.some(block => block?.type === "image");
 	const images = useMemo(() => open ? toolResultImages(readContent) : [], [open, readContent]);
-	const filename = arg !== "~" ? arg.split(/[\\/]/).pop() || "Image" : "Image";
+	const filename = arg !== "~" ? arg.split(/[\\/]/).pop() || "Bild" : "Bild";
 	const out = outputText(p.output) ?? (images.length > 0
 		? readContent?.flatMap(block => block?.type === "text" && typeof block.text === "string" ? [block.text] : []).join("\n") || null
 		: null);
@@ -131,12 +131,12 @@ function ToolCallTrace({ part: p, tool, arg }: { part: ToolCallPart; tool: strin
 					{p.input != null && <ToolPayload kind="Input">{JSON.stringify(p.input, null, 2)}</ToolPayload>}
 					{typeof p.errorText === "string" ? (
 						<div className="min-w-0">
-							<div className="mb-1 font-medium uppercase tracking-wide text-error">Error</div>
+							<div className="mb-1 font-medium uppercase tracking-wide text-error">Fehler</div>
 							<ToolPayload kind="Error">{p.errorText}</ToolPayload>
 						</div>
 					) : out != null ? <ToolPayload kind="Output">{out}</ToolPayload> : null}
 				</div>}
-				{p.errorText == null && out == null && p.state !== "output-available" && <div className="text-(--lh-transcript-quiet) italic">running…</div>}
+				{p.errorText == null && out == null && p.state !== "output-available" && <div className="text-(--lh-transcript-quiet) italic">läuft…</div>}
 				{images.length > 0 && <SubmittedImages images={images}
 					labels={images.map((_, index) => images.length === 1 ? filename : `${filename} (${index + 1})`)} />}
 			</div>
@@ -145,7 +145,7 @@ function ToolCallTrace({ part: p, tool, arg }: { part: ToolCallPart; tool: strin
 }
 
 function ToolPayload({ kind, children }: { kind: "Input" | "Output" | "Error"; children: string }) {
-	return <OverlayScrollArea role="region" aria-label={`Tool ${kind.toLowerCase()}`} data-tool-payload="" tabIndex={0}
+	return <OverlayScrollArea role="region" aria-label={{Input: "Werkzeugeingabe", Output: "Werkzeugausgabe", Error: "Werkzeugfehler"}[kind]} data-tool-payload="" tabIndex={0}
 		aria-keyshortcuts="ArrowLeft ArrowRight"
 		areaClassName={`lh-tool-payload min-w-0 flex-none overflow-hidden ${kind === "Input" ? "max-h-32" : "max-h-64"}`}
 		className={`select-text outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring ${kind === "Error" ? "text-error" : "text-(--lh-transcript-quiet)"}`}>

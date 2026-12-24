@@ -13,10 +13,10 @@ describe("plugin view host shell", () => {
 		const html = renderToStaticMarkup(<PluginViewScreen pluginId="fixture" viewId="overview" />);
 		assert.ok(html.includes("lh-wco-gutter"));
 		assert.ok(html.includes("lh-drag"));
-		assert.ok(!html.includes('aria-label="Open sidebar"'));
+		assert.ok(!html.includes('aria-label="Seitenleiste öffnen"'));
 		assert.ok(html.includes("font-title text-3xl tracking-tight"));
-		assert.ok(html.includes('aria-label="Plugin settings"'));
-		assert.ok(html.includes("Loading plugin…"));
+		assert.ok(html.includes('aria-label="Plugin-Einstellungen"'));
+		assert.ok(html.includes("Plugin wird geladen…"));
 		assert.ok(!html.includes("text-2xl"));
 	});
 
@@ -63,7 +63,7 @@ describe("plugin view host shell", () => {
 			assert.ok(f.document.querySelector('[data-plugin-action="fixture/own-top"]'));
 			assert.equal(f.document.querySelector('[data-plugin-action="fixture/other-top"]'), null);
 			assert.equal(settingsMounts, 0);
-			await f.click(f.document.querySelector<HTMLButtonElement>('[aria-label="Plugin settings"]')!);
+			await f.click(f.document.querySelector<HTMLButtonElement>('[aria-label="Plugin-Einstellungen"]')!);
 			assert.equal(settingsMounts, 1);
 			const page = f.document.querySelector('[data-testid="section-plugin-fixture"]');
 			assert.ok(page);
@@ -71,24 +71,24 @@ describe("plugin view host shell", () => {
 			assert.ok(text().includes("Fixture settings content"));
 			assert.equal(f.document.querySelector('[data-testid="settings-nav-plugin:fixture"]')?.getAttribute("aria-current"), "true");
 			assert.deepEqual(updateRequests, [{ url: "/api/plugin-catalog/fixture/update", method: "GET" }]);
-			assert.match(text(), /Checking plugin update status/);
+			assert.match(text(), /Updates werden geprüft/);
 			await act(async () => {
 				if (available) updateStatus.resolve(Response.json({ source: "manual", version: "1.0.0" }));
 				else updateStatus.reject(new TypeError("Fixture update status unavailable"));
 			});
 			assert.ok(page.isConnected && text().includes("Fixture settings content"), "update status is independent of author settings");
 			assert.equal(settingsMounts, 1);
-			if (available) assert.match(text(), /Installed manually/);
-			else assert.equal(page.querySelector('[role="alert"]')?.textContent, "Could not check plugin update status.");
+			if (available) assert.match(text(), /Manuell installiert/);
+			else assert.equal(page.querySelector('[role="alert"]')?.textContent, "Update-Status konnte nicht geprüft werden.");
 		} finally { await f.close(); }
 	});
 
 	it("unavailable views retain the host shell and home escape", async () => {
 		const f = await mountPluginChrome({ activate() {} }, <PluginViewScreen pluginId="fixture" viewId="missing" />);
 		try {
-			assert.ok(f.document.body.textContent?.includes("This plugin view is not available."));
-			assert.equal(f.document.querySelector('a[href="/"]')?.textContent, "Back to home");
-			assert.ok(f.document.querySelector('header.lh-wco-gutter [aria-label="Plugin settings"]'));
+			assert.ok(f.document.body.textContent?.includes("Diese Plugin-Ansicht ist nicht verfügbar."));
+			assert.equal(f.document.querySelector('a[href="/"]')?.textContent, "Zur Startseite");
+			assert.ok(f.document.querySelector('header.lh-wco-gutter [aria-label="Plugin-Einstellungen"]'));
 		} finally { await f.close(); }
 	});
 });

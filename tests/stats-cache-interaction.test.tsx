@@ -56,17 +56,17 @@ test("cache hit rate appears only inside expanded session stats, follows the ses
 		const collapsedSummary = figures();
 		assert.equal(collapsedSummary, "42k·—");
 		assert.equal(cacheRow(), null);
-		assert(!host.textContent?.includes("Cache hit rate"), "no new chip in the collapsed bar");
+		assert(!host.textContent?.includes("Cache-Trefferquote"), "no new chip in the collapsed bar");
 
 		await act(async () => summary().click());
 		const detail = statsDetail()!;
-		assert.equal(cacheRow()?.textContent, "Cache hit rate90.0%");
+		assert.equal(cacheRow()?.textContent, "Cache-Trefferquote90.0%");
 		assert(detail.contains(cacheRow()));
 		assert.equal(detail.parentElement, host.querySelector('[data-testid="session-body"]'), "portal stays in the session's local paint stratum");
 		await act(async () => cacheRow()!.dispatchEvent(new dom.window.Event("pointerdown", { bubbles: true })));
 		assert.equal(statsDetail(), detail, "pointerdown inside the portaled panel stays open");
 		const labels = [...detail.querySelectorAll(".flex.justify-between > span:first-child")].map((el) => el.textContent);
-		assert.deepEqual(labels.slice(0, 3), ["Context (last call)", "Total cost", "Cache hit rate"]);
+		assert.deepEqual(labels.slice(0, 3), ["Kontext (letzte Anfrage)", "Gesamtkosten", "Cache-Trefferquote"]);
 		assert.equal(figures(), collapsedSummary);
 
 		// A view may open asynchronously with no outside pointerdown. It must
@@ -84,7 +84,7 @@ test("cache hit rate appears only inside expanded session stats, follows the ses
 		assert(!detail.hasAttribute("aria-hidden"));
 
 		await act(async () => render([turn(900), { ...turn(0), id: "second", messageId: "second" }]));
-		assert.equal(cacheRow()?.textContent, "Cache hit rate81.8%", "session totals, not the last request or mean percentages");
+		assert.equal(cacheRow()?.textContent, "Cache-Trefferquote81.8%", "session totals, not the last request or mean percentages");
 		assert.equal(figures(), collapsedSummary);
 
 		for (const turns of [[], [turn(undefined, undefined)], [turn(0)], [turn(0, 900)]]) {
@@ -92,7 +92,7 @@ test("cache hit rate appears only inside expanded session stats, follows the ses
 			assert.equal(cacheRow(), null, "unknown, empty, all-zero and write-only records stay hidden even while expanded");
 		}
 		await act(async () => render([turn(900)]));
-		assert.equal(cacheRow()?.textContent, "Cache hit rate90.0%");
+		assert.equal(cacheRow()?.textContent, "Cache-Trefferquote90.0%");
 		await act(async () => summary().click());
 		assert.equal(statsDetail(), null);
 		assert.equal(cacheRow(), null);

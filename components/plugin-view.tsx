@@ -29,7 +29,7 @@ export function PluginViewScreen({ pluginId, viewId }: { pluginId: string; viewI
 		panelView: ["plugin-view", pluginId, viewId], panelAvailable: !loading && !!view && !!plugin?.info.enabled });
 	usePluginShortcutPage(viewPath, () => view && plugin?.info.enabled && pathname === viewPath
 		? { surface: "plugin-view", pluginId, viewId } : undefined);
-	const unavailable = !plugin ? "Plugin is not installed." : !plugin.info.enabled ? "This plugin is disabled." : "This plugin view is not available.";
+	const unavailable = !plugin ? "Plugin ist nicht installiert." : !plugin.info.enabled ? "Dieses Plugin ist deaktiviert." : "Diese Plugin-Ansicht ist nicht verfügbar.";
 	return <div ref={frameRef} data-page-frame="" className="flex h-dvh min-w-0">
 		<div className="flex min-w-0 flex-1 flex-col">
 		<TopBar companionReveal={<RightPanelRevealButton target={surfaceTarget} />}>
@@ -37,17 +37,17 @@ export function PluginViewScreen({ pluginId, viewId }: { pluginId: string; viewI
 			<div className="min-w-4 flex-1" aria-hidden="true" />
 			<PluginTopBarActions context={{ placement: "top-bar", surface: "plugin-view", pluginId, viewId }}
 				surfaceTarget={!loading && view && plugin?.info.enabled ? surfaceTarget : undefined} />
-			<Hint label="Plugin settings" side="bottom">
-				<Button variant="ghost" size="icon" aria-label="Plugin settings" title="Plugin settings" className="shrink-0" onClick={() => open(`plugin:${pluginId}`)}><SettingsIcon className="size-4" /></Button>
+			<Hint label="Plugin-Einstellungen" side="bottom">
+				<Button variant="ghost" size="icon" aria-label="Plugin-Einstellungen" title="Plugin-Einstellungen" className="shrink-0" onClick={() => open(`plugin:${pluginId}`)}><SettingsIcon className="size-4" /></Button>
 			</Hint>
 		</TopBar>
 		<div ref={bodyRef} data-page-main-body="" className="relative flex min-h-0 min-w-0 flex-1">
 			<div data-plugin-view-scroll="" className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
 				{snapshot.error && <p role="alert" className="px-5 py-3 text-xs text-destructive">{snapshot.error}</p>}
 				{plugin?.error && <p role="alert" className="px-5 py-3 text-xs text-destructive">{plugin.error}</p>}
-				{loading ? <p role="status" className="px-5 py-4 text-xs text-muted-foreground">Loading plugin…</p>
+				{loading ? <p role="status" className="px-5 py-4 text-xs text-muted-foreground">Plugin wird geladen…</p>
 					: view && plugin?.info.enabled ? <PluginMountPoint key={`${pluginId}/${viewId}/${plugin.info.revision}`} pluginId={pluginId} mount={view.mount} label={view.name} />
-						: <div className="px-5 py-4 text-sm text-muted-foreground"><p>{unavailable}</p><Link href="/" className="mt-3 inline-block underline">Back to home</Link></div>}
+						: <div className="px-5 py-4 text-sm text-muted-foreground"><p>{unavailable}</p><Link href="/" className="mt-3 inline-block underline">Zur Startseite</Link></div>}
 			</div>
 			<SurfaceRegion target={surfaceTarget} />
 		</div>

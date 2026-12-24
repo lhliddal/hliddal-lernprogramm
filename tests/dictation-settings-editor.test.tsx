@@ -44,7 +44,7 @@ test("dictation editors claim leaf Escape, retain drafts through folding and eng
 	function Settings() {
 		interactions = useInteractionLayers();
 		const [open, setOpen] = useState(true);
-		return <HostDialog open={open} onClose={() => { setOpen(false); return "closed"; }} aria-label="Settings"><KeysSection /></HostDialog>;
+		return <HostDialog open={open} onClose={() => { setOpen(false); return "closed"; }} aria-label="Einstellungen"><KeysSection /></HostDialog>;
 	}
 	const byTest = (id: string) => {
 		const element = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
@@ -52,7 +52,7 @@ test("dictation editors claim leaf Escape, retain drafts through folding and eng
 		return element;
 	};
 	const field = (name: string) => {
-		const element = document.querySelector<HTMLInputElement>(`input[aria-label="Transcription server ${name}"]`);
+		const element = document.querySelector<HTMLInputElement>(`input[aria-label="${name === "base URL" ? "Basis-URL des Transkriptionsservers" : name === "model" ? "Modell des Transkriptionsservers" : "Schlüssel für den Transkriptionsserver"}"]`);
 		assert.ok(element, name);
 		return element;
 	};
@@ -119,7 +119,7 @@ test("dictation editors claim leaf Escape, retain drafts through folding and eng
 		assert.deepEqual(writes[3], { path: "/api/stt/custom-key", method: "PUT", body: { baseUrl: "http://changed.invalid/v1", key: "new-key" } });
 		assert.equal(field("key").value, "");
 		await type(field("model"), "discard-this");
-		const cancel = [...byTest("dictation-custom-editor").querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "Cancel");
+		const cancel = [...byTest("dictation-custom-editor").querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "Abbrechen");
 		assert.ok(cancel); await click(cancel);
 		await toggle(); assert.equal(field("model").value, "changed-model");
 		await selectEngine("deepgram");

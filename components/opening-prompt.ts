@@ -5,8 +5,8 @@ import type { ClipboardImageDraft } from "./clipboard-images";
  * bytes out of sessionStorage. The fallback keeps text and an attachment
  * count so a new document can explain the loss without sending a partial draft.
  */
-export const OPENING_PROMPT_FAILURE = "Couldn’t open the session. Your message is still here. Try sending again.";
-export const OPENING_IMAGES_LOST = "Your pasted images didn’t carry over. Paste them again to include them in your message.";
+export const OPENING_PROMPT_FAILURE = "Die Sitzung konnte nicht geöffnet werden. Deine Nachricht bleibt erhalten. Versuche erneut, sie zu senden.";
+export const OPENING_IMAGES_LOST = "Die Bilder wurden nicht übernommen. Füge sie erneut in deine Nachricht ein.";
 
 export interface OpeningPrompt {
 	text: string;

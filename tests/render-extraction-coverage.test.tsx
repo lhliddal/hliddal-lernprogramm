@@ -116,8 +116,8 @@ describe("CoverageMenuBody — the context-menu block", () => {
 			<CoverageMenuBody coverage={coverage()} extracting={false} onExtract={() => {}} />,
 		);
 		assert.ok(html.includes('data-testid="ctx-coverage"'), "the block carries its testid");
-		assert.match(html, /2k tok uncovered/, "the unit is typed out — tok (owner refinement round)");
-		assert.match(html, /5 messages unextracted/);
+		assert.match(html, /2k Tokens ausstehend/, "the unit is typed out — tok (owner refinement round)");
+		assert.match(html, /5 Nachrichten ausstehend/);
 		assert.ok(html.includes('data-testid="ctx-extract"'), "the Extract affordance");
 		assert.ok(!html.includes('disabled=""'), "an uncovered session can extract (the disabled: utilities alone don't count)");
 	});
@@ -130,7 +130,7 @@ describe("CoverageMenuBody — the context-menu block", () => {
 				onExtract={() => {}}
 			/>,
 		);
-		assert.match(html, /fully extracted/);
+		assert.match(html, /vollständig ausgewertet/);
 		assert.ok(html.includes("disabled"), "nothing to run — the button rests");
 	});
 
@@ -139,8 +139,8 @@ describe("CoverageMenuBody — the context-menu block", () => {
 			<CoverageMenuBody coverage={coverage({ running: true })} extracting={false} onExtract={() => {}} />,
 		);
 		assert.ok(html.includes('data-testid="ctx-coverage-running"'));
-		assert.match(html, /extracting…/);
-		assert.ok(html.includes(">Running</button>"), "the affordance reads Running while in flight");
+		assert.match(html, /wird ausgewertet…/);
+		assert.ok(html.includes(">Läuft</button>"), "the affordance reads Running while in flight");
 		assert.ok(html.includes("disabled"), "no double-fire");
 	});
 
@@ -149,7 +149,7 @@ describe("CoverageMenuBody — the context-menu block", () => {
 			<CoverageMenuBody coverage={coverage()} extracting onExtract={() => {}} />,
 		);
 		assert.ok(html.includes('data-testid="ctx-coverage-running"'), "the optimistic state shows at once");
-		assert.match(html, />Running</);
+		assert.match(html, />Läuft</);
 	});
 });
 
@@ -182,41 +182,41 @@ describe("CoverageRingDetail — the popover's exact numbers", () => {
 				chunkTokens={4096}
 			/>,
 		);
-		assert.match(html, /Uncovered.*2k tokens/s);
-		assert.match(html, /Covered.*30k tokens/s);
+		assert.match(html, /Ausstehend.*2k Tokens/s);
+		assert.match(html, /Erfasst.*30k Tokens/s);
 		assert.match(html, /7 \/ 12/);
-		assert.match(html, /Chunk threshold.*4\.1k tokens/s);
-		assert.match(html, /Last extraction/);
+		assert.match(html, /Schwellenwert pro Abschnitt.*4\.1k Tokens/s);
+		assert.match(html, /Letzte Extraktion/);
 		assert.ok(!html.includes('data-testid="coverage-ring-running"'), "idle: no status line");
 	});
 
 	it("no fold yet renders '—' (never a fake timestamp)", () => {
 		const html = renderToStaticMarkup(<CoverageRingDetail coverage={coverage()} chunkTokens={4096} />);
-		assert.match(html, /Last extraction.*—/s);
+		assert.match(html, /Letzte Extraktion.*—/s);
 	});
 
-	it("running: the extracting… status line", () => {
+	it("running: the wird ausgewertet… status line", () => {
 		const html = renderToStaticMarkup(
 			<CoverageRingDetail coverage={coverage({ running: true })} chunkTokens={4096} />,
 		);
 		assert.ok(html.includes('data-testid="coverage-ring-running"'));
-		assert.match(html, /extracting…/);
+		assert.match(html, /wird ausgewertet…/);
 		assert.ok(!html.includes('data-testid="coverage-ring-error"'), "running hides stale errors");
 	});
 
 	it("surfaces lastError when idle and hides it while running", () => {
 		const idleHtml = renderToStaticMarkup(
 			<CoverageRingDetail
-				coverage={coverage({ running: false, lastError: "Extraction failed. Check the server logs for details." })}
+				coverage={coverage({ running: false, lastError: "Extraktion failed. Check the server logs for details." })}
 				chunkTokens={4096}
 			/>,
 		);
 		assert.ok(idleHtml.includes('data-testid="coverage-ring-error"'));
-		assert.match(idleHtml, /Extraction failed\. Check the server logs for details\./);
+		assert.match(idleHtml, /Extraktion failed\. Check the server logs for details\./);
 
 		const busyHtml = renderToStaticMarkup(
 			<CoverageRingDetail
-				coverage={coverage({ running: true, lastError: "Extraction failed. Check the server logs for details." })}
+				coverage={coverage({ running: true, lastError: "Extraktion failed. Check the server logs for details." })}
 				chunkTokens={4096}
 			/>,
 		);
@@ -228,7 +228,7 @@ describe("CoverageMenuBody — error visibility", () => {
 	it("shows server lastError when idle and keeps Extract enabled for retry", () => {
 		const html = renderToStaticMarkup(
 			<CoverageMenuBody
-				coverage={coverage({ running: false, lastError: "Extraction was rate-limited by the provider. Try again later." })}
+				coverage={coverage({ running: false, lastError: "Extraktion was rate-limited by the provider. Erneut versuchen later." })}
 				extracting={false}
 				onExtract={() => {}}
 			/>,
@@ -351,7 +351,7 @@ describe("CoverageMenuBlock — overlapping activity, poll and POST reads", () =
 		const connect = () => ({ close() {}, onOpen() {}, onEvent() {} });
 		function RefreshActivity() {
 			const { refresh } = useActivity();
-			return <button id="refresh" onClick={refresh}>Refresh activity</button>;
+			return <button id="refresh" onClick={refresh}>Aktualisieren activity</button>;
 		}
 		const extract = () => dom.document.querySelector('[data-testid="ctx-extract"]') as HTMLButtonElement;
 		const refresh = () => (dom.document.querySelector("#refresh") as HTMLButtonElement).click();
@@ -367,20 +367,20 @@ describe("CoverageMenuBlock — overlapping activity, poll and POST reads", () =
 			await act(async () => refresh()); // a pre-POST activity read is pending
 			assert.equal(pending.length, 1);
 			await act(async () => extract().click()); // POST + activity refresh overlap that read
-			assert.equal(extract().textContent, "Running");
+			assert.equal(extract().textContent, "Läuft");
 			await reply(Response.json({ coverage: coverage() }));
-			assert.equal(extract().textContent, "Running", "pre-POST snapshot cannot settle the click");
+			assert.equal(extract().textContent, "Läuft", "pre-POST snapshot cannot settle the click");
 			await reply(new Response(null, { status: 503 }));
 			assert.equal(extract().disabled, false);
-			assert.match(dom.document.body.textContent!, /Could not refresh extraction status/);
+			assert.match(dom.document.body.textContent!, /Stand der Extraktion konnte nicht geladen werden/);
 
 			await act(async () => refresh());
 			await reply(Response.json({ coverage: coverage({ running: true }) }));
-			assert.equal(extract().textContent, "Running");
+			assert.equal(extract().textContent, "Läuft");
 			await act(async () => t.mock.timers.tick(2000));
 			await act(async () => t.mock.timers.tick(6000)); // more polls due while a GET is held
 			await reply(Response.json({ coverage: coverage({ running: false }) }));
-			assert.equal(extract().textContent, "Extract", "slow completed read must not be superseded by later poll starts");
+			assert.equal(extract().textContent, "Auswerten", "slow completed read must not be superseded by later poll starts");
 			assert.equal(extract().disabled, false);
 			await reply(Response.json({ coverage: coverage() }));
 			assert.equal(pending.length, 0);
@@ -397,14 +397,14 @@ describe("CoverageMenuBlock — overlapping activity, poll and POST reads", () =
 });
 
 describe("CoverageMenuBlock — settles the click even without a running observation", () => {
-	const failure = "Extraction failed. Check the server logs for details.";
+	const failure = "Extraktion failed. Check the server logs for details.";
 	const refusal = "No model configured — set up your models first";
 	const cases = [
 		{ name: "fast failure", post: () => Response.json({ started: true }, { status: 202 }), before: null, after: failure, error: failure },
 		{ name: "fresh refusal with an older server error", post: () => Response.json({ error: refusal }, { status: 503 }), before: failure, after: failure, error: refusal },
 		{ name: "nothing uncovered", post: () => Response.json({ started: false }, { status: 200 }), before: null, after: null, error: null },
 		{ name: "already finished after 409", post: () => Response.json({ error: "Already running" }, { status: 409 }), before: null, after: null, error: null },
-		{ name: "failed status read after admission", post: () => Response.json({ started: true }, { status: 202 }), before: null, after: null, error: "Could not refresh extraction status.", readFailed: true },
+		{ name: "failed status read after admission", post: () => Response.json({ started: true }, { status: 202 }), before: null, after: null, error: "Stand der Extraktion konnte nicht geladen werden.", readFailed: true },
 	];
 	for (const scenario of cases) it(scenario.name, async () => {
 		const dom = parseHTML("<html><body><div id='root'></div></body></html>");
@@ -447,16 +447,16 @@ describe("CoverageMenuBlock — settles the click even without a running observa
 				root.render(<CoverageMenuBlock chatId="chat_fast_fail" />);
 			});
 			const button = dom.document.querySelector('[data-testid="ctx-extract"]') as HTMLButtonElement;
-			assert.ok(button, "Extract button rendered");
-			assert.equal(button.textContent, "Extract");
+			assert.ok(button, "Auswerten button rendered");
+			assert.equal(button.textContent, "Auswerten");
 			assert.equal(button.disabled, false);
 
 			await act(async () => {
 				button.click();
 			});
 			const btnAfter = dom.document.querySelector('[data-testid="ctx-extract"]') as HTMLButtonElement;
-			assert.equal(btnAfter.textContent, "Extract", "completed POST must NOT remain stuck in Running");
-			assert.equal(btnAfter.disabled, false, "Extract button is re-enabled for retry");
+			assert.equal(btnAfter.textContent, "Auswerten", "completed POST must NOT remain stuck in Running");
+			assert.equal(btnAfter.disabled, false, "Auswerten button is re-enabled for retry");
 			const errEl = dom.document.querySelector('[data-testid="ctx-coverage-error"]');
 			assert.equal(errEl?.textContent ?? null, scenario.error);
 		} finally {
@@ -499,7 +499,7 @@ describe("CoverageRing — the top bar's icon-only button", () => {
 			await act(async () => root.render(<InteractionLayersProvider><ServerEventsProvider connect={connect}><ActivityProvider><CoverageRing chatId="chat_ring" /></ActivityProvider></ServerEventsProvider></InteractionLayersProvider>));
 			const ring = dom.document.querySelector('[data-testid="coverage-ring"]');
 			assert.ok(ring, "the ring renders once graph settings and coverage load");
-			assert.equal(ring.getAttribute("aria-label"), "How much of this session isn't mapped yet");
+			assert.equal(ring.getAttribute("aria-label"), "Noch nicht ausgewerteter Teil dieser Sitzung");
 		} finally {
 			await act(async () => root.unmount());
 			for (const [k, desc] of saved) {

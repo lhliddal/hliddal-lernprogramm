@@ -120,7 +120,7 @@ for (const [mode, selector, messages] of [
 			assert.equal(popover.style.left, "190px");
 			assert.equal(f.document.activeElement, field, "placement updates must not steal focus");
 		} else if (mode === "composer") {
-			const close = popover.querySelector<HTMLElement>('[aria-label="Close side conversation"]')!;
+			const close = popover.querySelector<HTMLElement>('[aria-label="Nebenchat schliessen"]')!;
 			await f.click(close);
 			const entry = f.document.querySelector<HTMLElement>('[data-testid="side-conversation-button"]')!;
 			await f.click(entry);
@@ -142,11 +142,11 @@ for (const [mode, selector, messages] of [
 		const docked = () => f.document.querySelector('[data-testid="side-thread-panel"]');
 		const floating = () => f.document.querySelector('[data-testid="side-thread-popover"]');
 		const close = async () => {
-			await click("Close side conversation");
+			await click("Nebenchat schliessen");
 			assert.equal(docked(), null);
 			assert.equal(floating(), null);
 		};
-		await click("Dock side conversation");
+		await click("Nebenchat anheften");
 		assert.ok(docked());
 		await close();
 		assert.equal(storage.get(modeKey), "panel");
@@ -154,7 +154,7 @@ for (const [mode, selector, messages] of [
 		assert.ok(docked(), "remembered Pin opens as a panel after closing");
 		assert.equal(floating(), null);
 
-		await click("Float side conversation");
+		await click("Nebenchat als Fenster öffnen");
 		assert.ok(floating());
 		await close();
 		assert.equal(storage.get(modeKey), "popover");
