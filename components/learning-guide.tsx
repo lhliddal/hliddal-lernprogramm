@@ -35,31 +35,41 @@ function Reference({ href, children }: { href: string; children: ReactNode }) {
 
 const topics = [
 	{ group: "Das Lernsystem", label: "Die Idee", heading: "Lerne, wie du geprüft wirst.", body: <>
-		<p className="text-xl leading-relaxed">Dein Cheat Sheet liegt vor dir. Welche Formel passt zur Aufgabe? Und woran erkennst du, dass du sie hier verwenden darfst?</p>
-		<Topic name="Das Prinzip von LearnHarness">Du erklärst, wie du auf deinen Ansatz kommst. Die KI knüpft an dein Vorwissen an und geht auf Lücken im Denkweg ein. Später übst du an neuen Aufgaben, die passende Methode selbst zu erkennen.</Topic>
-		<Topic name="Was Hliddal für dein ETH-Studium ergänzt">Du verknüpfst deine Zusammenfassung mit dem Fach und legst fest, wie ihr in der Vorlesung rechnet. So übst du mit den Symbolen, Lösungswegen und Hilfsmitteln, die du auch an der Prüfung brauchst.</Topic>
-		<figure className="mt-7 border-l-2 border-foreground/50 pl-5">
-			<figcaption className="mb-1.5 font-ui text-sm text-muted-foreground">Mit deinem eigenen Lösungsweg im Chat</figcaption>
-			<blockquote className="text-lg">«Prüfe meinen Ansatz mit meiner Zusammenfassung. Falls eine Voraussetzung fehlt, gib mir nur einen Hinweis. Den nächsten Schritt möchte ich selbst finden.»</blockquote>
-		</figure>
+		<p className="text-xl leading-relaxed">Hliddal begleitet dich vom ersten Verständnis eines Konzepts bis zu dem Moment, in dem du eine Prüfungsaufgabe selbständig lösen kannst.</p>
+		<p className="mt-4">Das KI-gestützte Lernprogramm verbindet die Lernpsychologie hinter LearnHarness mit den Anforderungen deines ETH-Studiums, deinen persönlichen Zusammenfassungen und deiner Art zu lernen.</p>
+		<Topic name="Verstehen, üben, anwenden">Vielleicht kannst du einer Herleitung problemlos folgen. Doch würdest du bei einer neuen Aufgabe selbst auf diesen Ansatz kommen? Genau diesen Übergang trainierst du mit Hliddal.</Topic>
+		<ul className="mt-3 list-disc space-y-1.5 pl-5">
+			<li><strong>Adaptives Lernen</strong> – Die Lektion setzt dort an, wo dein bisheriges Verständnis aufhört.</li>
+			<li><strong>Active Recall</strong> – Du rufst selbst ab, welche Idee dich weiterbringt.</li>
+			<li><strong>Scaffolding</strong> – Gezielte Hinweise helfen dir, den nächsten Schritt selbst zu finden.</li>
+			<li><strong>Vernetztes Lernen</strong> – Du erkennst, wie eine neue Formel aus bereits bekannten Zusammenhängen folgt.</li>
+		</ul>
+		<Topic name="Deine Zusammenfassung als Grundlage">Wenn du an der Prüfung ein Cheat Sheet verwenden darfst, lohnt es sich, schon beim Erarbeiten des Stoffs damit zu lernen. Hliddal kann auf die passende Stelle in deinem Blatt verweisen und den Lösungsweg in der Notation deiner Vorlesung erklären.</Topic>
+		<Topic name="Lerne, deine Hilfsmittel zu nutzen">Mit jeder Aufgabe übst du eine Entscheidung, die du an der Prüfung allein treffen wirst. Welche Formel passt hier, wo finde ich sie und woran erkenne ich, dass ihre Voraussetzungen erfüllt sind?</Topic>
 	</> },
 	{ label: "Wie du lernst", heading: "Vom Verstehen zum Anwenden", body: <>
-		<Topic name="An Vorwissen anknüpfen">In einer geführten Lektion klärt LearnHarness, was du schon erklären kannst. Darauf baut es den Weg zum Lernziel auf. Wenn ein Schritt unklar bleibt, kann die Lektion dort ansetzen.</Topic>
-		<Topic name="Vorhersagen und selbst erklären">Bevor du die Herleitung siehst, kannst du eine Vermutung abgeben. Erkläre auch, warum du so denkst. Bei manchen Fragen gibst du zusätzlich an, wie sicher du bist. So kann die KI auch bei einer richtigen Antwort nachfragen, wenn du geraten hast.</Topic>
-		<Topic name="Wissen aktiv abrufen">Eine Formel direkt nach der Erklärung wiederzuerkennen ist leichter, als später selbst auf sie zu kommen. Beim Üben bekommst du deshalb auch Aufgaben, die das passende Verfahren offenlassen.</Topic>
-		<Topic name="Ähnliche Fälle unterscheiden">Zwei Aufgaben sehen fast gleich aus, doch eine Bedingung ändert den Lösungsweg. Wenn sich Aufgabentypen abwechseln, musst du die entscheidende Bedingung selbst finden. Bei Schwierigkeiten kann die KI einen Hinweis geben und die Idee später in einer anderen Aufgabe aufgreifen.</Topic>
+		<p className="text-xl leading-relaxed">Wenn über einer Serie «Partielle Integration» steht, ist die erste Entscheidung schon gefallen. An der Prüfung steht da vielleicht nur «Berechnen Sie das Integral». Wie lernst du, den Unterschied zu überbrücken?</p>
+		<Topic name="An dein Vorwissen anknüpfen">Bei einer geführten Lektion klärt die KI, was du bereits begründen kannst. Kennst du die Produktregel, kann sie mit dir daraus die partielle Integration herleiten. So verbindet <strong>adaptives Lernen</strong> dein Vorwissen mit deinem Ziel. Beim <strong>vernetzten Lernen</strong> wird die bekannte Regel zur Gedächtnisstütze für die neue.</Topic>
+		<Topic name="Eine Idee selbst entwickeln">«Was passiert, wenn du beide Seiten der Produktregel integrierst?» Solche <strong>sokratischen Fragen</strong> geben dir Gelegenheit, den nächsten Schritt vorherzusagen. Wenn du anschliessend in eigenen Worten erklärst, warum er funktioniert, merkst du, wo dir noch eine Begründung fehlt. Das heisst <strong>Selbsterklärung</strong>.</Topic>
+		<Topic name="Die Methode selbst wählen">Beim <strong>Active Recall</strong> holst du die passende Idee aus dem Gedächtnis. Das kann auch mit offenem Cheat Sheet gelingen. Überlege zuerst, wonach du suchen willst. Beim <strong>Interleaving</strong> wechseln sich Aufgabentypen ab, sodass du etwa zwischen Substitution und partieller Integration entscheiden musst. Welche Eigenschaft des Integranden gibt den Ausschlag?</Topic>
+		<Topic name="Mit einem Hinweis weiterkommen">Zeig der KI deinen Versuch. Beim <strong>Scaffolding</strong> richtet sich die Hilfe danach, wo du feststeckst. Ein erster Hinweis könnte lauten «Welcher Faktor wird beim Ableiten einfacher?» Wenn du damit weiterkommst, bleibt die Rechnung ganz bei dir.</Topic>
+		<Topic name="Deine Sicherheit einschätzen">Bei manchen Fragen gibst du an, wie sicher du dir bist. Vergleiche deine Einschätzung mit der Rückmeldung. Eine richtige Antwort, bei der du geraten hast, lohnt einen zweiten Blick. Diese Auseinandersetzung mit dem eigenen Denken gehört zur <strong>Metakognition</strong>.</Topic>
+		<Topic name="Die Idee in einem neuen Kontext erkennen">Kannst du die Methode auch dann einsetzen, wenn das Integral erst mitten in einer anderen Rechnung auftaucht? Genau das ist <strong>Wissenstransfer</strong>. Bitte im Übungsmodus um eine neue Aufgabe, in der du das Verfahren selbst entdecken musst.</Topic>
 	</> },
-	{ label: "Zusammenfassungen", heading: "Dein Blatt, deine Notation", body: <>
-		<p>Ob eigene Zusammenfassung (ZSF), vorgegebene Formelsammlung oder Tabellenwerk – du bestimmst, womit du in jedem Fach übst.</p>
-		<Topic name="Die Stelle wiederfinden">Bitte um einen Verweis auf die PDF-Seite und den Abschnitt. Schlage die Stelle selbst nach. Was bedeuten die Indizes? Unter welchen Voraussetzungen gilt die Formel? Unter «Lernen & ILM» wählst du, ob du Fundstellen ausführlich, kompakt oder nur auf Nachfrage siehst.</Topic>
-		<Topic name="Deinen Lösungsweg beibehalten">Hinterlege unter «Persönliche Fachanweisungen», wie ihr rechnet. Zum Beispiel «Verwende unsere Vorzeichenkonvention für Arbeit und zeige mir, wenn die Musterlösung eine andere verwendet.»</Topic>
-		<Topic name="Dein Cheat Sheet verbessern">Wenn du dieselbe Bedingung immer wieder übersiehst, frag nach einer konkreten Ergänzung. Markiere dafür dein eigenes Blatt als «Selbst bearbeitbar». Bei einer fixen Vorlage kannst du gezielt das Nachschlagen üben.</Topic>
+	{ label: "Zusammenfassungen", heading: "Deine Zusammenfassung als Grundlage", body: <>
+		<p className="text-xl leading-relaxed">Ein gutes Cheat Sheet ist besonders wertvoll, wenn du weisst, wann, wo und wie du es einsetzen kannst.</p>
+		<Topic name="Mit den Unterlagen deiner Vorlesung lernen">Verknüpfe deine eigene Zusammenfassung (ZSF), eine vorgegebene Formelsammlung oder ein Tabellenwerk mit dem Fach. Lege unter «Persönliche Fachanweisungen» fest, welche Konventionen und Lösungswege du üben möchtest.</Topic>
+		<Topic name="Zwischen Aufgabe und Formel übersetzen">Welche Grösse aus der Aufgabenstellung gehört zu welchem Symbol auf deinem Blatt? Lass dir die Zuordnung an der Originalstelle zeigen. Prüfe dann, welche Angabe in der Aufgabe die Anwendung der Formel erlaubt.</Topic>
+		<Topic name="Das Nachschlagen trainieren">Unter «Lernen & ILM» wählst du ausführliche oder kompakte Fundstellen. Sobald du dich besser zurechtfindest, probiere «Nur auf Nachfrage». Suche zuerst selbst und vergleiche deine Wahl anschliessend mit der PDF-Seite und dem Abschnitt, den Hliddal nennt.</Topic>
+		<Topic name="Dein Blatt gezielt verbessern">Übersiehst du immer wieder dieselbe Voraussetzung? Bei einem als «Selbst bearbeitbar» markierten Dokument kannst du um einen konkreten Ergänzungsvorschlag bitten. Bei einer fixen Vorlage übst du, welches Stichwort dich zur richtigen Stelle führt.</Topic>
 	</> },
-	{ label: "Prüfungsvorbereitung", heading: "Eine alte Prüfung durcharbeiten", body: <>
-		<Topic name="Zuerst alleine versuchen">Wähle dein Fach und hänge das Aufgabenblatt im Chat an. Lege nur die erlaubten Hilfsmittel bereit. Notiere vor dem Rechnen, woran du den Aufgabentyp erkennst und welche Stelle auf deinem Blatt dazu passt.</Topic>
-		<Topic name="Nur so viel Hilfe wie nötig">Fotografiere deinen Versuch und schreibe «Prüfe meinen Ansatz. Gib mir nur einen Hinweis und lass die Rechnung offen.» So bleibt der nächste Schritt bei dir.</Topic>
-		<Topic name="Die Ursache finden">Hänge nach dem Versuch auch die Musterlösung an. Frage «Wo weicht mein Weg zum ersten Mal fachlich ab? Welche weiteren Fehler sind nur Folgen davon?»</Topic>
-		<Topic name="Ohne Hilfe wiederholen">Lass dir eine ähnliche Aufgabe mit einer veränderten Voraussetzung stellen. Versuche sie unter Zeitdruck mit deinem Blatt zu lösen. Kannst du die Wahl der Formel jetzt selbst begründen?</Topic>
+	{ label: "Prüfungsvorbereitung", heading: "Vom ersten Versuch zur Prüfungsreife", body: <>
+		<p className="text-xl leading-relaxed">Wenn du die Musterlösung vor dir hast, wirkt der entscheidende Schritt oft selbstverständlich. Finde heraus, wie weit du ohne ihn kommst.</p>
+		<Topic name="Starte unter Prüfungsbedingungen">Wähle dein Fach, hänge eine alte Prüfung an und lege nur die zugelassenen Hilfsmittel bereit. Nimm dir für die erste Aufgabe ein Zeitlimit. Halte fest, an welcher Stelle du zum ersten Mal unsicher wirst.</Topic>
+		<Topic name="Hol dir genau dort einen Hinweis">Zeige deinen bisherigen Weg im Chat. Du kannst den Umfang der Hilfe selbst bestimmen.</Topic>
+		<blockquote className="mt-3 border-l-2 border-foreground/50 pl-5">«Prüfe meinen Ansatz mit meiner Zusammenfassung. Falls eine Voraussetzung fehlt, gib mir nur einen Hinweis. Den nächsten Schritt möchte ich selbst finden.»</blockquote>
+		<Topic name="Finde die Ursache">Hänge nach deinem Versuch die Musterlösung an. Lass prüfen, ob dein alternativer Weg gültig ist. Wo liegt der erste Fehler? Welche späteren Fehler folgen daraus? Hast du die Methode falsch gewählt, die Formel falsch gelesen oder dich verrechnet?</Topic>
+		<Topic name="Teste dich an einer neuen Aufgabe">Lass dir eine Variante mit einer veränderten Voraussetzung stellen. Löse sie ohne KI und mit deinem Prüfungsblatt. Kannst du jetzt selbst begründen, ob derselbe Ansatz noch funktioniert?</Topic>
 	</> },
 	{ group: "Erste Schritte", label: "Einrichtung", heading: "Dein erstes Fach einrichten", body: <>
 		<p>Für eine einzelne Frage genügt ein eingerichtetes Modell. Ein Fach lohnt sich, wenn du dieselben Hilfsmittel regelmässig brauchst.</p>
@@ -80,10 +90,11 @@ const topics = [
 		<Topic name="Den eigenen Weg prüfen">«Ist mein Ansatz bis zur markierten Zeile gültig? Falls ich etwas übersehen habe, gib mir nur einen Hinweis zur Voraussetzung.»</Topic>
 	</> },
 	{ group: "Projekt", label: "Hintergrund", heading: "Was steckt hinter Hliddal?", body: <>
-		<p>Hliddal baut auf <Reference href="https://github.com/amosblomqvist/learnharness">LearnHarness</Reference> auf, einem Open-Source-Projekt mit über 19’000 Sternen auf GitHub (Stand Dezember 2026).</p>
-		<Topic name="Die Grundlage">Von LearnHarness kommen die <Reference href="https://learnharness.ai/">geführten Lektionen und Übungsaufgaben</Reference>. Der Wissensgraph kann Aussagen und ihre Begründungen aus früheren Sitzungen verbinden. Diese Verknüpfungen können später als Ausgangspunkt für neue Aufgaben dienen.</Topic>
-		<Topic name="Für den ETH-Alltag angepasst">Hliddal ergänzt die direkte Hilfe im ILM, persönliche Fachanweisungen und Verweise auf deine Hilfsmittel. Welche Konventionen für dich gelten, gibst du mit deinen Dokumenten und Anweisungen vor.</Topic>
-		<Topic name="Was die Forschung zeigt">Metaanalysen berichten im Mittel Lernvorteile für <Reference href="https://pubmed.ncbi.nlm.nih.gov/33683913/">aktives Abrufen</Reference> und <Reference href="https://eric.ed.gov/?id=EJ1186664">Selbsterklärungen</Reference>. Beim <Reference href="https://pubmed.ncbi.nlm.nih.gov/31556629/">abwechselnden Üben</Reference> hängt der Nutzen von den Aufgaben ab. Diese Studien untersuchen die Methoden. Wie sich Hliddal auf Prüfungsnoten auswirkt, bleibt offen.</Topic>
+		<p className="text-xl leading-relaxed">Wie lässt sich mit KI so lernen, dass du an der Prüfung ohne sie auskommst? Aus dieser Frage heraus verbindet Hliddal zwei Ideen.</p>
+		<Topic name="LearnHarness bringt die Lernmethodik mit">Die Grundlage ist <Reference href="https://github.com/amosblomqvist/learnharness">LearnHarness</Reference>, ein Open-Source-Projekt mit über 19’000 Sternen auf GitHub (Stand Dezember 2026). Es trennt <Reference href="https://learnharness.ai/">geführte Lektionen und selbständiges Üben</Reference>. In der Lektion entwickelst du eine Idee Schritt für Schritt. Beim Üben musst du selbst erkennen, wann du sie brauchst.</Topic>
+		<Topic name="Was über eine Lektion hinaus bleibt">Der Wissensgraph kann Aussagen mit ihren Begründungen und den ursprünglichen Sitzungen verbinden. So lässt sich später nachvollziehen, wie eine Erkenntnis aus einer anderen folgt. Neue Lektionen und Aufgaben können diese Verbindungen wieder aufgreifen.</Topic>
+		<Topic name="Hliddal bringt dein Studium ins Spiel">An der ETH hängt dein Lösungsweg auch davon ab, welche Notation ihr verwendet und welche Hilfsmittel zugelassen sind. Hliddal verknüpft deshalb jedes Fach mit deinen Zusammenfassungen und persönlichen Anweisungen. Im intuitiven Lernmodus (ILM) kannst du direkt an einer markierten Zeile deines eigenen Versuchs weiterarbeiten.</Topic>
+		<Topic name="Was die Lernpsychologie dazu sagt">Metaanalysen zeigen im Durchschnitt Vorteile, wenn Lernende <Reference href="https://pubmed.ncbi.nlm.nih.gov/33683913/">Wissen aktiv abrufen</Reference> und <Reference href="https://eric.ed.gov/?id=EJ1186664">Zusammenhänge selbst erklären</Reference>. Wie viel <Reference href="https://pubmed.ncbi.nlm.nih.gov/31556629/">abwechselndes Üben</Reference> bringt, hängt vom Lernstoff ab. Bei mathematischen Aufgaben war der Vorteil im Mittel klein. Wie sich Hliddal selbst auf Prüfungsnoten auswirkt, wurde in diesen Studien nicht untersucht.</Topic>
 	</> },
 	{ label: "Datenschutz", heading: "Was passiert mit deinen Daten?", body: <>
 		<Topic name="Auf deinem Gerät">Die Desktop-App speichert Sitzungen, Einstellungen und den Wissensgraphen lokal. Verknüpfte PDFs müssen am angegebenen Speicherort verfügbar bleiben.</Topic>
