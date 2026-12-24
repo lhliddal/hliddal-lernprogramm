@@ -608,6 +608,16 @@ describe("the merger (mergeFindings)", () => {
 		// labeled with its path, id = the source id (stable, no content hash).
 		const mine = snap.clusters.find((c) => c.members.length === 3 && tri.every((s) => c.members.includes(snap.nodes.find((n) => n.statement === s)!.id)));
 		assert.ok(mine, "the trio is one cluster");
+		for (const title of ["CS I · Neue Sitzung", "Untitled session", "Control Systems I · ich habe die Prüfung…", "Regelbarkeit"]) {
+			const preview = graphSnapshot({ ...graphDeps, chatStore: { ...chatStore,
+				getChat: id => id === mine.id ? { ...chat1, id, title } : chatStore.getChat(id),
+			} });
+			const label: string | null | undefined = preview.clusters.find(c => c.id === mine.id)?.label;
+			assert.equal(preview.sessions[mine.id], title);
+			if (title === "Regelbarkeit") assert.equal(label, title);
+			else assert.match(label ?? "", /^Cluster node [123]/);
+		}
+
 		assert.equal(mine!.id, "src_clusterfixture");
 		assert.equal(mine!.label, "cluster notes", "a notes file label is its exact filename minus extension");
 

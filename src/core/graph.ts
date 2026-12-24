@@ -537,6 +537,26 @@ export function deriveView(graph: DerivedGraph): {
 
 // ─── the /api/graph payload ──────────────────────────────────────────────────
 
+/** Pick short, distinct examples of recurring concepts without inventing a topic. */
+function regionTopics(names: string[]): string | null {
+	const counts = new Map<string, number>();
+	const candidates = names.filter(name => name.trim()).map(name => {
+		const words = new Set(name.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu));
+		for (const word of words) counts.set(word, (counts.get(word) ?? 0) + 1);
+		return { name, words };
+	});
+	// Average recurrence per word. Below 12 characters brevity no longer earns a bonus.
+	const ranked = candidates.map(({ name, words }) => ({
+		name, words,
+		score: [...words].reduce((sum, word) => sum + counts.get(word)! - 1, 0) / Math.max(1, words.size) / Math.max(12, name.length),
+	})).sort((a, b) => b.score - a.score || a.name.length - b.name.length);
+	const first = ranked[0];
+	if (!first) return null;
+	const second = ranked.find(other => other.name !== first.name && other.score > 0 &&
+		![...other.words].some(word => first.words.has(word)));
+	return second ? first.name + " · " + second.name : first.name;
+}
+
 /** Everything the home graph view needs, in one fetch (shape: contracts). */
 export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<string, string>> = {}, subjectTitles?: ReadonlyMap<string, string>): GraphSnapshot {
 	const graph = getGraph(deps.graphStore);
@@ -567,6 +587,7 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 		for (const id of chats) sourceIds.add(id);
 	}
 	const sessions: Record<string, string> = {};
+	const needsTopic = new Set<string>();
 	const sessionSubjects = new Map<string, string>();
 	const fileSources: Record<string, string> = {};
 	// One read of the sources map per snapshot: readSources() re-reads and
@@ -576,6 +597,9 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 		const chat = deps.chatStore.getChat(id);
 		if (chat) {
 			sessions[id] = chat.title;
+			if (chat.titlePending || /(?:^| · )(?:Neue Sitzung|Neue Übungssitzung|Untitled session)$|…$/i.test(chat.title.trim())) {
+				needsTopic.add(id);
+			}
 			const title = chat.hybrid?.subject && subjectTitles?.get(chat.hybrid.subject);
 			if (title) sessionSubjects.set(id, title);
 			continue;
@@ -593,7 +617,7 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 	// BIRTH-SESSION CLUSTERS (wave 7, owner-locked 2026-09-23): embeddings
 	// are dead — a cluster is the SESSION THAT CREATED ITS PROPOSITIONS,
 	// derived on read from provenance (core/session-clusters.ts). The label
-	// is the session's NAME (chat title / file path): no LLM naming pass, no
+	// uses the source name or concepts for provisional chats. No LLM call or
 	// persisted partition to invalidate. MIN_CLUSTER_SIZE stays the hull
 	// presentation rule (a region needs >= 3 propositions for a hull). A
 	// birth session whose record is gone (deleted chat) keeps its members
@@ -601,6 +625,7 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 	// PROPOSITIONS ONLY (owner, 2026-09-30): derived implication nodes
 	// never partition — the stored world clusters, its image follows.
 	const communities = birthSessionPartition(graph.nodes);
+	const nodeNames = new Map(needsTopic.size ? graph.nodes.map(node => [node.id, node.name] as const) : []);
 	const clusters: Cluster[] = communities
 		.filter((community) => community.members.length >= MIN_CLUSTER_SIZE)
 		.map((community) => {
@@ -610,7 +635,9 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 			return {
 				id: community.id,
 				...(subjectTitle ? { subjectTitle } : {}),
-				label: sessions[community.id] ?? (file === undefined ? null : sourceNames[community.id] ?? sourceFileLabel(file)),
+				label: needsTopic.has(community.id)
+					? regionTopics(community.members.map(id => nodeNames.get(id) ?? ""))
+					: sessions[community.id] ?? (file === undefined ? null : sourceNames[community.id] ?? sourceFileLabel(file)),
 				members: community.members,
 			};
 		});

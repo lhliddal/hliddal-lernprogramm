@@ -265,6 +265,10 @@ export function regionLines(label: string, subject: string | undefined, width: n
 	if (!code) return wrapRegionLabel(label, width, limit, measure);
 	const prefix = [code, subject].map(name => name + " · ").find(start => label.startsWith(start));
 	const topic = prefix ? label.slice(prefix.length) : label;
+	const parts = topic.split(" · ");
+	if (limit >= 3 && parts.length === 2 && measure(topic) > width && parts.every(part => measure(part) <= width)) {
+		return [code, ...parts];
+	}
 	return [code, ...wrapRegionLabel(topic, width, limit - 1, measure)];
 }
 
