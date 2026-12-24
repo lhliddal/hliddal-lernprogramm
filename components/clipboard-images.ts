@@ -61,9 +61,10 @@ export class ClipboardImageDraft {
 		this.notice = "";
 	}
 
-	capture(onChange: () => void) {
-		const files = this.images.map(image => image.file);
-		const ids = new Set(this.images.map(image => image.id));
+	capture(onChange: () => void, hidden?: ReadonlySet<number>) {
+		const visible = this.images.filter(image => !hidden?.has(image.id));
+		const files = visible.map(image => image.file);
+		const ids = new Set(visible.map(image => image.id));
 		return { files, ids, accepted: () => {
 			this.remove(ids);
 			onChange();

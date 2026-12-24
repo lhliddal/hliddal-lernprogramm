@@ -20,22 +20,16 @@ import type { CaptureClipboardSubmission } from "./plugin-submission-adapters";
  * Corner-radius math (concentric with the shell): shell rounded-2xl (16px) −
  * row padding p-1.5 (6px) = button rounded-[10px] = 25% of the 40px button.
  */
-/** What one Enter press does, in precedence order: stop a busy stream,
- *  otherwise send the message, otherwise — practice sessions only — fire
- *  the next-problem signal while the between-problems pause is live
- *  (owner round 16: Enter on an EMPTY composer is the go-ahead; typing
- *  anything makes Enter a send again). Pure so the static-render harness
- *  can pin the decision (key events can't be simulated in
- *  renderToStaticMarkup). */
+/** Only the explicit stop control may interrupt a running answer. */
 export function enterAction(state: {
 	busy: boolean;
 	canSend: boolean;
 	/** The between-problems pause is live: practice session, nothing
 	 *  active, no turn/compaction in flight (the caller's fold). */
 	nextProblem?: boolean;
-}): "stop" | "send" | "next" | "none" {
-	if (state.busy) return state.canSend ? "send" : "stop";
+}): "send" | "next" | "none" {
 	if (state.canSend) return "send";
+	if (state.busy) return "none";
 	if (state.nextProblem) return "next";
 	return "none";
 }
@@ -51,6 +45,7 @@ export function ChatSessionComposer({
 	revision,
 	onChange,
 	onSend,
+	queueOnly,
 	onStop,
 	sendAllowed,
 	dictationActive,
@@ -70,6 +65,7 @@ export function ChatSessionComposer({
 	revision: number;
 	onChange: (value: string) => void;
 	onSend: (steer: boolean) => void;
+	queueOnly?: boolean;
 	onStop: () => void;
 	sendAllowed: boolean;
 	dictationActive: boolean;
@@ -98,6 +94,7 @@ export function ChatSessionComposer({
 			value={draft}
 			onChange={applyDraft}
 			onSend={() => onSend(false)}
+			queueOnly={queueOnly}
 			onSteer={() => onSend(true)}
 			onStop={onStop}
 			canSend={canSend}
@@ -120,6 +117,7 @@ export function Composer({
 	value,
 	onChange,
 	onSend,
+	queueOnly,
 	onStop,
 	canSend: canSendWithoutImages,
 	sendAllowed = true,
@@ -143,6 +141,7 @@ export function Composer({
 	onChange: (v: string) => void;
 	onSend: (captureImages?: CaptureClipboardSubmission) => void;
 	onSteer?: () => void;
+	queueOnly?: boolean;
 	onStop: () => void;
 	canSend: boolean;
 	sendAllowed?: boolean;
@@ -182,7 +181,7 @@ export function Composer({
 	const followUp = queueEnabled && canSend;
 	const [modifier, setModifier] = useState(false);
 	useEffect(() => {
-		if (!queueEnabled) return;
+		if (!queueEnabled || queueOnly) return;
 		const update = (event: KeyboardEvent) => setModifier(event.metaKey || event.ctrlKey);
 		const reset = () => setModifier(false);
 		window.addEventListener("keydown", update);
@@ -194,12 +193,11 @@ export function Composer({
 			window.removeEventListener("blur", reset);
 			reset();
 		};
-	}, [queueEnabled]);
+	}, [queueEnabled, queueOnly]);
 	const act = (steer = false) => {
 		if (starting) return;
 		const action = enterAction({ busy, canSend, nextProblem });
-		if (action === "stop") onStop();
-		else if (action === "send" && followUp && steer) onSteer();
+		if (action === "send" && followUp && steer && !queueOnly) onSteer();
 		else if (action === "send") onSend(images?.capture);
 		else if (action === "next") onNext?.();
 	};
@@ -208,6 +206,7 @@ export function Composer({
 	const buttonLabel = stop ? "Stopp" : !followUp ? sendLabel : modifier ? "Jetzt eingreifen" : "Einreihen";
 	const hint = starting ? "Sitzung wird gestartet…"
 		: stop ? "Laufende Antwort stoppen"
+		: followUp && queueOnly ? "Enter zum Einreihen"
 		: followUp ? "Enter zum Einreihen · ⌘/Ctrl+Enter zum Eingreifen"
 		: busy ? "Während der Antwort Anweisungen senden"
 		: `${sendLabel} mit Enter · Umschalt+Enter für eine neue Zeile`;
@@ -221,7 +220,8 @@ export function Composer({
 			className="flex flex-col gap-1.5 p-1.5"
 			onSubmit={(e) => {
 				e.preventDefault();
-				act();
+				if (stop) onStop();
+				else act();
 			}}
 		>
 			{images && <LearnerImageStrip clipboard={images} />}
@@ -249,9 +249,9 @@ export function Composer({
 						// Chat convention: Enter sends, Shift+Enter is a newline.
 						// ⌘/Ctrl+Enter also sends — the universal submit shortcut
 						// across every input in the app (thinking field, answers).
-						if (e.key === "Enter" && (e.metaKey || e.ctrlKey || !e.shiftKey)) {
+						if (e.key === "Enter" && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && (e.metaKey || e.ctrlKey || !e.shiftKey)) {
 							e.preventDefault();
-							act(e.metaKey || e.ctrlKey);
+							if (!e.repeat) act(e.metaKey || e.ctrlKey);
 						}
 					}}
 					placeholder={placeholder}
@@ -260,7 +260,7 @@ export function Composer({
 				/>
 				<div className="flex max-w-full flex-wrap items-center gap-1">
 					<AttachFilesButton editorRef={editorRef} />
-					{twf && <TwfButton twf={twf}/>}
+					{twf && <TwfButton twf={twf} focusEditor={() => editorRef.current?.focus({ preventScroll: true })}/>}
 					<div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">
 						{modelControl}
 						{nextProblem && !busy && !canSend ? (
@@ -288,13 +288,15 @@ export function Composer({
 									}}
 									disabled={starting || (!busy && !canSend)}
 									className={cn(
-										"flex size-10 shrink-0 items-center justify-center rounded-[10px] transition-colors",
+										"flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[10px] transition-colors",
+										followUp && !modifier ? "px-3" : "w-10",
 										stop
 											? "bg-secondary text-foreground hover:bg-accent"
 											: "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40",
 									)}
 								>
 									<SendIcon className={stop ? "size-4" : "size-5"} />
+									{followUp && !modifier && <span className="text-sm font-medium @max-[20rem]:hidden">Einreihen</span>}
 								</button>
 							</Hint>
 						)}

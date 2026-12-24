@@ -370,10 +370,13 @@ export function Chat({
 	const [preparationError, setPreparationError] = useState<string>();
 	const [followUps] = useState(() => FollowUpQueue.forChat(chatId));
 	const [submissionRunner] = useState(() => new PluginSubmissionRunner(() => submissionChanged(n => n + 1)));
+	// A new draft may be queued while the previous POST still owns its acknowledgement.
+	const [queueRunner] = useState(() => new PluginSubmissionRunner(() => submissionChanged(n => n + 1)));
+	const [awaitingTextAck, setAwaitingTextAck] = useState(false);
 	const [submissionModel] = useState(() => new SubmissionModelEpoch());
 	const submissionMounted = useRef(true);
 	useEffect(() => { submissionMounted.current = true; return () => { submissionMounted.current = false; submissionRunner.dispose(); }; }, [submissionRunner]);
-	useEffect(() => () => submissionRunner.dispose(), [surfaceTarget, submissionRunner]);
+	useEffect(() => () => { submissionRunner.dispose(); queueRunner.dispose(); }, [surfaceTarget, submissionRunner, queueRunner]);
 	const refreshPluginActions = useRef<(() => void) | null>(null);
 	// One stable object with `changed` from the start: React's development
 	// server renderer seals useRef objects, so adding `changed` to a ref later
@@ -384,9 +387,9 @@ export function Chat({
 	}));
 	const submissionLive = useRef({ nativeMessages, flowMessages, activeMode, surfaceTarget, ready: true });
 	submissionLive.current = { nativeMessages, flowMessages, activeMode, surfaceTarget, ready: true };
-	const runSubmission = async (target: PluginSubmissionTarget, capture: (signal: AbortSignal) => PluginSubmission | Promise<PluginSubmission>, current: () => boolean, deliver: (prepared: PluginSubmission, attempt: SubmissionAttempt) => Promise<boolean>): Promise<boolean> => {
+	const runSubmission = async (target: PluginSubmissionTarget, capture: (signal: AbortSignal) => PluginSubmission | Promise<PluginSubmission>, current: () => boolean, deliver: (prepared: PluginSubmission, attempt: SubmissionAttempt) => Promise<boolean>, runner = submissionRunner): Promise<boolean> => {
 		const modelRevision = submissionModel.capture();
-		const attempt = submissionRunner.begin(target, pluginManager?.captureSubmissionInterceptors() ?? [], () => submissionMounted.current && submissionModel.isCurrent(modelRevision) && submissionLive.current.activeMode === activeMode && submissionLive.current.surfaceTarget === target.surfaceTarget && !!findSurfaceBoundary(target.surfaceTarget) && current());
+		const attempt = runner.begin(target, pluginManager?.captureSubmissionInterceptors() ?? [], () => submissionMounted.current && submissionModel.isCurrent(modelRevision) && submissionLive.current.activeMode === activeMode && submissionLive.current.surfaceTarget === target.surfaceTarget && !!findSurfaceBoundary(target.surfaceTarget) && current());
 		if (!attempt) return false;
 		setPreparationError(undefined);
 		try {
@@ -935,6 +938,8 @@ export function Chat({
 			let clearedText: string | undefined;
 			const preview = () => {
 				previewed = true;
+				setAwaitingTextAck(true);
+				if (supplied === undefined) twf.accepted();
 				clearedText = clearText();
 				clipboard?.hide();
 			};
@@ -942,14 +947,18 @@ export function Chat({
 				delivered = true;
 				// A queued steer has no optimistic transcript row. Its existing
 				// ACK clears the draft unless it fell back to an ordinary send.
-				if (!previewed) clearText();
+				if (!previewed) {
+					clearText();
+					if (supplied === undefined) twf.accepted();
+				}
 				clipboard?.accepted();
-				if (supplied === undefined) twf.accepted();
 				openingAccepted?.();
 				attempt.accepted();
 			};
 			const settled = () => {
+				if (previewed && submissionMounted.current) setAwaitingTextAck(false);
 				if (previewed && !delivered && submissionMounted.current) {
+					if (supplied === undefined) twf.restoreOnce();
 					clipboard?.restore();
 					const previous = clearedText;
 					if (previous) {
@@ -974,7 +983,7 @@ export function Chat({
 			draftRef.current = captured;
 			if (busyRef.current) return steer(prepared.content.text, prepared.content.images, accepted, settled, preview);
 			return send(input, accepted, undefined, settled, preview);
-		});
+		}, enqueue ? queueRunner : submissionRunner);
 	};
 
 	const deliverOpeningPrompt = (prompt: string, options: { captureNative?: boolean; imageDraft?: ClipboardImageDraft; captureImages?: CaptureClipboardSubmission } = {}) => {
@@ -1316,7 +1325,8 @@ export function Chat({
 	// recovers from it. Later compaction requires new input instead.
 	const retryable = !pluginOwnsDock && (status === "ready" || status === "error") && !busy && !compacting && endsInFailedTurn(nativeMessages);
 	const retryFailedTurn = () => retryFailedResponse(send, draftRef);
-	const sendAllowed = (sideCompose || (!pluginOwnsDock && !pending && !activeProblem)) && reconciliation === "ready" && !compacting && !submissionRunner.occupied;
+	const composerReady = (sideCompose || (!pluginOwnsDock && !pending && !activeProblem)) && reconciliation === "ready" && !compacting && !queueRunner.occupied;
+	const sendAllowed = composerReady && !submissionRunner.occupied;
 	const pendingTextTarget = textTarget();
 	const pendingTextInput = !!pendingTextTarget && !!pluginManager?.hasPendingSubmissionInput(pendingTextTarget);
 	const pendingThinkingTarget = thinkingTarget();
@@ -1846,7 +1856,12 @@ export function Chat({
 	});
 
 	const onSend = (steerNow = false) => {
-		if (!isInteractionScopeEligible(sessionFindScopeRef.current, controller) || submissionRunner.occupied) return;
+		if (!isInteractionScopeEligible(sessionFindScopeRef.current, controller) || queueRunner.occupied) return;
+		if (awaitingTextAck) {
+			void prepareText(undefined, undefined, undefined, composerClipboard.capture, true);
+			return;
+		}
+		if (submissionRunner.occupied) return;
 		if (openingDraftRef.current !== null) {
 			deliverOpeningPrompt(textRef.current.trim(), { captureNative: true, imageDraft: composerImageDraft, captureImages: composerClipboard.capture });
 			return;
@@ -2426,7 +2441,8 @@ export function Chat({
 							inputRef={composerInputRef}
 							onSend={onSend}
 							onStop={abortInFlightTurn}
-							sendAllowed={sendAllowed}
+							queueOnly={awaitingTextAck}
+							sendAllowed={composerReady && (!submissionRunner.occupied || (awaitingTextAck && busy))}
 							dictationActive={dictation.active}
 							onEscape={dictation.active ? dictation.cancel : undefined}
 							// The pause affordance (owner round 16): the placeholder

@@ -88,8 +88,8 @@ describe("enterAction", () => {
 		assert.equal(enterAction({ busy: true, canSend: true }), "send");
 	});
 
-	it("busy stream, empty composer: Enter stops", () => {
-		assert.equal(enterAction({ busy: true, canSend: false }), "stop");
+	it("busy stream, empty composer: Enter leaves the answer running", () => {
+		assert.equal(enterAction({ busy: true, canSend: false }), "none");
 	});
 
 	it("idle: send when there is the text, nothing when there is not", () => {
@@ -106,7 +106,7 @@ describe("enterAction", () => {
 	});
 
 	it("busy outranks the pause — steering and Stop keep their lanes", () => {
-		assert.equal(enterAction({ busy: true, canSend: false, nextProblem: true }), "stop");
+		assert.equal(enterAction({ busy: true, canSend: false, nextProblem: true }), "none");
 		assert.equal(enterAction({ busy: true, canSend: true, nextProblem: true }), "send");
 	});
 });

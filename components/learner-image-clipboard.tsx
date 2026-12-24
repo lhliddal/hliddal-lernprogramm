@@ -17,7 +17,7 @@ export function useLearnerImageClipboard(enabled: boolean, owner?: ClipboardImag
 	const [, refresh] = useReducer(n => n + 1, 0);
 	const [hidden, setHidden] = useState<{ draft: ClipboardImageDraft; ids: ReadonlySet<number> }>();
 	const captureFrom = (source: ClipboardImageDraft): ReturnType<CaptureClipboardSubmission> => {
-		const captured = source.capture(refresh);
+		const captured = source.capture(refresh, hidden?.draft === source ? hidden.ids : undefined);
 		const preview = { draft: source, ids: captured.ids };
 		const restore = () => setHidden(current => current === preview ? undefined : current);
 		return {

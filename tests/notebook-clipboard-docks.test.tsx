@@ -352,15 +352,23 @@ for (const busy of [false, true]) test(`production Chat ${busy ? "steers" : "sen
 		assert.deepEqual(thumbLabels(host), ["first.gif"]);
 		await submit(); assert.equal(posts.length, 2);
 		if (!busy) {
-			await paste(photo("second.gif"), "Second draft");
-			// No second turn can overtake an unacknowledged one. The existing
-			// in-flight action is Stop, not another POST of these newer edits.
-			assert.equal(form().querySelector('button[type="submit"]')?.getAttribute("aria-label"), "Stopp");
-			await submit();
-			assert.equal(stopped, 1);
+			await paste(photo("queued.gif"), "Queued draft");
+			// Queue the new draft before the first POST acknowledges, without
+			// sharing its hidden attachment or aborting the current turn.
+			assert.equal(form().querySelector('button[type="submit"]')?.getAttribute("aria-label"), "Einreihen");
+			const enter = () => act(async () => field().dispatchEvent(Object.assign(new window.Event("keydown", { bubbles: true, cancelable: true }), { key: "Enter" })));
+			await enter();
+			const queue = host.querySelector('[data-testid="follow-ups"]')!;
+			assert.match(queue.textContent!, /1 Bild.*Queued draft/);
+			assert.equal(field().textContent, "");
+			await enter();
+			assert.equal(stopped, 0);
 			assert.equal(posts.length, 2);
+			await paste(photo("second.gif"), "Second draft");
 			await act(async () => disconnect(new Error("Synthetic network loss")));
 			assert.equal(field().textContent, `${draft}\n\nSecond draft`);
+			assert.match(queue.textContent!, /Warteschlange pausiert.*Queued draft/);
+			await act(async () => queue.querySelector<HTMLButtonElement>('[title="Nachricht entfernen"]')!.click());
 			assert.deepEqual(thumbLabels(host), ["first.gif", "second.gif"]);
 			assert.equal(posts.length, 2, "recovery never retries the send by itself");
 			await submit();

@@ -202,14 +202,21 @@ test("TWF applies to the submitted chat text and only a pinned selection survive
     const f = await fixture([], "ilm");
     try {
       const button = f.document.querySelector<HTMLButtonElement>('button[aria-label="TWF"]')!;
-      await f.click(button);
-      if (pinned) await f.click(f.document.querySelector<HTMLButtonElement>('button[aria-label="TWF für diesen Chat fixieren"]')!);
       const field = f.document.querySelector<HTMLElement>('[data-attachment-composer] [data-file-path-input]')!;
       await act(async () => {
         field.replaceChildren(document.createTextNode("F = ma"));
         field.dispatchEvent(new window.Event("input", { bubbles: true }));
       });
-      await act(async () => { field.closest("form")!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })); });
+      let focused = false;
+      field.focus = () => { focused = true; };
+      await f.click(button);
+      assert.ok(focused);
+      if (pinned) {
+        focused = false;
+        await f.click(f.document.querySelector<HTMLButtonElement>('button[aria-label="TWF für diesen Chat fixieren"]')!);
+        assert.ok(focused);
+      }
+      await act(async () => field.dispatchEvent(Object.assign(new window.Event("keydown", { bubbles: true, cancelable: true }), { key: "Enter" })));
       await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
       const request = f.requests.find(r => r.url === "/api/chat");
       assert.equal((request?.body as {input: {text: string}})?.input.text, "TWF\nF = ma");
