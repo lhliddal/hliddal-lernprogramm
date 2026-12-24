@@ -108,8 +108,9 @@ function Features() {
 const actionStyle = "cursor-pointer font-medium underline decoration-current/50 underline-offset-4 hover:decoration-current focus-visible:ring-2 focus-visible:ring-ring";
 
 const topics = [
-	{ group: "Das Lernsystem", label: "Die Idee", heading: "Lerne, wie du geprüft wirst.", body: <>
+	{ group: "Das Lernsystem", label: "Willkommen", heading: "Lerne, wie du geprüft wirst.", body: <>
 		<p className="text-xl leading-relaxed">Das Hliddal Lernprogramm begleitet dich vom ersten Verständnis eines Konzepts bis zu dem Moment, in dem du eine Prüfungsaufgabe selbständig lösen kannst.</p>
+		<p className="mt-4">Ursprünglich habe ich das Lernprogramm für mein eigenes Maschinenbaustudium an der ETH Zürich entwickelt. Du kannst es genauso für andere Studiengänge, Hochschulen und Fächer verwenden.</p>
 		<p className="mt-4">Das KI-gestützte Lernprogramm verbindet die Lernpsychologie hinter LearnHarness mit den Anforderungen deines ETH-Studiums, deinen persönlichen Zusammenfassungen und deiner Art zu lernen.</p>
 		<Topic name="Verstehen, üben, anwenden">Vielleicht kannst du einer Herleitung problemlos folgen. Doch würdest du bei einer neuen Aufgabe selbst auf diesen Ansatz kommen? Genau diesen Übergang trainierst du im Lernprogramm.</Topic>
 		<ul className="mt-3 list-disc space-y-1.5 pl-5">
@@ -137,6 +138,7 @@ const topics = [
 		<Topic name="Zwischen Aufgabe und Formel übersetzen">Welche Grösse aus der Aufgabenstellung gehört zu welchem Symbol auf deinem Blatt? Lass dir die Zuordnung an der Originalstelle zeigen. Prüfe dann, welche Angabe in der Aufgabe die Anwendung der Formel erlaubt.</Topic>
 		<Topic name="Das Nachschlagen trainieren">Unter «Lernen & ILM» wählst du ausführliche oder kompakte Fundstellen. Sobald du dich besser zurechtfindest, probiere «Nur auf Nachfrage». Suche zuerst selbst und vergleiche deine Wahl anschliessend mit der PDF-Seite und dem Abschnitt, den das Lernprogramm nennt.</Topic>
 		<Topic name="Dein Blatt gezielt verbessern">Übersiehst du immer wieder dieselbe Voraussetzung? Bei einem als «Selbst bearbeitbar» markierten Dokument kannst du um einen konkreten Ergänzungsvorschlag bitten. Bei einer fixen Vorlage übst du, welches Stichwort dich zur richtigen Stelle führt.</Topic>
+		<Topic name="Meine Zusammenfassungen und Vorlagen">Auf <Reference href="https://garcon-studios.ch/labs/eth-loris-hliddal-zusammenfassungen/">Garçon Studios</Reference> findest du meine Zusammenfassungen aus dem Maschinenbaustudium an der ETH Zürich sowie Vorlagen, mit denen du deine eigenen Zusammenfassungen erstellen kannst. Alles steht dir kostenlos zur Verfügung.</Topic>
 	</> },
 	{ label: "Prüfungsvorbereitung", heading: "Vom ersten Versuch zur Prüfungsreife", body: <>
 		<p className="text-xl leading-relaxed">Wenn du die Musterlösung vor dir hast, wirkt der entscheidende Schritt oft selbstverständlich. Finde heraus, wie weit du ohne ihn kommst.</p>
@@ -152,6 +154,14 @@ const topics = [
 		<Topic name="2. Fach und Hilfsmittel hinterlegen">Unter <button type="button" title="Fach auswählen und zugehörige PDFs verwalten" className={actionStyle} onClick={() => openSettings("subjects")}>Fächer & Hilfsmittel</button> kannst du ein <button type="button" title="Formular für Fachname, Semester und Hilfsmittel öffnen" className={actionStyle} onClick={() => openSettings("subjects", NEW_SUBJECT)}>neues Fach anlegen</button>. Wähle «Hilfsmittel hinzufügen» und verknüpfe dein PDF. Gib für jedes Dokument getrennt an, ob du es bearbeiten und an der Prüfung verwenden darfst. Prüfe die Zulassung anhand der aktuellen Prüfungsregeln.</Topic>
 		<Topic name="3. Im Chat loslegen">Speichere das Fach und <Link href="/chat/new" onNavigate={closeSettings} className={actionStyle}>öffne einen neuen Chat</Link>. Wähle dein Fach über «Ohne Fach» oberhalb des Eingabefelds aus. Hänge einzelne Übungen, Vorlesungsfolien oder Prüfungen direkt im Chat an.</Topic>
 	</> },
+	{ label: "Personalisierung", heading: "Mach das Lernprogramm zu deinem eigenen", body: <>
+		<p className="text-xl leading-relaxed">Ich habe dieses Lernprogramm ursprünglich für meine eigenen Bedürfnisse entwickelt. Vielleicht lernst du anders oder vermisst eine Funktion, die dir das Studium erleichtern würde.</p>
+		<Topic name="An deine Bedürfnisse anpassen">In den Einstellungen kannst du eigene Fächer anlegen, deine Hilfsmittel hinterlegen und mit persönlichen Fachanweisungen festlegen, worauf die KI besonders achten soll. Auch deinen KI-Anbieter und das verwendete Modell kannst du selbst wählen.</Topic>
+		<Topic name="Eigene Features entwickeln">Das Hliddal Lernprogramm ist Open Source. Der gesamte Quellcode ist auf <Reference href="https://github.com/lhliddal/hliddal-lernprogramm">GitHub</Reference> verfügbar. Du kannst bestehende Funktionen verändern, die Benutzeroberfläche anpassen oder ganz neue Features entwickeln.</Topic>
+		<p className="mt-4">Auch wenn du wenig Programmiererfahrung hast, kannst du mithilfe von KI eigene Anpassungen umsetzen.</p>
+		<Topic name="Teile deine Ideen mit mir">Wenn du eine besonders gute Idee hast oder selbst etwas entwickelt hast, freue ich mich, wenn du dich bei mir meldest, damit ich es auch bei mir nutzen kann.</Topic>
+		<p className="mt-4"><Reference href="https://garcon-studios.ch/#contact">Kontakt aufnehmen</Reference></p>
+	</> },
 	{ label: "Lernmodi", heading: "Wie viel Hilfe möchtest du?", body: <>
 		<p>Im Menü «Lernmodus» über dem Eingabefeld kannst du die Auswahl der Automatik überlassen oder einen Modus selbst wählen.</p>
 		<Topic name="ILM · Eine Frage klären">Du bekommst direkte Hilfe zu deiner Frage oder deinem Rechenweg. Sag dazu, ob du nur einen Tipp, eine Korrektur oder die vollständige Lösung möchtest.</Topic>
@@ -166,11 +176,12 @@ const topics = [
 		<Topic name="Mit einem Foto deines bisherigen Lösungswegs">«TWF»</Topic>
 		<Topic name="Mitten in der Erklärung zum Nyquist-Kriterium">«Was ist eigentlich L?»</Topic>
 	</> },
-	{ group: "Projekt", label: "Hintergrund", heading: "Was steckt hinter dem Hliddal Lernprogramm?", body: <>
+	{ group: "Projekt", label: "Über das Projekt", heading: "Was steckt hinter dem Hliddal Lernprogramm?", body: <>
 		<p className="text-xl leading-relaxed">Wie lässt sich mit KI so lernen, dass du an der Prüfung ohne sie auskommst? Das Lernprogramm verbindet dafür die Lernmethoden von LearnHarness mit deinen eigenen Studienunterlagen.</p>
 		<Topic name="LearnHarness bringt die Lernmethodik mit">Die Grundlage ist <Reference href="https://github.com/amosblomqvist/learnharness">LearnHarness</Reference>, ein Open-Source-Projekt mit über 19’000 Sternen auf GitHub (Stand Dezember 2026). Es trennt <Reference href="https://learnharness.ai/">geführte Lektionen und selbständiges Üben</Reference>. In der Lektion entwickelst du eine Idee Schritt für Schritt. Beim Üben musst du selbst erkennen, wann du sie brauchst.</Topic>
 		<Topic name="Was über eine Lektion hinaus bleibt">Der Wissensgraph kann Aussagen mit ihren Begründungen und den ursprünglichen Sitzungen verbinden. So lässt sich später nachvollziehen, wie eine Erkenntnis aus einer anderen folgt. Neue Lektionen und Aufgaben können diese Verbindungen wieder aufgreifen.</Topic>
-		<Topic name="Für dein ETH-Studium angepasst">An der ETH hängt dein Lösungsweg auch davon ab, welche Notation ihr verwendet und welche Hilfsmittel zugelassen sind. Das Hliddal Lernprogramm verknüpft deshalb jedes Fach mit deinen Zusammenfassungen und persönlichen Anweisungen. Im intuitiven Lernmodus (ILM) kannst du direkt an einer markierten Zeile deines eigenen Versuchs weiterarbeiten.</Topic>
+		<Topic name="Vom intuitiven Lernmodus zum eigenen Lernprogramm">Während meines Maschinenbaustudiums an der ETH Zürich habe ich den intuitiven Lernmodus (ILM) entwickelt, um mit KI so zu lernen, wie es für mich am besten funktioniert.</Topic>
+		<p className="mt-4">Aus dem ursprünglichen ILM-Skill entstand mit LearnHarness als Grundlage das Hliddal Lernprogramm. Damit konnte ich meine bevorzugte Art zu lernen direkt mit meinen Zusammenfassungen, persönlichen Fachanweisungen und der Prüfungsvorbereitung verbinden.</p>
 		<Topic name="Was die Lernpsychologie dazu sagt">Metaanalysen zeigen im Durchschnitt Vorteile, wenn Lernende <Reference href="https://pubmed.ncbi.nlm.nih.gov/33683913/">Wissen aktiv abrufen</Reference> und <Reference href="https://eric.ed.gov/?id=EJ1186664">Zusammenhänge selbst erklären</Reference>. Wie viel <Reference href="https://pubmed.ncbi.nlm.nih.gov/31556629/">abwechselndes Üben</Reference> bringt, hängt vom Lernstoff ab. Bei mathematischen Aufgaben war der Vorteil im Mittel klein. Wie sich das Lernprogramm auf Prüfungsnoten auswirkt, wurde in diesen Studien nicht untersucht.</Topic>
 	</> },
 	{ label: "Datenschutz", heading: "Was passiert mit deinen Daten?", body: <>
