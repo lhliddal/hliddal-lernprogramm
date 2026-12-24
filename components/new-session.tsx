@@ -214,7 +214,7 @@ export function DraftShell({
 								<ComposerSetup setup={setupCta} />
 								{startError && <p role="alert" className="pointer-events-auto mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
 								<SessionStartStatus phase={startPhase} />
-								<div data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card/75">
+								<div data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card/55">
 									<Composer globalSubmit clipboard={clipboard} twf={twf} modelControl={<ModelControl />}
 										busy={false}
 										starting={busy}

@@ -258,8 +258,8 @@ body {
 	inset: -22px 0 0;
 	z-index: -1;
 	pointer-events: none;
-	background: color-mix(in srgb, var(--background) 94%, transparent);
-	backdrop-filter: blur(7px);
+	background: color-mix(in srgb, var(--background) 56%, transparent);
+	backdrop-filter: blur(12px);
 	mask-image: linear-gradient(to bottom, transparent, rgb(0 0 0 / 12%) 6px, rgb(0 0 0 / 88%) 22px, black 28px);
 }
 @media (prefers-reduced-transparency: reduce) {
