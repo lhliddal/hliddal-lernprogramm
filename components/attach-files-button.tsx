@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { PlusIcon } from "lucide-react";
+import { PaperclipIcon } from "lucide-react";
 import { directoryReferencePath, quoteFilePath } from "@/src/core";
 import { Hint } from "@/components/ui/hint";
 import { INSERT_FILE_PATHS_EVENT } from "@/components/path-input";
@@ -144,7 +144,7 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 					e.currentTarget.value = ""; // allow re-picking the same file
 				}}
 			/>
-			<Hint label={desktop ? "Dateien anhängen · Umschalttaste und Klick für einen Ordner" : BROWSER_NOTICE}>
+			<Hint label={desktop ? "Dateien anhängen · Shift + Klick für einen Ordner" : BROWSER_NOTICE}>
 				<button
 					ref={buttonRef}
 					type="button"
@@ -159,7 +159,7 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 					}}
 					className="flex size-10 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground"
 				>
-					<PlusIcon className="size-5" />
+					<PaperclipIcon className="size-5" />
 				</button>
 			</Hint>
 			{notice && <AttachmentNotice anchorRef={buttonRef} rootRef={popupRef} placement={placement}>{notice}</AttachmentNotice>}

@@ -65,7 +65,7 @@ describe("KnowledgeSummary — the quiet home summary (2026-10-06)", () => {
 	it("the empty knowledge base points to sessions and path attachments, without dropping statistics", () => {
 		const html = render({ propositions: 0, chains: 0, teachSessions: 0, practiceSessions: 0, importedNotes: 0 });
 		assert.ok(html.includes("<p>Starte eine Sitzung, um mit dem Lernen zu beginnen.</p>"));
-		assert.ok(html.includes("Hänge Unterlagen über das Plus im Eingabefeld an oder ziehe sie hierher.</p>"));
+		assert.ok(html.includes("Hänge Unterlagen über die Büroklammer an oder ziehe sie hierher.</p>"));
 		assert.ok(html.includes("0 Aussagen") && html.includes("0 importierte Notizen"));
 		assert.ok(!html.includes("import notes to begin"));
 	});
