@@ -4,7 +4,7 @@ import { Worker } from "node:worker_threads";
 import { createHash } from "node:crypto";
 import { resolveSourcePath } from "./fs-shared.ts";
 import { detectSupportedImageMimeType, detectSupportedImageMimeTypeFromFile, type ResizedImage } from "../image-processing/index.ts";
-import { checkImageDimensions, MAX_LEARNER_IMAGE_BYTES } from "./learner-image-dimensions.ts";
+import { checkImageDimensions, MAX_LEARNER_IMAGE_BYTES } from "../../core/image-dimensions.ts";
 import type { ImageSnapshot } from "../../core/contracts.ts";
 
 /** One bounded, upright, metadata-free snapshot; path is provenance, not identity. */

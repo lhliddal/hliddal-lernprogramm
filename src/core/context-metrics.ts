@@ -13,6 +13,8 @@ export interface ContextMetrics {
 	references?: string;
 	thresholdTokens: number;
 	projections: number;
+	/** The CLI received the added user message only. Projection sizes describe fallback replay. */
+	claudeResumed?: true;
 	first: {
 		messages: number;
 		systemChars: number;

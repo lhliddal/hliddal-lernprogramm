@@ -64,7 +64,7 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
 	const message = JSON.parse(line);
 	if (message.type !== "control_request") {
 		if (process.env.FAKE_CLAUDE_STDIN) writeFileSync(process.env.FAKE_CLAUDE_STDIN, input);
-		receiveUser(); return;
+		receiveUser(message); return;
 	}
 	if (message.request.subtype === "initialize") {
 		if (process.env.FAKE_CLAUDE_INIT === "ignore") return;
@@ -136,6 +136,11 @@ for (const line of lines) {
 			const result = await request;
 			results.push(result.content.map((block) => block.text).join(""));
 		}
+		continue;
+	}
+	if (directive.fake === "next-user") {
+		const next = await new Promise(resolve => { receiveUser = resolve; });
+		await writeReply(JSON.stringify(next.message.content));
 		continue;
 	}
 	if (directive.fake === "reply") {

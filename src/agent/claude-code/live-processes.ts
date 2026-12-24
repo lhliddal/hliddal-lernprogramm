@@ -41,3 +41,17 @@ export function removeLiveProcess(process: LiveProcess): void {
 	clearTimeout(liveProcesses.get(process));
 	liveProcesses.delete(process);
 }
+
+// An empty ID list means a completed dialogue, never a held MCP request.
+// Retain at most the last idle CLI per adapter, under the same idle timeout.
+export function idleDialogue(owner: symbol): LiveProcess | undefined {
+	for (const process of liveProcesses.keys()) {
+		if (process.owner === owner && process.toolCallIds.length === 0) return process;
+	}
+}
+
+export function closeClaudeDialogue(sessionId: string): void {
+	for (const process of liveProcesses.keys()) {
+		if (process.sessionId === sessionId && process.toolCallIds.length === 0) process.kill();
+	}
+}

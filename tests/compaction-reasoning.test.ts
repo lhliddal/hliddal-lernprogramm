@@ -3,6 +3,8 @@ import { describe, it } from "node:test";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import {
 	compactionCutIndex,
+	compactionModel,
+	estimateImageTokens,
 	estimateContextTokens,
 	estimateMessageTokens,
 	estimateTokens,
@@ -28,6 +30,18 @@ const signed = (id: string, output = 8_000): LhMessage => ({
 }) as LhMessage;
 
 describe("reasoning-aware compaction estimates", () => {
+	it("sizes delivered images independently of the optional reasoning estimate", () => {
+		const header = Buffer.from("89504e470d0a1a0a0000000d4948445200000587000007d0", "hex"); // 1415 × 2000
+		const image = { type: "image", data: header.toString("base64"), mimeType: "image/png" } as const;
+		const user = { role: "user" as const, content: [image], timestamp: 0 };
+		const opus = compactionModel({ ...model, id: "opus", provider: "claude-code" });
+		assert.equal(estimateContextTokens([user], opus).tokens, 3672);
+		assert.equal(estimateImageTokens(image, { id: "gpt-5.5" }), 3402);
+		assert.equal(estimateImageTokens(image, { id: "auto" }), 1200);
+		assert.equal(estimateImageTokens({ ...image, data: "broken" }, opus), 1200);
+		assert.equal(estimateMessageTokens(signed("signed"), compactionModel(model)), 2);
+	});
+
 	it("charges output once per replayable signed response, never input or total usage", () => {
 		const message = signed("signed");
 		const original = JSON.stringify(message);

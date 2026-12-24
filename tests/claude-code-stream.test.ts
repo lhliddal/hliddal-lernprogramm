@@ -34,6 +34,8 @@ import { Agent } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 
 import { parseCliLine } from "../src/agent/claude-code/cli-events.ts";
+import { dialogueDigest, withDialogue } from "../src/agent/claude-code/dialogue.ts";
+import { pdfResultForHistory } from "../src/core/native-messages.ts";
 import { ClaudeCodeError } from "../src/agent/claude-code/constants.ts";
 import { rejectedSendToUserReason } from "../src/agent/claude-code/rejected-output.ts";
 import { LIVE_PROCESS_IDLE_TIMEOUT_MS, liveProcessIdleTimeoutMs } from "../src/agent/claude-code/live-processes.ts";
@@ -850,6 +852,41 @@ function abandonedAttempt(blocks: string[], openIndex: number): string[] {
 const OPEN_THINKING = streamEvent({ type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } });
 const NON_STREAMED_ANSWER = JSON.stringify({ type: "assistant", error: null, message: { content: [{ type: "text", text: "non-streamed answer" }] } });
 
+test("send_to_user previews only public prose, rolls back retries and commits the admitted call once", async (t) => {
+	const call: ToolUse = { id: "toolu_visible", name: "send_to_user", arguments: { message: "Die Lösung\nist B." } };
+	const stale = { ...call, id: "toolu_draft", arguments: { message: "Draft", private: "hidden" } };
+	const lines = toToolUseMessage([call]);
+	lines.splice(2, 1, ...['{"message":"Die Lösung', '\\nist B."}'].map(partial_json =>
+		streamEvent({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json } })));
+	const { runClaude, calls } = createFakeRun(t, [
+		...abandonedAttempt(toToolUseMessage([stale]).slice(1, 3), 0),
+		...lines, callTool(call), HOLD,
+	]);
+	const tools = [{ name: call.name, description: "Public output", parameters: Type.Object({ message: Type.String() }) }];
+	const events = await collectEvents(createClaudeCodeStreamFunction(runClaude)(getModel(), normalizeContext({ messages: [HI], tools })));
+	assert.deepEqual(events.filter(e => e.type === "text_delta").map(e => getText(e.partial)), ["Draft", "", "Die Lösung", call.arguments.message]);
+	assert.equal(JSON.stringify(events).includes("hidden"), false);
+	const done = getLastEvent(events);
+	assert.ok(done.type === "done");
+	assert.deepEqual(done.message.content, [{ type: "toolCall", ...call }]);
+	await assertCleanedUp(getOnlyCall(calls));
+});
+
+test("aborting a public draft leaves no text or executable call in the failed message", async (t) => {
+	const call = { id: "toolu_draft", name: "send_to_user", arguments: { message: "Draft" } };
+	const { runClaude, calls } = createFakeRun(t, [...toToolUseMessage([call]).slice(0, 3), exitWith(0, "")]);
+	const tools = [{ name: call.name, description: "Public output", parameters: Type.Object({ message: Type.String() }) }];
+	const controller = new AbortController();
+	const stream = createClaudeCodeStreamFunction(runClaude)(getModel(), normalizeContext({ messages: [HI], tools }), { signal: controller.signal });
+	const events = await collectEvents(stream, event => {
+		if (event.type === "text_delta") controller.abort();
+	});
+	const aborted = getLastEvent(events);
+	assert.ok(aborted.type === "error" && aborted.reason === "aborted");
+	assert.deepEqual(aborted.error.content, []);
+	await assertCleanedUp(getOnlyCall(calls));
+});
+
 test("an attempt the CLI abandons and retries is replaced by the retried message", async (t) => {
 	const { events, calls } = await runScenario(t, [...abandonedAttempt([OPEN_THINKING], 0), ...readFixtureLines("text.jsonl")]);
 
@@ -1155,6 +1192,52 @@ test("parseCliLine tells an abandoned message_stop and a successful result apart
 		{ type: "messageAbandoned" },
 	);
 	assert.deepEqual(parseCliLine('{"type":"result","is_error":false,"result":"hello there"}'), { type: "resultSuccess" });
+});
+
+test("a completed main dialogue sends only the next user message, rebuilding after source, transcript or budget changes", async t => {
+	for (const change of ["none", "edition", "edit", "budget"]) {
+		const fake = createFakeRun(t, [...readFixtureLines("text.jsonl"), JSON.stringify({ fake: "next-user" }), HOLD]);
+		// Wait for the CLI's final result line after message_stop, just like an idle chat.
+		const ready = Promise.withResolvers<void>();
+		const stream = createClaudeCodeStreamFunction(async (args, opts) => {
+			const child = await fake.runClaude(args, opts);
+			let seen = "";
+			child?.stdout.on("data", chunk => {
+				seen += chunk;
+				if (seen.includes('"type":"result"')) ready.resolve();
+			});
+			return child;
+		});
+		const history: Message[] = [HI];
+		const dialogue = { scope: "verified", threshold: 150_000, messages: history };
+		const first = await runTurn(withDialogue(stream, dialogue), history);
+		await ready.promise;
+		const child = fake.calls[0]!.child;
+		const next: Message = { role: "user", content: "follow-up", timestamp: 2 };
+		const messages = [HI, first, next];
+		if (change === "edition") dialogue.scope = "stale";
+		if (change === "edit") messages[0] = { ...HI, content: "edited" };
+		if (change === "budget") dialogue.threshold = 1;
+		dialogue.messages = messages;
+		const reply = await runTurn(withDialogue(stream, dialogue), messages, { signal: AbortSignal.timeout(4000) });
+		if (change === "none") {
+			assert.equal(fake.calls.length, 1);
+			assert.deepEqual(JSON.parse(getText(reply)), [{ type: "text", text: "follow-up" }]);
+		} else {
+			assert.equal(fake.calls.length, 2);
+			assert.equal(getText(reply), "hello there");
+			assert.ok(child.killed);
+		}
+	}
+});
+
+test("native PDF reuse matches saved receipts without pixels, but not changed coverage", () => {
+	const pdf = { ...toToolResult({ id: "p", name: "pdf", arguments: {} }, "page"),
+		details: { edition: "v1", pagesRead: [1, 2] } };
+	pdf.content.push({ type: "image", data: "AA==", mimeType: "image/png" });
+	const receipt = pdfResultForHistory(pdf);
+	assert.equal(dialogueDigest([pdf]), dialogueDigest([receipt]));
+	assert.notEqual(dialogueDigest([pdf]), dialogueDigest([{ ...receipt, details: { ...pdf.details, pagesRead: [1] } }]));
 });
 
 test("trailing toolResults matching a live process continue it: held calls answered, new assistant message streamed, no new spawn", async (t) => {

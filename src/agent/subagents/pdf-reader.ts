@@ -12,6 +12,7 @@ import { providerEventObserver, type ProviderEventObserver } from "../provider-e
 import { backgroundCaptureStream, createBackgroundCapture, type BackgroundCapture } from "../background-capture.ts";
 import { acquireNativeWorkerRequest, createWorkerRequestScope } from "../worker-request-admission.ts";
 import type { PdfResult, PdfToolInput } from "../../core/contracts.ts";
+import { estimateImageTokens } from "../../core/compaction.ts";
 import type { HeadlessApi } from "./headless.ts";
 
 export { createPdfTools };
@@ -78,13 +79,15 @@ export async function runPdfReaderAgent(
 	// This reader combines all calls from a turn into a single image message.
 	let free = Infinity;
 	let freeBytes: number | undefined;
+	let freeTokens: number | undefined;
 	// Source denial is an ordinary upfront PDF failure, before parsing,
 	// rendering or any model request (including direct reader invocations).
 	try {
 		pdfPath = resolveSourcePath(input.path);
 		engine = opts.engine ?? piEngineFor("pdfReader");
 		pdf = await openLocalPdf(pdfPath, engine.model, {
-			...opts, remainingImageBytes: () => freeBytes ?? pdfImageBudget(engine.model).bytes, takeImageSlots: keys => Math.min(keys.length, free),
+			...opts, remainingImageTokens: () => freeTokens ?? pdfImageBudget(engine.model).tokens,
+			remainingImageBytes: () => freeBytes ?? pdfImageBudget(engine.model).bytes, takeImageSlots: keys => Math.min(keys.length, free),
 		}, input.question);
 	} catch (err) {
 		const openError = err instanceof Error ? err.message : String(err);
@@ -230,7 +233,7 @@ export async function runPdfReaderAgent(
 		}
 
 		const limits = engine.model.inputLimits?.images;
-		const { count: capacity, bytes } = pdfImageBudget(engine.model);
+		const { count: capacity, bytes, tokens } = pdfImageBudget(engine.model);
 		for (let iteration = 0; maxIterations === undefined || iteration < maxIterations; iteration++) {
 			const result = await streamOnce(
 				streamEngine,
@@ -274,13 +277,17 @@ export async function runPdfReaderAgent(
 			const renderedImages: RenderedPage[] = [];
 			free = Math.min(capacity, limits?.maxPerMessage ?? Infinity);
 			freeBytes = bytes;
+			freeTokens = tokens;
 
 			for (const call of toolCalls) {
 				try {
 					const outcome = await executeTool(call.name, (call.arguments ?? {}) as Record<string, unknown>);
 					renderedImages.push(...outcome.images);
 					free -= outcome.images.length;
-					for (const image of outcome.images) freeBytes -= image.data.length;
+					for (const image of outcome.images) {
+						freeBytes -= image.data.length;
+						freeTokens -= estimateImageTokens(image, engine.model);
+					}
 					toolResults.push(toolText(call.id, call.name, outcome.text));
 				} catch (err) {
 					const msg = err instanceof Error ? err.message : String(err);
@@ -295,6 +302,7 @@ export async function runPdfReaderAgent(
 				// must be renderable again, including at the same resolution.
 				let available = capacity - renderedImages.length;
 				let availableBytes = freeBytes;
+				let availableTokens = freeTokens;
 				for (let i = messages.length - 1; i >= 0; i--) {
 					const earlier = messages[i]!;
 					if (earlier.role !== "user" || !Array.isArray(earlier.content)) continue;
@@ -302,7 +310,9 @@ export async function runPdfReaderAgent(
 					const count = images.length;
 					if (!count) continue;
 					const size = images.reduce((sum, image) => sum + image.data.length, 0);
-					if (count <= available && size <= availableBytes) {
+					const cost = images.reduce((sum, image) => sum + estimateImageTokens(image, engine.model), 0);
+					if (count <= available && size <= availableBytes && cost <= availableTokens) {
+						availableTokens -= cost;
 						available -= count;
 						availableBytes -= size;
 						continue;

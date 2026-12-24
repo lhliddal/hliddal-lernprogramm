@@ -33,6 +33,8 @@
  * model can continue mid-thought.
  */
 
+import { checkImageDimensions } from "./image-dimensions.ts";
+import { CLAUDE_CODE_PROVIDER } from "./contracts/claude-code.ts";
 import { citationsToReadableText } from "./citations.ts";
 import type { PlanTree } from "./contracts/plan.ts";
 import { derivePlanStatusesLh, derivedNodeStatus } from "./contracts/plan.ts";
@@ -82,13 +84,13 @@ export function calculateContextTokens(usage: {
 }
 
 /** Pi 1.4.0's heuristic: text + thinking + toolCall name/args for
- * assistants, content text plus a fixed image allowance for other roles. NEVER JSON.stringify of the
+ * assistants, content text plus a visual estimate for other roles. NEVER JSON.stringify of the
  * whole message — record scaffolding (ids, usage, responseId, app-side
  * details, escaped quotes/backslashes) inflates ~3x (measured on the
  * 2026-10-05 relational-databases incident: 84k estimated vs ~30k real).
- * Supplying a model opts into the same-model Responses output-usage floor;
+ * A model provides image sizing and by default the same-model Responses output floor,
  * omitting it preserves the original heuristic. */
-export function estimateMessageTokens(message: LhMessage | AgentMessage, model?: Model<Api>): number {
+export function estimateMessageTokens(message: LhMessage | AgentMessage, model?: CompactionModel): number {
 	const content: unknown = (message as { content?: unknown }).content;
 	let chars = 0;
 	if ((message as { role?: string }).role === "assistant") {
@@ -112,14 +114,14 @@ export function estimateMessageTokens(message: LhMessage | AgentMessage, model?:
 		// Same-model Responses replay includes opaque reasoning. Charge the response's
 		// output once, not its ciphertext length or its context-wide input/total usage.
 		// ponytail: output usage is a replay-size proxy; exact sizing needs provider counts.
-		if (model?.api === "openai-responses" && assistant.api === model.api &&
+		if (model?.includeReasoning !== false && model?.api === "openai-responses" && assistant.api === model.api &&
 			assistant.provider === model.provider && assistant.model === model.id && hasSignedThinking &&
 			assistant.stopReason !== "error" && assistant.stopReason !== "aborted" &&
 			typeof output === "number" && Number.isSafeInteger(output) && output > 0) {
 			return Math.max(Math.ceil(chars / 4), output);
 		}
 	} else {
-		chars += textCharsOfContent(content);
+		chars += textCharsOfContent(content, model);
 		if (message.role === "system") {
 			const system = message as SystemMessage;
 			for (const section of Object.values(system.sections ?? {})) chars += section?.length ?? 0;
@@ -129,16 +131,49 @@ export function estimateMessageTokens(message: LhMessage | AgentMessage, model?:
 	return Math.ceil(chars / 4);
 }
 
-// Pi coding-agent 1.4.0 estimateTokens: fixed image allowance, NOT a
-// measurement of encrypted reasoning or actual provider vision tokens.
+// Keep the request identity even when the optional reasoning floor is off.
+type CompactionModel = Model<Api> & { includeReasoning?: boolean };
+export function compactionModel(model: Model<Api>, includeReasoning = false): CompactionModel {
+	return includeReasoning ? model : { ...model, includeReasoning };
+}
+
+// Pi fallback for unknown routes and unreadable headers. Provider counts are
+// authoritative once available. These estimates are for context, not pricing.
 export const ESTIMATED_IMAGE_TOKENS = 1_200;
-function textCharsOfContent(content: unknown): number {
+type ImageModel = Partial<Pick<Model<Api>, "api" | "id" | "provider">>;
+type EncodedImage = { data?: string; mimeType?: string };
+export function estimateImageTokens(image: EncodedImage, model?: ImageModel): number {
+	const id = model?.id ?? "";
+	const claude = model?.provider === CLAUDE_CODE_PROVIDER || id.startsWith("claude-");
+	const gpt = /^gpt-(?:5\.[2456]|6)(?:[.-]|$)/.test(id);
+	if ((!claude && !gpt) || !image.data || !image.mimeType || typeof Buffer === "undefined") return ESTIMATED_IMAGE_TOKENS;
+	try {
+		// PDF output is PNG or JPEG. Bound work for long histories and never decode pixels.
+		const prefix = image.data.slice(0, image.mimeType === "image/png" ? 32 : 8192);
+		const { width, height } = checkImageDimensions(Buffer.from(prefix, "base64"), image.mimeType);
+		// https://platform.claude.com/docs/en/build-with-claude/vision
+		// https://developers.openai.com/api/docs/guides/images-vision
+		// Use a patch ceiling at the resizing boundary. Aliases can route to newer models.
+		const standard = /haiku|^claude-3|^claude-(?:opus|sonnet)-4(?:-[0-6])?(?:$|-20)/.test(id);
+		const edge = standard ? 1568 : 2576;
+		const scale = claude ? Math.min(1, edge / Math.max(width, height)) : 1;
+		const patch = claude ? 28 : 32;
+		const patches = Math.ceil(width * scale / patch) * Math.ceil(height * scale / patch);
+		if (claude) return Math.min(patches, standard ? 1568 : 4784);
+		const cap = id.startsWith("gpt-5.4") ? 2500 : id.startsWith("gpt-5.2") ? 6144 : id.startsWith("gpt-5.5") ? 10000 : 30000;
+		return Math.ceil(Math.min(patches, cap) * 1.2);
+	} catch {
+		return ESTIMATED_IMAGE_TOKENS;
+	}
+}
+
+function textCharsOfContent(content: unknown, model?: ImageModel): number {
 	if (typeof content === "string") return content.length;
 	if (!Array.isArray(content)) return 0;
 	let chars = 0;
-	for (const block of content as Array<string | { type?: string; text?: string }>) {
+	for (const block of content as Array<string | (EncodedImage & { type?: string; text?: string })>) {
 		if (typeof block === "string") chars += block.length;
-		else if (block?.type === "image") chars += ESTIMATED_IMAGE_TOKENS * 4;
+		else if (block?.type === "image") chars += estimateImageTokens(block, model) * 4;
 		else if (block?.type === "text") chars += block.text?.length ?? 0;
 	}
 	return chars;
@@ -182,7 +217,7 @@ export interface ContextTokenEstimate {
 	/** Provider-reported tokens from the usage anchor (0 when unanchored). */
 	usageTokens: number;
 	/** chars/4-estimated tokens after the anchor (or everything, unanchored),
-	 *  with an optional reasoning floor when a model is supplied. */
+	 *  plus image estimates and an optional reasoning floor. */
 	trailingTokens: number;
 	/** Index of the usage anchor, or null (diagnostics). */
 	lastUsageIndex: number | null;
@@ -196,7 +231,7 @@ export interface ContextTokenEstimate {
  * tripled the true context and fired a 30k session at an 80k threshold). */
 export function estimateContextTokens(
 	messages: readonly (LhMessage | AgentMessage)[],
-	model?: Model<Api>,
+	model?: CompactionModel,
 ): ContextTokenEstimate {
 	const anchor = lastAssistantUsageIndex(messages, model?.provider);
 	if (anchor === null) {
@@ -212,7 +247,7 @@ export function estimateContextTokens(
 }
 
 /** Estimate a whole message list, including replayable reasoning when a model is supplied. */
-export function estimateTokens(messages: readonly (LhMessage | AgentMessage)[], model?: Model<Api>): number {
+export function estimateTokens(messages: readonly (LhMessage | AgentMessage)[], model?: CompactionModel): number {
 	let total = 0;
 	for (const m of messages) total += estimateMessageTokens(m, model);
 	return total;
@@ -247,7 +282,7 @@ function cutMessage(message: LhMessage): LhMessage | null {
  * Returns the first kept record index; a zero/no-progress cut drops nothing.
  * Keep this and estimateMessageTokens aligned deliberately when upgrading Pi.
  */
-export function compactionCutIndex(messages: readonly LhMessage[], keepRecentTokens = KEEP_RECENT_TOKENS, model?: Model<Api>): number {
+export function compactionCutIndex(messages: readonly LhMessage[], keepRecentTokens = KEEP_RECENT_TOKENS, model?: CompactionModel): number {
 	const previous = activeCompactionOf(messages);
 	const previousKept = previous ? keptIndexFor(messages, previous) : -1;
 	const start = Math.max(0, previousKept);

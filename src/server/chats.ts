@@ -1,3 +1,4 @@
+import { closeClaudeDialogue } from "../agent/claude-code/live-processes.ts";
 import {
 	abortExtraction,
 	clearExtractionError,
@@ -187,6 +188,7 @@ function finishChatRecordDeletion(chatId: string): number {
 		// Retire only our local runtime/cache. The native CLI history belongs
 		// to the user's account and is never deleted with a LearnHarness chat.
 		void closeLiveAcpSession(chatId);
+		closeClaudeDialogue(chatId);
 		discardChatDeliveries(chatId);
 		clearTurnFailure(chatId);
 		clearExtractionError(chatId);

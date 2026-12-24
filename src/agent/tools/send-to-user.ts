@@ -32,23 +32,31 @@ const sendToUserInput = Type.Object({
 /** Claude's documented verbatim mid-turn output channel. Availability is
  * model-gated at the shared conversation-agent construction boundary;
  * the native call remains in history, and the view renders its message. */
-export const sendToUserTool: AgentTool<typeof sendToUserInput> = {
-	name: SEND_TO_USER_TOOL,
-	label: SEND_TO_USER_TOOL,
-	description:
-		"## REQUIRED OUTPUT CHANNEL — ALWAYS USE THIS TOOL\n\n" +
-		"**ALL learner-facing messages MUST be sent using this tool.** This includes explanations, teaching, " +
-		"feedback, corrections, hints, introductions, progress messages, and final responses. " +
-		"There is no exception for short messages or the end of a turn.\n\n" +
-		"Ordinary response text may be converted into summarized thinking instead of reaching the learner. " +
-		"**Never rely on ordinary response text to communicate with the learner. Thinking is not delivery.**\n\n" +
-		"Put the complete message in `message`. Markdown and LaTeX are supported. " +
-		"Do not duplicate it in ordinary response text.\n\n" +
-		"Question content still belongs in the appropriate question tool; send any accompanying teaching or " +
-		"commentary through this tool before calling that tool.\n\n" +
-		"This tool does not pause or end your turn. Continue with other tools when needed. " +
-		"After delivering your final message, end the turn without additional ordinary response text.",
-	parameters: sendToUserInput,
-	executionMode: "sequential",
-	execute: serverExecute(SEND_TO_USER_TOOL, sendToUserInput, () => "Message received for display."),
-};
+function deliveryTool(end: string): AgentTool<typeof sendToUserInput> {
+	return {
+		name: SEND_TO_USER_TOOL,
+		label: SEND_TO_USER_TOOL,
+		description:
+			"## REQUIRED OUTPUT CHANNEL — ALWAYS USE THIS TOOL\n\n" +
+			"**ALL learner-facing messages MUST be sent using this tool.** This includes explanations, teaching, " +
+			"feedback, corrections, hints, introductions, progress messages, and final responses. " +
+			"There is no exception for short messages or the end of a turn.\n\n" +
+			"Ordinary response text may be converted into summarized thinking instead of reaching the learner. " +
+			"**Never rely on ordinary response text to communicate with the learner. Thinking is not delivery.**\n\n" +
+			"Put the complete message in `message`. Markdown and LaTeX are supported. " +
+			"Do not duplicate it in ordinary response text.\n\n" +
+			"Question content still belongs in the appropriate question tool; send any accompanying teaching or " +
+			"commentary through this tool before calling that tool.\n\n" +
+			"This tool does not pause or end your turn. Continue with other tools when needed. " +
+			end,
+		parameters: sendToUserInput,
+		executionMode: "sequential",
+		execute: serverExecute(SEND_TO_USER_TOOL, sendToUserInput, () => "Message received for display."),
+	};
+}
+
+export const sendToUserTool = deliveryTool("After delivering your final message, end the turn without additional ordinary response text.");
+
+// Claude Code retries a thinking-only end_turn as an empty reply, even after
+// successful delivery (anthropics/claude-code#70422). Close the wire cleanly.
+export const dialogueSendTool = deliveryTool("After your final delivery, end the turn with just ✓ as a transport receipt.");

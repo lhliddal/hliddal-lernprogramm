@@ -32,6 +32,7 @@ import {
 	activeCompactionOf,
 	buildCompactionPrompt,
 	compactionCutIndex,
+	compactionModel,
 	COMPACTION_RESERVE_TOKENS,
 	estimateContextTokens,
 	estimateTokens,
@@ -216,8 +217,8 @@ export function effectiveThresholdTokens(settingTokens: number | undefined, cont
  *  marker (that usage described context the next request will NOT
  *  carry), so the fallback path runs the plain heuristic over the
  *  CUT-HONORED projection (never the dropped span) plus the additive
- *  prompt term the anchor would have covered. Supplying a model opts into
- *  reasoning-aware estimates; the service supplies it only when enabled. */
+ *  prompt term the anchor would have covered. Model identity sizes images independently
+ *  of the optional reasoning floor. */
 export function projectedContextTokens(messages: readonly LhMessage[], systemPromptTokens: number, model?: PiEngine["model"],
 	staleBriefs?: ReadonlyMap<string, string>): number {
 	const replay = projectPdfHistory(messages, staleBriefs);
@@ -256,7 +257,7 @@ async function compact(deps: CompactionDeps, chatId: string): Promise<void> {
 	const record = deps.chatStore.getChat(chatId);
 	if (!record) return;
 	const messages = flowProjection(record, record.messages, deps.flow);
-	const model = deps.includeReasoning ? deps.engine.model : undefined;
+	const model = compactionModel(deps.engine.model, deps.includeReasoning);
 	const prospective = deps.projectMessages ? flowProjection(record, deps.projectMessages(record), deps.flow) : messages;
 	const tokensBefore = projectedContextTokens(prospective, deps.systemPromptTokens, model, deps.staleBriefs);
 	if (tokensBefore <= deps.thresholdTokens) return; // settled beneath while we waited
@@ -393,7 +394,7 @@ export async function ensureCompacted(deps: CompactionDeps, chatId: string): Pro
 	if (deps.engine.model.provider === ANTIGRAVITY_PROVIDER || deps.canStart?.() === false) return;
 	const record = deps.chatStore.getChat(chatId);
 	if (!record) return;
-	const model = deps.includeReasoning ? deps.engine.model : undefined;
+	const model = compactionModel(deps.engine.model, deps.includeReasoning);
 	if (projectedContextTokens(flowProjection(record, deps.projectMessages?.(record) ?? record.messages, deps.flow), deps.systemPromptTokens, model, deps.staleBriefs) <= deps.thresholdTokens) return;
 	const admitted = state().inFlight.get(chatId);
 	if (admitted) {
@@ -423,7 +424,7 @@ export function kickCompaction(buildDeps: () => CompactionDeps | null, chatId: s
 	if (!deps || deps.engine.model.provider === ANTIGRAVITY_PROVIDER || deps.canStart?.() === false) return;
 	const record = deps.chatStore.getChat(chatId);
 	if (!record) return;
-	if (projectedContextTokens(flowProjection(record, record.messages, deps.flow), deps.systemPromptTokens, deps.includeReasoning ? deps.engine.model : undefined, deps.staleBriefs) <= deps.thresholdTokens) return;
+	if (projectedContextTokens(flowProjection(record, record.messages, deps.flow), deps.systemPromptTokens, compactionModel(deps.engine.model, deps.includeReasoning), deps.staleBriefs) <= deps.thresholdTokens) return;
 	const run = compact(deps, chatId);
 	state().inFlight.set(chatId, run);
 	void run.finally(() => {

@@ -1,7 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { Message, ToolResultMessage, ImageContent } from "@earendil-works/pi-ai";
+import type { Api, Model, Message, ToolResultMessage, ImageContent } from "@earendil-works/pi-ai";
 import { isPdfAccess, pdfPageRanges } from "./contracts/jobs.ts";
-import { activeCompactionOf, keptIndexFor } from "./compaction.ts";
+import { activeCompactionOf, estimateImageTokens, keptIndexFor } from "./compaction.ts";
 import { OMITTED_PDF_IMAGES, pdfResultForHistory, type LhMessage } from "./native-messages.ts";
 
 // Local base64 working-set guard, not a provider limit.
@@ -67,9 +67,13 @@ export function projectPdfHistory<T extends AgentMessage>(messages: readonly T[]
 	}) as T[];
 }
 
+// Separate the model's context reserve from local limits on working memory.
+export const pdfTokenBudget = (model?: { contextWindow?: number }) => (model?.contextWindow || Infinity) / 2;
+
 // Allocate from the newest reads, then send the earliest surviving copy
 // of each image. A zoom or a different resolution may show more detail.
-export function fitPdfInputs(messages: Message[], limit: number, delivered: WeakMap<object, Set<number>>, byteLimit = Infinity) {
+export function fitPdfInputs(messages: Message[], limit: number, delivered: WeakMap<object, Set<number>>, byteLimit = Infinity, model?: Model<Api>) {
+	let tokens = pdfTokenBudget(model);
 	const reads: number[] = [];
 	const texts = new Set<string>();
 	let slots = limit;
@@ -78,7 +82,10 @@ export function fitPdfInputs(messages: Message[], limit: number, delivered: Weak
 		const images = message.content.filter(block => block.type === "image");
 		if (message.role !== "toolResult" || message.toolName !== "pdf") {
 			slots -= images.length;
-			for (const image of images) byteLimit -= image.data.length;
+			for (const image of images) {
+				byteLimit -= image.data.length;
+				tokens -= estimateImageTokens(image, model);
+			}
 			continue;
 		}
 		const body = message.content[0];
@@ -103,10 +110,12 @@ export function fitPdfInputs(messages: Message[], limit: number, delivered: Weak
 		const images = result.content.filter(b => b.type === "image");
 		if (!isPdfAccess(read) || read.coverage.visual.length !== images.length) {
 			const bytes = images.reduce((sum, image) => sum + image.data.length, 0);
-			if (images.length > remaining || bytes > byteLimit) messages[index] = pdfResultForHistory(result);
+			const cost = images.reduce((sum, image) => sum + estimateImageTokens(image, model), 0);
+			if (images.length > remaining || bytes > byteLimit || cost > tokens) messages[index] = pdfResultForHistory(result);
 			else {
 				remaining -= images.length;
 				byteLimit -= bytes;
+				tokens -= cost;
 			}
 			continue;
 		}
@@ -116,6 +125,9 @@ export function fitPdfInputs(messages: Message[], limit: number, delivered: Weak
 			const key = `${read.edition}:${read.coverage.visual[position]}`;
 			const copies = kept.get(key) ?? new Map<string, boolean>();
 			if (copies.has(image.data)) continue;
+			const cost = estimateImageTokens(image, model);
+			if (cost > tokens) continue;
+			tokens -= cost;
 			copies.set(image.data, false);
 			kept.set(key, copies);
 			byteLimit -= image.data.length;

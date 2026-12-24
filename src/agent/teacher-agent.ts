@@ -1,6 +1,7 @@
 import { bindSourcePaths, type SourceRefs } from "./tools/source-refs.ts";
 import { composeIlmInstructions, composeIlmSourceInstructions, composePracticeHelpGuidance, referenceReminder } from "./ilm/instructions.ts";
 import { composeProbeGuidance, composeTeachGuidance, LEARNER_PRESENTATION_GUIDANCE, type TeachGuidanceOptions } from "./ilm-teach-settings.ts";
+import { withDialogue, type Dialogue } from "./claude-code/dialogue.ts";
 import { createAppAgent } from "./app-agent.ts";
 import { ANTIGRAVITY_PROVIDER } from "./antigravity/constants.ts";
 import type { AcpFrontendOptions } from "./antigravity/acp-agent.ts";
@@ -35,7 +36,7 @@ import { practiceTools, createPracticeGate, type PracticeGate, type PracticeTool
 import { proberGraphTools, type GraphToolContext } from "./tools/graph.ts";
 import { pluginProblemTools, isPluginProblemPoseAcknowledgment, type NativePluginProblemContribution } from "./plugin-problem-tools.ts";
 import { healToolRecord, withArgumentHeal } from "./tools/heal.ts";
-import { sendToUserApplies, sendToUserTool } from "./tools/send-to-user.ts";
+import { dialogueSendTool, sendToUserApplies, sendToUserTool } from "./tools/send-to-user.ts";
 import { createQuerySessionsTool } from "./tools/query-sessions.ts";
 import { createGrepSessionsTool, GREP_SESSIONS_TOOL } from "./tools/grep-sessions.ts";
 import type { SessionMemory } from "../core/session-evidence.ts";
@@ -105,6 +106,7 @@ export interface AgentBuildOptions {
 	referenceMode?: ReferenceMode;
 	staleBriefs?: ReadonlyMap<string, string>;
 	pdfFocus?: PdfFocus;
+	claudeDialogue?: Omit<Dialogue, "messages">;
 	revealedSolution?: string;
 	isolated?: boolean;
 	isolatedSourceStore?: Pick<ChatStore, "getChat">;
@@ -354,7 +356,7 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 			? Object.values(isolatedSourceTools(Object.fromEntries(nativeTools.map(tool => [tool.name, tool])), opts.chatId, opts.isolatedSourceStore))
 			: []),
 		...(!opts.isolated && sendToUserApplies(kind, engine.model, opts.tools !== undefined)
-			? [withArgumentHeal(sendToUserTool)]
+			? [withArgumentHeal(opts.claudeDialogue ? dialogueSendTool : sendToUserTool)]
 			: []),
 		...(memory ? [createQuerySessionsTool(memory.query), createGrepSessionsTool(memory.grep)] : []),
 	];
@@ -388,6 +390,7 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 	const seenInputs = new Set((opts.messages ?? []).map((m) => (m as { id?: string }).id).filter(Boolean));
 	const nativeAcp = engine.model.provider === ANTIGRAVITY_PROVIDER;
 	const pdfJob = builtinTools.some(tool => tool.name === "pdf" && !tool.parameters.properties?.action);
+	const dialogue: Dialogue | undefined = opts.claudeDialogue && { ...opts.claudeDialogue, messages: [] };
 	const agent = createAppAgent({
 		identity: APP_IDENTITY,
 		sessionId: opts.chatId,
@@ -398,7 +401,7 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 			tools: contributions ? [...builtinTools, ...contributions.tools, ...(questionLedger?.tools ?? []), ...problemTools] : builtinTools,
 			messages: opts.messages ?? [],
 		},
-		streamFn: guardEmptyLengthStream(engine.streamFn),
+		streamFn: guardEmptyLengthStream(dialogue ? withDialogue(engine.streamFn, dialogue) : engine.streamFn),
 		...(providerEvents ? { onProviderStreamEvent: providerEvents } : {}),
 		// Both policies share the SDK hook: preserve delivered-prose tracking
 		// and exact plugin occurrence binding rather than overwriting either.
@@ -439,8 +442,9 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 		// Invalidate obsolete PDF evidence on the wire only. Saved history and
 		// the visible PDF cards retain their original contents and identifiers.
 		convertToLlm: messages => {
+			if (dialogue) dialogue.messages = messages.slice();
 			const projected = toLlmMessages(projectPdfHistory(messages, opts.staleBriefs, opts.pdfFocus));
-			const slots = fitPdfInputs(projected, imageLimit, deliveredPdf, imageBytes);
+			const slots = fitPdfInputs(projected, imageLimit, deliveredPdf, imageBytes, engine.model);
 			reserved.clear();
 			imageSlots = slots > 0 ? slots : -1;
 			// Only the current request gets the cue. Never mutate the saved conversation.

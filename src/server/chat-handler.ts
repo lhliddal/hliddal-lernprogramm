@@ -50,6 +50,7 @@ import { searchAvailable, searchProvider } from "./search.ts";
 import { prepareSubmissionImages, prepareSubmissionImageChannels, prepareProblemSubmissionImageChannels, submissionImagePolicyKey } from "./submission-images.ts";
 import { preparePluginProblemSubmission, requirePluginProblemTarget, type ProblemTypeResolver } from "./plugin-problems.ts";
 import { providerKeyPresent } from "./keys.ts";
+import { closeClaudeDialogue } from "../agent/claude-code/live-processes.ts";
 import { CLAUDE_CODE_PROVIDER } from "../core/contracts/claude-code.ts";
 import { ANTIGRAVITY_PROVIDER } from "../core/contracts/antigravity.ts";
 import { closeLiveAcpSession, verifyAcpResumePrefix } from "../agent/antigravity/acp-agent.ts";
@@ -74,7 +75,7 @@ import { hasProbeDone, hasUnresolvedQuestion, isNeutralTailMarker, pendingPlugin
 import { readPluginQuestionMessageAnnotation, samePluginQuestionOccurrence, type PluginQuestionOccurrence } from "../core/plugin-questions.ts";
 import { composeInstructions } from "../agent/teacher-agent.ts";
 import { awaitCompaction, ensureCompacted, kickCompaction, effectiveThresholdTokens, projectedContextTokens, compactionInFlight } from "./compaction.ts";
-import { COMPACTION_RESERVE_TOKENS, ESTIMATED_IMAGE_TOKENS } from "../core/compaction.ts";
+import { COMPACTION_RESERVE_TOKENS, compactionModel, estimateImageTokens } from "../core/compaction.ts";
 import { catalogContextLimits, refreshConnectionCatalog } from "./model-catalog.ts";
 import { emit } from "../core/events.ts";
 import { asAgentMessages, type LhMessage } from "../core/native-messages.ts";
@@ -304,6 +305,7 @@ export async function handleChatInput(
 	buildAgent?: (opts: AgentBuildOptions & { teaching: boolean }) => TeachingAgent,
 	sideContext: Pick<SideChatService, "snapshot"> = sideChats,
 ): Promise<Response> {
+	const turnStartedAt = performance.now();
 	await reconcilePluginQuestionCompatibility(stores.chatStore, chatId);
 	const initialRecord = stores.chatStore.getChat(chatId);
 	if (!initialRecord) {
@@ -628,7 +630,7 @@ export async function handleChatInput(
 		? preparedOrientation(chatId, subject.prompt) : undefined;
 	const systemPromptTokens = Math.ceil((subject.prompt.length + (orientation?.length ?? 0)) / 4) + Math.ceil(composeInstructions(mode === "ilm" ? "ilm" : practiceTurn ? "practice" : "teacher",
 		effective.agent.prompts, !record.learningIsolated && effective.agent.tools[QUERY_SESSIONS_TOOL] !== false, undefined, effective.agent.referenceMode).length / 4);
-	const estimateModel = effective.compaction.includeReasoning ? conversationEngine.model : undefined;
+	const estimateModel = compactionModel(conversationEngine.model, effective.compaction.includeReasoning);
 	let nativePromptAdmitted = false;
 	const nativeBudget = (messages: readonly LhMessage[]) => {
 		const live = messages.filter(message => (message as { role: string }).role !== "system");
@@ -897,6 +899,7 @@ export async function handleChatInput(
 		// Other providers append to the canonical record without mutating its
 		// native session. Keep the saved hint; AGY re-proves it before reuse.
 		if (!buildAgent && conversation.provider !== ANTIGRAVITY_PROVIDER) void closeLiveAcpSession(chatId);
+		if (!buildAgent && conversation.provider !== CLAUDE_CODE_PROVIDER) closeClaudeDialogue(chatId);
 		if (!stagedAutomatic) {
 			stores.chatStore.saveMessages(chatId, merged, writeOptions);
 			inputSaved = true;
@@ -975,9 +978,14 @@ export async function handleChatInput(
 	const meter = contextMeter({ trigger: automaticTurn ? "automatic" : "interactive",
 		mode: mode ?? legacyMode, references: effective.agent.referenceMode, thresholdTokens });
 	const agentOpts: AgentBuildOptions = {
+		claudeDialogue: conversation.provider === CLAUDE_CODE_PROVIDER ? {
+			onResume: () => { if (meter.result) meter.result.claudeResumed = true; },
+			threshold: thresholdTokens,
+			scope: JSON.stringify([mode ?? legacyMode, hybrid?.subject, !!record.learningIsolated, [...subject.refs], [...subject.staleBriefs]]),
+		} : undefined,
 		contextMeter: meter,
 		pdfFocus: focus && !subject.staleBriefs.has(focus.id) &&
-			projectedContextTokens(agentMessages, systemPromptTokens, estimateModel, subject.staleBriefs) + ESTIMATED_IMAGE_TOKENS <= thresholdTokens
+			projectedContextTokens(agentMessages, systemPromptTokens, estimateModel, subject.staleBriefs) + estimateImageTokens(focus.image, engine.model) <= thresholdTokens
 			? focus : undefined,
 		pluginContributions,
 		engine,
@@ -1211,7 +1219,7 @@ export async function handleChatInput(
 				reconcileUserSteers(chatId, persisted);
 				settleSteers(chatId, persisted, true, constructed);
 			},
-			onFinish: (turnMessages, isAborted) => {
+			onFinish: (turnMessages, isAborted, firstTextAt) => {
 				if (preparation && !preparation.isCurrent()) return;
 				// Wave B: append only messages past the temporary agent prefix.
 				// Retry's saved record still includes its earlier failed attempts.
@@ -1247,6 +1255,8 @@ export async function handleChatInput(
 						contextMetrics: meter.result,
 						messageId: response.id,
 						at: new Date().toISOString(),
+						durationMs: Math.round(performance.now() - turnStartedAt),
+						firstTextMs: firstTextAt === undefined ? undefined : Math.round(firstTextAt - turnStartedAt),
 						model: modelId,
 						steps,
 					}, writeOptions);

@@ -154,3 +154,18 @@ test("the base64 budget protects learner images and reports only PDF pages that 
 	assert.deepEqual(delivered.get(details), new Set([1]));
 	assert.match(JSON.stringify(request), /deferred for pages 2/);
 });
+
+test("the model image budget counts distinct visual patches and preserves the exact continuation", async () => {
+	const { fitPdfInputs } = await import("../src/core/pdf-history.ts");
+	const model = createFauxCore({ models: [{ id: "claude-opus-5-6", contextWindow: 8192 }] }).getModel();
+	const image = { type: "image" as const, mimeType: "image/png",
+		data: Buffer.from("89504e470d0a1a0a0000000d4948445200000587000007d0", "hex").toString("base64") };
+	const details = { path, edition: "stamp", action: "render", pagesRead: [1, 2], pagesConsulted: [1, 2],
+		coverage: { total: 3, text: [], visual: [1, 2], partial: [], typst: [], missingVisual: [] } };
+	const request: Message[] = [{ role: "toolResult", toolName: "pdf", toolCallId: "pdf", isError: false, timestamp: 1, details,
+		content: [image, image] }];
+	const delivered = new WeakMap<object, Set<number>>();
+	fitPdfInputs(request, 3, delivered, Infinity, model);
+	assert.deepEqual(delivered.get(details), new Set([1]));
+	assert.match(JSON.stringify(request), /deferred for pages 2/);
+});

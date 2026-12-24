@@ -209,6 +209,12 @@ export type TurnUsage = {
 	model: string;
 	/** One entry per agent step (model call) in this turn. */
 	steps: CallUsage[];
+	/** Milliseconds from chat input handling through transcript persistence.
+	 * Absent for older records and work outside the main chat handler. */
+	durationMs?: number;
+	/** First public prose available on the server stream, relative to the
+	 * same start. Excludes reasoning and tool progress. Not client paint. */
+	firstTextMs?: number;
 } & ({ kind?: "conversation"; messageId: string } | { kind: "preparation"; messageId?: never });
 
 // ─── Plan blocks (the plan lives in the chat) ────────────────────────────────

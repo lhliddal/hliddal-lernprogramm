@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { createCanvas } from "@napi-rs/canvas";
 import { loadLearnerImage } from "../src/agent/tools/learner-image.ts";
-import { checkImageDimensions, MAX_LEARNER_IMAGE_BYTES } from "../src/agent/tools/learner-image-dimensions.ts";
+import { checkImageDimensions, MAX_LEARNER_IMAGE_BYTES } from "../src/core/image-dimensions.ts";
 import { createShowImageTool } from "../src/agent/tools/show-image.ts";
 import { annotationPlacementProblem } from "../src/agent/subagents/annotation-svg.ts";
 import { embedLearnerImage } from "../src/core/learner-image-svg.ts";

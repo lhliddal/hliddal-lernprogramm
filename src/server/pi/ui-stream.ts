@@ -2,7 +2,7 @@ import type { Agent, AgentEvent, AgentMessage } from "@earendil-works/pi-agent-c
 import { ToolCallIdUniquifier } from "./call-ids.ts";
 import type { ChatGPTRequestCycle } from "../../agent/chatgpt-request-cycle.ts";
 import { pluginQuestionLedgerFor } from "../../agent/plugin-question-tools.ts";
-import { pdfResultForHistory } from "../../core/native-messages.ts";
+import { pdfResultForHistory, userFacingTextOf } from "../../core/native-messages.ts";
 
 /**
  * THE NATIVE WIRE (Wave D, owner-approved 2026-09-26): one agent turn, streamed
@@ -109,7 +109,7 @@ export interface PiTurnSpec {
 	/** The canonical end-of-turn seam: persist + usage + extraction + endTurn.
 	 *  Receives the agent's FULL final state (native messages) — the caller
 	 *  persists the slice past its own base count. */
-	onFinish: (messages: AgentMessage[], isAborted: boolean) => void;
+	onFinish: (messages: AgentMessage[], isAborted: boolean, firstTextAt?: number) => void;
 	/** Tool-call ids already used in this chat's record (THE LACAN FIX,
 	 *  owner-approved 2026-10-04): when present, a ToolCallIdUniquifier
 	 *  sits at this boundary — providers that reset ids every response
@@ -174,6 +174,16 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 	// relative order of concurrent keys stays chronological).
 	const pending = new Map<string, TurnWireEvent>();
 	const subscribers = new Set<PiTurnSubscriber>();
+	// Measure the first public snapshot after coalescing, even when detached.
+	// Reattaching to a running turn must not restart this clock.
+	let firstTextAt: number | undefined;
+	const broadcast = (event: TurnWireEvent) => {
+		if (firstTextAt === undefined && (event.type === "message_update" || event.type === "message_end" || event.type === "message_start")
+			&& event.message.role === "assistant" && userFacingTextOf(event.message.content).length) {
+			firstTextAt = performance.now();
+		}
+		for (const sub of subscribers) sub.push(event);
+	};
 
 	const coalesceKey = (event: TurnWireEvent): string | null => {
 		if (event.type === "message_update") return "message";
@@ -208,7 +218,7 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 		// this boundary event on the wire, never after it.
 		flushPending();
 		log.push(event);
-		for (const sub of subscribers) sub.push(event);
+		broadcast(event);
 	};
 
 	let flushTimer: ReturnType<typeof setTimeout> | undefined;
@@ -220,7 +230,7 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 		if (pending.size === 0) return;
 		const batch = [...pending.values()];
 		pending.clear();
-		for (const sub of subscribers) for (const event of batch) sub.push(event);
+		for (const event of batch) broadcast(event);
 	};
 	const armFlush = () => {
 		if (flushTimer !== undefined) return;
@@ -253,7 +263,7 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 		try {
 			const settled_ = [...agent.state.messages].filter((m) => (m as { role?: string }).role !== "system");
 			const mapped = (uniquifier?.remapSettled(settled_) as AgentMessage[]) ?? settled_;
-			onFinish(questions?.settled(settled_, mapped) ?? mapped, sawAbort);
+			onFinish(questions?.settled(settled_, mapped) ?? mapped, sawAbort, firstTextAt);
 		} catch (err) {
 			console.error("[turn] settlement failed:", err);
 			try { onSettleFailure?.(err, reportedErrorText); }

@@ -96,7 +96,11 @@ test("empty subject start prepares the first ILM question with the same model se
 	assert.ok(!warmup.body.includes(path));
 	assert.ok(actual.body.includes(question) && actual.body.includes(note));
 	assert.doesNotMatch(actual.body, /1\. Mechanik/);
-	const cacheRead = first.record.turns?.[1]?.steps[0]?.cacheReadTokens ?? 0;
+	const turn = first.record.turns?.[1];
+	assert.ok(turn?.firstTextMs !== undefined && turn.firstTextMs >= 0);
+	assert.ok(turn.durationMs !== undefined && turn.firstTextMs <= turn.durationMs);
+	assert.ok(turn.durationMs <= Math.ceil(first.end - first.start));
+	const cacheRead = turn.steps[0]?.cacheReadTokens ?? 0;
 	assert.ok(cacheRead > 0, "Pi should recognize the shared prefix in its simulated cache");
 
 	const ordinary = await create(post("chats", { title: question, hybrid }));

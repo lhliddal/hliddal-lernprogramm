@@ -35,7 +35,11 @@ Official references: [memory switch](https://code.claude.com/docs/en/env-vars#va
 
 ## Questions, reuse, and cancellation
 
-The persisted LearnHarness transcript—not a CLI saved session—is authoritative. A child normally exits after its final response. It can stay alive while tools await results, including a learner question, and resume only for the same owner/session and compatible history, tools, model, prompt, effort, and environment.
+The saved LearnHarness chat is authoritative. Tool calls can wait for results in their original child, including while the learner answers a question. The main chat can also keep its last idle process after a successful CLI result. For a direct follow-up only the new user input goes to that process. Original pages remain available inside its context. No separate CLI history is written.
+
+Reuse checks the adapter, chat, model, prompt, tools, effort, launch environment, learning mode, subject and source checks, plus a digest of the app transcript up to the new input. The digest covers PDF receipts and editions without retaining their pixels. A mismatch, changed compaction cut, expired process or insufficient context triggers normal replay. The CLI manages its own login. External account changes without an environment change may require an app restart.
+
+The adapter previews only the public message in a declared `send_to_user` call. The authenticated MCP call remains the sole committed delivery. For the main dialogue a successful delivery can end with a transport checkmark, consumed by the adapter. This avoids [empty-turn retries after a tool response](https://github.com/anthropics/claude-code/issues/70422). A thinking-only stop retires the process.
 
 A harness tool called by its bare name (without `mcp__learnharness__`) or with unparsable JSON input is left for the CLI to reject. Skipped bare-name calls are logged as warnings with the tool name and session ID when available as short, single-line identifiers. The warning does not include call arguments or transcript content. These calls are not published as executable tools, and the CLI can continue with its own next response. This does not repair malformed input or change MCP admission. When a `send_to_user` is skipped for either reason in a response handed to the teacher, its narration guard rejects a built-in question if no valid preceding `send_to_user` in that response has delivered prose. This gives the model a chance to resend through MCP before posing the question. The signal is private to the running response, not part of the transcript. This shares the guard's two-block budget per run; it does not guarantee delivery or change non-question tool behavior.
 
@@ -45,7 +49,7 @@ Abort terminates the child and active stream. Cancelling a queued tool request p
 
 ## Usage and troubleshooting
 
-Tokens come from CLI stream usage, including cache counts. A best-effort local CLI query may report an effective context budget; it can be lower than the nominal model window because of CLI auto-compaction. Missing metadata leaves the maximum unknown, not guessed.
+New main-chat turns record elapsed milliseconds to first public server text (when present) and transcript persistence. These exclude client rendering. `contextMetrics.claudeResumed` identifies native question continuation. Projection sizes describe the available replay, which can differ from the live CLI context. Tokens come from CLI stream usage, including cache counts. A best-effort local CLI query may report an effective context budget; it can be lower than the nominal model window because of CLI auto-compaction. Missing metadata leaves the maximum unknown, not guessed.
 
 Dollar costs remain **unpriced** and menus say **CLI billing**. LearnHarness does not import successful CLI result-line dollar totals; internal zero rates are placeholders, not free inference. Check actual charges and entitlements independently. See [accounting](compaction-accounting.md).
 

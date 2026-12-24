@@ -4,8 +4,8 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { Tool } from "@earendil-works/pi-ai";
 import { Type, type Static } from "typebox";
 import { pdfPageRanges, type PdfAccess } from "../../core/contracts/jobs.ts";
-import { IMAGE_BYTE_BUDGET } from "../../core/pdf-history.ts";
-import { DEFAULT_COMPACTION_THRESHOLD_TOKENS, ESTIMATED_IMAGE_TOKENS } from "../../core/compaction.ts";
+import { IMAGE_BYTE_BUDGET, pdfTokenBudget } from "../../core/pdf-history.ts";
+import { DEFAULT_COMPACTION_THRESHOLD_TOKENS, ESTIMATED_IMAGE_TOKENS, estimateImageTokens } from "../../core/compaction.ts";
 import { processImage } from "../image-processing/index.ts";
 import { serverExecute } from "../tool-execute.ts";
 import { digest } from "../subjects.ts";
@@ -42,17 +42,17 @@ type PdfArgs = Omit<Static<typeof localPdfInput>, "action" | "path">;
 // amount of extractable text behind an image.
 const TEXT_LIMIT = 24_000;
 const NOTATION_LIMIT = 8_000;
-type PdfModel = ReadModel & { contextWindow?: number };
+type PdfModel = ReadModel & { contextWindow?: number; id?: string; provider?: string };
 
 // Local working set, not a provider guarantee. Leave space for the conversation
 // and output, even for thousands of tiny highly compressible pages.
 export function pdfImageBudget(model?: PdfModel) {
 	const limits = model?.inputLimits;
-	const window = Math.min(model?.contextWindow || Infinity, DEFAULT_COMPACTION_THRESHOLD_TOKENS);
-	const slots = Math.max(1, Math.floor(window / (2 * ESTIMATED_IMAGE_TOKENS)));
+	const slots = Math.floor(DEFAULT_COMPACTION_THRESHOLD_TOKENS / (2 * ESTIMATED_IMAGE_TOKENS));
 	return {
 		count: Math.min(slots, limits?.images?.maxPerRequest ?? Infinity),
 		workPages: slots,
+		tokens: pdfTokenBudget(model),
 		// Allow framing and text in models with a serialized request limit.
 		bytes: Math.min(IMAGE_BYTE_BUDGET, Math.floor((limits?.maxRequestBytes ?? Infinity) * 0.9)),
 	};
@@ -76,6 +76,7 @@ type PdfOptions = {
 	abortSignal?: AbortSignal;
 	headless?: HeadlessApi;
 	remainingImageBytes?: () => number;
+	remainingImageTokens?: () => number;
 	takeImageSlots?: (keys: readonly string[]) => number;
 	onActivity?: (line: string) => void;
 };
@@ -220,6 +221,7 @@ export async function openLocalPdf(path: string, model: PdfModel | undefined, op
 			wanted = wanted.slice(0, cap);
 		}
 		let remaining = opts.remainingImageBytes?.() ?? budget.bytes;
+		let tokens = opts.remainingImageTokens?.() ?? budget.tokens;
 		opts.onActivity?.(`pdf_render: ${wanted.join(",")} @${dpi}dpi`);
 		const resize = limits?.resize;
 		const rawFit = Math.max(resize?.maxWidth ?? 2000, resize?.maxHeight ?? 2000);
@@ -239,12 +241,14 @@ export async function openLocalPdf(path: string, model: PdfModel | undefined, op
 				const image = await processImage(png, "image/png", { resizeOptions: resize });
 				signal?.throwIfAborted();
 				if (!image.ok) throw new Error(image.message);
-				if (image.data.length > remaining) {
-					if (image.data.length > budget.bytes) throw new Error("Image exceeds request budget. Use lower dpi or crop.");
-					if (stats) stats.bytesDeferred = wanted.length - index;
-					defer(wanted.slice(index), "Image byte budget reached.");
+				const cost = estimateImageTokens(image, model);
+				if (cost > tokens || image.data.length > remaining) {
+					if (cost > budget.tokens || image.data.length > budget.bytes) throw new Error("Image exceeds request budget. Use lower dpi or crop.");
+					if (stats) stats[cost > tokens ? "tokensDeferred" : "bytesDeferred"] = wanted.length - index;
+					defer(wanted.slice(index), cost > tokens ? "Image token budget reached." : "Image byte budget reached.");
 					break;
 				}
+				tokens -= cost;
 				remaining -= image.data.length;
 				images.push({ page: n, data: image.data, mimeType: image.mimeType });
 				if (image.hints.length) lines.push(`p${n}: ${image.hints.join(" ")}`);

@@ -418,9 +418,12 @@ describe("narration guard native flow (offline)", () => {
 	] as const) {
 		it(`${provider}: rejects undelivered narration, retries, persists errors, then stops on the delivered question`, async () => {
 			const lesson = "**Synthetic delivered lesson:** two pairs make four.";
+			let retryStarted = Infinity;
+			let firstText: number | undefined;
 			const { engine, faux } = scripted(provider, id, [
 				fauxAssistantMessage([narration(), guardQuestion("blocked-question")], { stopReason: "toolUse" }),
 				(context) => {
+					retryStarted = performance.now();
 					const rejection = context.messages.find((m) => m.role === "toolResult" && m.toolCallId === "blocked-question");
 					assert.equal(rejection?.role, "toolResult");
 					if (rejection?.role !== "toolResult") assert.fail("missing retry error");
@@ -436,9 +439,13 @@ describe("narration guard native flow (offline)", () => {
 			const agent = createTeacherAgent(undefined, { engine, messages: asAgentMessages([user]) });
 			const handle = runPiTurn({
 				agent, updateFlushMs: 0,
-				onFinish: (messages, aborted) => { persistTurn(chatStore, chat.id, 1, messages, aborted); },
+				onFinish: (messages, aborted, firstTextAt) => {
+					firstText = firstTextAt;
+					persistTurn(chatStore, chat.id, 1, messages, aborted);
+				},
 			});
 			const wire = await new Response(handle.subscribe()).text();
+			assert.ok(firstText !== undefined && firstText >= retryStarted, "only public prose counts, not narration or quiz input");
 			assert.ok(wire.endsWith("data: [DONE]\n\n"));
 			assert.equal(faux.state.callCount, 2);
 			const saved = chatStore.getChat(chat.id)!.messages;
