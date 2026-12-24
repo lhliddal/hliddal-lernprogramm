@@ -20,7 +20,7 @@ export interface ServerEvents {
 	/** An extraction run changed phase (activity dock). */
 	"activity-changed": Record<string, never>;
 	/** The session list changed (create, delete, title, mode). */
-	"chats-changed": Record<string, never>;
+	"chats-changed": { id?: string; title?: string };
 	/** Source inventory, display names, or organizational folders changed. */
 	"sources-changed": Record<string, never>;
 	/** Web subscription state changed. No account or credential data on the bus. */

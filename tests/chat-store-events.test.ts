@@ -23,7 +23,7 @@ process.env.LH_DATA_DIR = TMP_DATA;
 
 const { chatStore } = await import("../src/store/chats.ts");
 const { subscribe } = await import("../src/core/events.ts");
-const { GET: listChatsRoute } = await import("../app/api/chats/route.ts");
+const { GET: listChatsRoute, POST: startChat } = await import("../app/api/chats/route.ts");
 const { PATCH: patchHybrid } = await import("../app/api/chats/[id]/hybrid/route.ts");
 
 after(() => {
@@ -144,4 +144,21 @@ it("the session list follows the active hybrid mode and restores each mode's pen
 	} finally {
 		unsubscribe();
 	}
+});
+
+it("only a pending chat accepts an agent title, even when a manual rename races the agent", async () => {
+	const start = async () => {
+		const response = await startChat(new Request("http://localhost/api/chats", {
+			method: "POST", body: JSON.stringify({ title: "Hilf mir" }),
+		}));
+		return (await response.json()).id as string;
+	};
+	const id = await start();
+	chatStore.renameChat(id, "Regelbarkeit", "agent");
+	chatStore.renameChat(id, "Anderes Thema", "agent");
+	assert.equal(chatStore.getChat(id)?.title, "Regelbarkeit");
+	const manual = await start();
+	chatStore.renameChat(manual, "Eigener Titel");
+	chatStore.renameChat(manual, "Regelbarkeit", "agent");
+	assert.equal(chatStore.getChat(manual)?.title, "Eigener Titel");
 });

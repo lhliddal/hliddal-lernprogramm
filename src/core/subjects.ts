@@ -82,3 +82,20 @@ export function isSubjectList(value: unknown): value is Subject[] {
 	return Array.isArray(value) && value.every(isSubject) &&
 		new Set(value.map(subject => subject.id)).size === value.length;
 }
+
+const subjectLabels = new Map([
+	["Analysis III", "Ana III"],
+	["Control Systems I", "CS I"],
+	["Elektrotechnik", "ET"],
+	["Managerial Economics", "ME"],
+	["Mechanik 3", "Mech 3"],
+	["Einführung in die Mikroökonomie", "Mikro"],
+	["Thermodynamik", "Thermo"],
+]);
+
+export function subjectLabel(title?: string) {
+	if (!title) return undefined;
+	const words = title.trim().split(/\s+/);
+	return subjectLabels.get(title) ?? (words.length === 1 ? title.slice(0, 8)
+		: words.map(word => /^(?:[IVX]+|\d+)$/.test(word) ? word : word[0]).join("").toUpperCase());
+}

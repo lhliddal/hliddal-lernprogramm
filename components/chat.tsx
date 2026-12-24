@@ -512,6 +512,10 @@ export function Chat({
 		return () => window.removeEventListener("lh:kbd-rename-session", onRename);
 	}, [titleText, controller]);
 
+	useServerEvent("chats-changed", ({ id, title }) => {
+		if (id === chatId && title) setTitleText(title);
+	});
+
 	// The OTHER rename surface (wave 6: the sidebar's inline rename): its
 	// commit dispatches the same lh:chat-renamed event this header's rename
 	// does — if it renamed THIS chat, patch the header title in place (the

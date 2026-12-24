@@ -360,7 +360,7 @@ export function titleFromPrompt(prompt: string, subject?: string): string {
 	const topic = (first.length >= 12 ? first : clean)
 		.replace(/^(?:bitte )?bring(?:e)? mir (?:das )?(?:kapitel )?(\d+(?:\.\d+)*) bei[.!?]?$/i, "Kapitel $1")
 		.replace(/^(?:bitte )?erklär(?:e)?(?: mir)? (?:bitte )?(?:der |die |das )?(.+)$/i, "$1");
-	const oneLine = subject && !topic.toLowerCase().includes(subject.toLowerCase()) ? subject + " · " + topic : topic;
+	const oneLine = subject && !topic.toLowerCase().startsWith(subject.toLowerCase() + " · ") ? subject + " · " + topic : topic;
 	if (oneLine.length <= TITLE_MAX_CHARS) return oneLine;
 	// Last space among the first TITLE_MAX_CHARS characters; the cut sits
 	// before it so no trailing space rides into the title.

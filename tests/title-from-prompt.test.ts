@@ -76,3 +76,7 @@ describe("titleFromPrompt (smart truncation)", () => {
 		assert.ok(out.endsWith("…"));
 	});
 });
+
+it("keeps the subject prefix even when its letters occur inside the topic", () => {
+	assert.equal(titleFromPrompt("Netzwerke", "ET"), "ET · Netzwerke");
+});

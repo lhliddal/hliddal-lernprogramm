@@ -5,6 +5,7 @@ import { withDialogue, type Dialogue } from "./claude-code/dialogue.ts";
 import { createAppAgent } from "./app-agent.ts";
 import { ANTIGRAVITY_PROVIDER } from "./antigravity/constants.ts";
 import type { AcpFrontendOptions } from "./antigravity/acp-agent.ts";
+import { Type } from "typebox";
 import type { AgentEvent, AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import { invalidInputResult, questionResult } from "./tool-execute.ts";
 import { createLocalPdfTool, pdfImageBudget } from "./tools/local-pdf.ts";
@@ -100,6 +101,7 @@ export interface AgentBuildOptions {
 	practiceHelp?: boolean;
 	personalSources?: boolean;
 	subjectContext?: string;
+	setTopic?: (topic: string) => void;
 	/** Model-only navigation aid for the first question. Never part of history. */
 	orientation?: string;
 	sourceRefs?: SourceRefs;
@@ -315,6 +317,21 @@ function guardEmptyLengthStream(streamFn: StreamFunction): StreamFunction {
 	};
 }
 
+const topicInput = Type.Object({ topic: Type.String({ minLength: 1, maxLength: 60, pattern: "\\S" }) });
+
+function topicTool(save: (topic: string) => void): AgentTool<typeof topicInput> {
+	return {
+		name: "set_chat_topic",
+		label: "Chat benennen",
+		description: "Speichert einmalig das fachliche Thema des Chats.",
+		parameters: topicInput,
+		async execute(_id, { topic }) {
+			save(topic);
+			return { content: [{ type: "text", text: "OK" }], details: {} };
+		},
+	};
+}
+
 function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: AgentTool<any, any>[], nodeExists?: (nodeId: string) => boolean,
 	practice?: { gate: PracticeGate; graphNodes: PracticeToolContext["graphNodes"] }) {
 	// Practice never reaches the role fallback (the handler ALWAYS injects
@@ -351,6 +368,7 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 		return !opts.isolated && !opts.tools && opts.sourceRefs ? bindSourcePaths(bound, opts.sourceRefs) : bound;
 	});
 	const builtinTools = [
+		...(opts.setTopic ? [topicTool(opts.setTopic)] : []),
 		...nativeTools.filter(tool => !opts.isolated || ["quiz", "explain", "ask_user_question", "probe_done", "plan_init", "plan_position", "problem", "conclude", SUM_POINTS_TOOL].includes(tool.name)),
 		...(opts.isolated && opts.chatId && opts.isolatedSourceStore
 			? Object.values(isolatedSourceTools(Object.fromEntries(nativeTools.map(tool => [tool.name, tool])), opts.chatId, opts.isolatedSourceStore))
@@ -363,6 +381,7 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 	const basePrompt = composeInstructions(opts.ilm ? "ilm" : kind, opts.promptSwitches, !!memory,
 		new Set(builtinTools.map(tool => tool.name)), opts.referenceMode);
 	const prompt = [basePrompt];
+	if (opts.setTopic) prompt.push("Sobald das Lernthema aus der Anfrage oder den Aufgabenbildern klar ist, rufe vor der Antwort einmal set_chat_topic auf. Bei unklarem Thema warte auf weitere Angaben. Nur das konkrete Thema in wenigen Worten, etwa «Regelbarkeit linearer Systeme». Ohne Fachkürzel, Semester, Prüfungsjahr, Kapitel-, Serien- oder Aufgabennummer. Keine Dateinamen oder persönlichen Daten. Erwähne die Benennung nicht.");
 	if (opts.teachGuidance && !opts.ilm) {
 		if (kind === "prober") prompt.push(composeProbeGuidance(opts.teachGuidance));
 		if (kind === "teacher") prompt.push(composeTeachGuidance(opts.teachGuidance));

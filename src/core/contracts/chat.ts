@@ -39,6 +39,8 @@ export interface ChatRecord {
 	learningIsolated?: boolean;
 	id: string;
 	title: string;
+	/** Only new, unrenamed chats may receive a topic from the tutor. */
+	titlePending?: true;
 	createdAt: string;
 	updatedAt: string;
 	messages: LhMessage[];

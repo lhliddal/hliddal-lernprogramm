@@ -1783,3 +1783,19 @@ describe("duplicate provider tool-call ids (the Lacan fix)", () => {
 		assert.equal(quizPart?.output?.kind, "quiz", "the quiz card got ITS answer (the pre-fix bug: it landed on the ask card)");
 	});
 });
+
+it("the tutor can name a pending session during a normal turn", async () => {
+	const chat = chatStore.createChat("Neue Sitzung", undefined, undefined, false, true);
+	createdChats.push(chat.id);
+	chatStore.saveSettings(chat.id, { model: { provider: "openrouter", id: "z-ai/glm-5.3-flash" } });
+	const { engine } = scriptedTeacher(() => [
+		() => fauxAssistantMessage([fauxToolCall("set_chat_topic", { topic: "Regelbarkeit" }, { id: "name" })], { stopReason: "toolUse" }),
+		() => fauxAssistantMessage([fauxText("Ein System ist regelbar …")]),
+	]);
+	await drainTurn(post(chat.id, { type: "text", text: "Was ist Regelbarkeit?" }),
+		opts => createTeacherAgent(undefined, { engine, messages: opts.messages, setTopic: opts.setTopic }));
+	const saved = chatStore.getChat(chat.id)!;
+	assert.equal(saved.title, "Regelbarkeit");
+	assert.equal(saved.titlePending, undefined);
+	assert.equal(saved.messages.at(-1)?.role, "assistant");
+});

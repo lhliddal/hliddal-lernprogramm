@@ -1,3 +1,4 @@
+import { subjectLabel } from "@/src/core/subjects";
 import { chainsForSelection, formatChainLine } from "@/src/core";
 import { newGraphContextMessage, type GraphContextPick } from "@/src/core";
 import { compactionInFlight, prepareSession, isTurnRunning, listChats, readSettingsRecord, stores, subjects, titleFromPrompt } from "@/src/server";
@@ -35,7 +36,7 @@ export async function POST(req: Request) {
 	if (body.prepare !== undefined && (body.prepare !== true || title.trim())) return Response.json({ error: "Preparation requires an empty start" }, { status: 400 });
 	const subject = hybrid.subject ? (await subjects().catch(() => [])).find(s => s.id === hybrid.subject) : undefined;
 	if (req.signal.aborted) return new Response(null, { status: 499 });
-	const chat = stores.chatStore.createChat(titleFromPrompt(title || (body.prepare ? "Neue Sitzung" : "Untitled session"), subject?.title), kind, hybrid, body.learningIsolated === true);
+	const chat = stores.chatStore.createChat(titleFromPrompt(title.trim() || "Neue Sitzung", subjectLabel(subject?.title)), kind, hybrid, body.learningIsolated === true, true);
 	// PER-SESSION MODELS (owner, 2026-09-28): a session owns its model +
 	// thinking level from birth — stamped verbatim from the STRONG slot,
 	// the new-session default. From here the strong slot never reaches

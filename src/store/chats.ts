@@ -38,11 +38,12 @@ function chatFile(id: string): string {
  *  phase, busy, pendingQuestion) is already announced by turn-started /
  *  turn-settled, which the sidebar refetches on. Silence here is law,
  *  not oversight. */
-function createChat(title: string, kind?: "practice", hybrid?: HybridSettings, learningIsolated?: boolean): ChatRecord {
+function createChat(title: string, kind?: "practice", hybrid?: HybridSettings, learningIsolated?: boolean, titlePending?: boolean): ChatRecord {
 	const now = new Date().toISOString();
 	const record: ChatRecord = {
 		id: `chat_${Date.now().toString(36)}_${crypto.randomUUID().slice(0, 8)}`,
 		title: title.trim() || "Untitled session",
+		...(titlePending ? { titlePending: true as const } : {}),
 		createdAt: now,
 		updatedAt: now,
 		messages: [],
@@ -343,12 +344,14 @@ function saveHybrid(id: string, hybrid: HybridSettings): void {
  * so sidebar order never churns. Same fallback as createChat — the empty
  * string becomes "Untitled session" (the API gate rejects it first; this
  * is the honest floor for any other caller). */
-function renameChat(id: string, title: string): ChatRecord {
+function renameChat(id: string, title: string, source?: "agent"): ChatRecord {
 	const record = getStoredChat(id);
 	if (!record) throw new Error(`Chat not found: ${id}`);
+	if (source === "agent" && !record.titlePending) return publicChat(record);
+	delete record.titlePending;
 	record.title = title.trim() || "Untitled session";
 	writeChat(record);
-	emit("chats-changed", {});
+	emit("chats-changed", { id, title: record.title });
 	return publicChat(record);
 }
 

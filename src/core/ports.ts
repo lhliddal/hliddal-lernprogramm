@@ -64,7 +64,7 @@ export interface ChatStore {
 	/** Create a session record (persisted immediately). */
 	/** Create a session record; kind "practice" marks a practice session
 	 *  (absent = teach, the default). */
-	createChat(title: string, kind?: "practice", hybrid?: import("./contracts/chat.ts").HybridSettings, learningIsolated?: boolean): ChatRecord;
+	createChat(title: string, kind?: "practice", hybrid?: import("./contracts/chat.ts").HybridSettings, learningIsolated?: boolean, titlePending?: boolean): ChatRecord;
 	saveHybrid(id: string, hybrid: import("./contracts/chat.ts").HybridSettings): void;
 	/** The full record, or null if unknown id / corrupt file. */
 	getChat(id: string): StoredChatRecord | null;
@@ -92,7 +92,7 @@ export interface ChatStore {
 	/** Rename a session (the header's click-to-edit title, 2026-09-17).
 	 * Like saveSettings: a rename is NOT conversation activity — updatedAt
 	 * stays put, so sidebar order never churns on a rename. */
-	renameChat(id: string, title: string): ChatRecord;
+	renameChat(id: string, title: string, source?: "agent"): ChatRecord;
 	/** Delete the session record entirely (session-deletion wave 6, owner
 	 *  2026-09-22). False when the id is unknown. The graph-ledger purge and
 	 *  job cleanup are the caller's choreography (core/graph-deletion.ts +

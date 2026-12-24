@@ -174,5 +174,5 @@ export async function subjectContext(id: string | undefined, messages: readonly 
 			JSON.stringify(subject.instructions.trim()),
 		] : []),
 	].join("\n");
-	return { prompt, staleBriefs, refs };
+	return { prompt, staleBriefs, refs, subjectTitle: subject.title };
 }

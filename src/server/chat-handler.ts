@@ -38,6 +38,8 @@ import { NativeConfirmedInputs } from "./pi/native-confirmed-inputs.ts";
 import { setFileAccessPolicy } from "../agent/tools/file-access.ts";
 import { graphicSources, type JobToolContext } from "../agent/tools/jobs.ts";
 import { isolatedSourcePath } from "../agent/tools/isolated-sources.ts";
+import { subjectLabel } from "../core/subjects.ts";
+import { titleFromPrompt } from "../core/contracts.ts";
 import { subjectContext } from "../agent/subjects.ts";
 import { preparedOrientation } from "./session-preparation.ts";
 import { fileAccessPolicy } from "./file-access.ts";
@@ -1064,6 +1066,10 @@ export async function handleChatInput(
 		personalSources: !!hybrid,
 		referenceMode: effective.agent.referenceMode,
 		subjectContext: subject.prompt,
+		setTopic: record.titlePending ? (topic: string) => {
+			const title = titleFromPrompt(topic, subjectLabel(subject.subjectTitle));
+			if (title) stores.chatStore.renameChat(chatId, title, "agent");
+		} : undefined,
 		orientation,
 		sourceRefs: subject.refs,
 		staleBriefs: subject.staleBriefs,
