@@ -703,6 +703,19 @@ function expandUserCitations(message: UserMessage): UserMessage {
 	return { ...message, content: message.content.map((block) => (block.type === "text" ? { ...block, text: expandCitationsForModel(block.text) } : block)) };
 }
 
+/** A PDF render is a temporary view of an accessible source. Keep its text,
+ * exact tool arguments (on the call), and edition/coverage for later lookups. */
+export function pdfResultForHistory<M extends Pick<ToolResultMessage, "content"> & { toolName?: string }>(message: M, toolName = message.toolName): M {
+	if (toolName !== "pdf" || !message.content.some(block => block.type === "image")) return message;
+	return {
+		...message,
+		content: [
+			...message.content.filter(block => block.type === "text"),
+			{ type: "text", text: "[All images of this result omitted from this request. Use pdf render to inspect the source.]" },
+		],
+	};
+}
+
 /**
  * AgentMessage[] → the provider wire (the agent's convertToLlm — required
  * by pi-agent-core's loop config, the ONE place model-facing decisions
@@ -1159,8 +1172,10 @@ function trailingToolResultStart(messages: readonly LhMessage[]): number | undef
 
 /** A successful PDF dispatch resumes via job delivery, including failure or abort.
  * Admission errors have no job and must allow an immediate retry. */
-export function isPdfDispatch(result: Pick<ToolResultMessage, "toolName" | "isError">): boolean {
-	return result.toolName === "pdf" && !result.isError;
+export function isPdfDispatch(result: Pick<ToolResultMessage, "toolName" | "isError" | "details">): boolean {
+	// Only the background reader returns a dispatch receipt. Direct PDF tools
+	// continue in the same model loop, including after a mixed tool batch.
+	return result.toolName === "pdf" && !result.isError && typeof result.details === "string" && result.details.startsWith("Dispatched (job ");
 }
 
 /** A clean conclusion at the tail owes the server's handoff, not an

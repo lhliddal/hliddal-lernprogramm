@@ -84,11 +84,11 @@ export function tableExcerpt(table: PdfTable, keys: string[]) {
 }
 
 /** Navigation hints, never evidence. Strip repeated headers and avoid presenting flattened equations as titles. */
-function pageGuide(text: Map<number, string>, tables: PdfTable[], question: string) {
+export function pageGuide(text: Map<number, string>, tables: PdfTable[], question: string) {
 	const terms = question.toLowerCase().match(/\p{L}{5,}/gu) ?? [];
 	const seen = new Set<string>();
 	const lines: string[] = [];
-	for (const [page, content] of text) {
+	for (const [page, content] of [...text].sort(([a], [b]) => a - b)) {
 		const table = tables.find(t => t.page === page);
 		if (table) {
 			const keys = [...new Set(table.rows.map(row => row[0]!))];
@@ -97,17 +97,26 @@ function pageGuide(text: Map<number, string>, tables: PdfTable[], question: stri
 			continue;
 		}
 		const hints: { cue: string; score: number }[] = [];
+		const labels = new Set<string>();
 		for (const line of content.split("\n")) {
-			const cue = line.replace(/^#{1,3} |^- /, "").split(/[=:]/, 1)[0]!.trim();
+			const plain = line.replace(/^#{1,3} |^- /, "").trim();
+			const cue = plain.split(/[=:]/, 1)[0]!.trim();
+			// Numbered headings and exercise identifiers are useful even when
+			// the question itself is long or spans several pages.
+			const label = plain.match(/^(?:[A-Z]{1,3}\s*\d+[a-z]?(?=\s*[:(]|$)|(?:Aufgabe|Teil|Exercise|Problem|Question|Kapitel|Section)\s*\d+(?:\.\d+)*[a-z]?\b)/);
+			if (label) labels.add(label[0]);
 			if (cue.length > 65 || !/\p{L}{5}/u.test(cue) || seen.has(cue)) continue;
 			const match = terms.some(term => cue.toLowerCase().includes(term));
-			const score = (match ? 4 : 0) + (line.startsWith("#") ? 2 : 0) + (/^\d+\s/.test(cue) ? 1 : 0);
+			const score = (match ? 4 : 0) + (line.startsWith("#") ? 2 : 0) + (/^\d+(?:\.\d+)*[.)]?\s/.test(cue) ? 1 : 0);
 			hints.push({ cue, score });
 		}
 		const ordered = hints.sort((a, b) => b.score - a.score).map(h => h.cue);
-		const selected = [...new Set(ordered)].slice(0, text.size <= 5 ? 10 : 4);
+		const selected = labels.size
+			? [...new Set([...labels, ...ordered.slice(0, 1)])].slice(0, 64)
+			: [...new Set(ordered)].slice(0, text.size <= 5 ? 10 : 4);
 		for (const cue of selected) seen.add(cue);
 		if (selected.length) lines.push(`p${page} ${selected.join(" / ")}`);
+		else if (!content.trim()) lines.push(`p${page} [no page text]`);
 	}
 	return lines.join("\n");
 }

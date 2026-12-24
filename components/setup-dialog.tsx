@@ -61,7 +61,7 @@ import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 const SLOT_META: Record<ModelSlotName, { label: string; roster: string }> = {
 	strong: { label: "Leistungsstark", roster: "Wissensabfrage und Tutor" },
 	cheap: { label: "Kostengünstig", roster: "Recherche, Demos, Extraktion und Prüfung" },
-	vision: { label: "Bildanalyse", roster: "Grafiken und PDF-Auswertung" },
+	vision: { label: "Bildanalyse", roster: "Grafiken und PDF-Auswertung für reine Textmodelle" },
 };
 const SLOT_ORDER: readonly ModelSlotName[] = ["strong", "cheap", "vision"];
 

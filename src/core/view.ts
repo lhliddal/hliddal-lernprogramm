@@ -53,6 +53,8 @@ export interface LhViewPart extends Record<string, unknown> {
 	text?: string;
 	state?: string;
 	toolCallId?: string;
+	/** Saved PDF result occurrence used by the source edition check. */
+	resultId?: string;
 	/** Native location, retained across display grouping (client-only). */
 	sourceMessageId?: string;
 	sourceContentIndex?: number;
@@ -221,7 +223,8 @@ export function projectView(messages: readonly LhMessage[], live?: LiveTurnState
 		}
 
 		if (role === "toolResult") {
-			applyResultTo(findToolPart(m as LhMessage & ToolResultMessage), m as ToolResultMessage);
+			const result = m as LhMessage & ToolResultMessage;
+			applyResultTo(findToolPart(result), result);
 			continue;
 		}
 
@@ -384,8 +387,9 @@ function toolPartOf(
 	return part;
 }
 
-function applyResultTo(part: LhViewPart | undefined, result: ToolResultMessage): void {
+function applyResultTo(part: LhViewPart | undefined, result: LhMessage & ToolResultMessage): void {
 	if (part) {
+		if (result.toolName === "pdf") part.resultId = result.id;
 		// Fork 2 (owner, Wave D): the clean "Question posed" placeholder
 		// (details: null — tool-execute questionResult) is client-owned
 		// question territory. The dock mounts on the dangling call; the

@@ -18,7 +18,8 @@ import { messageAnchorId } from "../src/core/session-navigation.ts";
 import { newAnswerResult, type LhMessage } from "../src/core/native-messages.ts";
 import type { HybridSettings } from "../src/core/contracts/chat.ts";
 import { newCompactionMarker } from "../src/core/compaction.ts";
-import { buildAbortSteer, buildJobFailureSteer, buildProbeHandoffSteer, buildSubagentSteer, type JobRecord } from "../src/core/contracts/jobs.ts";
+import { buildAbortSteer, buildJobFailureSteer, buildProbeHandoffSteer, buildSubagentSteer, type JobRecord, type PdfAccess } from "../src/core/contracts/jobs.ts";
+import { sumPoints, SUM_POINTS_TOOL, type PointsInput } from "../src/core/points.ts";
 
 // `next dev` server-renders every chat page with React's development build,
 // which seals each useRef object (Object.seal). A property assigned to a ref
@@ -72,6 +73,47 @@ const researchFailed = { brief: "Research failed: fixture failure.", sources: []
 describe("chat server render (React development build)", () => {
 	it("renders an empty teaching chat without throwing", () => {
 		assert.match(renderChat([]), /Dev render/);
+	});
+
+	it("groups direct PDF reads per edition and distinguishes full images, crops and deferred pages from failures", () => {
+		const access = (id: string, action: PdfAccess["action"], coverage: Partial<PdfAccess["coverage"]>, edition = "v2"): LhMessage[] => {
+			const { text = [], visual = [] } = coverage;
+			const details: PdfAccess = {
+				action, edition, path: "/course/notes.pdf", sourceLabel: "Kursnotizen", pagesRead: [...text, ...visual],
+				pagesConsulted: action === "search" ? [2, 4] : [...text, ...visual],
+				coverage: { total: 40, text, visual, typst: [], partial: [], missingVisual: [], ...coverage },
+			};
+			const args = { action, path: "@zsf", ...(coverage.cropped ? { crop: { x: 0, y: 0, width: 0.5, height: 1 } } : {}) };
+			return [
+				assistant(id, [{ type: "toolCall", name: "pdf", id, arguments: args }], "toolUse"),
+				{ role: "toolResult", id: "result-" + id, toolCallId: id, toolName: "pdf", content: [], details, isError: false, timestamp: 3 },
+			];
+		};
+		const messages = [
+			...access("a", "info", {}, "v1"), ...access("b", "search", {}), ...access("c", "extract", { text: [4, 5] }),
+			...access("d", "render", { missingVisual: [6, 8], deferred: [9, 10] }), ...access("e", "render", { visual: [6, 9] }),
+			...access("f", "render", { visual: [8], cropped: [8] }), prose("g", "Antwort"),
+		];
+		const { document } = parseHTML(renderChat(messages, [], { selection: "auto", checks: "adaptive", diagnosis: "active", staleReportIds: ["result-a"] }));
+		assert.equal(document.querySelector('[data-testid^="dispatch-"]'), null);
+		const evidence = document.querySelector('[data-testid="read-evidence"]')!;
+		assert.match(evidence.querySelector("summary")!.textContent!, /Quellenzugriffe · 6/);
+		assert.equal(evidence.querySelectorAll("li").length, 2);
+		assert.match(evidence.textContent!, /Dateistand bei letzter Prüfung verändert.*Bildabruf fehlgeschlagen für S. 8/);
+		assert.match(evidence.textContent!, /Stand v1.*Übersicht · 40 Seiten.*Stand v2.*Text S. 4–5.*Seitenbild S. 6, 9.*Ausschnitt S. 8.*Nur Suchtreffer S. 2.*Bild zurückgestellt S. 10/);
+	});
+
+	it("keeps open awards distinct from zero and labels a subtotal until all points are assigned", () => {
+		const card = (args: PointsInput) => parseHTML(renderChat([
+			assistant("a", [{ type: "toolCall", name: SUM_POINTS_TOOL, id: "c", arguments: args }], "toolUse"),
+			{ role: "toolResult", id: "r", toolName: SUM_POINTS_TOOL, toolCallId: "c", content: [], details: sumPoints(args), isError: false, timestamp: 4 },
+		])).document.querySelector('[data-testid="points-card"]')!;
+		const items = [{ item: "A", max: 1, points: 0 }, { item: "B", max: 1, points: 0.5 }];
+		const open = card({ items: [...items, { item: "C", max: 1, note: "Markierung unklar" }] });
+		assert.match(open.querySelector("summary")!.textContent!, /Zwischensumme · 0.5 \/ 3.*1 offen/);
+		assert.match(open.querySelector("tbody")!.textContent!, /0 \/ 1.*offen \/ 1.*Markierung unklar/);
+		assert.match(card({ items, total: 4 }).textContent!, /Zwischensumme.*2 P. nicht zugeordnet/);
+		assert.match(card({ items }).textContent!, /Punktesumme · 0.5 \/ 2/);
 	});
 
 	it("ties the PDF audit to the answer after delivery, keeping search hits and warnings distinct", () => {

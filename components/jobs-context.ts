@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext } from "react";
-import { isSubagentFailure, type DispatchJobStatus, type JobKind, type JobResult, type LhMessage, type SteerDetails } from "@/src/core";
+import { isPdfAccess, isSubagentFailure, type DispatchJobStatus, type JobKind, type JobResult, type LhMessage, type SteerDetails } from "@/src/core";
 
 /**
  * Background-job observability channel (contracts.ts "THE ASYNC PROTOCOL" §4).
@@ -71,6 +71,7 @@ export function savedDispatchReturns(messages: readonly LhMessage[]): SavedDispa
 
 function dispatchAckJobId(message: Extract<LhMessage, { role: "toolResult" }>): string | undefined {
 	const details = message.details;
+	if (message.toolName === "pdf" && isPdfAccess(details)) return;
 	// The plugin host writes structured ACKs; built-ins write a fixed leading
 	// `Dispatched (job <id>).` in both details and the model-facing text.
 	if (details && typeof details === "object" && "dispatched" in details && details.dispatched === true &&

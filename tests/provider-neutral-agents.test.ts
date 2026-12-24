@@ -110,7 +110,7 @@ async function runLoop(loop: Loop, engine: PiEngine, signal = new AbortControlle
 	const result = loop === "visual"
 		? await runVisualMaker({ brief: "A white square, no external resources" }, opts)
 		: await runPdfReaderAgent({ path: FIXTURE, question: "Read page 1" }, opts);
-	return { result, renders, activities, usages };
+	return { result, renders, activities, usages, renderExpected: loop === "visual" || engine.model.input.includes("image") };
 }
 
 function assertSuccess(loop: Loop, run: Awaited<ReturnType<typeof runLoop>>) {
@@ -122,11 +122,13 @@ function assertSuccess(loop: Loop, run: Awaited<ReturnType<typeof runLoop>>) {
 		assert.equal(run.result.path, FIXTURE);
 		assert.deepEqual(run.result.pagesRead, [1]);
 		assert.deepEqual(run.result.pagesConsulted, [1]);
+		assert.deepEqual(run.result.coverage?.visual, run.renderExpected ? [1] : []);
+		assert.deepEqual(run.result.coverage?.missingVisual, run.renderExpected ? [] : [1]);
 	}
-	assert.deepEqual(run.renders, [loop === "visual" ? "svg" : "pdf:1"]);
+	assert.deepEqual(run.renders, run.renderExpected ? [loop === "visual" ? "svg" : "pdf:1"] : []);
 	assert.equal(run.usages.length, 3, "one usage callback per successful stream round");
 	assert.ok(run.activities.some((line) => line.startsWith(loop === "visual" ? "write_svg:" : "pdf_info:")));
-	assert.ok(run.activities.some((line) => line.startsWith(loop === "visual" ? "render_svg:" : "pdf_render:")));
+	assert.equal(run.activities.some((line) => line.startsWith(loop === "visual" ? "render_svg:" : "pdf_render:")), run.renderExpected);
 }
 
 // All global/env cases in this file are deliberately serial.
@@ -177,7 +179,7 @@ describe("provider-neutral raw agent loops", { concurrency: false }, () => {
 			});
 		});
 
-		it(`${loop}: abort still reaches the stream and retains the loop's failure semantics`, async () => {
+		it(`${loop}: pre-aborted requests report cancellation without rendering or usage`, async () => {
 			await isolated({ OPENROUTER_API_KEY: OR_KEY }, async () => {
 				const faux = createFauxCore({});
 				faux.setResponses([fauxAssistantMessage([fauxText("must not be delivered")])]);
@@ -185,7 +187,7 @@ describe("provider-neutral raw agent loops", { concurrency: false }, () => {
 				controller.abort();
 				const run = await runLoop(loop, { model: faux.getModel(), streamFn: faux.streamSimple }, controller.signal);
 				const failure = "svg" in run.result ? run.result.notes : run.result.brief;
-				assert.match(failure ?? "", /crashed — aborted/);
+				assert.match(failure ?? "", loop === "pdf" ? /^PDF failed: .*aborted/i : /crashed — aborted/);
 				assert.deepEqual(run.renders, []);
 				assert.equal(run.usages.length, 0);
 			});

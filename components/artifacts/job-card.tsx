@@ -64,7 +64,8 @@ export function PdfBriefCard({ output }: { output: unknown }) {
 					<div>{readList.length} von {result.coverage.total} Seiten als Text oder Bild erhalten</div>
 					{([
 						["Text", result.coverage.text], ["Text gekürzt", result.coverage.partial],
-						["Seitenbild", result.coverage.visual], ["Typst-Abschnitt ab Seite", result.coverage.typst],
+						["Als Bild erhalten", result.coverage.visual], ["Davon mit Ausschnitt", result.coverage.cropped ?? []],
+						["Bild zurückgestellt", result.coverage.deferred ?? []], ["Typst-Abschnitt ab Seite", result.coverage.typst],
 						["Bildprüfung ausstehend", result.coverage.missingVisual],
 					] as const).map(([label, pages]) => pages.length > 0 && <div key={label}>{label}: {pages.join(", ")}</div>)}
 				</div>

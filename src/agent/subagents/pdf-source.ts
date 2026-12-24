@@ -7,7 +7,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { PATHS } from "../../../config.ts";
 import { resolveSourcePath } from "../tools/fs-shared.ts";
-import { openPdfBytes, pdfInfo, type PdfInfo, type PdfTextCache } from "./pdf-ops.ts";
+import { openPdfBytes, type PdfInfo, type PdfTextCache } from "./pdf-ops.ts";
 
 // Only explicitly registered course PDFs may have precomputed, local reading copies.
 interface Edition extends PdfTextCache { info?: PdfInfo }
@@ -149,8 +149,8 @@ export async function prepareRegisteredPdf(source: SubjectSource) {
 	} finally { await task.destroy(); }
 }
 
-export async function pdfSource(file: string, count: number, isolated: boolean, question = "") {
-	const key = digest(await readFile(file));
+export async function pdfSource(file: string, count: number, isolated: boolean, question = "", snapshotDigest?: string) {
+	const key = snapshotDigest ?? digest(await readFile(file));
 	// Do not mutate a shared edition until the final content check succeeds.
 	const cached = isolated ? undefined : recent.get(key);
 	const registration = isolated ? undefined : await registeredSource(file);
@@ -172,10 +172,6 @@ export async function pdfSource(file: string, count: number, isolated: boolean, 
 			const text = new Map(edition.text);
 			for (const table of copy.tables) text.set(table.page, tableExcerpt(table, keys));
 			return { count, text };
-		},
-		async info() {
-			edition.info ??= await pdfInfo(file);
-			return { ...edition.info, path: file };
 		},
 		async remember() {
 			if (digest(await readFile(file)) !== key) throw new Error("PDF changed during reading. Please retry.");

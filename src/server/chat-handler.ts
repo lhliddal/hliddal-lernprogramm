@@ -36,6 +36,7 @@ import { runPiTurn } from "./pi/ui-stream.ts";
 import { NativeConfirmedInputs } from "./pi/native-confirmed-inputs.ts";
 import { setFileAccessPolicy } from "../agent/tools/file-access.ts";
 import { graphicSources, type JobToolContext } from "../agent/tools/jobs.ts";
+import { isolatedSourcePath } from "../agent/tools/isolated-sources.ts";
 import { subjectContext } from "../agent/subjects.ts";
 import { preparedOrientation } from "./session-preparation.ts";
 import { fileAccessPolicy } from "./file-access.ts";
@@ -619,12 +620,12 @@ export async function handleChatInput(
 	const modelIdForCompaction = `${conversationEngine.model.provider}:${conversationEngine.model.id}`;
 	const contextWindow = catalogContextLimits().get(modelIdForCompaction);
 	const thresholdTokens = effectiveThresholdTokens(effective.compaction?.thresholdTokens, contextWindow);
-	const subject = hybrid?.subject && !record.learningIsolated
-		? await subjectContext(hybrid.subject, input.type === "steers" ? [...record.messages, ...input.steers] : record.messages)
-		: undefined;
-	const orientation = subject && input.type === "text" && !record.messages.some(m => m.role === "user" || m.role === "assistant")
+	const subject = await subjectContext(record.learningIsolated ? undefined : hybrid?.subject,
+		input.type === "steers" ? [...record.messages, ...input.steers] : record.messages,
+		record.learningIsolated ? path => isolatedSourcePath(path, chatId, stores.chatStore) : undefined);
+	const orientation = subject.prompt && input.type === "text" && !record.messages.some(m => m.role === "user" || m.role === "assistant")
 		? preparedOrientation(chatId, subject.prompt) : undefined;
-	const systemPromptTokens = Math.ceil(((subject?.prompt.length ?? 0) + (orientation?.length ?? 0)) / 4) + Math.ceil(composeInstructions(mode === "ilm" ? "ilm" : practiceTurn ? "practice" : "teacher",
+	const systemPromptTokens = Math.ceil((subject.prompt.length + (orientation?.length ?? 0)) / 4) + Math.ceil(composeInstructions(mode === "ilm" ? "ilm" : practiceTurn ? "practice" : "teacher",
 		effective.agent.prompts, !record.learningIsolated && effective.agent.tools[QUERY_SESSIONS_TOOL] !== false).length / 4);
 	const estimateModel = effective.compaction.includeReasoning ? conversationEngine.model : undefined;
 	let nativePromptAdmitted = false;
@@ -1044,10 +1045,10 @@ export async function handleChatInput(
 		sessionMemory: record.learningIsolated ? undefined : savedSessionMemory,
 		personalSources: !!hybrid,
 		referenceMode: effective.agent.referenceMode,
-		subjectContext: subject?.prompt,
+		subjectContext: subject.prompt,
 		orientation,
-		sourceRefs: subject?.refs,
-		staleBriefs: subject?.staleBriefs,
+		sourceRefs: subject.refs,
+		staleBriefs: subject.staleBriefs,
 		practiceHelp,
 		revealedSolution: revealProblem && typeof revealProblem.input === "object" && revealProblem.input !== null
 			? (revealProblem.input as { modelSolution?: string }).modelSolution : undefined,
@@ -1079,7 +1080,7 @@ export async function handleChatInput(
 	const jobs: JobToolContext = {
 		chatId, jobStore: stores.jobStore, searchAvailable,
 		spawn: (job, input) => void jobRunner.runJob(job.id, input),
-		graphics: record.learningIsolated ? undefined : graphicSources(agentMessages, subject?.refs),
+		graphics: record.learningIsolated ? undefined : graphicSources(agentMessages, subject.refs),
 	};
 	const constructed: TeachingAgent = buildAgent
 		? buildAgent({ ...agentOpts, teaching })
@@ -1220,7 +1221,7 @@ export async function handleChatInput(
 					}
 					own(admittedMessages.slice(persistBaseCount) as LhMessage[], mode);
 					writeOptions.hybrid = { ...hybrid, active: mode, ownership };
-					if (subject?.staleBriefs.size) writeOptions.hybrid.staleReportIds = [...subject.staleBriefs.keys()];
+					if (subject.staleBriefs.size) writeOptions.hybrid.staleReportIds = [...subject.staleBriefs.keys()];
 					else delete writeOptions.hybrid.staleReportIds;
 				}
 				const stamped = persistTurn(stores.chatStore, chatId, persistBaseCount, admittedMessages, isAborted, writeOptions);

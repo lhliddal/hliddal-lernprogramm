@@ -2,11 +2,12 @@ import type { Agent, AgentEvent, AgentMessage } from "@earendil-works/pi-agent-c
 import { ToolCallIdUniquifier } from "./call-ids.ts";
 import type { ChatGPTRequestCycle } from "../../agent/chatgpt-request-cycle.ts";
 import { pluginQuestionLedgerFor } from "../../agent/plugin-question-tools.ts";
+import { pdfResultForHistory } from "../../core/native-messages.ts";
 
 /**
  * THE NATIVE WIRE (Wave D, owner-approved 2026-09-26): one agent turn, streamed
- * to every view as pi AgentEvents — no translation, no part assembly. The one
- * sanctioned rewrite (the Lacan fix, 2026-10-04): tool-call IDs uniquify at
+ * to every view as pi AgentEvents — no translation, no part assembly. The
+ * Lacan fix (2026-10-04): tool-call IDs uniquify at
  * this boundary when the provider resets them per response (DeepSeek's
  * `call_0` every turn) — see call-ids.ts and PiTurnSpec.usedToolCallIds.
  * The SSE body is the agent's own event stream:
@@ -65,6 +66,23 @@ import { pluginQuestionLedgerFor } from "../../agent/plugin-question-tools.ts";
  * final message, so dropped intermediates are lossless). Replay therefore
  * costs the content once, never the chunk count.
  */
+
+// Pi repeats one tool result on several events. Never copy transient PDF
+// pixels into the replay log or SSE; the model keeps the original event.
+function viewEvent(event: AgentEvent): TurnWireEvent {
+	switch (event.type) {
+		case "message_update": return { type: event.type, message: event.message };
+		case "message_start":
+		case "message_end":
+			return event.message.role === "toolResult" ? { ...event, message: pdfResultForHistory(event.message) } : event;
+		case "tool_execution_end":
+			return event.toolName === "pdf" && Array.isArray(event.result?.content)
+				? { ...event, result: pdfResultForHistory(event.result, event.toolName) } : event;
+		case "turn_end": return { ...event, toolResults: event.toolResults.map(result => pdfResultForHistory(result)) };
+		case "agent_end": return { ...event, messages: event.messages.map(m => m.role === "toolResult" ? pdfResultForHistory(m) : m) };
+		default: return event;
+	}
+}
 
 /** The wire event: a pi AgentEvent (with our slim message_update — see the
  * WIRE DIET note above), or one of the two app events. */
@@ -255,11 +273,7 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 		const uniqued = questions ? questions.wire(event, mapped) : mapped;
 		// WIRE DIET: slim the one event pi double-stuffs — our views read
 		// `message`, never `assistantMessageEvent` (same full partial twice).
-		if (uniqued) {
-			const wire: TurnWireEvent = uniqued.type === "message_update"
-				? { type: "message_update", message: uniqued.message } : uniqued;
-			send(wire);
-		}
+		if (uniqued) send(viewEvent(uniqued));
 		if (event.type === "message_end") {
 			const m = event.message as { role?: string; stopReason?: string } | undefined;
 			if (m?.role === "assistant" && m.stopReason === "aborted") sawAbort = true;

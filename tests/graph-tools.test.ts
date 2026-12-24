@@ -120,14 +120,14 @@ it("ILM shares the read-only graph tools and limits isolated sessions to their a
 	};
 	const normal = createIlmAgent({ ...ctx, graph }, opts).state;
 	assert.deepEqual(normal.tools.map(tool => tool.name).sort(), [
-		"demo", "find", "grep", "list_propositions", "list_sessions", "ls", "pdf", "read", "research", "show_image", "visual",
+		"demo", "find", "grep", "list_propositions", "list_sessions", "ls", "pdf", "read", "research", "show_image", "sum_points", "visual",
 	]);
 	assert.match(normal.systemPrompt, /## Coverage and current understanding/);
 	const propositions = normal.tools.find(tool => tool.name === "list_propositions");
 	assert.ok(propositions);
 	assert.equal((await propositions.execute("tc", { session: "c1" })).details, "1 proposition(s) covered in this session:\n- Water cycle");
 	const isolated = createIlmAgent({ ...ctx, graph }, { ...opts, isolated: true, isolatedSourceStore: ctx.chatStore });
-	assert.deepEqual(isolated.state.tools.map(tool => tool.name).sort(), ["pdf", "read", "show_image"]);
+	assert.deepEqual(isolated.state.tools.map(tool => tool.name).sort(), ["pdf", "read", "show_image", "sum_points"]);
 	assert.doesNotMatch(isolated.state.systemPrompt, /`list_sessions`|`list_propositions`/);
 });
 

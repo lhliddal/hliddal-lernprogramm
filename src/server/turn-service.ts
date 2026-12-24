@@ -18,7 +18,8 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import type { LhMessage } from "../core/native-messages.ts";
-import { newMessageId } from "../core/native-messages.ts";
+import { newMessageId, pdfResultForHistory } from "../core/native-messages.ts";
+import { ANTIGRAVITY_PROVIDER } from "../core/contracts/antigravity.ts";
 import { QUESTION_TOOLS } from "../core/pending.ts";
 import { planBlocksFor } from "../core/plan-blocks.ts";
 import { coverageOf, teachingEvidenceMessages } from "../core/coverage.ts";
@@ -68,8 +69,12 @@ export function persistTurn(
 		const record = chatStore.getChat(chatId);
 		if (!record) throw new Error(`Chat not found: ${chatId}`);
 		const stamped: LhMessage[] = [];
+		// Native ACP verifies its exact transcript on resume. Other providers
+		// can discard the pixels at settlement, after the entire tool loop.
+		let nativeAcp = false;
 		for (const m of turnMessages.slice(baseCount)) {
-			const message = m as LhMessage;
+			if (m.role === "assistant") nativeAcp = m.provider === ANTIGRAVITY_PROVIDER;
+			const message = (m.role === "toolResult" && !nativeAcp ? pdfResultForHistory(m) : m) as LhMessage;
 			// The placeholder question result: loop device, never a record fact.
 			if (
 				(message as { role?: string }).role === "toolResult" &&

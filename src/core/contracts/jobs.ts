@@ -300,7 +300,29 @@ export interface PdfResult {
 	 *  included — the full audit set (the brief's citations may point here). */
 	pagesConsulted: number[];
 	/** Pages supplied to the reader by method. Older jobs have no breakdown. */
-	coverage?: { total: number; text: number[]; visual: number[]; typst: number[]; partial: number[]; missingVisual: number[] };
+	coverage?: {
+		total: number; text: number[]; visual: number[]; typst: number[]; partial: number[]; missingVisual: number[];
+		cropped?: number[]; deferred?: number[];
+	};
+}
+
+/** Direct reads carry provenance in tool details. The source content itself
+ * belongs in the model's tool result, never in a second generated brief. */
+export type PdfAccess = Omit<PdfResult, "brief" | "question"> & {
+	action: "info" | "search" | "extract" | "render";
+	edition: string;
+	coverage: NonNullable<PdfResult["coverage"]>;
+};
+
+export function isPdfAccess(value: unknown): value is PdfAccess {
+	const read = value as Partial<PdfAccess> | null;
+	const coverage = read?.coverage;
+	return !!read && !!coverage && typeof read.path === "string" && typeof read.edition === "string"
+		&& ["info", "search", "extract", "render"].includes(read.action ?? "")
+		&& Number.isInteger(coverage.total)
+		&& [read.pagesRead, read.pagesConsulted, coverage.text, coverage.visual, coverage.typst, coverage.partial,
+			coverage.missingVisual, coverage.cropped ?? [], coverage.deferred ?? []]
+			.every(list => Array.isArray(list) && list.every(Number.isInteger));
 }
 
 // ─── Sub-agent steer messages (THE ASYNC PROTOCOL §3–4) ─────────────────────
@@ -388,6 +410,17 @@ export function isSubagentFailure(
 	return typeof r.svg !== "string" || r.svg.length === 0;
 }
 
+/** Both forms survive in a single transcript after a model switch. */
+export function pdfReadOf(message: LhMessage): PdfAccess | PdfResult | undefined {
+	if (message.role === "toolResult" && message.toolName === "pdf" && !message.isError && isPdfAccess(message.details))
+		return message.details;
+	if (message.role !== "custom" || message.customType !== "subagent-steer") return;
+	const job = message.details as Partial<SteerDetails> | undefined;
+	if (job?.kind !== "pdf" || !job.result || isSubagentFailure(job.kind, job.result)) return;
+	const pdf = job.result as PdfResult;
+	if (pdf.brief && typeof pdf.path === "string") return pdf;
+}
+
 /** The model-facing text of a steer: what the result IS, what to do with it. */
 function steerText(kind: JobKind, result: JobResult): string {
 	if (kind === "plugin") return (result as PluginBackgroundResult).text;
@@ -413,6 +446,8 @@ function steerText(kind: JobKind, result: JobResult): string {
 			`PDF pages read: ${pagesRead.join(", ") || "none"}.`,
 			hits.length && `Search snippets only: ${hits.join(", ")}.`,
 			coverage?.partial.length && `Partial text: ${coverage.partial.join(", ")}.`,
+			coverage?.cropped?.length && `Cropped regions: ${coverage.cropped.join(", ")}.`,
+			coverage?.deferred?.length && `Page images not yet retrieved: ${coverage.deferred.join(", ")}.`,
 		].filter(Boolean).join(" ");
 		const warning = coverage?.missingVisual.length
 			? ` Page images unavailable for pages ${coverage.missingVisual.join(", ")}. Flag unverified formulas and layouts on those pages.`

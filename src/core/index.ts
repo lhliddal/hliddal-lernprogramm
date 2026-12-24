@@ -121,3 +121,5 @@ export type * from "./plugin-tree.ts";
 export * from "./plugin-agents.ts";
 export * from "./hybrid-settings.ts";
 export * from "./ilm-routing.ts";
+
+export * from "./points.ts";

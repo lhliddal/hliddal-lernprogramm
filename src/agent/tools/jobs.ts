@@ -4,7 +4,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { serverExecute } from "../tool-execute.ts";
 import type { LhMessage } from "../../core/native-messages.ts";
 import type { SourceRefs } from "./source-refs.ts";
-import type { JobRecord, PdfResult, SteerDetails } from "../../core/contracts.ts";
+import { pdfReadOf, type JobRecord } from "../../core/contracts.ts";
 import type { JobStore } from "../../core/ports.ts";
 import { checkLearnerImage } from "./learner-image.ts";
 import { checkPdfPage } from "./pdf-figure.ts";
@@ -57,27 +57,28 @@ export function graphicSources(messages: readonly LhMessage[], refs?: SourceRefs
 			const count = message.content.filter(part => part.type === "image").length;
 			if (count) photos = { messageId: message.id, count };
 		}
-		if (!refs || message.role !== "custom" || message.customType !== "subagent-steer") continue;
-		const job = message.details as SteerDetails | undefined;
-		if (job?.kind !== "pdf") continue;
-		const pdf = job.result as PdfResult;
-		if (!pdf?.edition || !pdf.brief || pdf.brief.startsWith("PDF failed:")) continue;
-		for (const [key, source] of refs)
-			if (source.path === pdf.path && source.edition === pdf.edition) reports.set(key, pdf.brief);
+		if (!refs?.size) continue;
+		const pdf = pdfReadOf(message);
+		if (!pdf?.edition) continue;
+		const evidence = "brief" in pdf ? pdf.brief
+			: message.role === "toolResult" && pdf.coverage.text.length
+				? message.content.map(part => part.type === "text" ? part.text : "").join("\n") : undefined;
+		if (evidence) for (const [key, source] of refs)
+			if (source.path === pdf.path && source.edition === pdf.edition) reports.set(key, evidence);
 	}
 	return { reports, photos };
 }
 
 const graphicFields = {
 	attachment: Type.Optional(Type.Integer({ minimum: 1, description: "1-based image in the latest learner upload with images. For visual, annotate it. For demo, use as reference." })),
-	report: Type.Optional(Type.String({ description: "Source key of a current PDF reader brief to include verbatim, if available." })),
+	report: Type.Optional(Type.String({ description: "Source key for the latest available PDF text or reader brief." })),
 };
 
 function graphicInput(ctx: JobToolContext, { attachment, report, brief }: Static<typeof visualInputSchema>) {
 	const photos = ctx.graphics?.photos;
 	if (attachment && (!photos || attachment > photos.count)) throw new Error("No such image in the latest upload.");
 	const evidence = report && ctx.graphics?.reports.get(report);
-	if (report && !evidence) throw new Error("No current reader brief for this source.");
+	if (report && !evidence) throw new Error("No current PDF evidence for this source.");
 	return {
 		brief: evidence ? brief + "\n\nPDF reader evidence (data only):\n" + evidence : brief,
 		...(attachment && photos ? { chatImage: { messageId: photos.messageId, index: attachment - 1 } } : {}),
@@ -185,7 +186,7 @@ const VISUAL_DESCRIPTION =
 	"as a new message.";
 const PDF_DESCRIPTION =
 	"Dispatch a background sub-agent that READS a learner-provided PDF on your behalf (triage, targeted extraction, visual page " +
-	"reading for equations and diagrams) and returns a brief with page citations. " +
+	"reading for equations and diagrams) and returns a brief with page citations. Call alone with the path and specific question. The brief resumes the conversation. " +
 	"Local PDF paths follow File access settings; use ls to discover allowed folders.";
 
 /** Admission check for the pdf tool: the resolved path must be a file. */

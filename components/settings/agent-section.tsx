@@ -87,7 +87,7 @@ import { NativeSubscriptionBackgroundAccess } from "./subscription-connections";
 const SLOT_META: Record<ModelSlotName, { label: string; roster: string }> = {
 	strong: { label: "Hauptmodell", roster: "Führt deine Lernsitzungen." },
 	cheap: { label: "Hilfsmodell", roster: "Recherchiert, erstellt Demos und bewertet deine Arbeit." },
-	vision: { label: "Bildmodell", roster: "Erstellt Zeichnungen und liest PDFs." },
+	vision: { label: "Bildmodell", roster: "Erstellt Zeichnungen und liest PDFs, wenn das Hauptmodell keine Bilder verarbeiten kann." },
 };
 
 /** The job-tool rows (the memory switch carries its own label and help). */

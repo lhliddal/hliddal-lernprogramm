@@ -17,6 +17,7 @@ import { jobTools, type JobToolContext } from "./tools/jobs.ts";
 import { planTools, type PlanToolContext } from "./tools/plan.ts";
 import { probeDoneTool, type ProbeDoneContext } from "./tools/probe.ts";
 import { proberGraphTools } from "./tools/graph.ts";
+import { pointsInput, SUM_POINTS_TOOL, sumPoints } from "../core/points.ts";
 import { readTool } from "./tools/read.ts";
 import { lsTool } from "./tools/ls.ts";
 import { findTool } from "./tools/find.ts";
@@ -426,6 +427,13 @@ export function createTeacherTools(
 			// The learner-image display twin of read (issue #363), shared
 			// with practice and always on — it shows the learner their own file.
 			show_image: createShowImageTool({ ...ctx, canAnnotate: enabled?.visual !== false }),
+			[SUM_POINTS_TOOL]: {
+				name: SUM_POINTS_TOOL,
+				label: "Sum points",
+				description: "Calculate points from individual marks. Include each item once. Uncertain awards stay open and yield a subtotal.",
+				parameters: pointsInput,
+				execute: serverExecute(SUM_POINTS_TOOL, pointsInput, sumPoints),
+			},
 			...planTools(ctx),
 			...jobTools(ctx),
 		},

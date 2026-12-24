@@ -81,9 +81,7 @@ export const JOB_TOOLS = ["research", "demo", "visual"] as const;
  *  can never conclude is a lockout).
  *  The write side validates against this list (settings-body.ts: unknown
  *  key = 400 with the supported list); the read-side sanitizer stays
- *  lenient for forward-compat. The names are the MODEL-FACING tool names
- *  (research, not researcher; pdf is the PDF-reader dispatch, sources v0
- *  2026-09). */
+ *  lenient for forward-compat. The pdf switch covers both direct reads and the vision fallback. */
 export const TOGGLEABLE_TOOLS = ["research", "demo", "visual", "pdf"] as const;
 
 export const QUERY_SESSIONS_TOOL = "query_sessions";
@@ -168,6 +166,7 @@ const ACTIVITY_LABELS: Record<string, string> = {
 	demo: "Demo wird erstellt…",
 	visual: "Grafik wird erstellt…",
 	pdf: "PDF wird gelesen…",
+	sum_points: "Punkte werden addiert…",
 	plan_init: "Plan wird erstellt…",
 	probe_done: "Auswertung wird abgeschlossen…",
 };

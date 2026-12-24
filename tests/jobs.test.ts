@@ -1584,11 +1584,11 @@ describe("prompt composition", () => {
 		assert.ok(!prober.includes("predict → teach → check"), "the teaching cycle stays out of the prober");
 	});
 
-	it("all learning roles share the PDF handoff and page citations", () => {
+	it("all learning roles share original PDF evidence and page citations", () => {
 		for (const kind of ["teacher", "prober", "practice", "ilm"] as const) {
 			const prompt = composeInstructions(kind);
-			assert.match(prompt, /dispatch a `pdf` job instead of `read`/);
-			assert.match(prompt, /brief with page citations/);
+			assert.match(prompt, /Use `pdf` for PDF files/);
+			assert.match(prompt, /Cite the original PDF pages/);
 		}
 	});
 

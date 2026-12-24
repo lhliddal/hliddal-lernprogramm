@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { it } from "node:test";
+import { createLocalPdfTool, openLocalPdf } from "../src/agent/tools/local-pdf.ts";
+import { isPdfAccess } from "../src/core/contracts/jobs.ts";
+import { tinyPdf } from "./helpers/tiny-pdf.ts";
+
+const fixture = join(import.meta.dirname, "fixtures", "sample-3page.pdf");
+
+it("distinguishes navigation from evidence and includes marked answers in the original image", async t => {
+	const dir = mkdtempSync(join(tmpdir(), "local-pdf-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const path = join(dir, "marked.pdf");
+	writeFileSync(path, tinyPdf([{
+		runs: [
+			{ text: "1. Grundlagen", x: 30, y: 680, size: 20 },
+			{ text: "Aufgabe 2 (1 Punkt)", x: 30, y: 630 },
+		],
+	}, {
+		runs: [{ text: "Q17: A B C D", x: 30, y: 685 }],
+		rects: [{ x: 62, y: 682, width: 10, height: 12, rgb: [0, 0, 0] }],
+	}]));
+	const tool = createLocalPdfTool();
+	const info = await tool.execute("a", { path, action: "info" });
+	assert.match(JSON.stringify(info.content), /p1 .*Aufgabe 2.*1\. Grundlagen.*p2 Q17/);
+	assert.ok(isPdfAccess(info.details));
+	assert.deepEqual(info.details.pagesRead, []);
+	const search = await tool.execute("b", { path, action: "search", query: "Q17" });
+	assert.ok(isPdfAccess(search.details));
+	assert.deepEqual(search.details.pagesRead, []);
+	assert.deepEqual(search.details.pagesConsulted, [2]);
+	const extract = await tool.execute("c", { path, action: "extract", pages: "2" });
+	assert.ok(isPdfAccess(extract.details));
+	assert.equal(extract.details.edition, info.details.edition);
+	assert.deepEqual(extract.details.coverage.text, [2]);
+	assert.deepEqual(extract.details.coverage.visual, [2]);
+	assert.equal(extract.content[1]?.type, "image");
+	assert.equal(JSON.stringify(extract.details).includes("base64"), false);
+
+	const open = await openLocalPdf(path, undefined);
+	writeFileSync(path, tinyPdf([{ runs: [{ text: "A new page", x: 30, y: 685 }] }]));
+	await assert.rejects(open.close(), /changed during reading/);
+	const fresh = await tool.execute("d", { path, action: "extract", pages: "1" });
+	assert.ok(isPdfAccess(fresh.details));
+	assert.notEqual(fresh.details.edition, info.details.edition);
+	assert.match(JSON.stringify(fresh.content), /A new page/);
+});
+
+it("respects the model's image budget and reports cropped, deferred and unavailable pages separately", async () => {
+	const tool = createLocalPdfTool({ input: ["text", "image"], inputLimits: { images: { maxPerMessage: 1 } } });
+	const batch = await tool.execute("a", { path: fixture, action: "render", pages: "1-3" });
+	assert.ok(isPdfAccess(batch.details));
+	assert.deepEqual(batch.details.pagesRead, [1]);
+	assert.deepEqual(batch.details.coverage.deferred, [2, 3]);
+	assert.deepEqual(batch.details.coverage.missingVisual, []);
+	assert.equal(batch.content[1]?.type, "image");
+	const crop = { x: 0.1, y: 0.2, width: 0.3, height: 0.25 };
+	const zoom = await tool.execute("b", { path: fixture, action: "render", pages: "2", crop });
+	assert.ok(isPdfAccess(zoom.details));
+	assert.deepEqual(zoom.details.coverage.cropped, [2]);
+	assert.equal(zoom.content[1]?.type, "image");
+	const textOnly = createLocalPdfTool({ input: ["text"] });
+	const missing = await textOnly.execute("c", { path: fixture, action: "render", pages: "1" });
+	assert.ok(isPdfAccess(missing.details));
+	assert.deepEqual(missing.details.coverage.missingVisual, [1]);
+	assert.deepEqual(missing.details.pagesRead, []);
+	assert.deepEqual(missing.details.coverage.visual, []);
+	assert.equal(missing.content.length, 1);
+});

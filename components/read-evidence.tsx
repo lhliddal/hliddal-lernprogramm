@@ -2,8 +2,8 @@
 
 import { ArrowUpRightIcon, TriangleAlertIcon } from "lucide-react";
 import {
-	filePathLabel, isSubagentFailure, QUESTION_TOOLS, transcriptViewSource,
-	type LhViewMessage, type LhViewPart, type PdfResult, type SubagentArtifactData, type SubagentResultMeta, type VisualResult,
+	filePathLabel, isPdfAccess, isSubagentFailure, QUESTION_TOOLS, transcriptViewSource,
+	type LhViewMessage, type LhViewPart, type PdfAccess, type PdfResult, type SubagentArtifactData, type SubagentResultMeta, type VisualResult,
 } from "@/src/core";
 import { TranscriptChevron, TranscriptSummary } from "./transcript-entry";
 
@@ -13,6 +13,7 @@ interface Access {
 	reportId?: string;
 	delivery?: LhViewMessage;
 	pdf?: PdfResult;
+	direct?: (PdfAccess & { region?: string })[];
 	annotation?: VisualResult["image"];
 	warning?: string;
 }
@@ -35,15 +36,37 @@ function pages(numbers: readonly number[]) {
 	return ranges.join(", ");
 }
 
+const STALE = "Dateistand bei letzter Prüfung verändert oder nicht überprüfbar";
+
 function pdfAccess(pdf: PdfResult, delivery: LhViewMessage, stale: boolean): Access {
 	const source = { path: pdf.path || "PDF", label: pdf.sourceLabel };
 	if (isSubagentFailure("pdf", pdf)) return { ...source, warning: "PDF-Auswertung fehlgeschlagen" };
 	const missing = pdf.coverage?.missingVisual;
-	const warning = stale ? "Dateistand bei letzter Prüfung verändert oder nicht überprüfbar"
+	const warning = stale ? STALE
 		: missing?.length ? `Seitenbild fehlt für S. ${pages(missing)}`
 		: pdf.pagesRead?.length ? undefined
 		: pdf.pagesRead && pdf.pagesConsulted?.length ? "Nur Suchtreffer erhalten" : "Keine gelesene Seite belegt";
 	return { ...source, delivery, reportId: delivery.id, pdf, warning };
+}
+
+// Keep separate editions separate, even when a file changed mid-answer.
+function addPdfAccess(pending: Access[], pdf: PdfAccess, crop: unknown, stale: boolean) {
+	const read = { ...pdf, region: JSON.stringify(crop, ["x", "y", "width", "height"]) };
+	const previous = pending.find(entry => entry.path === read.path && entry.direct?.[0]?.edition === read.edition);
+	if (previous?.direct) {
+		previous.direct.push(read);
+		if (stale) previous.warning = STALE;
+	} else {
+		pending.push({ path: read.path, label: read.sourceLabel, direct: [read], warning: stale ? STALE : undefined });
+	}
+}
+
+// A successful crop is evidence for its own region only. Match retries
+// within this answer so a recovered failure does not stay on screen.
+function missingImages(reads: NonNullable<Access["direct"]>) {
+	const missing = reads.flatMap(read => read.coverage.missingVisual.filter(page =>
+		!reads.some(other => read.region === other.region && other.coverage.visual.includes(page))));
+	return missing.length ? `Bildabruf fehlgeschlagen für S. ${pages(missing)}` : undefined;
 }
 
 /** Project actual returns, never a dispatch ACK, a source registration or
@@ -85,11 +108,16 @@ export function readEvidenceByAnswer(messages: readonly LhViewMessage[], staleRe
 		}
 		for (const part of message.parts) {
 			if (part.type === "tool-read" || part.type === "tool-pdf") {
-				const path = (part.input as { path?: unknown } | undefined)?.path;
+				const { path, crop } = (part.input as { path?: unknown; crop?: unknown } | undefined) ?? {};
 				if (typeof path !== "string" || !path) continue;
-				if (part.type === "tool-pdf" && part.toolCallId) requests.set(part.toolCallId, path);
 				if (part.state === "output-error" && part.errorText !== "Operation aborted") {
 					pending.push({ path, warning: "Leseversuch fehlgeschlagen" });
+				} else if (part.type === "tool-pdf") {
+					if (part.state !== "output-available" || part.result?.isError !== false || !isPdfAccess(part.output)) {
+						if (part.toolCallId) requests.set(part.toolCallId, path);
+						continue;
+					}
+					addPdfAccess(pending, part.output, crop, stale.has(part.resultId ?? ""));
 				} else if (part.type === "tool-read" && part.state === "output-available" && part.result?.isError === false) {
 					const received = typeof part.output === "string" ? part.output.trim() : part.result.content.some(block => block.type === "image");
 					pending.push({ path, reportId: readReportId(part), warning: received ? undefined : "Kein lesbarer Inhalt erhalten" });
@@ -121,7 +149,7 @@ function revealReport(button: HTMLElement, id: string) {
 }
 
 function AccessRow({ access }: { access: Access }) {
-	const { label, path, reportId, pdf, warning, annotation } = access;
+	const { label, path, reportId, pdf, warning, annotation, direct } = access;
 	const name = label || filePathLabel(path);
 	const read = pdf?.pagesRead ?? [];
 	const readSet = new Set(read);
@@ -137,15 +165,38 @@ function AccessRow({ access }: { access: Access }) {
 		{!!pdf?.coverage?.partial.length && <span>Text gekürzt auf S. {pages(pdf.coverage.partial)}</span>}
 		{!!snippets?.length && <span>{pdf?.pagesRead ? "Nur Suchtreffer" : "Abgefragt"} S. {pages(snippets)}</span>}
 		{annotation && <span>{annotation.page ? `PDF S. ${annotation.page} · ${annotation.crop ? "Ausschnitt" : "Seitenbild"}` : "Bild"} annotiert</span>}
-		{!pdf && !warning && !annotation && <span>Dateiauszug abgerufen</span>}
+		{direct ? <DirectPages reads={direct} /> : !pdf && !warning && !annotation && <span>Dateiauszug abgerufen</span>}
 	</li>;
 }
 
+function DirectPages({ reads }: { reads: PdfAccess[] }) {
+	const coverage = reads.map(read => read.coverage);
+	const received = new Set(reads.flatMap(read => read.pagesRead));
+	const text = coverage.flatMap(c => c.text.filter(page => !c.partial.includes(page)));
+	const full = coverage.flatMap(c => c.visual.filter(page => !c.cropped?.includes(page)));
+	const attempted = new Set([...full, ...coverage.flatMap(c => c.missingVisual)]);
+	const hits = reads.flatMap(read => read.pagesConsulted).filter(page => !received.has(page));
+	return <>
+		<span>Stand {reads[0]!.edition}</span>
+		{reads.some(read => read.action === "info") && <span>Übersicht · {coverage[0]!.total} Seiten</span>}
+		{reads.some(read => read.action === "search" && !read.pagesConsulted.length) && <span>Suche ohne Treffer</span>}
+		{([
+			["Text", text], ["Text gekürzt", coverage.flatMap(c => c.partial).filter(page => !text.includes(page))],
+			["Typst", coverage.flatMap(c => c.typst)], ["Seitenbild", full],
+			["Ausschnitt", coverage.flatMap(c => c.cropped ?? [])], ["Nur Suchtreffer", hits],
+			["Bild zurückgestellt", coverage.flatMap(c => c.deferred ?? []).filter(page => !attempted.has(page))],
+		] as const).map(([label, numbers]) => numbers.length > 0 && <span key={label}>{label} S. {pages(numbers)}</span>)}
+	</>;
+}
+
 export function ReadWarnings({ accesses }: { accesses?: Access[] }) {
-	return accesses?.map(({ path, label, warning }, index) => warning && <div key={index} className="mt-2 flex items-start gap-2 font-ui text-xs text-foreground">
+	return accesses?.map(({ path, label, warning, direct }, index) => {
+		const notice = warning ?? (direct && missingImages(direct));
+		return notice && <div key={index} className="mt-2 flex items-start gap-2 font-ui text-xs text-foreground">
 			<TriangleAlertIcon aria-label="Hinweis" className="size-3.5 shrink-0 text-warning" />
-			<span className="break-words">{label || filePathLabel(path)} · {warning}</span>
-		</div>);
+			<span className="break-words">{label || filePathLabel(path)} · {notice}</span>
+		</div>;
+	});
 }
 
 export function ReadEvidence({ accesses }: { accesses: Access[] }) {
@@ -153,7 +204,7 @@ export function ReadEvidence({ accesses }: { accesses: Access[] }) {
 		<ReadWarnings accesses={accesses} />
 		<details>
 			<TranscriptSummary title="Welche Dateien und PDF-Seiten wurden für diese Antwort abgerufen?">
-				<TranscriptChevron /> Quellenzugriffe · {accesses.length}
+				<TranscriptChevron /> Quellenzugriffe · {accesses.reduce((count, access) => count + (access.direct?.length ?? 1), 0)}
 			</TranscriptSummary>
 			<ul className="ml-5 mt-2 space-y-1.5">{accesses.map((access, index) => <AccessRow key={index} access={access} />)}</ul>
 		</details>

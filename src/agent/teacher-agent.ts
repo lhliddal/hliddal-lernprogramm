@@ -6,11 +6,14 @@ import { ANTIGRAVITY_PROVIDER } from "./antigravity/constants.ts";
 import type { AcpFrontendOptions } from "./antigravity/acp-agent.ts";
 import type { AgentEvent, AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import { invalidInputResult, questionResult } from "./tool-execute.ts";
+import { createLocalPdfTool } from "./tools/local-pdf.ts";
+import { SUM_POINTS_TOOL } from "../core/points.ts";
 import { providerEventObserver } from "./provider-events.ts";
 import {
 	createAssistantMessageEventStream,
 	type Api,
 	type AssistantMessage,
+	type Message,
 	type Model,
 	type StreamFunction,
 	type Usage,
@@ -44,7 +47,7 @@ import type { ChatStore } from "../core/ports.ts";
 import { quizInputObject, quizInputProblems } from "../core/question-core.ts";
 import { filterEnabledTools, QUERY_SESSIONS_TOOL, QUESTION_TOOLS, TOGGLEABLE_TOOLS, type EnabledTools } from "../core/pending.ts";
 import type { PluginToolContext } from "../core/plugins.ts";
-import { isPdfDispatch, toLlmMessages, nativeInputCause, PRACTICE_PROBLEM_TOOL } from "../core/native-messages.ts";
+import { isPdfDispatch, pdfResultForHistory, toLlmMessages, nativeInputCause, PRACTICE_PROBLEM_TOOL } from "../core/native-messages.ts";
 import type { ChatGPTRequestCycle } from "./chatgpt-request-cycle.ts";
 import { usageWasAdmitted } from "./subscription-request-cycle.ts";
 import { PluginQuestionLedger, type NativePluginQuestionContribution } from "./plugin-question-tools.ts";
@@ -69,7 +72,7 @@ export type AgentKind = "prober" | "teacher" | "practice";
  * New builtin names must join this catalog; actual turn tools are reserved too. */
 export const CONVERSATION_TOOL_NAMES = Object.freeze([
 	...QUESTION_TOOLS, ...TOGGLEABLE_TOOLS, QUERY_SESSIONS_TOOL, GREP_SESSIONS_TOOL, "probe_done", "read", "ls", "find", "grep",
-	"plan_init", "plan_position", "list_sessions", "list_propositions", "problem", "conclude", sendToUserTool.name,
+	"plan_init", "plan_position", "list_sessions", "list_propositions", "problem", "conclude", sendToUserTool.name, SUM_POINTS_TOOL,
 ] as const);
 
 /** Tool guidance and its overrides follow the registered capabilities. Bare
@@ -307,6 +310,26 @@ function guardEmptyLengthStream(streamFn: StreamFunction): StreamFunction {
 	};
 }
 
+// Pi exposes per-request image limits but doesn't enforce them across tools.
+// On this request's projection only, keep learner images and the newest PDF
+// batches. A batch stays intact so its page labels still match the pictures.
+function fitPdfImages(messages: Message[], limit: number) {
+	const reads: { index: number; count: number }[] = [];
+	let excess = -limit;
+	for (const [index, message] of messages.entries()) {
+		if ((message.role !== "toolResult" && message.role !== "user") || typeof message.content === "string") continue;
+		const count = message.content.filter(block => block.type === "image").length;
+		excess += count;
+		if (count && message.role === "toolResult" && message.toolName === "pdf") reads.push({ index, count });
+	}
+	for (const { index, count } of reads) {
+		if (excess <= 0) break;
+		const result = messages[index]!;
+		if (result.role === "toolResult") messages[index] = pdfResultForHistory(result);
+		excess -= count;
+	}
+}
+
 function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: AgentTool<any, any>[], nodeExists?: (nodeId: string) => boolean,
 	practice?: { gate: PracticeGate; graphNodes: PracticeToolContext["graphNodes"] }) {
 	// Practice never reaches the role fallback (the handler ALWAYS injects
@@ -322,13 +345,16 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 	const memory = !opts.isolated && opts.tools === undefined && opts.chatId && opts.toolToggles?.[QUERY_SESSIONS_TOOL] !== false
 		? opts.sessionMemory : undefined;
 	const nativeTools = tools.map(tool => {
-		const bound = tool.name === "read" && tool.execute === readTool.execute
-			? { ...tool, execute: createReadTool(engine.model).execute as AgentTool<any>["execute"] }
-			: tool;
+		// Keep the background vision reader only for text-only conversations.
+		let bound = tool;
+		if (!opts.tools && tool.name === "pdf" && engine.model.input?.includes("image"))
+			bound = withArgumentHeal(createLocalPdfTool(engine.model, !!opts.isolated));
+		if (tool.name === "read" && tool.execute === readTool.execute)
+			bound = { ...tool, execute: createReadTool(engine.model).execute as AgentTool<any>["execute"] };
 		return !opts.isolated && !opts.tools && opts.sourceRefs ? bindSourcePaths(bound, opts.sourceRefs) : bound;
 	});
 	const builtinTools = [
-		...nativeTools.filter(tool => !opts.isolated || ["quiz", "explain", "ask_user_question", "probe_done", "plan_init", "plan_position", "problem", "conclude"].includes(tool.name)),
+		...nativeTools.filter(tool => !opts.isolated || ["quiz", "explain", "ask_user_question", "probe_done", "plan_init", "plan_position", "problem", "conclude", SUM_POINTS_TOOL].includes(tool.name)),
 		...(opts.isolated && opts.chatId && opts.isolatedSourceStore
 			? Object.values(isolatedSourceTools(Object.fromEntries(nativeTools.map(tool => [tool.name, tool])), opts.chatId, opts.isolatedSourceStore))
 			: []),
@@ -366,6 +392,7 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 	const providerEvents = opts.chatId ? providerEventObserver(opts.chatId, kind) : undefined;
 	const seenInputs = new Set((opts.messages ?? []).map((m) => (m as { id?: string }).id).filter(Boolean));
 	const nativeAcp = engine.model.provider === ANTIGRAVITY_PROVIDER;
+	const pdfJob = builtinTools.some(tool => tool.name === "pdf" && !tool.parameters.properties?.action);
 	const agent = createAppAgent({
 		identity: APP_IDENTITY,
 		sessionId: opts.chatId,
@@ -380,12 +407,12 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 		...(providerEvents ? { onProviderStreamEvent: providerEvents } : {}),
 		// Both policies share the SDK hook: preserve delivered-prose tracking
 		// and exact plugin occurrence binding rather than overwriting either.
-		...(questionLedger || narrationHooks || builtinTools.some(tool => tool.name === "pdf") ? {
+		...(questionLedger || narrationHooks || pdfJob ? {
 			...narrationHooks,
 			beforeToolCall: async (context: import("@earendil-works/pi-agent-core").BeforeToolCallContext) => {
-				// A question posed alongside a PDF would park its brief behind the learner's answer.
-				const firstPdf = context.assistantMessage.content.find(block => block.type === "toolCall" && block.name === "pdf");
-				if (firstPdf?.type === "toolCall" && firstPdf.id !== context.toolCall.id) {
+				// Only a background PDF job can leave its brief parked behind a question.
+				const firstPdf = pdfJob && context.assistantMessage.content.find(block => block.type === "toolCall" && block.name === "pdf");
+				if (firstPdf && firstPdf.type === "toolCall" && firstPdf.id !== context.toolCall.id) {
 					return { block: true, reason: "Use the PDF brief first. Request another document separately if needed." };
 				}
 				const guarded = await narrationHooks?.beforeToolCall?.(context);
@@ -417,11 +444,18 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 		// Invalidate obsolete PDF evidence on the wire only. Saved history and
 		// the visible PDF cards retain their original contents and identifiers.
 		convertToLlm: messages => {
-			const projected = toLlmMessages(opts.staleBriefs?.size ? messages.map(message => {
-				if (message.role !== "custom" || message.customType !== "subagent-steer") return message;
-				const path = opts.staleBriefs?.get(message.id);
-				return path ? { ...message, content: `PDF edition changed or could not be verified: ${path}. This brief and earlier answers are unverified. Check the current file with pdf if available. Otherwise flag the missing source.` } : message;
-			}) : messages);
+			const projected = toLlmMessages(messages.map(message => {
+				const direct = message.role === "toolResult" && message.toolName === "pdf";
+				if (!direct && !(message.role === "custom" && message.customType === "subagent-steer")) return message;
+				const id = (message as { id?: string }).id;
+				if (!id) return message; // Live tool results, including across steers.
+				const path = opts.staleBriefs?.get(id);
+				if (!path) return direct ? pdfResultForHistory(message) : message; // e.g. after a provider switch from ACP
+				const text = `PDF edition changed or could not be verified: ${path}. This result and earlier answers are unverified. Check the current file with pdf if available. Otherwise flag the missing source.`;
+				return message.role === "custom" ? { ...message, content: text } : { ...message, content: [{ type: "text" as const, text }] };
+			}));
+			const limit = engine.model.inputLimits?.images?.maxPerRequest;
+			if (limit !== undefined) fitPdfImages(projected, limit);
 			// Only the current request gets the cue. Never mutate the saved conversation.
 			const user = reminder && projected.findLast(message => message.role === "user");
 			if (user) {
@@ -573,7 +607,7 @@ export function createPracticeAgent(ctx: PracticeToolContext, opts: AgentBuildOp
 /** Direct tutor using native document, graph and background tools. */
 export function createIlmAgent(ctx: TeacherToolContext & { graph?: GraphToolContext }, opts: AgentBuildOptions = {}) {
 	const tools = createTeacherTools(ctx, opts.toolToggles);
-	const allowed = new Set(["read", "ls", "find", "grep", "show_image", "research", "pdf", "demo", "visual"]);
+	const allowed = new Set(["read", "ls", "find", "grep", "show_image", "research", "pdf", "demo", "visual", SUM_POINTS_TOOL]);
 	const graph = ctx.graph ? healToolRecord(filterEnabledTools(proberGraphTools(ctx.graph), opts.toolToggles)) : {};
 	return baseAgentOptions("teacher", { ...opts, ilm: true }, [
 		...Object.values(tools).filter(tool => allowed.has(tool.name)),

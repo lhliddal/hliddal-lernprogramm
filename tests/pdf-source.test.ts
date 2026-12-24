@@ -51,9 +51,18 @@ it("reuses text by edition, checks chapter hashes and honours isolation", async 
 	assert.equal((await subjectContext("control", [old])).staleBriefs.size, 0);
 	const backup = join(root, "lecture_classic.pdf");
 	renameSync(file, backup);
-	const missing = await subjectContext("control", [old, report("variant", backup), report("failure", file, "PDF failed: missing")]);
+	const other = report("variant", backup);
+	const missing = await subjectContext("control", [old, other, report("failure", file, "PDF failed: missing")]);
 	assert.match(missing.prompt, /nicht verfügbar/);
-	assert.deepEqual([...missing.staleBriefs.keys()], [old.id]);
+	assert.deepEqual([...missing.staleBriefs.keys()], [old.id, other.id], "unregistered documents are checked against their own edition too");
+	const direct = {
+		id: "direct", role: "toolResult" as const, toolName: "pdf", toolCallId: "read", isError: false, timestamp: 0, content: [],
+		details: { action: "render", path: backup, edition: first.stamp, pagesRead: [1], pagesConsulted: [1],
+			coverage: { total: 1, text: [], visual: [1], typst: [], partial: [], missingVisual: [] } },
+	};
+	assert.equal((await subjectContext(undefined, [direct])).staleBriefs.size, 0);
+	const denied = await subjectContext(undefined, [direct], () => { throw new Error("not attached"); });
+	assert.equal(denied.staleBriefs.get(direct.id), backup);
 	writeFileSync(file, "changed");
 	const changed = await subjectContext("control", [old]);
 	assert.match(changed.prompt, /veraltet/);

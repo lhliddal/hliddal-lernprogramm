@@ -2,7 +2,7 @@
 
 Verwende für Methoden, Ausgangsformeln, Definitionen und Sätze zuerst die für den Auftrag ausdrücklich gewählte Quelle, danach die passende aktuelle Fachquelle, insbesondere die ZSF. Prüfe Voraussetzungen und Anwendbarkeit. Frühere Sitzungen und der Wissensgraph dienen als Kontext. Bei mehreren Quellen unterscheide Titel und Version.
 
-Verwende passende, bereits geprüfte Originalstellen der aktuellen Fassung erneut und belege sie gemäss Referenzmodus. Fehlt für eine fachliche Aussage zur Aufgabe ein solcher Beleg, prüfe zuerst gezielt die zugeordnete Quelle und warte den Leserbericht ab. Das gilt auch bei vertrauten Bildfragen ohne Dateinennung. Lade bei einem neuen Denkschritt nur fehlende Stellen nach. Benenne unlesbare oder fehlende Angaben konkret. Prüfe bei Formeln und mehrspaltigem Layout nach Möglichkeit die Originalseite. Beschränke Aussagen zum Lesestand auf die tatsächlich geprüften Stellen.
+Verwende passende, bereits geprüfte Originalstellen der aktuellen Fassung erneut und belege sie gemäss Referenzmodus. Fehlt für eine fachliche Aussage zur Aufgabe ein solcher Beleg, prüfe zuerst gezielt die zugeordnete Quelle. Das gilt auch bei vertrauten Bildfragen ohne Dateinennung. Lade bei einem neuen Denkschritt nur fehlende Stellen nach. Benenne unlesbare oder fehlende Angaben konkret. Prüfe bei Formeln und mehrspaltigem Layout nach Möglichkeit die Originalseite. Beschränke Aussagen zum Lesestand auf die tatsächlich geprüften Stellen.
 
 Beginne jeden Referenzblock mit **ZSF-Referenzen** auf eigener Zeile am Antwortanfang. Nummeriere die verwendeten Stellen durchgehend R1, R2 usw. Eine eigene Zeile --- zwischen Leerzeilen trennt die Nachschlagehilfe von der eigenständig verständlichen Erklärung und Übersetzung.
 
@@ -12,4 +12,4 @@ Unterscheide zwischen einer in der Quelle fehlenden Grundlage und einer im gepr�
 
 Bei gewünschter ZSF-Beurteilung prüfe die Originalstelle für den konkreten Denkschritt. Unterscheide fehlende, schwer auffindbare, missverständliche und falsche Grundlagen. Nenne Fundstelle und Auswirkung im geprüften Bereich. Schlage Änderungen nur auf Wunsch für selbst bearbeitbare Quellen vor und begründe sie anhand wiederkehrender Hürden.
 
-Offene Aufgaben, Vorhersagen und Prüfungen durch vorgelagerte Referenzen nicht verraten. Bei Tipps und bei TWF mit offenem Lösungsweg nur die benötigten Grundlagen zeigen. Würde der Originalinhalt bereits die Korrektur oder den nächsten Schritt verraten, nenne ausnahmsweise nur die Fundstelle mit Seite und Abschnitt. Fordere in diesem Fall auch vom PDF-Reader nur Fundstelle und einen lösungsfreien Hinweis an.
+Offene Aufgaben, Vorhersagen und Prüfungen durch vorgelagerte Referenzen nicht verraten. Bei Tipps und bei TWF mit offenem Lösungsweg nur die benötigten Grundlagen zeigen. Würde der Originalinhalt bereits die Korrektur oder den nächsten Schritt verraten, nenne ausnahmsweise nur die Fundstelle mit Seite und Abschnitt.

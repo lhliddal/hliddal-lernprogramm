@@ -4,7 +4,7 @@ import { useContext, useEffect, useState } from "react";
 import { CheckIcon, CircleHelpIcon, SettingsIcon, XIcon } from "lucide-react";
 import { JobsContext, SavedDispatchReturnsContext, type DispatchOutcome } from "@/components/jobs-context";
 import { ChatActionsContext } from "@/components/chat";
-import { isModelsRefusal, isProviderKeyRefusal, type DispatchJobStatus, type JobKind } from "@/src/core";
+import { isModelsRefusal, isPdfAccess, isProviderKeyRefusal, type DispatchJobStatus, type JobKind } from "@/src/core";
 import { BrailleSpinner } from "@/components/braille-spinner";
 import { TranscriptNote } from "@/components/transcript-entry";
 
@@ -23,8 +23,9 @@ const KIND_LABEL: Record<JobKind, string> = {
 	plugin: "Plugin-Prozess",
 };
 
-export function showsToolDispatch(part: { state?: string }): boolean {
-	return part.state === "output-available";
+export function showsToolDispatch(part: { state?: string; output?: unknown }): boolean {
+	// Direct PDF reads belong to the answer's sources. Only an ACK starts a job.
+	return part.state === "output-available" && !isPdfAccess(part.output);
 }
 
 export function DispatchCard({ toolCallId, kind }: { toolCallId: string; kind: JobKind }) {
