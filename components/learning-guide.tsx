@@ -111,7 +111,7 @@ const topics = [
 	{ group: "Das Lernsystem", label: "Willkommen", heading: "Lerne, wie du geprüft wirst.", body: <>
 		<p className="text-xl leading-relaxed">Das Hliddal Lernprogramm begleitet dich vom ersten Verständnis eines Konzepts bis zu dem Moment, in dem du eine Prüfungsaufgabe selbständig lösen kannst.</p>
 		<p className="mt-4">Ursprünglich habe ich das Lernprogramm für mein eigenes Maschinenbaustudium an der ETH Zürich entwickelt. Du kannst es genauso für andere Studiengänge, Hochschulen und Fächer verwenden.</p>
-		<p className="mt-4">Das KI-gestützte Lernprogramm verbindet die Lernpsychologie hinter LearnHarness mit deinen eigenen Fächern und Unterlagen. Du wählst selbst, welchen KI-Zugang du nutzt. Je nach Anbieter können Kosten entstehen.</p>
+		<p className="mt-4">Das KI-gestützte Lernprogramm verbindet die Lernpsychologie hinter LearnHarness mit den Anforderungen deines ETH-Studiums, deinen persönlichen Zusammenfassungen und deiner Art zu lernen.</p>
 		<Topic name="Verstehen, üben, anwenden">Vielleicht kannst du einer Herleitung problemlos folgen. Doch würdest du bei einer neuen Aufgabe selbst auf diesen Ansatz kommen? Genau diesen Übergang trainierst du im Lernprogramm.</Topic>
 		<ul className="mt-3 list-disc space-y-1.5 pl-5">
 			<li><strong>Adaptives Lernen</strong> – Die Lektion setzt dort an, wo dein bisheriges Verständnis aufhört.</li>
@@ -178,7 +178,7 @@ const topics = [
 	</> },
 	{ group: "Projekt", label: "Über das Projekt", heading: "Was steckt hinter dem Hliddal Lernprogramm?", body: <>
 		<p className="text-xl leading-relaxed">Wie lässt sich mit KI so lernen, dass du an der Prüfung ohne sie auskommst? Das Lernprogramm verbindet dafür die Lernmethoden von LearnHarness mit deinen eigenen Studienunterlagen.</p>
-		<Topic name="LearnHarness bringt die Lernmethodik mit">Die Grundlage ist <Reference href="https://github.com/amosblomqvist/learnharness">LearnHarness</Reference> von Amos Blomqvist und weiteren Mitwirkenden. Es trennt <Reference href="https://learnharness.ai/">geführte Lektionen und selbständiges Üben</Reference>. In der Lektion entwickelst du eine Idee Schritt für Schritt. Beim Üben musst du selbst erkennen, wann du sie brauchst.</Topic>
+		<Topic name="LearnHarness bringt die Lernmethodik mit">Die Grundlage ist <Reference href="https://github.com/amosblomqvist/learnharness">LearnHarness</Reference>, ein Open-Source-Projekt mit über 19’000 Sternen auf GitHub (Stand Dezember 2026). Es bringt Lernpsychologie auf höchstem Niveau mit, so angewendet, dass Studenten optimal mit KI lernen können.</Topic>
 		<Topic name="Was über eine Lektion hinaus bleibt">Der Wissensgraph kann Aussagen mit ihren Begründungen und den ursprünglichen Sitzungen verbinden. So lässt sich später nachvollziehen, wie eine Erkenntnis aus einer anderen folgt. Neue Lektionen und Aufgaben können diese Verbindungen wieder aufgreifen.</Topic>
 		<Topic name="Vom intuitiven Lernmodus zum eigenen Lernprogramm">Während meines Maschinenbaustudiums an der ETH Zürich habe ich den intuitiven Lernmodus (ILM) entwickelt, um mit KI so zu lernen, wie es für mich am besten funktioniert.</Topic>
 		<p className="mt-4">Aus dem ursprünglichen ILM-Skill entstand mit LearnHarness als Grundlage das Hliddal Lernprogramm. Damit konnte ich meine bevorzugte Art zu lernen direkt mit meinen Zusammenfassungen, persönlichen Fachanweisungen und der Prüfungsvorbereitung verbinden.</p>
