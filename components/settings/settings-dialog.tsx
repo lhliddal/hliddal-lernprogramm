@@ -282,6 +282,7 @@ export function SettingsDialogBody({
 	 *  retargets follow it exactly like initialSection below. */
 	initialRow?: string | null;
 }) {
+	const { open: openSettings } = useSettingsDialog();
 	const { writeOrder, write, error } = useSettingsWriter();
 	const { snapshot } = usePlugins();
 	const [record, setRecord] = useState<UserSettings | null | undefined>(
@@ -469,7 +470,7 @@ export function SettingsDialogBody({
 						<option value="" disabled>Springen zu…</option>
 						{groups.map((label, index) => <option key={index} value={index}>{label}</option>)}
 					</select>}
-					<LearningGuideButton />
+					<LearningGuideButton openSettings={openSettings} closeSettings={onClose} />
 					<Hint label="Schliessen" binding="escape" side="left">
 						<button type="button" aria-label="Einstellungen schliessen" data-testid="settings-close"
 							className="grid size-9 shrink-0 place-items-center rounded-lg text-foreground/75 transition-colors hover:bg-accent hover:text-foreground"

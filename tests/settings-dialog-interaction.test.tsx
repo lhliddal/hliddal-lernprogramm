@@ -19,7 +19,7 @@ const byTest = (id: string) => {
 
 function fixture() {
 	const dom = parseHTML("<html><head></head><body><div id='root'></div></body></html>");
-	const globals = { React, window: dom.window, document: dom.document, Element: dom.window.Element, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true };
+	const globals = { React, self: dom.window, window: dom.window, document: dom.document, Element: dom.window.Element, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true };
 	const saved = new Map(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
 	Object.assign(globalThis, globals);
 	const restoreModal = installModalDom(dom);
@@ -36,6 +36,7 @@ function fixture() {
 			settingsReads++;
 			return Response.json({ settings: { version: 1 } });
 		}
+		if (String(input) === "/api/subjects/catalog") return Response.json({ subjects: [], revision: "0", availability: {} });
 		if (String(input) === "/api/keys") return Response.json({ keys: [], providers: [] });
 		if (String(input) === "/api/settings/prompts") return Response.json({ prober: [], teacher: [], practice: [] });
 		if (String(input) === "/api/models") return Response.json({ models: [], slots: {}, providers: [] });
@@ -155,4 +156,18 @@ it("same-instance Settings retarget synchronously invalidates an older pending o
 	await f.open();
 	assert.equal(f.controller().isOpeningCurrent(intent), false);
 	assert.equal(f.settingsReads(), 1);
+});
+
+it("the setup guide opens provider settings, the subject list or a new subject directly", async () => {
+	const f = fixture(); await f.mount(); await f.open();
+	for (const label of ["Anbieter-Einstellungen", "Fächer & Hilfsmittel", "neues Fach anlegen"]) {
+		await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Hliddal Lernprogramm · Info & Hilfe"]')!.click());
+		await act(async () => [...document.querySelectorAll("nav button")].find(b => b.textContent === "Einrichtung")!.click());
+		const article = document.querySelector("article")!;
+		assert.ok(article.querySelector('a[href="/chat/new"]'));
+		await act(async () => [...article.querySelectorAll("button")].find(b => b.textContent === label)!.click());
+		assert.equal(article.isConnected, false);
+		if (label === "Anbieter-Einstellungen") byTest("section-keys");
+		else assert.equal(!!byTest("section-subjects").querySelector('input[name="title"]'), label === "neues Fach anlegen");
+	}
 });

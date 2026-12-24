@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { NEW_SUBJECT } from "./subject-catalog-ui";
 import { useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, CircleHelp, X } from "lucide-react";
 import { HostDialog } from "@/components/host-dialog";
@@ -8,7 +10,12 @@ import { Hint } from "@/components/ui/hint";
 const title = "Hliddal Lernprogramm · Info & Hilfe";
 const iconButton = "grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
-export function LearningGuideButton() {
+type GuideActions = {
+	openSettings: (section: "keys" | "subjects", row?: string) => void;
+	closeSettings?: () => void;
+};
+
+export function LearningGuideButton(actions: GuideActions) {
 	const [open, setOpen] = useState(false);
 	return <>
 		<Hint label={title}>
@@ -16,7 +23,7 @@ export function LearningGuideButton() {
 				<CircleHelp size={18} aria-hidden />
 			</button>
 		</Hint>
-		{open && <LearningGuide close={() => setOpen(false)} />}
+		{open && <LearningGuide {...actions} close={() => { setOpen(false); return "closed"; }} />}
 	</>;
 }
 
@@ -98,6 +105,8 @@ function Features() {
 	</div>;
 }
 
+const actionStyle = "cursor-pointer font-medium underline decoration-current/50 underline-offset-4 hover:decoration-current focus-visible:ring-2 focus-visible:ring-ring";
+
 const topics = [
 	{ group: "Das Lernsystem", label: "Die Idee", heading: "Lerne, wie du geprüft wirst.", body: <>
 		<p className="text-xl leading-relaxed">Das Hliddal Lernprogramm begleitet dich vom ersten Verständnis eines Konzepts bis zu dem Moment, in dem du eine Prüfungsaufgabe selbständig lösen kannst.</p>
@@ -137,11 +146,11 @@ const topics = [
 		<Topic name="Finde die Ursache">Hänge nach deinem Versuch die Musterlösung an. Lass prüfen, ob dein alternativer Weg gültig ist. Wo liegt der erste Fehler? Welche späteren Fehler folgen daraus? Hast du die Methode falsch gewählt, die Formel falsch gelesen oder dich verrechnet?</Topic>
 		<Topic name="Teste dich an einer neuen Aufgabe">Lass dir eine Variante mit einer veränderten Voraussetzung stellen. Löse sie ohne KI und mit deinem Prüfungsblatt. Kannst du jetzt selbst begründen, ob derselbe Ansatz noch funktioniert?</Topic>
 	</> },
-	{ group: "Erste Schritte", label: "Einrichtung", heading: "Dein erstes Fach einrichten", body: <>
+	{ group: "Erste Schritte", label: "Einrichtung", heading: "Dein erstes Fach einrichten", body: ({ openSettings, closeSettings }: GuideActions) => <>
 		<p>Für eine einzelne Frage genügt ein eingerichtetes Modell. Ein Fach lohnt sich, wenn du dieselben Hilfsmittel regelmässig brauchst.</p>
-		<Topic name="1. Modell verbinden">Öffne «Einstellungen» und dann «Anbieter». Richte dort die Verbindung zu deinem KI-Anbieter ein.</Topic>
-		<Topic name="2. Fach und Hilfsmittel hinterlegen">Lege unter «Fächer & Hilfsmittel» ein Fach an. Wähle «Hilfsmittel hinzufügen» und verknüpfe dein PDF. Gib für jedes Dokument getrennt an, ob du es bearbeiten und an der Prüfung verwenden darfst. Prüfe die Zulassung anhand der aktuellen Prüfungsregeln.</Topic>
-		<Topic name="3. Im Chat loslegen">Speichere das Fach. Klicke über dem Eingabefeld auf «Ohne Fach» und wähle es aus. Hänge einzelne Übungen, Vorlesungsfolien oder Prüfungen direkt im Chat an.</Topic>
+		<Topic name="1. Modell verbinden">Öffne die <button type="button" className={actionStyle} onClick={() => openSettings("keys")}>Anbieter-Einstellungen</button> und verbinde deinen KI-Anbieter.</Topic>
+		<Topic name="2. Fach und Hilfsmittel hinterlegen">Unter <button type="button" className={actionStyle} onClick={() => openSettings("subjects")}>Fächer & Hilfsmittel</button> kannst du ein <button type="button" className={actionStyle} onClick={() => openSettings("subjects", NEW_SUBJECT)}>neues Fach anlegen</button>. Wähle «Hilfsmittel hinzufügen» und verknüpfe dein PDF. Gib für jedes Dokument getrennt an, ob du es bearbeiten und an der Prüfung verwenden darfst. Prüfe die Zulassung anhand der aktuellen Prüfungsregeln.</Topic>
+		<Topic name="3. Im Chat loslegen">Speichere das Fach und <Link href="/chat/new" onNavigate={closeSettings} className={actionStyle}>öffne einen neuen Chat</Link>. Wähle dein Fach über «Ohne Fach» oberhalb des Eingabefelds aus. Hänge einzelne Übungen, Vorlesungsfolien oder Prüfungen direkt im Chat an.</Topic>
 	</> },
 	{ label: "Lernmodi", heading: "Wie viel Hilfe möchtest du?", body: <>
 		<p>Im Menü «Lernmodus» über dem Eingabefeld kannst du die Auswahl der Automatik überlassen oder einen Modus selbst wählen.</p>
@@ -171,7 +180,7 @@ const topics = [
 	</> },
 ];
 
-function LearningGuide({ close }: { close: () => void }) {
+function LearningGuide({ close, openSettings, closeSettings }: GuideActions & { close: () => "closed" }) {
 	const [index, setIndex] = useState(0);
 	const heading = useRef<HTMLHeadingElement>(null);
 	const current = topics[index]!;
@@ -198,7 +207,10 @@ function LearningGuide({ close }: { close: () => void }) {
 			</nav>
 			<article tabIndex={0} key={index} className="min-w-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-6 pb-6 text-lg leading-relaxed wrap-anywhere lg:px-10 lg:pt-9">
 				<h2 ref={heading} tabIndex={-1} className="mb-5 font-title text-3xl leading-tight tracking-tight text-balance outline-none md:text-4xl">{current.heading}</h2>
-				{current.body}
+				{typeof current.body === "function" ? current.body({
+					openSettings: (section, row) => { if (!closeSettings) close(); openSettings(section, row); },
+					closeSettings: () => { close(); closeSettings?.(); },
+				}) : current.body}
 			</article>
 		</div>
 		<footer className="flex min-h-15 shrink-0 items-center justify-between gap-2 border-t border-border/70 px-4 md:px-6">

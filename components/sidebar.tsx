@@ -981,7 +981,7 @@ function SessionsSidebar() {
 						{open && "Einstellungen"}
 					</button>
 				</Hint>
-				<LearningGuideButton />
+				<LearningGuideButton openSettings={openSettings} />
 			</div>
 
 				{/* The context menu (wave 6 + the extraction-UX redesign): the
