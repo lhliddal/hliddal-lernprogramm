@@ -24,12 +24,20 @@ export function LearningSection({ record, write }: {
 	}
 
 	return <SettingsSection title="Lernen & ILM" testid="section-learning">
-		<SettingsRow label="Quellenreferenzen" hint={`Für neue Antworten. ${formats[mode].hint}`}>
-			<select className="shrink-0 rounded-md border bg-background px-2 py-1 text-sm" aria-label="Quellenreferenzen"
-				value={mode} disabled={saving} onChange={event => void save("agent", { ...record.agent, referenceMode: event.target.value })}>
-				{Object.entries(formats).map(([id, option]) => <option key={id} value={id}>{option.label}</option>)}
-			</select>
-		</SettingsRow>
+		<fieldset disabled={saving} className="min-w-0">
+			<legend className="mb-3 text-lg font-semibold">Quellenangaben in neuen Antworten</legend>
+			<div className="divide-y divide-border/60 overflow-hidden rounded-xl border border-border/80">
+				{Object.entries(formats).map(([id, option]) => (
+					<label key={id} className="flex cursor-pointer items-start gap-3 p-4 hover:bg-accent/50 has-checked:bg-accent">
+						<input type="radio" name="reference-mode" value={id} checked={mode === id}
+							className="mt-1 size-4 shrink-0 accent-foreground"
+							onChange={() => void save("agent", { ...record.agent, referenceMode: id })}/>
+						<span><span className="block text-base font-semibold">{option.label}</span>
+							<span className="block text-sm text-foreground/75">{option.hint}</span></span>
+					</label>
+				))}
+			</div>
+		</fieldset>
 		<SettingsRow label="ZSF-Referenzen aufgeklappt anzeigen">
 			<Toggle label="ZSF-Referenzen aufgeklappt anzeigen" checked={!collapsed} disabled={saving}
 				onChange={open => void save("appearance", { ...record.appearance, collapseReferences: !open })} />

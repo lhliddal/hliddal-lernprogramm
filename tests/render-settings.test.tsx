@@ -66,8 +66,8 @@ describe("SettingsDialog (the designed surface, SSR)", () => {
 			["core-plugins", "Core plugins", "plug"],
 			["plugins", "Community plugins", "puzzle"],
 		];
-		assert.ok(document.querySelector('[data-testid="settings-nav"]')!.classList.contains("w-48"), "approved 192px sidebar leaves room for the icon and Community plugins label");
-		assert.ok(document.querySelector('[data-testid="settings-dialog"]')!.classList.contains("w-[920px]"), "overall dialog width is unchanged");
+		const picker = document.querySelector('select[aria-label="Settings sections"]')!;
+		assert.deepEqual([...picker.querySelectorAll("option")].map(option => option.getAttribute("value")), expected.map(([id]) => id));
 		const buttons = [...document.querySelectorAll('[data-testid="settings-nav"] button')];
 		assert.deepEqual(buttons.map(button => button.textContent), expected.map(([, label]) => label));
 		for (const [id, label, iconName] of expected) {
@@ -78,7 +78,7 @@ describe("SettingsDialog (the designed surface, SSR)", () => {
 			assert.equal(icons.length, 1);
 			const icon = icons[0]!;
 			assert.ok(icon.classList.contains(`lucide-${iconName}`), `${id}: agreed icon`);
-			assert.ok(icon.classList.contains("size-3.5"));
+			assert.ok(icon.classList.contains("size-4"));
 			assert.ok(icon.classList.contains("shrink-0"));
 			assert.equal(icon.getAttribute("aria-hidden"), "true");
 			assert.equal(icon.getAttribute("focusable"), "false");

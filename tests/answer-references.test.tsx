@@ -44,7 +44,7 @@ test("settings accept only valid preferences and show resolved defaults", () => 
 	assert.equal(resolveSettings(record).agent.referenceMode, "compact");
 	assert.equal(resolveSettings(record).appearance.collapseReferences, false);
 	const { document } = parseHTML(renderToStaticMarkup(<LearningSection record={{ version: 1 }} write={async () => true} />));
-	assert.equal(document.querySelector("option[selected]")?.getAttribute("value"), "detailed");
+	assert.equal(document.querySelector("input[type=radio][checked]")?.getAttribute("value"), "detailed");
 	assert.equal(document.querySelector('[role=switch]')?.getAttribute("aria-checked"), "true");
 });
 

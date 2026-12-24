@@ -355,12 +355,10 @@ export function AppearanceSection({
 			/>
 			<div data-testid="group-colors" className="mt-5 flex flex-col gap-2">
 				<div className="flex items-end justify-between gap-4">
-					<p className="text-xs uppercase tracking-widest text-muted-foreground">
-						Colors{" "}
-						<span className="normal-case tracking-normal text-muted-foreground/70">
-							· overrides on top of the theme, kept when you switch
-						</span>
-					</p>
+					<div>
+						<h4 tabIndex={-1} data-settings-group="Colors" className="text-lg font-semibold">Colors</h4>
+						<p className="text-sm text-muted-foreground">Color overrides stay when you switch themes.</p>
+					</div>
 					<button title="Reset all colour overrides"
 						type="button"
 						data-testid="colors-reset"
@@ -370,7 +368,7 @@ export function AppearanceSection({
 						Reset all
 					</button>
 				</div>
-				<div className="grid grid-cols-2 gap-x-10 gap-y-2">
+				<div className="grid @2xl/pane:grid-cols-2 gap-x-8 gap-y-2">
 					{THEME_COLOR_KEYS.map((key) => (
 						<ColorOverrideRow
 							key={key}
@@ -383,7 +381,7 @@ export function AppearanceSection({
 					))}
 				</div>
 			</div>
-			<p className="mt-5 mb-2 text-xs uppercase tracking-widest text-muted-foreground">Typography</p>
+			<h4 tabIndex={-1} data-settings-group="Typography" className="mt-3 border-t border-border/70 pt-5 text-lg font-semibold">Typography</h4>
 			<SettingsRow
 				label="Reading font"
 				hint={`Empty = ${DEFAULT_READING_FONT}`}
@@ -526,7 +524,7 @@ export function StartExpandedSwitches({ onToggle }: { onToggle: (kind: Disclosur
 	const { appearance } = useAppearance();
 	return (
 		<>
-			<p className="mt-5 mb-2 text-xs uppercase tracking-widest text-muted-foreground">Start expanded</p>
+			<h4 tabIndex={-1} data-settings-group="Start expanded" className="mt-3 border-t border-border/70 pt-5 text-lg font-semibold">Start expanded</h4>
 			{DISCLOSURE_KINDS.map((kind) => (
 				<SettingsRow key={kind} label={DISCLOSURES[kind].label} testid={`row-expand-${kind}`}>
 					<Toggle

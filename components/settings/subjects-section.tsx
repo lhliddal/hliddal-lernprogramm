@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Archive, ArchiveRestore, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { Archive, ArchiveRestore, ChevronLeft, ChevronRight, FileText, Table2, Plus } from "lucide-react";
 import { documentType, type Subject, type SubjectSource, type SubjectCatalog as Catalog } from "@/src/core";
 import { documentLabels, examLabels, NEW_SUBJECT, SUBJECTS_CHANGED } from "../subject-catalog-ui";
 
@@ -11,15 +11,15 @@ type SubjectDraft = { title: string; semester: string; instructions: string; sou
 // original subject baseline so it cannot overwrite another window's changes.
 const drafts = new Map<string, { baseline: string; draft: SubjectDraft }>();
 
-const field = "min-w-0 w-full rounded-md border bg-background px-2.5 py-1.5 font-sans text-sm text-foreground";
+const field = "min-w-0 w-full rounded-lg border border-border bg-background px-3 py-2 font-sans text-base font-normal text-foreground hover:border-muted-foreground";
 const action = "inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-accent disabled:opacity-50";
 const subtle = "rounded px-1 py-1 text-sm text-muted-foreground hover:text-foreground hover:underline";
-const sectionTitle = "font-sans text-base font-semibold";
+const sectionTitle = "font-sans text-lg font-semibold";
 const newId = () => crypto.randomUUID();
 const endpoint = "/api/subjects/catalog";
 
 function Field({ name, children }: { name: string; children: ReactNode }) {
-	return <label className="grid min-w-0 gap-1 text-sm text-muted-foreground">{name}{children}</label>;
+	return <label className="grid min-w-0 gap-1.5 text-sm font-medium text-foreground/85">{name}{children}</label>;
 }
 
 function PathPicker({ add, onPick }: { add?: boolean; onPick: (path: string) => void }) {
@@ -50,8 +50,8 @@ function PathPicker({ add, onPick }: { add?: boolean; onPick: (path: string) => 
 function PathField({ path, available, onChange }: { path: string; available?: boolean; onChange: (path: string, picked?: boolean) => void }) {
 	return <div className="min-w-0">
 		<div className="flex items-end gap-2">
-			<label className="grid min-w-0 flex-1 gap-1 text-sm text-muted-foreground">Dateipfad
-				<input className={field} value={path} placeholder="~/Studium/Datei.pdf" onChange={e => onChange(e.target.value)} />
+			<label className="grid min-w-0 flex-1 gap-1.5 text-sm font-medium text-foreground/85">Dateipfad
+				<input className={field} name="path" value={path} placeholder="~/Studium/Datei.pdf" onChange={e => onChange(e.target.value)} />
 			</label>
 			<PathPicker onPick={picked => onChange(picked, true)}/>
 		</div>
@@ -63,18 +63,22 @@ function SourceEditor({ row, availability, change, remove }: {
 	row: SourceRow; availability: Catalog["availability"]; change: (patch: Partial<SubjectSource>) => void; remove: () => void;
 }) {
 	const source = row.value;
-	const [open, setOpen] = useState(!row.original);
-	return <div data-source="" className="min-w-0 rounded-lg border bg-background/40">
-		<button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-accent">
-			<ChevronRight size={14} className={open ? "shrink-0 rotate-90" : "shrink-0"}/>
-			<span className="min-w-0">
-				<span className="block truncate font-sans text-sm">{source.label || "Neues Hilfsmittel"}</span>
-				<span className="text-sm text-muted-foreground">{documentLabels[documentType(source)]} · {source.exam && source.exam !== "unknown" ? examLabels[source.exam] : "Prüfungszulassung offen"}{availability[source.path] === false && " · ⚠ Pfad prüfen"}</span>
+	const Icon = source.kind === "tables" ? Table2 : FileText;
+	return <details data-source="" open={!row.original} className="group min-w-0 overflow-hidden rounded-xl border border-border/80">
+		<summary className="flex w-full cursor-pointer list-none items-center gap-3 px-4 py-3 text-left hover:bg-accent group-open:bg-accent/50 focus-visible:-outline-offset-2 [&::-webkit-details-marker]:hidden">
+			<Icon aria-hidden="true" size={19} className="shrink-0 text-foreground/70"/>
+			<span className="min-w-0 flex-1 wrap-anywhere">
+				<span className="block text-base font-semibold">{source.label || "Neues Hilfsmittel"}</span>
+				<span className="block text-sm leading-snug text-muted-foreground">
+					{documentLabels[documentType(source)]} · {source.editable ? "Bearbeitbar" : "Fix"} · {source.exam && source.exam !== "unknown" ? examLabels[source.exam] : "Prüfungszulassung offen"}
+				</span>
+				{availability[source.path] === false && <span className="block text-sm text-error">Pfad prüfen</span>}
 			</span>
-		</button>
-		{open && <div className="grid gap-3 border-t px-3 py-3">
+			<ChevronRight size={17} className="shrink-0 group-open:rotate-90"/>
+		</summary>
+		<div className="grid gap-4 border-t border-border/60 p-4">
 			<PathField path={source.path} available={availability[source.path]} onChange={(path, picked) => change({ path, ...(picked && !source.label && /\.[\w]+$/.test(path) ? { label: path.split(/[\\/]/).pop()!.replace(/\.[^.]+$/, "") } : {}) })}/>
-			<Field name="Anzeigename"><input className={field} value={source.label} placeholder="z. B. Formelsammlung" onChange={e => change({ label: e.target.value })}/></Field>
+			<Field name="Anzeigename"><input className={field} name="label" value={source.label} placeholder="z. B. Formelsammlung" onChange={e => change({ label: e.target.value })}/></Field>
 			<div className="grid gap-3 @lg:grid-cols-[2fr_3fr]">
 				<Field name="Dokumenttyp"><select className={field} value={documentType(source)} onChange={e => change({ kind: e.target.value === "tables" ? "tables" : "pdf" })}>
 					{Object.entries(documentLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
@@ -83,13 +87,13 @@ function SourceEditor({ row, availability, change, remove }: {
 					{Object.entries(examLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
 				</select></Field>
 			</div>
-			<label className="flex items-start gap-2 font-sans text-sm">
-				<input type="checkbox" className="mt-1" checked={source.editable === true} onChange={e => change({ editable: e.target.checked })}/>
-				<span>Ich kann dieses Hilfsmittel selbst bearbeiten<small className="block text-muted-foreground">Wenn aktiviert, darf die KI auf Wunsch Änderungen vorschlagen.</small></span>
+			<label className="flex cursor-pointer items-start gap-2.5 font-sans text-base">
+				<input type="checkbox" className="mt-1 size-4 shrink-0 accent-foreground" checked={source.editable === true} onChange={e => change({ editable: e.target.checked })}/>
+				<span>Selbst bearbeitbar<small className="block text-sm text-muted-foreground">Nur dann schlägt die KI auf Wunsch Änderungen am Dokument vor.</small></span>
 			</label>
-			<button type="button" className={subtle + " justify-self-start"} onClick={remove}>Hilfsmittel aus Fach entfernen</button>
-		</div>}
-	</div>;
+			<button type="button" className={subtle + " justify-self-start hover:text-error"} onClick={remove}>Hilfsmittel aus Fach entfernen</button>
+		</div>
+	</details>;
 }
 
 function SubjectForm({ subject, catalog, busy, conflict, onSave, onCancel }: {
@@ -110,7 +114,11 @@ function SubjectForm({ subject, catalog, busy, conflict, onSave, onCancel }: {
 	const form = useRef<HTMLFormElement>(null);
 	const previous = useRef(sources.length);
 	useEffect(() => {
-		if (sources.length > previous.current) form.current?.querySelector("[data-source]:last-child")?.scrollIntoView?.({ block: "center" });
+		if (sources.length > previous.current) {
+			const added = form.current?.querySelector("[data-source]:last-child");
+			added?.querySelector<HTMLInputElement>('input[name="path"]')?.focus({ preventScroll: true });
+			added?.scrollIntoView?.({ block: "center" });
+		}
 		previous.current = sources.length;
 	}, [sources.length]);
 	const [error, setError] = useState("");
@@ -124,9 +132,19 @@ function SubjectForm({ subject, catalog, busy, conflict, onSave, onCancel }: {
 	function submit(event: FormEvent) {
 		event.preventDefault();
 		if (stale || busy || conflict) return;
-		if (!title.trim()) { setError("Gib dem Fach einen Namen."); return; }
-		if (sources.some(({ value }) => !value.label.trim() || !value.path.trim())) { setError("Für jedes Hilfsmittel werden Anzeigename und Dateipfad benötigt."); return; }
-		if (sources.some(({ value }) => !/\.pdf$/i.test(value.path.trim()))) { setError("Wähle für jedes Hilfsmittel eine PDF-Datei."); return; }
+		function invalid(message: string, field: string, index?: number) {
+			setError(message);
+			const entry = index === undefined ? undefined : form.current?.querySelectorAll<HTMLDetailsElement>("[data-source]")[index];
+			if (entry) entry.open = true;
+			const input = (entry ?? form.current)?.querySelector<HTMLInputElement>(`input[name="${field}"]`);
+			input?.focus({ preventScroll: true });
+			input?.scrollIntoView?.({ block: "center" });
+		}
+		if (!title.trim()) return invalid("Gib dem Fach einen Namen.", "title");
+		for (const [index, { value }] of sources.entries()) {
+			if (!/\.pdf$/i.test(value.path.trim())) return invalid("Wähle eine PDF-Datei oder gib ihren Pfad ein.", "path", index);
+			if (!value.label.trim()) return invalid("Gib dem Hilfsmittel einen Anzeigenamen.", "label", index);
+		}
 		setError("");
 		onSave({ ...subject, id: subject?.id ?? newId(), title: title.trim(), semester: semester.trim(), instructions: instructions.trim(),
 			sources: sources.map(({ value, original }) => {
@@ -137,14 +155,14 @@ function SubjectForm({ subject, catalog, busy, conflict, onSave, onCancel }: {
 			}),
 		});
 	}
-	return <form ref={form} onSubmit={submit}><fieldset disabled={busy} className="grid min-w-0 gap-4">
+	return <form ref={form} onSubmit={submit} onInput={() => setError("")}><fieldset disabled={busy} className="grid min-w-0 gap-5">
 		{stale && <p role="alert" className="text-sm text-error">Dieses Fach wurde seit deinem Entwurf geändert. Kopiere benötigte Änderungen und öffne das Fach nach dem Verwerfen erneut.</p>}
-		<div className="grid gap-3 @sm:grid-cols-[2fr_1fr]">
-			<Field name="Fachname"><input className={field} value={title} onChange={e => setTitle(e.target.value)} placeholder="z. B. Biochemie"/></Field>
+		<div className="grid min-w-0 gap-4 @sm:grid-cols-[2fr_1fr]">
+			<Field name="Fachname"><input className={field} name="title" value={title} onChange={e => setTitle(e.target.value)} placeholder="z. B. Biochemie"/></Field>
 			<Field name="Semester (optional)"><input className={field} value={semester} onChange={e => setSemester(e.target.value)} placeholder="z. B. Herbst 2026" list="known-subject-semesters"/></Field>
 			<datalist id="known-subject-semesters">{[...new Set(catalog.subjects.map(s => s.semester).filter(Boolean))].map(s => <option key={s}>{s}</option>)}</datalist>
 		</div>
-		<section className="grid min-w-0 gap-2 border-t pt-3">
+		<section className="grid min-w-0 gap-2.5 border-t border-border/60 pt-4">
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<h3 className={sectionTitle}>Hilfsmittel</h3>
 				<PathPicker add onPick={path => setSources(rows => [...rows, { key: newId(), value: {
@@ -156,8 +174,8 @@ function SubjectForm({ subject, catalog, busy, conflict, onSave, onCancel }: {
 				change={patch => setSources(rows => rows.map(r => r.key === row.key ? { ...r, value: { ...r.value, ...patch } } : r))}
 				remove={() => setSources(rows => rows.filter(r => r.key !== row.key))}/>)}
 		</section>
-		<Field name="Persönliche Fachanweisungen (optional)"><textarea rows={2} className={field} value={instructions} placeholder="z. B. Verwende die Notation aus der Vorlesung." onChange={e => setInstructions(e.target.value)}/></Field>
-		<div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 border-t bg-card py-3">
+		<Field name="Persönliche Fachanweisungen (optional)"><textarea rows={3} className={field} value={instructions} placeholder="z. B. Verwende die Notation aus der Vorlesung." onChange={e => setInstructions(e.target.value)}/></Field>
+		<div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 bg-card py-4">
 			{error && <p role="alert" className="w-full text-sm text-error">{error}</p>}
 			<button type="button" className={subtle} disabled={conflict} onClick={() => { drafts.delete(key); onCancel(); }}>{recovered ? "Entwurf verwerfen" : "Abbrechen"}</button>
 			<button type="submit" disabled={stale || conflict} className="rounded-lg bg-foreground px-4 py-2 text-sm font-semibold text-background hover:opacity-90 disabled:opacity-50">{busy ? "Speichert…" : "Fach speichern"}</button>
@@ -168,13 +186,13 @@ function SubjectForm({ subject, catalog, busy, conflict, onSave, onCancel }: {
 export function SubjectsSection({ initialRow }: { initialRow?: string | null }) {
 	const [catalog, setCatalog] = useState<Catalog | null>(null);
 	const [editing, setEditing] = useState(initialRow ?? "");
-	const header = useRef<HTMLElement>(null);
-	useEffect(() => { header.current?.scrollIntoView?.({ block: "nearest" }); }, [editing]);
 	const [reload, setReload] = useState(0);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
 	const [conflict, setConflict] = useState(false);
 	const [notice, setNotice] = useState("");
+	const header = useRef<HTMLElement>(null);
+	useEffect(() => { header.current?.scrollIntoView?.({ block: "nearest" }); }, [editing, error]);
 	useEffect(() => {
 		const abort = new AbortController();
 		void (async () => {
@@ -215,20 +233,28 @@ export function SubjectsSection({ initialRow }: { initialRow?: string | null }) 
 	const archived = catalog?.subjects.filter(s => s.archived) ?? [];
 	const active = catalog?.subjects.filter(s => !s.archived) ?? [];
 	function subjectList(rows: Subject[]) {
-		return <ul className="divide-y divide-border/60">{rows.map(row => {
+		return <ul className="divide-y divide-border/50">{rows.map(row => {
 			const missing = row.sources.some(s => catalog?.availability[s.path] === false);
+			const tables = row.sources.filter(source => source.kind === "tables").length;
+			const summaries = row.sources.length - tables;
+			const description = [
+				summaries && `${summaries} ${summaries === 1 ? "Zusammenfassung" : "Zusammenfassungen"}`,
+				tables && `${tables} ${tables === 1 ? "Tabellenwerk" : "Tabellenwerke"}`,
+			].filter(Boolean).join(" · ");
 			const archiveLabel = row.archived ? "Wiederherstellen" : "Archivieren";
-			return <li key={row.id} className="group flex items-center gap-1">
-				<button type="button" className="flex min-w-0 flex-1 flex-col items-start gap-x-4 @lg:flex-row @lg:items-center rounded-lg px-2 py-2.5 text-left hover:bg-accent focus-visible:bg-accent" disabled={busy} onClick={() => start(row.id)}>
-					<span className="min-w-0 flex-auto wrap-anywhere text-base font-medium">{row.title}{drafts.has(row.id) && " · Entwurf"}</span>
-					<span className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
-						{missing && <span className="text-error">Pfad prüfen</span>}
-						{row.archived && row.semester}
-						{row.sources.length} Hilfsmittel
-						<ChevronRight size={15}/>
+			return <li key={row.id} className="flex items-center gap-1">
+				<button type="button" className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-3.5 text-left hover:bg-accent focus-visible:bg-accent" disabled={busy} onClick={() => start(row.id)}>
+					<span className="flex min-w-0 flex-1 flex-col gap-x-3 @xl:flex-row @xl:items-center @xl:justify-between">
+						<span className="wrap-anywhere text-base font-medium">{row.title}{drafts.has(row.id) && " · Entwurf"}</span>
+						<span className="text-sm text-muted-foreground @xl:text-right">
+							{missing && <span className="text-error">Pfad prüfen · </span>}
+							{row.archived && row.semester && row.semester + " · "}
+							{description || "Keine Hilfsmittel"}
+						</span>
 					</span>
+					<ChevronRight size={16} className="shrink-0 text-muted-foreground"/>
 				</button>
-				<button type="button" className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-accent focus-visible:bg-accent [@media(hover:none)]:opacity-100" disabled={busy || conflict}
+				<button type="button" className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" disabled={busy || conflict}
 					aria-label={row.title + (row.archived ? " wiederherstellen" : " archivieren")} title={archiveLabel}
 					onClick={() => void save({ ...row, archived: !row.archived }, row.title + (row.archived ? " wiederhergestellt." : " archiviert."))}>
 					{row.archived ? <ArchiveRestore size={16}/> : <Archive size={16}/>}
@@ -236,11 +262,15 @@ export function SubjectsSection({ initialRow }: { initialRow?: string | null }) 
 			</li>;
 		})}</ul>;
 	}
-	return <section data-testid="section-subjects" className="@container grid gap-4 px-6 pt-5 pb-3 font-sans [&_input:focus-visible]:ring-1 [&_select:focus-visible]:ring-1 [&_textarea:focus-visible]:ring-1 [&_button:focus-visible]:ring-1">
+	return <section data-testid="section-subjects" className="@container grid min-w-0 grid-cols-1 gap-4 px-5 pt-5 pb-2 font-sans md:px-8 md:pt-6">
 		<header ref={header} className="flex scroll-mt-5 flex-wrap items-center justify-between gap-2">
-			{editing && <button type="button" disabled={busy || conflict} className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground" onClick={() => start("")}><ChevronLeft size={15}/> Alle Fächer</button>}
-			<h2 className="min-w-0 flex-1 wrap-anywhere text-xl font-semibold">{editing === NEW_SUBJECT ? "Fach hinzufügen" : subject?.title ?? "Fächer & Hilfsmittel"}</h2>
-			{catalog && !editing && <button type="button" disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3 py-2 text-sm font-semibold text-background hover:opacity-90" onClick={() => start(NEW_SUBJECT)}><Plus size={15}/>{drafts.has(NEW_SUBJECT) ? "Neues Fach · Entwurf fortsetzen" : catalog.subjects.length ? "Fach hinzufügen" : "Erstes Fach hinzufügen"}</button>}
+			{editing ? <>
+				<button type="button" disabled={busy || conflict} className="-ml-1 flex items-center gap-1 text-sm text-foreground/75 hover:text-foreground" onClick={() => start("")}><ChevronLeft size={15}/> Alle Fächer</button>
+				<h3 className="w-full wrap-anywhere text-xl font-semibold">{editing === NEW_SUBJECT ? "Fach hinzufügen" : subject?.title}</h3>
+			</> : catalog && <>
+				<h3 className={sectionTitle}>{active.length === 1 ? "1 aktives Fach" : `${active.length} aktive Fächer`}</h3>
+				<button type="button" disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3.5 py-2 text-sm font-semibold text-background hover:opacity-90" onClick={() => start(NEW_SUBJECT)}><Plus size={16}/>{drafts.has(NEW_SUBJECT) ? "Neues Fach · Entwurf fortsetzen" : catalog.subjects.length ? "Fach hinzufügen" : "Erstes Fach hinzufügen"}</button>
+			</>}
 		</header>
 		{error && <p role="alert" className="text-sm text-error">{error}</p>}
 		{(conflict || (!catalog && error)) && <button type="button" className={action + " self-start"} onClick={() => {
@@ -250,9 +280,9 @@ export function SubjectsSection({ initialRow }: { initialRow?: string | null }) 
 		{!catalog ? (!error && <p role="status" className="text-sm">Lädt…</p>) : editing === NEW_SUBJECT || subject
 			? <SubjectForm key={editing} subject={subject} catalog={catalog} busy={busy} conflict={conflict} onSave={s => void save(s, `${s.title} gespeichert.`)} onCancel={() => start("")}/>
 			: <>
-				{!active.length && <p className="text-sm text-muted-foreground">Lege ein Fach an und verknüpfe deine Formelsammlungen, Skripte oder Übungsordner.</p>}
+				{!active.length && <p className="text-sm text-muted-foreground">Lege ein Fach an, um Zusammenfassungen, Tabellenwerke und persönliche Lernhinweise zu hinterlegen.</p>}
 				{[...new Set(active.map(s => s.semester))].map(semester => <section key={semester} className="min-w-0">
-					<h3 className="rounded-md bg-muted/60 px-2 py-1 font-ui text-xs font-medium text-foreground/80">{semester || "Ohne Semester"}</h3>
+					<h3 className="rounded-md bg-accent/70 px-2 py-1.5 text-sm font-semibold text-foreground/85">{semester || "Ohne Semester"}</h3>
 					{subjectList(active.filter(s => s.semester === semester))}
 				</section>)}
 				{archived.length > 0 && <details className="border-t pt-3"><summary className="cursor-pointer text-sm">Archivierte Fächer ({archived.length})</summary>{subjectList(archived)}</details>}

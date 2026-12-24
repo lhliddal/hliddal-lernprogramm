@@ -9,7 +9,7 @@
  *   appearance edits restyle the chat LIVE behind the dialog). Escape,
  *   backdrop, and ✕ all close. Modal-only — /settings redirects, so
  *   nothing links into a dead surface.
- * - Left section nav in the app's mono chrome, with small decorative
+ * - Grouped section navigation, with small decorative
  *   Lucide icons for the built-in sections; active = bg-accent. Icons
  *   inherit the row's color, without a separate palette.
  * - The dialog is surface-agnostic by construction: the sections talk to
@@ -27,13 +27,14 @@ import {
 	useContext,
 	useEffect,
 	useId,
+	useLayoutEffect,
 	useRef,
 	useState,
 	type ReactElement,
 	type ReactNode,
 	type RefObject,
 } from "react";
-import { BookOpenIcon, GraduationCapIcon, BotIcon, KeyIcon, KeyboardIcon, PaletteIcon, PlugIcon, PuzzleIcon, SettingsIcon, WaypointsIcon, type LucideIcon } from "lucide-react";
+import { BookOpenIcon, GraduationCapIcon, BotIcon, KeyIcon, KeyboardIcon, PaletteIcon, PlugIcon, PuzzleIcon, SettingsIcon, WaypointsIcon, XIcon, type LucideIcon } from "lucide-react";
 import { HostDialog } from "@/components/host-dialog";
 import { PluginIdentityIcon } from "@/components/plugin-icon";
 import { useInteractionLayers, type CloseOutcome } from "@/components/interaction-layers";
@@ -237,8 +238,7 @@ function SettingsDialog({
 	/** The subject or keys-section row to open (see DialogContext above). */
 	initialRow: string | null;
 }) {
-	// Keep the original visual frame and plain dim backdrop. The shared
-	// untransformed boundary also contains this modal's portaled menus.
+	// The shared untransformed boundary also contains this modal's portaled menus.
 	return <SettingsDialogBody onClose={onClose} initialSection={initialSection}
 		initialRow={initialRow} navigationRequest={navigationRequest}
 		renderFrame={frame => <HostDialog open layerId={layerId} ownerId={null}
@@ -268,11 +268,12 @@ export function SettingsDialogBody({
 	 *  retargets follow it exactly like initialSection below. */
 	initialRow?: string | null;
 }) {
-	const { writeOrder, write, error, setError } = useSettingsWriter();
+	const { writeOrder, write, error } = useSettingsWriter();
 	const { snapshot } = usePlugins();
 	const [record, setRecord] = useState<UserSettings | null | undefined>(
 		undefined,
 	);
+	const [retry, setRetry] = useState(0);
 	const [fileAccessError, setFileAccessError] = useState<string | null>(null);
 	// MenuShell open-count — drives the content column's scroll lock.
 	const [openMenus, setOpenMenus] = useState(0);
@@ -348,7 +349,7 @@ export function SettingsDialogBody({
 		return () => { authority.listeners.delete(apply); };
 	}, [writeOrder]);
 
-	// Fetch once per dialog mount. 200 {settings: null} is FIRST BOOT.
+	// Fetch on mount or after an explicit retry. 200 {settings: null} is FIRST BOOT.
 	// A GET started before a newer acknowledged save cannot roll it back.
 	useEffect(() => {
 		const authority = writeOrder.current;
@@ -373,7 +374,7 @@ export function SettingsDialogBody({
 			)
 			.catch(() => applyLoaded(null));
 		return () => { alive = false; };
-	}, [writeOrder]);
+	}, [writeOrder, retry]);
 
 	async function deletePromptOverride(path: string, remove: () => Promise<boolean>) {
 		const authority = writeOrder.current;
@@ -410,6 +411,21 @@ export function SettingsDialogBody({
 		authority.disclosureSave = (authority.disclosureSave ?? Promise.resolve()).then(save);
 	}
 
+	// Keys loads its controls after the rest of the dialog.
+	const [groups, setGroups] = useState<string[]>([]);
+	const refreshGroups = useCallback(() => {
+		const headings = contentRef.current?.querySelectorAll<HTMLElement>("[data-settings-group]");
+		setGroups(Array.from(headings ?? [], node => node.dataset.settingsGroup!));
+	}, []);
+	const loaded = !!record;
+	useLayoutEffect(() => {
+		if (contentRef.current) contentRef.current.scrollTop = 0;
+		refreshGroups();
+	}, [selected, loaded, navigationRequest, refreshGroups]);
+
+	const categories: Partial<Record<SectionId, string>> = {
+		subjects: "Studium", keys: "AI", appearance: "App", "core-plugins": "Plugins",
+	};
 	const frame = (
 		<div
 			tabIndex={-1}
@@ -417,65 +433,54 @@ export function SettingsDialogBody({
 			aria-modal="true"
 			aria-label="Settings"
 			data-testid="settings-dialog"
-			className="settings-dialog-pop flex h-[620px] max-h-[85vh] w-[920px] max-w-[90vw] flex-col overflow-hidden rounded-md border border-border bg-card shadow-xl"
-			onClick={(e) => e.stopPropagation()}
+			className="settings-dialog-pop settings-frame flex h-[min(740px,90dvh)] w-[1000px] max-w-[94vw] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl max-md:h-dvh max-md:max-w-full max-md:rounded-none max-md:border-0"
+			onClick={e => e.stopPropagation()}
 		>
-			{/* Header — the app's quiet CMU title language. */}
-			<header className="flex h-15 shrink-0 items-center gap-3 border-b border-border px-5">
-				<h2 className="font-title text-2xl tracking-tight">Settings</h2>
-				<Hint
-						// Esc closes through the shared interaction owner.
-						label="Close"
-						binding="escape"
-						side="left"
-					>
-						<button
-					type="button"
-					aria-label="Close settings"
-					data-testid="settings-close"
-					className="ml-auto size-7 rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-					onClick={onClose}
-				>
-					<svg
-						viewBox="0 0 16 16"
-						className="mx-auto size-3.5"
-						fill="none"
-						stroke="currentColor"
-						strokeWidth="1.5"
-					>
-						<path d="M4 4l8 8M12 4l-8 8" />
-					</svg>
-				</button>
+			<header className="flex min-h-15 shrink-0 items-center border-b border-border/70 md:min-h-17">
+				<h2 className="hidden w-56 shrink-0 self-stretch items-center border-r border-border/60 bg-background/65 px-6 font-title text-xl tracking-tight md:flex">Settings</h2>
+				<div className="flex min-w-0 flex-1 items-center gap-3 px-4 md:pl-8 md:pr-5">
+					<h3 className="hidden min-w-0 flex-1 truncate font-sans text-2xl font-semibold tracking-tight md:block">
+						{navSections.find(s => s.id === selected)?.label ?? "Settings"}
+					</h3>
+					<select aria-label="Settings sections" className="min-w-0 flex-1 rounded-lg border bg-background px-2 py-2 font-sans text-base font-semibold md:hidden"
+						value={selected} onChange={event => setActive(event.target.value as SectionId)}>
+						{navSections.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
+					</select>
+					{groups.length > 1 && <select aria-label="Jump to group" value="" className="w-26 shrink-0 rounded-lg border border-border/70 bg-card px-2 py-1.5 font-sans text-sm hover:bg-accent md:w-32"
+						onChange={event => {
+							const group = contentRef.current?.querySelectorAll<HTMLElement>("[data-settings-group]")[Number(event.target.value)];
+							group?.focus({ preventScroll: true });
+							group?.scrollIntoView?.({ block: "start" });
+						}}>
+						<option value="" disabled>Jump to…</option>
+						{groups.map((label, index) => <option key={index} value={index}>{label}</option>)}
+					</select>}
+					<Hint label="Close" binding="escape" side="left">
+						<button type="button" aria-label="Close settings" data-testid="settings-close"
+							className="grid size-9 shrink-0 place-items-center rounded-lg text-foreground/75 transition-colors hover:bg-accent hover:text-foreground"
+							onClick={onClose}>
+							<XIcon className="size-5" aria-hidden="true"/>
+						</button>
 					</Hint>
+				</div>
 			</header>
 
 			<div className="flex min-h-0 flex-1">
-				{/* Left nav — mono labels and theme-inherited decorative icons,
-					    active = bg-accent. */}
-				<nav
-					aria-label="Settings sections"
-					data-testid="settings-nav"
-					className="flex min-h-0 w-48 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border p-2"
-				>
-					{navSections.map((s, index) => (
-						<div key={s.id} className="shrink-0">
-							{index === SECTIONS.length && <hr className="my-2 border-border" />}
-							<button title={`Open ${s.label} settings`}
-								type="button"
-								data-testid={`settings-nav-${s.id}`}
-								aria-current={selected === s.id}
-								className={`flex w-full items-center gap-2 break-words rounded-sm px-3 py-1.5 text-left font-ui text-sm transition-colors ${
-									selected === s.id
-										? "bg-accent text-foreground"
-										: "text-muted-foreground hover:bg-accent hover:text-foreground"
+				<nav aria-label="Settings sections" data-testid="settings-nav"
+					className="hidden min-h-0 w-56 shrink-0 flex-col gap-0.5 overflow-y-auto overscroll-contain border-r border-border/60 bg-background/65 px-3 py-5 md:flex">
+					{navSections.map(s => (
+						<div key={s.id} className="shrink-0 not-first:has-[h4]:mt-5">
+							{categories[s.id] && <h4 className="mb-1.5 px-3 font-ui text-xs font-medium uppercase tracking-wider text-muted-foreground">{categories[s.id]}</h4>}
+							<button type="button" data-testid={`settings-nav-${s.id}`} aria-current={selected === s.id}
+								className={`flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 text-left font-sans text-base transition-colors ${
+									selected === s.id ? "bg-accent font-semibold text-foreground" : "text-foreground/75 hover:bg-accent/60 hover:text-foreground"
 								}`}
 								onClick={() => setActive(s.id)}
 							>
-								{"icon" in s ? <s.icon aria-hidden="true" focusable="false" className="size-3.5 shrink-0" />
+								{"icon" in s ? <s.icon aria-hidden="true" focusable="false" className="size-4 shrink-0" />
 									: <PluginIdentityIcon info={s.plugin} className="size-3.5 shrink-0" />}
-								<span className="min-w-0">{s.label}</span>
+								<span className="min-w-0 wrap-anywhere">{s.label}</span>
 							</button>
-							{s.id === "plugins" && <hr className="my-2 border-border" />}
 						</div>
 					))}
 				</nav>
@@ -488,13 +493,13 @@ export function SettingsDialogBody({
 				    nothing may shift when the lock engages. */}
 				<div
 					ref={contentRef}
-					className="min-w-0 flex-1 overflow-y-auto"
+					className="@container/pane min-w-0 flex-1 overflow-y-auto overscroll-contain scroll-pt-5 scroll-pb-20 font-sans"
 					data-testid="settings-content"
 				>
 					{error && !activePluginId && selected !== "plugins" && selected !== "core-plugins" && (
 						<p
 							role="alert"
-							className="m-4 rounded-sm border border-error/40 px-3 py-2 text-xs text-error"
+							className="sticky top-0 z-10 border-b border-error/40 bg-card px-6 py-3 text-sm text-error"
 							data-testid="settings-error"
 						>
 							{error}
@@ -508,9 +513,11 @@ export function SettingsDialogBody({
 							Loading settings…
 						</p>
 					) : record === null ? (
-						<p className="px-6 py-5 text-xs text-muted-foreground/70">
-							Settings could not be loaded — refresh to retry.
-						</p>
+						<div className="flex flex-wrap items-center gap-3 px-6 py-5">
+							<p role="alert" className="text-sm">Settings could not be loaded.</p>
+							<button type="button" className="rounded-lg border px-3 py-1.5 text-sm hover:bg-accent"
+								onClick={() => { setRecord(undefined); setRetry(n => n + 1); }}>Retry</button>
+						</div>
 					) : (
 						<div>
 							{active === "subjects" && <SubjectsSection key={navigationRequest} initialRow={initialSection === "subjects" ? initialRow : null} />}
@@ -530,7 +537,7 @@ export function SettingsDialogBody({
 							)}
 							{active === "keys" && (
 								<SettingsSection title="Providers" testid="section-keys">
-									<KeysSection initialRow={initialRow ?? undefined} />
+									<KeysSection initialRow={initialSection === "keys" ? initialRow ?? undefined : undefined} onReady={refreshGroups} />
 								</SettingsSection>
 							)}
 							{active === "agent" && (

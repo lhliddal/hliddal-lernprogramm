@@ -1005,6 +1005,41 @@ blockquote[data-streamdown="blockquote"] { padding-left: var(--lh-md-quote-inset
 	}
 }
 
+/* The settings pane follows the theme while keeping secondary labels legible. */
+.settings-frame {
+	--muted-foreground: color-mix(in srgb, var(--foreground) 80%, var(--card));
+}
+.settings-frame :is(button, select, input[type="checkbox"], input[type="radio"]):enabled:not([aria-disabled="true"], .cursor-not-allowed) {
+	cursor: pointer;
+}
+.settings-frame :is(button, select, input, textarea, summary):focus-visible {
+	outline: 2px solid var(--foreground);
+	outline-offset: 2px;
+}
+.settings-frame summary:focus-visible {
+	outline-offset: -3px;
+}
+.settings-frame .settings-connect {
+	margin-left: auto;
+	min-width: 5.5rem;
+	min-height: 2rem;
+	font-size: 0.875rem;
+}
+.settings-frame button[role="switch"].relative::after {
+	content: "";
+	position: absolute;
+	inset: -0.5rem -0.25rem;
+}
+@container pane (width < 32rem) {
+	.settings-row:not(:has([role="switch"])) {
+		flex-wrap: wrap;
+		gap: 0.5rem 1rem;
+	}
+	.settings-row > :last-child {
+		max-width: 100%;
+	}
+}
+
 /* Settings dialog pop (settings-app wave, 2026-09-20): a short fade +
    2% settle-scale — understated by design, the app's motion taste
    (200ms sidebar, 150ms here); honors reduced-motion by appearing. */

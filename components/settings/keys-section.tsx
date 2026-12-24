@@ -296,7 +296,7 @@ function KeyTableRow({
 					envOwned ? "cursor-default" : "cursor-pointer transition-colors hover:bg-accent/50"
 				}`}
 			>
-				<span className="font-ui text-xs text-foreground">{label}</span>
+				<span className="text-base text-foreground">{label}</span>
 				<span className="flex items-center gap-2">
 					{docsUrl && (
 						<a
@@ -356,10 +356,10 @@ function AddProviderRow({
 				aria-expanded={open}
 				data-testid="add-provider"
 				onClick={() => setOpen((v) => !v)}
-				className="flex w-full items-center justify-between gap-3 rounded-sm px-1 py-1.5 text-left font-ui text-xs text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
+				className="flex w-full items-center justify-between gap-3 rounded-lg border border-border bg-background/40 px-3 py-2.5 text-left text-base font-medium transition-colors hover:bg-accent"
 			>
 				<span>+ Add a provider</span>
-				{addable.length > 0 && <span className="font-mono text-[11px]">{addable.length}</span>}
+				{addable.length > 0 && <span className="text-sm text-muted-foreground">{addable.length} available</span>}
 			</button>
 			{open && (
 				<MenuShell
@@ -397,9 +397,10 @@ export function KeysSection({
 	 *  dictation error's click lands here on DEEPGRAM_API_KEY. Followed
 	 *  while mounted too — the settings dialog's while-open retarget
 	 *  pattern. undefined = nothing seeded. */
-	initialRow,
+	initialRow, onReady,
 }: {
 	initialRow?: string;
+	onReady?: () => void;
 }) {
 	const { section: dictation, selectedEngine: engine, load: loadDictationConfig } = useDictationLanguage();
 	const [statuses, setStatuses] = useState<AuthKeyStatus[] | null>(null);
@@ -473,6 +474,10 @@ export function KeysSection({
 		// Settings might have changed in another window while this section was closed.
 		void loadDictationConfig(true).catch(() => {});
 	}, [loadDictationConfig]);
+
+	useEffect(() => {
+		if (!loading) onReady?.();
+	}, [loading, onReady]);
 
 	// The deep-link follow: a retarget while the section is open (the
 	// same while-open pattern the dialog's section nav uses) unfolds the
