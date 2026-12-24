@@ -47,12 +47,6 @@ const features = [
 		example: "TWF – Stimmt mein Ansatz bis hierhin? Bitte nicht ausrechnen.",
 	},
 	{
-		name: "Gezielte Hilfestellung",
-		summary: "Vom ersten Tipp bis zur vollständigen Lösung.",
-		description: "Mit «Wo anfangen?» bekommst du einen Einstieg. «Nur ein Tipp» lässt die Lösung offen. Mit «Löse vollständig» kannst du anschliessend die ganze Rechnung nachvollziehen.",
-		example: "Nur ein Tipp. Welche Angabe in der Aufgabe sollte ich genauer anschauen?",
-	},
-	{
 		name: "ZSF-Integration",
 		summary: "Mit den Formeln und Symbolen deiner Vorlesung arbeiten.",
 		description: "Verknüpfe deine Zusammenfassung (ZSF) unter «Fächer & Hilfsmittel» und wähle das Fach im Chat. Deine Fachanweisungen legen fest, welche Konventionen die KI beim Erklären und Üben berücksichtigen soll.",
