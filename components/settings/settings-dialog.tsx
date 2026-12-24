@@ -36,6 +36,7 @@ import {
 } from "react";
 import { BookOpenIcon, GraduationCapIcon, BotIcon, KeyIcon, KeyboardIcon, PaletteIcon, PlugIcon, PuzzleIcon, SettingsIcon, WaypointsIcon, XIcon, type LucideIcon } from "lucide-react";
 import { HostDialog } from "@/components/host-dialog";
+import { LearningGuideButton } from "@/components/learning-guide";
 import { PluginIdentityIcon } from "@/components/plugin-icon";
 import { useInteractionLayers, type CloseOutcome } from "@/components/interaction-layers";
 import {
@@ -455,6 +456,7 @@ export function SettingsDialogBody({
 						<option value="" disabled>Jump to…</option>
 						{groups.map((label, index) => <option key={index} value={index}>{label}</option>)}
 					</select>}
+					<LearningGuideButton />
 					<Hint label="Close" binding="escape" side="left">
 						<button type="button" aria-label="Close settings" data-testid="settings-close"
 							className="grid size-9 shrink-0 place-items-center rounded-lg text-foreground/75 transition-colors hover:bg-accent hover:text-foreground"

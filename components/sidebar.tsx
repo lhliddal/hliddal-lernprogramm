@@ -10,6 +10,7 @@ import type { ChatDeleteMode, ThemeMode } from "@/src/core";
 import { DumbbellIcon, FolderPlusIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
 import { ActivitySection } from "@/components/activity-dock";
 import { CoverageMenuBlock } from "@/components/extraction-coverage";
+import { LearningGuideButton } from "@/components/learning-guide";
 import { BrailleSpinner } from "@/components/braille-spinner";
 import { KeyboardShortcuts } from "@/components/keyboard-shortcuts";
 import { SettingsDialogProvider, useSettingsDialog } from "@/components/settings/settings-dialog.tsx";
@@ -972,7 +973,7 @@ function SessionsSidebar() {
 				<ActivitySection />
 			</div>
 
-			<div className="mt-auto shrink-0 px-2 pb-3 pt-1">
+			<div className={cn("mt-auto flex shrink-0 justify-between gap-1 px-2 pb-3 pt-1", !open && "flex-col")}>
 				<Hint label="Configure models, shortcuts and appearance" action="open-settings" side="right">
 					<button type="button" aria-label="Settings" onClick={() => openSettings()} data-testid="settings-entry"
 						className={sidebarAction}>
@@ -980,6 +981,7 @@ function SessionsSidebar() {
 						{open && "Settings"}
 					</button>
 				</Hint>
+				<LearningGuideButton />
 			</div>
 
 				{/* The context menu (wave 6 + the extraction-UX redesign): the
