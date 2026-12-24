@@ -62,7 +62,7 @@ describe("GraphChromeRow — the empty-graph ruling (owner, 2026-09-25)", () => 
 	it("empty graph uses the same session-first lead and secondary material guidance as home", () => {
 		const html = renderToStaticMarkup(createElement(GraphEmptyState));
 		assert.ok(html.includes("<p>Starte eine Sitzung, um mit dem Lernen zu beginnen.</p>"));
-		assert.ok(html.includes("Hänge Unterlagen über die Büroklammer an oder ziehe sie hierher.</p>"));
+		assert.ok(html.includes("Hänge Unterlagen über das Plus im Eingabefeld an oder ziehe sie hierher.</p>"));
 		assert.ok(!html.includes("import notes to build"));
 	});
 

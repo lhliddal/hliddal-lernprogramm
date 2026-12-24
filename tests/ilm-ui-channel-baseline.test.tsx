@@ -171,8 +171,8 @@ test("Teach and ILM show graph coverage, only Teach shows its teaching phase", a
       assert.equal(!!f.document.querySelector('[data-testid="coverage-ring"]'), active !== "practice");
       const phase = f.document.querySelector('[data-testid="phase-chip"]');
       assert.equal(phase?.getAttribute("data-phase"), active === "teach" ? "probe" : undefined);
-      const mode = [...f.document.querySelectorAll('button[aria-haspopup="dialog"]')].find(b => b.textContent?.startsWith("Lernmodus"));
-      assert.ok(mode?.textContent?.includes(`Automatisch → ${active === "teach" ? "Lernen" : active === "practice" ? "Üben" : "ILM"}`));
+      const mode = [...f.document.querySelectorAll('button[aria-haspopup="dialog"]')].find(b => b.textContent?.startsWith("Auto"));
+      assert.ok(mode?.textContent?.includes(`Auto · ${active === "teach" ? "Lernen" : active === "practice" ? "Üben" : "ILM"}`));
     } finally { await f.close(); }
   }
 });
@@ -195,4 +195,25 @@ test("a paused practice card does not block the ordinary ILM composer", async ()
     const request = f.requests.find(r => r.url === "/api/chat")?.body as {input?: unknown};
     assert.deepEqual(request?.input, {type:"text",text:"Warum gilt das?"});
   } finally { await f.close(); }
+});
+
+test("TWF applies to the submitted chat text and only a pinned selection survives acceptance", async () => {
+  for (const pinned of [false, true]) {
+    const f = await fixture([], "ilm");
+    try {
+      const button = f.document.querySelector<HTMLButtonElement>('button[aria-label="TWF"]')!;
+      await f.click(button);
+      if (pinned) await f.click(f.document.querySelector<HTMLButtonElement>('button[aria-label="TWF für diesen Chat fixieren"]')!);
+      const field = f.document.querySelector<HTMLElement>('[data-attachment-composer] [data-file-path-input]')!;
+      await act(async () => {
+        field.replaceChildren(document.createTextNode("F = ma"));
+        field.dispatchEvent(new window.Event("input", { bubbles: true }));
+      });
+      await act(async () => { field.closest("form")!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })); });
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+      const request = f.requests.find(r => r.url === "/api/chat");
+      assert.equal((request?.body as {input: {text: string}})?.input.text, "TWF\nF = ma");
+      assert.equal(button.getAttribute("aria-pressed"), String(pinned));
+    } finally { await f.close(); }
+  }
 });

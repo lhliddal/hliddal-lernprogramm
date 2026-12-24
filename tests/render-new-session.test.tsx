@@ -27,7 +27,7 @@ afterEach(() => {
  * opens the draft — NOTHING is created until the first message is sent, and
  * that message becomes the session's title. These pins hold the two seams:
  * startDraftSession (the create-on-send contract) and DraftShell (the
- * visible surface: composer blob + stats bar + the fresh-chat empty state).
+ * visible surface: composer with model controls + the fresh-chat empty state).
  */
 
 /** A fetch double: records calls, answers /api/chats with a canned id. */
@@ -103,7 +103,7 @@ describe("DraftShell — the sessionless surface", () => {
 		assert.ok(html.includes(OPENING_PROMPT_FAILURE));
 		assert.match(html, /<div[^>]*role="textbox"[^>]*contentEditable="true"[^>]*>keep all my text<\/div>/);
 	});
-	it("renders the composer blob, the stats bar, and the fresh-chat empty state", () => {
+	it("renders the composer with model controls, and the fresh-chat empty state", () => {
 		const html = renderToStaticMarkup(
 			<DraftShell
 				busy={false}
@@ -116,7 +116,7 @@ describe("DraftShell — the sessionless surface", () => {
 		assert.ok(html.includes('data-testid="composer"'));
 		// The draft's model control binds the strong slot — the
 		// new-session default (per-session models, owner 2026-09-28).
-		assert.ok(html.includes('data-testid="stats-model"'));
+		assert.match(html, /<form[^>]*data-testid="composer"[^>]*>.*data-testid="stats-model".*data-testid="stats-thinking".*<\/form>/s);
 		// No CTA by default: a configured surface stays quiet.
 		assert.ok(!html.includes('data-testid="setup-cta"'));
 		// The same empty state a fresh chat shows.

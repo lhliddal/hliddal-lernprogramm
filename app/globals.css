@@ -312,6 +312,20 @@ body {
 }
 
 .lh-composer-model { flex: none; }
+form[data-testid="composer"] .lh-composer-model {
+	max-width: 100%;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 0.125rem;
+}
+form[data-testid="composer"] .lh-composer-model > button {
+	min-width: 0;
+	max-width: min(16rem, 100%);
+}
+form[data-testid="composer"] .lh-composer-model > button > span:first-child {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
 .lh-composer-model > button { white-space: nowrap; }
 
 @container lh-composer-layout style(--lh-composer-stats: compact) {

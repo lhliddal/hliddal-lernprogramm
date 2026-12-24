@@ -1,13 +1,12 @@
 "use client";
 
-import { BookOpen, ChevronDown, MoveHorizontal } from "lucide-react";
+import { BookOpen, ChevronDown } from "lucide-react";
 import { Hint } from "./ui/hint";
 import { AnchoredPopover } from "./anchored-popover";
 import { useState, useEffect, useRef, type ReactNode } from "react";
-import { TRANSCRIPT_WIDTH_MIN_REM, type HybridSettings, type SubjectChoice } from "@/src/core";
+import { type HybridSettings, type SubjectChoice } from "@/src/core";
 
-import { useAppearance } from "./settings/appearance";
-import { useSettingsDialog, useSettingsWriter } from "./settings/settings-dialog";
+import { useSettingsDialog } from "./settings/settings-dialog";
 import { SUBJECTS_CHANGED, NEW_SUBJECT } from "./subject-catalog-ui";
 
 export type HybridControlsValue = HybridSettings;
@@ -49,9 +48,9 @@ function LearningMenu({ title, hint, label, children }: { title: string; hint: s
 	const [open, setOpen] = useState(false);
 	return <>
 		<Hint label={open ? `${title} schliessen` : hint}>
-			<button type="button" ref={anchorRef} aria-expanded={open} aria-haspopup="dialog"
-				className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs text-foreground/75 hover:bg-accent hover:text-foreground aria-expanded:bg-accent"
-				onClick={() => setOpen(!open)}>{label}<ChevronDown size={13} className={open ? "rotate-180" : ""}/></button>
+			<button type="button" ref={anchorRef} aria-label={title + " · " + label} aria-expanded={open} aria-haspopup="dialog"
+				className="inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-lg px-2 font-sans text-sm text-foreground/75 hover:bg-accent hover:text-foreground aria-expanded:bg-accent"
+				onClick={() => setOpen(!open)}><span className="truncate">{label}</span><ChevronDown size={13} className={open ? "rotate-180" : ""}/></button>
 		</Hint>
 		{open && <AnchoredPopover anchorRef={anchorRef} preferredSide="up" followAnchor
 			title={title} testid={title} onClose={() => { setOpen(false); return "closed"; }}
@@ -69,15 +68,15 @@ export function SubjectPicker({ catalog, disabled, onChange }: {
 	const { subjects, current, failed, subject } = catalog;
 	const settings = useSettingsDialog();
 	return <>
-		<div className="relative flex min-w-0 items-center rounded-lg hover:bg-accent">
+		<div className="relative flex min-w-0 max-w-full items-center rounded-lg hover:bg-accent">
 			<BookOpen size={15} className="pointer-events-none absolute left-2 text-muted-foreground"/>
-			<select aria-label="Fach" className="h-8 min-w-0 max-w-full cursor-pointer appearance-none truncate rounded-lg bg-transparent pr-6 pl-7 text-xs [field-sizing:content] [&>option]:bg-background"
+			<select aria-label="Fach" className="h-8 min-w-0 max-w-full cursor-pointer appearance-none truncate rounded-lg bg-transparent pr-6 pl-7 font-sans text-sm font-medium [field-sizing:content] [&>option]:bg-background"
 			disabled={disabled} value={subject ?? ""}
 			title={current?.title ?? "Fach wählen"}
 			onChange={e => e.target.value === NEW_SUBJECT ? settings.open("subjects", NEW_SUBJECT) : onChange(e.target.value)}>
 			<option value="">{failed ? "Fächer nicht ladbar" : "Ohne Fach"}</option>
 			{subject && !current && <option value={subject}>Fach nicht verfügbar</option>}
-			{subjects.filter(s => !s.archived || s.id === subject).map(s => <option key={s.id} value={s.id}>{s.sources.some(item => !item.available) ? "⚠ " : ""}{s.title}{s.semester && ` · ${s.semester}`}{s.archived && " (archiviert)"}</option>)}
+			{subjects.filter(s => !s.archived || s.id === subject).map(s => <option key={s.id} value={s.id}>{s.sources.some(item => !item.available) ? "⚠ " : ""}{s.title}{s.semester && subjects.some(other => other.id !== s.id && other.title === s.title) && ` · ${s.semester}`}{s.archived && " (archiviert)"}</option>)}
 			<option value={NEW_SUBJECT}>＋ Fach hinzufügen…</option>
 		</select>
 			<ChevronDown size={13} className="pointer-events-none absolute right-2 text-muted-foreground"/>
@@ -92,34 +91,6 @@ export function SubjectPicker({ catalog, disabled, onChange }: {
 			</ul>
 			<button type="button" className="border-t pt-2 text-left underline" onClick={() => settings.open("subjects", current.id)}>Fach und Hilfsmittel bearbeiten</button>
 		</LearningMenu>}
-	</>;
-}
-
-function ReadingWidth() {
-	const { appearance, delta } = useAppearance();
-	const { write, error } = useSettingsWriter();
-	const [saving, setSaving] = useState(false);
-	const width = appearance.transcriptMaxWidth;
-	const normal = 60;
-	async function change(value: string) {
-		setSaving(true);
-		try {
-			await write("appearance", { ...delta, transcriptMaxWidth: value ? Number(value) : undefined });
-		} finally { setSaving(false); }
-	}
-	return <>
-		<label title="Textbreite für alle Chats" className="relative flex h-8 items-center rounded-lg text-foreground/75 hover:bg-accent focus-within:bg-accent">
-			<MoveHorizontal size={15} className="pointer-events-none absolute left-2"/>
-			<select aria-label="Textbreite für alle Chats" className="h-full cursor-pointer appearance-none rounded-lg bg-transparent pr-6 pl-7 text-xs [field-sizing:content] [&>option]:bg-background"
-				disabled={saving} value={width ?? ""} onChange={event => void change(event.target.value)}>
-				<option value={TRANSCRIPT_WIDTH_MIN_REM}>Schmal</option>
-				<option value={normal}>Normal</option>
-				<option value="">Breit</option>
-				{width !== null && width !== TRANSCRIPT_WIDTH_MIN_REM && width !== normal && <option value={width}>{width * 16} px</option>}
-			</select>
-			<ChevronDown size={13} className="pointer-events-none absolute right-2"/>
-		</label>
-		{error && <span role="alert" className="text-error">Textbreite konnte nicht gespeichert werden.</span>}
 	</>;
 }
 
@@ -144,10 +115,9 @@ export function HybridControls({ value, isolated = false, onChange, onIsolate, d
 	}
 	return (
 		<div className="pointer-events-auto mb-1 flex flex-wrap items-center gap-x-2 px-1 text-xs">
-			{!isolated && <div className="flex min-w-0 grow basis-60 items-center gap-1"><SubjectPicker catalog={catalog} disabled={disabled || saving} onChange={subject => void change({ subject })} /></div>}
-			<div className="ml-auto flex flex-wrap items-center justify-end gap-1">
-				<ReadingWidth/>
-				<LearningMenu title="Lernoptionen" hint="Lernmodus, Vorwissensdiagnose und Verständnisfragen einstellen. Der Pfeil zeigt den aktiven Modus." label={`${isolated ? "Isoliert · " : ""}Lernmodus · ${modeNames[value.selection]}${value.active && value.active !== value.selection ? " → " + modeNames[value.active] : ""}`}>
+			{!isolated && <div className="flex min-w-0 flex-wrap grow basis-60 items-center gap-1"><SubjectPicker catalog={catalog} disabled={disabled || saving} onChange={subject => void change({ subject })} /></div>}
+			<div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
+				<LearningMenu title="Lernoptionen" hint="Lernmodus, Vorwissensdiagnose und Verständnisfragen einstellen. Nach «Auto» steht der aktive Modus." label={`${isolated ? "Isoliert · " : ""}${value.selection === "auto" ? "Auto" : modeNames[value.selection]}${value.active && value.active !== value.selection ? " · " + modeNames[value.active] : ""}`}>
 					<label className="grid gap-1">Lernmodus
 						<select title="Bei unklaren Aufträgen kann «Automatisch» das gewählte Modell fragen. Das kostet zusätzliche Tokens. ILM hilft direkt, «Lernen» führt durch Lektionen und «Üben» stellt Aufgaben." className="rounded border bg-background p-1.5" disabled={disabled || saving} value={value.selection}
 							onChange={e => void change({ selection: e.target.value as HybridControlsValue["selection"] })}>

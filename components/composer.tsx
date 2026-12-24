@@ -1,7 +1,8 @@
 "use client";
 
+import { TwfButton, type Twf } from "./twf";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowRightIcon, CornerDownLeftIcon, ListPlusIcon, SendHorizontalIcon, SquareIcon } from "lucide-react";
+import { ArrowRightIcon, ArrowUpIcon, ListPlusIcon, SendHorizontalIcon, SquareIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PathInput } from "@/components/path-input";
 import { Hint } from "./ui/hint";
@@ -61,6 +62,8 @@ export function ChatSessionComposer({
 	onNext,
 	pendingInput = false,
 	clipboard,
+	twf,
+	modelControl,
 }: {
 	busy: boolean;
 	value: string;
@@ -77,6 +80,8 @@ export function ChatSessionComposer({
 	nextProblem?: boolean;
 	onNext?: () => void;
 	pendingInput?: boolean;
+	modelControl?: React.ReactNode;
+	twf?: Twf;
 	clipboard?: LearnerImageClipboard;
 }) {
 	const [draft, setDraft] = useState(value);
@@ -104,6 +109,8 @@ export function ChatSessionComposer({
 			nextProblem={nextProblem}
 			onNext={onNext}
 			clipboard={clipboard}
+			twf={twf}
+			modelControl={modelControl}
 		/>
 	);
 }
@@ -128,6 +135,8 @@ export function Composer({
 	defaultDropTarget = true,
 	fileInsertion = true,
 	clipboard,
+	twf,
+	modelControl,
 }: {
 	busy: boolean;
 	value: string;
@@ -161,8 +170,8 @@ export function Composer({
 	/** Neutral plugin composers opt out without changing core defaults. */
 	defaultDropTarget?: boolean;
 	fileInsertion?: boolean;
-	/** Learner composers paste by default. Chat retains its draft above the
-	 * morphing dock; the plugin-only composer explicitly opts out. */
+	modelControl?: React.ReactNode;
+	twf?: Twf;
 	clipboard?: LearnerImageClipboard | false;
 }) {
 	const controller = useOptionalInteractionLayers();
@@ -195,7 +204,7 @@ export function Composer({
 		else if (action === "next") onNext?.();
 	};
 	const stop = busy && !canSend;
-	const SendIcon = stop ? SquareIcon : !followUp ? CornerDownLeftIcon : modifier ? SendHorizontalIcon : ListPlusIcon;
+	const SendIcon = stop ? SquareIcon : !followUp ? ArrowUpIcon : modifier ? SendHorizontalIcon : ListPlusIcon;
 	const buttonLabel = stop ? "Stopp" : !followUp ? sendLabel : modifier ? "Jetzt eingreifen" : "Einreihen";
 	const hint = starting ? "Sitzung wird gestartet…"
 		: stop ? "Laufende Antwort stoppen"
@@ -216,75 +225,81 @@ export function Composer({
 			}}
 		>
 			{images && <LearnerImageStrip clipboard={images} />}
-			<div className="flex items-end gap-1.5">
-			<PathInput
-				ref={editorRef}
-				value={value}
-				onValueChange={onChange}
-				onPasteImages={images?.onPasteImages}
-				defaultDropTarget={defaultDropTarget}
-				fileInsertion={fileInsertion}
-				onKeyDown={(e) => {
-					if (!isInteractionScopeEligible(e.currentTarget, controller)) return;
-					// Esc ends dictation before anything else Esc might someday mean
-					// here (the dictate decisions: click-again or Esc to stop).
-					// stopPropagation claims the Esc (keyboard wave A): the
-					// window-level chain must not also abort a turn under us.
-					if (e.key === "Escape" && onEscape) {
-						controller?.claimEscape(e);
-						e.preventDefault();
-						e.stopPropagation();
-						onEscape();
-						return;
-					}
-					// Chat convention: Enter sends, Shift+Enter is a newline.
-					// ⌘/Ctrl+Enter also sends — the universal submit shortcut
-					// across every input in the app (thinking field, answers).
-					if (e.key === "Enter" && (e.metaKey || e.ctrlKey || !e.shiftKey)) {
-						e.preventDefault();
-						act(e.metaKey || e.ctrlKey);
-					}
-				}}
-				placeholder={placeholder}
-				autoFocus={autoFocus}
-				className="field-sizing-content lh-input max-h-48 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
-			/>
-			<AttachFilesButton editorRef={editorRef} />
-				{nextProblem && !busy && !canSend ? (
-					<Hint label="Nächste Übungsaufgabe starten" binding="enter">
-						<button
-							type="submit"
-							data-testid="next-problem-button"
-							aria-label="Nächste Aufgabe"
-							className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[10px] bg-success px-4 font-ui text-xs font-medium uppercase tracking-wide text-background transition-colors hover:bg-success/85"
-						>
-							Nächste Aufgabe
-							<ArrowRightIcon className="size-4" />
-						</button>
-					</Hint>
-				) : (
-					<Hint label={hint}>
-						<button
-							type="submit"
-							aria-label={buttonLabel}
-							onClick={event => {
-								if (followUp && (event.metaKey || event.ctrlKey)) {
-									event.preventDefault();
-									act(true);
-								}
-							}}
-							disabled={starting || (!busy && !canSend)}
-							className={cn(
-								"flex size-10 shrink-0 items-center justify-center rounded-[10px] transition-colors",
-								stop
-									? "bg-secondary text-foreground hover:bg-accent"
-									: "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40",
-							)}
-						>
-							<SendIcon className={stop ? "size-4" : "size-5"} />
-						</button>
-					</Hint>
-				)}
+			<div className={modelControl ? "@container flex flex-col gap-2" : "flex items-end gap-1.5"}>
+				<PathInput
+					ref={editorRef}
+					value={value}
+					onValueChange={onChange}
+					onPasteImages={images?.onPasteImages}
+					defaultDropTarget={defaultDropTarget}
+					fileInsertion={fileInsertion}
+					onKeyDown={(e) => {
+						if (!isInteractionScopeEligible(e.currentTarget, controller)) return;
+						// Esc ends dictation before anything else Esc might someday mean
+						// here (the dictate decisions: click-again or Esc to stop).
+						// stopPropagation claims the Esc (keyboard wave A): the
+						// window-level chain must not also abort a turn under us.
+						if (e.key === "Escape" && onEscape) {
+							controller?.claimEscape(e);
+							e.preventDefault();
+							e.stopPropagation();
+							onEscape();
+							return;
+						}
+						// Chat convention: Enter sends, Shift+Enter is a newline.
+						// ⌘/Ctrl+Enter also sends — the universal submit shortcut
+						// across every input in the app (thinking field, answers).
+						if (e.key === "Enter" && (e.metaKey || e.ctrlKey || !e.shiftKey)) {
+							e.preventDefault();
+							act(e.metaKey || e.ctrlKey);
+						}
+					}}
+					placeholder={placeholder}
+					autoFocus={autoFocus}
+					className="field-sizing-content lh-input max-h-48 min-h-10 min-w-0 flex-1 resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
+				/>
+				<div className="flex max-w-full flex-wrap items-center gap-1">
+					<AttachFilesButton editorRef={editorRef} />
+					{twf && <TwfButton twf={twf}/>}
+					<div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">
+						{modelControl}
+						{nextProblem && !busy && !canSend ? (
+							<Hint label="Nächste Übungsaufgabe starten" binding="enter">
+								<button
+									type="submit"
+									data-testid="next-problem-button"
+									aria-label="Nächste Aufgabe"
+									className="flex min-h-10 max-w-full items-center justify-center gap-1.5 rounded-[10px] bg-success px-4 @max-[11rem]:px-1 @max-[11rem]:wrap-anywhere font-ui text-xs font-medium uppercase tracking-wide text-background transition-colors hover:bg-success/85"
+								>
+									Nächste Aufgabe
+									<ArrowRightIcon className="size-4" />
+								</button>
+							</Hint>
+						) : (
+							<Hint label={hint}>
+								<button
+									type="submit"
+									aria-label={buttonLabel}
+									onClick={event => {
+										if (followUp && (event.metaKey || event.ctrlKey)) {
+											event.preventDefault();
+											act(true);
+										}
+									}}
+									disabled={starting || (!busy && !canSend)}
+									className={cn(
+										"flex size-10 shrink-0 items-center justify-center rounded-[10px] transition-colors",
+										stop
+											? "bg-secondary text-foreground hover:bg-accent"
+											: "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40",
+									)}
+								>
+									<SendIcon className={stop ? "size-4" : "size-5"} />
+								</button>
+							</Hint>
+						)}
+					</div>
+				</div>
 			</div>
 		</form>
 	);

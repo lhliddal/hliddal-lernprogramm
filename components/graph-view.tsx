@@ -900,7 +900,7 @@ export function GraphEmptyState() {
 				<div className="text-lg font-medium text-foreground">Wissensgraph</div>
 				<div className="max-w-sm text-sm">
 					<p>Starte eine Sitzung, um mit dem Lernen zu beginnen.</p>
-					<p className="mt-1 text-xs">Hänge Unterlagen über die Büroklammer an oder ziehe sie hierher.</p>
+					<p className="mt-1 text-xs">Hänge Unterlagen über das Plus im Eingabefeld an oder ziehe sie hierher.</p>
 				</div>
 			</div>
 		</div>

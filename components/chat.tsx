@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
+import { useTwf } from "./twf";
+import { createContext, useContext, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { HybridControls, type HybridControlsValue } from "./hybrid-controls";
 import { activeLearningMode, pendingActions, practiceCanAdvance, learningMessages } from "@/src/core";
@@ -19,7 +20,7 @@ import { NATIVE_SIDE_PANEL, NATIVE_SIDE_PANEL_IDENTITY, rightPanelOrigin } from 
 import { scheduleOpeningSubmission } from "./plugin-submission-opening";
 import { activeProblemOccurrenceOf, nativeSubmissionDraftKey, buildAnswer, toClientQuestion, type PluginSubmission, type PluginSubmissionTarget, type QuestionData } from "@/src/core";
 import { validatePluginBuiltinSubmissionAnswer } from "@/src/core";
-import { ComposerModelDisplay } from "./model-picker";
+import { ComposerModelDisplay, ComposerModelSeed, ModelControl } from "./model-picker";
 import { parseSessionSeed } from "./session-seed";
 import { visibleQueuedSteers } from "@/components/session-core";
 import { SetupDialog } from "@/components/setup-dialog";
@@ -327,6 +328,7 @@ export function Chat({
 	// settled terminal's callback — a stable ref assigned below, once
 	// syncFromServer exists (refs, not closures: no stale capture).
 	const reattachSettledRef = useRef<() => void>(() => {});
+	const modelSeed = useContext(ComposerModelSeed);
 	const [selectedModel, setSelectedModel] = useState<string | undefined>();
 
 	// THE SESSION HOOK (Wave D, owner-approved 2026-09-26): the app-owned
@@ -337,6 +339,7 @@ export function Chat({
 	// turn stream is the VERBATIM AgentEvent passthrough the server emits.
 	const { hybrid, setHybrid, canonicalMessages, reconciliation, reconcile, pluginQuestionAvailability, pluginQuestionDraft, pluginProblemAvailability, pluginProblemDraft, dismissPluginQuestion, readRecord, readStats, messages, replayDemoIds, activeMarkdownPartId, nativeMessages, hasConfirmedConversation, contextTokens, send, continueIfOwed, steer, steerQueue, submitAnswer, dismissQuestion, dismissProblem, questionDraft, questionImageDraft, saveQuestionDraft, status, evaluating, error, stop, clearError, resumeStream, setReattachSettled } =
 		useChatSession({ chatId, initialMessages, initialError, initiallyInFlight, selectedModel, kind, initialHybrid });
+	const twf = useTwf(chatId);
 	const activeMode = activeLearningMode(hybrid, kind);
 	const flowMessages = useMemo(() => learningMessages(nativeMessages, hybrid, kind), [nativeMessages, hybrid, kind]);
 	const canonicalFlow = useMemo(() => canonicalMessages === nativeMessages ? flowMessages : learningMessages(canonicalMessages, hybrid, kind),
@@ -915,7 +918,7 @@ export function Chat({
 			capturedRevision = composerEditRevision.current;
 			captured = supplied ?? textRef.current.trim();
 			clipboard = captureImages?.();
-			return { type: "text", content: { text: captured, images: await encodeClipboardImages(clipboard?.files ?? [], signal) } };
+			return { type: "text", content: { text: supplied === undefined ? twf.message(captured) : captured, images: await encodeClipboardImages(clipboard?.files ?? [], signal) } };
 		}, () => submissionLive.current.ready && (sideCompose || (!pendingQuestionOf(submissionLive.current.flowMessages) && !pendingPluginQuestionOf(submissionLive.current.flowMessages) && !activeProblemOf(submissionLive.current.flowMessages))), async (prepared, attempt) => {
 			if (prepared.type !== "text") return false;
 			if (!prepared.content.text.trim() && !prepared.content.images.length) throw new Error("Ergänze Text oder Bilder. Deine Eingabe bleibt erhalten.");
@@ -941,6 +944,7 @@ export function Chat({
 				// ACK clears the draft unless it fell back to an ordinary send.
 				if (!previewed) clearText();
 				clipboard?.accepted();
+				if (supplied === undefined) twf.accepted();
 				openingAccepted?.();
 				attempt.accepted();
 			};
@@ -2365,6 +2369,7 @@ export function Chat({
 					onSubmitThinking={submitThinking}
 					chatId={chatId}
 					onModelChange={recordSelectedModel}
+					selectedModel={selectedModel}
 					plan={hasPlan ? <PlanMarginalia messages={messages} /> : undefined}
 					onOpenPlan={openPlan}
 					requiresReveal={requiresReveal}
@@ -2406,6 +2411,8 @@ export function Chat({
 					}
 					composer={
 						<ChatSessionComposer
+							twf={twf}
+							modelControl={<ModelControl chatId={chatId} seed={modelSeed} onModelChange={recordSelectedModel} />}
 							// Stop aborts ANY in-flight turn (stream-reattach wave): the
 							// square renders while a reattached/wake turn runs too — the
 							// abort channel kills it server-side; stop() alone would
@@ -2708,7 +2715,7 @@ export function DockOverlay({
 	composer,
 	onSubmitAnswer,
 	chatId,
-	onModelChange,
+	selectedModel, onModelChange,
 	onReserve,
 	plan,
 	onOpenPlan,
@@ -2783,6 +2790,7 @@ export function DockOverlay({
 	onSubmitAnswer: (output: QuestionAnswerData) => void;
 	/** The model control's pass-through (the stats bar hosts it). */
 	chatId: string;
+	selectedModel?: string;
 	onModelChange: (model: string | undefined) => void;
 	/** Reports the dock's settled height (block + gradient), and on a
 	 *  shrinking exit from a docked question/problem, the current viewport's
@@ -3378,6 +3386,8 @@ export function DockOverlay({
 					    flush to the screen bottom — static height, outside the
 					    morphing shell so it never joins a height animation. */}
 					<StatsBar
+						modelInComposer={!ownsDock || learningNavigation?.composing}
+						composerModel={selectedModel}
 						portalHostRef={statsPortalHostRef}
 						turns={turns}
 						contextTokens={contextTokens}

@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { PaperclipIcon } from "lucide-react";
+import { PlusIcon } from "lucide-react";
 import { directoryReferencePath, quoteFilePath } from "@/src/core";
 import { Hint } from "@/components/ui/hint";
 import { INSERT_FILE_PATHS_EVENT } from "@/components/path-input";
@@ -27,7 +27,7 @@ export function pathsForFiles(files: Iterable<File>, resolve: (file: File) => st
 	return { paths, skipped };
 }
 
-/** Center over the paperclip, but clear the whole visible composer, not just
+/** Center over the attachment button, but clear the whole visible composer, not just
  * its bottom-aligned button. Clamp horizontally and scroll above the dock. */
 export function attachmentPopupPlacement(button: { left: number; right: number }, composer: { top: number }, popupWidth: number, viewport: { width: number; height: number }) {
 	const edge = 8;
@@ -159,7 +159,7 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 					}}
 					className="flex size-10 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground"
 				>
-					<PaperclipIcon className="size-4" />
+					<PlusIcon className="size-5" />
 				</button>
 			</Hint>
 			{notice && <AttachmentNotice anchorRef={buttonRef} rootRef={popupRef} placement={placement}>{notice}</AttachmentNotice>}

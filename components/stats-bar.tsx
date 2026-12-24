@@ -44,6 +44,7 @@ export function contextLimitForModel(model: string | undefined, limits: Readonly
  * Successful compaction clears the numerator and any old CLI report.
  */
 export function StatsBar({
+	modelInComposer = false, composerModel,
 	turns,
 	contextTokens = null,
 	cliContextWindow = null,
@@ -54,6 +55,8 @@ export function StatsBar({
 	onModelChange,
 	portalHostRef,
 }: {
+	modelInComposer?: boolean;
+	composerModel?: string;
 	turns: TurnUsage[];
 	contextTokens?: number | null;
 	cliContextWindow?: ReturnType<typeof cliContextWindowOf>;
@@ -91,11 +94,11 @@ export function StatsBar({
 	// Query the fixed dock width, not the reflowed row. The row budget is
 	// its padding/gaps, both pills' chrome + borders, and their mono labels
 	// (including the two carets). Then add the mic and stats allowances.
-	const rowRem = 5.875;
+	const rowRem = modelInComposer ? 1.5 : 5.875;
 	// A catalog can hydrate a longer thinking label for the same model
 	// than the first-paint record knows. Reserve all built-in spellings so
 	// that never squeezes the mic or moves a breakpoint after paint.
-	const rowCells = modelCells + Math.max(thinkingCells, longestThinkingLabel()) + 2;
+	const rowCells = modelInComposer ? 0 : modelCells + Math.max(thinkingCells, longestThinkingLabel()) + 2;
 	const micCells = dictationSlot ? 7 : 0;
 	const labeledMicRem = dictationSlot ? 2.75 : 0; // icon, gap and 12px horizontal padding per side
 	const compactStatsRem = hasStats ? 2 : 0; // 20px button + 12px gap
@@ -126,7 +129,7 @@ export function StatsBar({
 	// scoped; unknown metadata always means usage-only, never a guessed maximum.
 	const { catalog } = useModelCatalog();
 	const limits = useMemo(() => (catalog ? catalogLimits(catalog) : undefined), [catalog]);
-	const limit = contextLimitForModel(selectedModel, limits, cliContextWindow);
+	const limit = contextLimitForModel(modelInComposer ? composerModel : selectedModel, limits, cliContextWindow);
 	const contextLabel = formatContextMeasurement(contextTokens, limit);
 	const cacheHitRate = useMemo(() => sessionCacheHitRate({ turns }), [turns]);
 	const { cost = 0, unpriced = turns.length, subscription = 0 } = pricing ?? {};
@@ -137,6 +140,7 @@ export function StatsBar({
 	const cliBilled = turns.some((turn) => turn.model.startsWith(`${CLAUDE_CODE_PROVIDER}:`) || turn.model.startsWith(`${ANTIGRAVITY_PROVIDER}:`));
 	const costLabel = planCostLabel(pricedCount > 0 ? cost : null, cliBilled ? [...providers, "CLI"] : providers);
 
+	if (modelInComposer && !hasStats && !leadingSlot && !dictationSlot) return null;
 	return (
 		<div className="lh-composer-fit">
 			{/* A per-instance length (only numbers, no model text) lets the
@@ -252,7 +256,7 @@ export function StatsBar({
 			{/* Stretch dictation against the picker pair, not the wrapped stats. */}
 			<div className="lh-composer-actions">
 				{dictationSlot && <div className="lh-composer-dictation">{dictationSlot}</div>}
-				<ModelControl chatId={chatId} onModelChange={modelChanged} seed={seed} onFit={updateFit} />
+				{!modelInComposer && <ModelControl chatId={chatId} onModelChange={modelChanged} seed={seed} onFit={updateFit} />}
 			</div>
 		</div>
 		</div>

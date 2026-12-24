@@ -1,5 +1,7 @@
 "use client";
 
+import { ModelControl } from "./model-picker";
+import { useTwf, type Twf } from "./twf";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
@@ -81,6 +83,7 @@ export async function startDraftSession(
  * dictation instance); the truth of the text stays in the parent, whose
  * send reads a REF mirror — see NewSession below. */
 export function DraftShell({
+	twf,
 	busy,
 	text,
 	onChange,
@@ -107,6 +110,7 @@ export function DraftShell({
 	 *  affordance home carries, rendered above the draft shell — passed by
 	 *  NewSession, which owns the configured state and the SetupDialog. */
 	setupCta?: ReactNode;
+	twf?: Twf;
 	learningControls?: ReactNode;
 	/** THE PICK BAR (owner round 10): the SAME pill the home screen
 	 *  carries above its composer — dashed "Pick nodes" when empty,
@@ -216,7 +220,7 @@ export function DraftShell({
 								{learningControls}
 								{startError && <p role="alert" className="pointer-events-auto mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
 								<div data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg">
-									<Composer
+									<Composer twf={twf} modelControl={<ModelControl />}
 										busy={false}
 										starting={busy}
 										value={text}
@@ -234,7 +238,7 @@ export function DraftShell({
 										placeholder={mode === "practice" ? "Was möchtest du üben?" : "Stelle eine Frage oder beschreibe dein Lernziel"}
 									/>
 								</div>
-								<StatsBar
+								<StatsBar modelInComposer
 									dictationSlot={(dictation.active || dictation.error) && <DictationBar dictation={dictation} disabled={busy} />}
 									turns={[]}
 								/>
@@ -275,6 +279,7 @@ export function NewSession({ initialConfigured, mode = "teach", isolated = false
 		setText(v);
 	};
 	const [busy, setBusy] = useState(false);
+	const twf = useTwf();
 	const startingRef = useRef<AbortController | null>(null);
 	useLayoutEffect(() => () => startingRef.current?.abort(), []);
 	const starterRef = useRef(new SessionStarter());
@@ -342,11 +347,11 @@ export function NewSession({ initialConfigured, mode = "teach", isolated = false
 		startingRef.current = start;
 		setBusy(true);
 		setStartError(false);
-		void startDraftSession(draft, fetch, undefined, picksRef.current,
+		void startDraftSession(twf.message(draft), fetch, undefined, picksRef.current,
 			starterRef.current, JSON.stringify(catalog?.slots.strong), files, start.signal, hybrid, isolated)
 			.then((target) => {
 				start.signal.throwIfAborted();
-				if (target) router.push(target);
+				if (target) { twf.startChat(target); router.push(target); }
 				else { startingRef.current = null; setBusy(false); }
 			})
 			.catch(() => {
@@ -354,11 +359,11 @@ export function NewSession({ initialConfigured, mode = "teach", isolated = false
 				setBusy(false);
 				if (!start.signal.aborted) setStartError(true);
 			});
-	}, [router, configured, zeroKeys, catalog, hybrid, isolated]);
+	}, [router, configured, zeroKeys, catalog, hybrid, isolated, twf]);
 
 	return (
 		<>
-			<DraftShell
+			<DraftShell twf={twf}
 				learningControls={<HybridControls value={hybrid} isolated={isolated} onChange={setHybrid}
 					onIsolate={() => window.location.assign("/chat/new?isolated=1")} disabled={busy} />}
 				busy={busy}

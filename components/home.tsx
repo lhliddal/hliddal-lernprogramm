@@ -1,5 +1,7 @@
 "use client";
 
+import { ModelControl } from "./model-picker";
+import { useTwf } from "./twf";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
@@ -74,6 +76,7 @@ export function Home({
 		},
 	});
 	const [busy, setBusy] = useState(false);
+	const twf = useTwf();
 	const startingRef = useRef<AbortController | null>(null);
 	useLayoutEffect(() => () => startingRef.current?.abort(), []);
 	const [subject, setSubject] = useState("");
@@ -163,12 +166,13 @@ export function Home({
 			// before the learner's first user message, propositions + the
 			// chains among them); the prompt stays the learner's own words.
 			const target = await starterRef.current.start({
-				title: t,
+				title: twf.message(t),
 				...(subject ? { hybrid: { ...HYBRID_DEFAULTS, subject, selection: mode === "practice" ? "practice" : "auto" } } : {}),
 				...(mode === "practice" ? { kind: "practice" } : {}),
 				...(practiceProps.length > 0 ? { graphContext: { propositions: practiceProps } } : {}),
 			}, fetch, JSON.stringify(catalog?.slots.strong), files, start.signal);
 			start.signal.throwIfAborted();
+			twf.startChat(target);
 			router.push(target);
 		} catch {
 			startingRef.current = null;
@@ -255,12 +259,12 @@ export function Home({
 							)
 						)}
 					/>
-					<div className="mb-1 flex items-center gap-1 px-1">
+					<div className="mb-1 flex flex-wrap items-center gap-1 px-1">
 						<SubjectPicker catalog={subjects} disabled={busy} onChange={setSubject} />
 					</div>
 					{startError && <p role="alert" className="mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
 					<div data-attachment-composer="" className="rounded-2xl border bg-card shadow-lg">
-						<Composer
+						<Composer twf={twf} modelControl={<ModelControl />}
 							inputRef={topicInputRef}
 							value={topic}
 							onChange={(value) => {
@@ -278,11 +282,7 @@ export function Home({
 							autoFocus
 						/>
 					</div>
-					{/* Same as the chat view's under-composer stats bar (owner) — no
-					    session yet, so the LEFT side renders nothing (wave 7 sweep)
-					    while the RIGHT keeps the strong-slot control (fix wave: the
-					    pills write /api/settings/models). */}
-					<StatsBar
+					<StatsBar modelInComposer
 						dictationSlot={(dictation.active || dictation.error) && <DictationBar dictation={dictation} disabled={busy} />}
 						turns={[] as TurnUsage[]}
 						leadingSlot={

@@ -76,7 +76,7 @@ export function KnowledgeSummary({
 			{empty && (
 				<div className="pt-2 font-ui text-xs text-muted-foreground/70">
 					<p>Starte eine Sitzung, um mit dem Lernen zu beginnen.</p>
-					<p className="mt-1">Hänge Unterlagen über die Büroklammer an oder ziehe sie hierher.</p>
+					<p className="mt-1">Hänge Unterlagen über das Plus im Eingabefeld an oder ziehe sie hierher.</p>
 				</div>
 			)}
 		</div>
