@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, CircleHelp, X } from 
 import { HostDialog } from "@/components/host-dialog";
 import { Hint } from "@/components/ui/hint";
 
-const title = "Über Hliddal & Hilfe";
+const title = "Hliddal Lernprogramm · Info & Hilfe";
 const iconButton = "grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
 export function LearningGuideButton() {
@@ -102,14 +102,14 @@ const topics = [
 	{ group: "Das Lernsystem", label: "Die Idee", heading: "Lerne, wie du geprüft wirst.", body: <>
 		<p className="text-xl leading-relaxed">Das Hliddal Lernprogramm begleitet dich vom ersten Verständnis eines Konzepts bis zu dem Moment, in dem du eine Prüfungsaufgabe selbständig lösen kannst.</p>
 		<p className="mt-4">Das KI-gestützte Lernprogramm verbindet die Lernpsychologie hinter LearnHarness mit den Anforderungen deines ETH-Studiums, deinen persönlichen Zusammenfassungen und deiner Art zu lernen.</p>
-		<Topic name="Verstehen, üben, anwenden">Vielleicht kannst du einer Herleitung problemlos folgen. Doch würdest du bei einer neuen Aufgabe selbst auf diesen Ansatz kommen? Genau diesen Übergang trainierst du mit Hliddal.</Topic>
+		<Topic name="Verstehen, üben, anwenden">Vielleicht kannst du einer Herleitung problemlos folgen. Doch würdest du bei einer neuen Aufgabe selbst auf diesen Ansatz kommen? Genau diesen Übergang trainierst du im Lernprogramm.</Topic>
 		<ul className="mt-3 list-disc space-y-1.5 pl-5">
 			<li><strong>Adaptives Lernen</strong> – Die Lektion setzt dort an, wo dein bisheriges Verständnis aufhört.</li>
 			<li><strong>Active Recall</strong> – Du rufst selbst ab, welche Idee dich weiterbringt.</li>
 			<li><strong>Scaffolding</strong> – Gezielte Hinweise helfen dir, den nächsten Schritt selbst zu finden.</li>
 			<li><strong>Vernetztes Lernen</strong> – Du erkennst, wie eine neue Formel aus bereits bekannten Zusammenhängen folgt.</li>
 		</ul>
-		<Topic name="Deine Zusammenfassung als Grundlage">Wenn du an der Prüfung ein Cheat Sheet verwenden darfst, lohnt es sich, schon beim Erarbeiten des Stoffs damit zu lernen. Hliddal kann auf die passende Stelle in deinem Blatt verweisen und den Lösungsweg in der Notation deiner Vorlesung erklären.</Topic>
+		<Topic name="Deine Zusammenfassung als Grundlage">Wenn du an der Prüfung ein Cheat Sheet verwenden darfst, lohnt es sich, schon beim Erarbeiten des Stoffs damit zu lernen. Das Lernprogramm kann auf die passende Stelle in deinem Blatt verweisen und den Lösungsweg in der Notation deiner Vorlesung erklären.</Topic>
 		<Topic name="Lerne, deine Hilfsmittel zu nutzen">Mit jeder Aufgabe übst du eine Entscheidung, die du an der Prüfung allein treffen wirst. Welche Formel passt hier, wo finde ich sie und woran erkenne ich, dass ihre Voraussetzungen erfüllt sind?</Topic>
 	</> },
 	{ label: "Wie du lernst", heading: "Vom Verstehen zum Anwenden", body: <>
@@ -126,7 +126,7 @@ const topics = [
 		<p className="text-xl leading-relaxed">Ein gutes Cheat Sheet ist besonders wertvoll, wenn du weisst, wann, wo und wie du es einsetzen kannst.</p>
 		<Topic name="Mit den Unterlagen deiner Vorlesung lernen">Verknüpfe deine eigene Zusammenfassung (ZSF), eine vorgegebene Formelsammlung oder ein Tabellenwerk mit dem Fach. Lege unter «Persönliche Fachanweisungen» fest, welche Konventionen und Lösungswege du üben möchtest.</Topic>
 		<Topic name="Zwischen Aufgabe und Formel übersetzen">Welche Grösse aus der Aufgabenstellung gehört zu welchem Symbol auf deinem Blatt? Lass dir die Zuordnung an der Originalstelle zeigen. Prüfe dann, welche Angabe in der Aufgabe die Anwendung der Formel erlaubt.</Topic>
-		<Topic name="Das Nachschlagen trainieren">Unter «Lernen & ILM» wählst du ausführliche oder kompakte Fundstellen. Sobald du dich besser zurechtfindest, probiere «Nur auf Nachfrage». Suche zuerst selbst und vergleiche deine Wahl anschliessend mit der PDF-Seite und dem Abschnitt, den Hliddal nennt.</Topic>
+		<Topic name="Das Nachschlagen trainieren">Unter «Lernen & ILM» wählst du ausführliche oder kompakte Fundstellen. Sobald du dich besser zurechtfindest, probiere «Nur auf Nachfrage». Suche zuerst selbst und vergleiche deine Wahl anschliessend mit der PDF-Seite und dem Abschnitt, den das Lernprogramm nennt.</Topic>
 		<Topic name="Dein Blatt gezielt verbessern">Übersiehst du immer wieder dieselbe Voraussetzung? Bei einem als «Selbst bearbeitbar» markierten Dokument kannst du um einen konkreten Ergänzungsvorschlag bitten. Bei einer fixen Vorlage übst du, welches Stichwort dich zur richtigen Stelle führt.</Topic>
 	</> },
 	{ label: "Prüfungsvorbereitung", heading: "Vom ersten Versuch zur Prüfungsreife", body: <>
@@ -157,12 +157,12 @@ const topics = [
 		<Topic name="Mit einem Foto deines bisherigen Lösungswegs">«TWF»</Topic>
 		<Topic name="Mitten in der Erklärung zum Nyquist-Kriterium">«Was ist eigentlich L?»</Topic>
 	</> },
-	{ group: "Projekt", label: "Hintergrund", heading: "Was steckt hinter Hliddal?", body: <>
-		<p className="text-xl leading-relaxed">Wie lässt sich mit KI so lernen, dass du an der Prüfung ohne sie auskommst? Aus dieser Frage heraus verbindet Hliddal zwei Ideen.</p>
+	{ group: "Projekt", label: "Hintergrund", heading: "Was steckt hinter dem Hliddal Lernprogramm?", body: <>
+		<p className="text-xl leading-relaxed">Wie lässt sich mit KI so lernen, dass du an der Prüfung ohne sie auskommst? Das Lernprogramm verbindet dafür die Lernmethoden von LearnHarness mit deinen eigenen Studienunterlagen.</p>
 		<Topic name="LearnHarness bringt die Lernmethodik mit">Die Grundlage ist <Reference href="https://github.com/amosblomqvist/learnharness">LearnHarness</Reference>, ein Open-Source-Projekt mit über 19’000 Sternen auf GitHub (Stand Dezember 2026). Es trennt <Reference href="https://learnharness.ai/">geführte Lektionen und selbständiges Üben</Reference>. In der Lektion entwickelst du eine Idee Schritt für Schritt. Beim Üben musst du selbst erkennen, wann du sie brauchst.</Topic>
 		<Topic name="Was über eine Lektion hinaus bleibt">Der Wissensgraph kann Aussagen mit ihren Begründungen und den ursprünglichen Sitzungen verbinden. So lässt sich später nachvollziehen, wie eine Erkenntnis aus einer anderen folgt. Neue Lektionen und Aufgaben können diese Verbindungen wieder aufgreifen.</Topic>
-		<Topic name="Hliddal bringt dein Studium ins Spiel">An der ETH hängt dein Lösungsweg auch davon ab, welche Notation ihr verwendet und welche Hilfsmittel zugelassen sind. Hliddal verknüpft deshalb jedes Fach mit deinen Zusammenfassungen und persönlichen Anweisungen. Im intuitiven Lernmodus (ILM) kannst du direkt an einer markierten Zeile deines eigenen Versuchs weiterarbeiten.</Topic>
-		<Topic name="Was die Lernpsychologie dazu sagt">Metaanalysen zeigen im Durchschnitt Vorteile, wenn Lernende <Reference href="https://pubmed.ncbi.nlm.nih.gov/33683913/">Wissen aktiv abrufen</Reference> und <Reference href="https://eric.ed.gov/?id=EJ1186664">Zusammenhänge selbst erklären</Reference>. Wie viel <Reference href="https://pubmed.ncbi.nlm.nih.gov/31556629/">abwechselndes Üben</Reference> bringt, hängt vom Lernstoff ab. Bei mathematischen Aufgaben war der Vorteil im Mittel klein. Wie sich Hliddal selbst auf Prüfungsnoten auswirkt, wurde in diesen Studien nicht untersucht.</Topic>
+		<Topic name="Für dein ETH-Studium angepasst">An der ETH hängt dein Lösungsweg auch davon ab, welche Notation ihr verwendet und welche Hilfsmittel zugelassen sind. Das Hliddal Lernprogramm verknüpft deshalb jedes Fach mit deinen Zusammenfassungen und persönlichen Anweisungen. Im intuitiven Lernmodus (ILM) kannst du direkt an einer markierten Zeile deines eigenen Versuchs weiterarbeiten.</Topic>
+		<Topic name="Was die Lernpsychologie dazu sagt">Metaanalysen zeigen im Durchschnitt Vorteile, wenn Lernende <Reference href="https://pubmed.ncbi.nlm.nih.gov/33683913/">Wissen aktiv abrufen</Reference> und <Reference href="https://eric.ed.gov/?id=EJ1186664">Zusammenhänge selbst erklären</Reference>. Wie viel <Reference href="https://pubmed.ncbi.nlm.nih.gov/31556629/">abwechselndes Üben</Reference> bringt, hängt vom Lernstoff ab. Bei mathematischen Aufgaben war der Vorteil im Mittel klein. Wie sich das Lernprogramm auf Prüfungsnoten auswirkt, wurde in diesen Studien nicht untersucht.</Topic>
 	</> },
 	{ label: "Datenschutz", heading: "Was passiert mit deinen Daten?", body: <>
 		<Topic name="Auf deinem Gerät">Die Desktop-App speichert Sitzungen, Einstellungen und den Wissensgraphen lokal. Verknüpfte PDFs müssen am angegebenen Speicherort verfügbar bleiben.</Topic>
