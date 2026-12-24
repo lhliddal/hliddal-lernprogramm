@@ -48,7 +48,7 @@ test("direct PDF images reach the active model across a steer, but never the rep
 	assert.match(JSON.stringify(requests[0]), /Concurrent research/);
 	const limited = requests[1]!.filter(m => m.role === "toolResult");
 	assert.deepEqual(limited.filter(m => m.content.some(block => block.type === "image")).map(m => m.toolCallId), ["p2", "p3"]);
-	assert.match(JSON.stringify(limited[0]?.content), /images of this result omitted/);
+	assert.match(JSON.stringify(limited[0]?.content), /Images deferred for pages 1/);
 	const results = saved.filter(m => m.role === "toolResult");
 	assert.equal(results.length, 3);
 	assert.ok(results.every(m => isPdfAccess(m.details) && m.content.every(block => block.type === "text")));

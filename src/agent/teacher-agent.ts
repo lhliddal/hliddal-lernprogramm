@@ -6,7 +6,7 @@ import { ANTIGRAVITY_PROVIDER } from "./antigravity/constants.ts";
 import type { AcpFrontendOptions } from "./antigravity/acp-agent.ts";
 import type { AgentEvent, AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import { invalidInputResult, questionResult } from "./tool-execute.ts";
-import { createLocalPdfTool } from "./tools/local-pdf.ts";
+import { createLocalPdfTool, pdfImageBudget } from "./tools/local-pdf.ts";
 import { CHATGPT_IMAGE_BYTE_BUDGET } from "./chatgpt-stream.ts";
 import { fitPdfInputs, projectPdfHistory } from "../core/pdf-history.ts";
 import { isPdfAccess } from "../core/contracts/jobs.ts";
@@ -320,7 +320,7 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 	// ("practice" is not a ModelRole) honest about that.
 	const engine = opts.engine ?? piEngineFor(kind as "prober" | "teacher");
 	const deliveredPdf = new WeakMap<object, Set<number>>();
-	const imageLimit = engine.model.inputLimits?.images?.maxPerRequest ?? Infinity;
+	const { count: imageLimit, bytes: imageBytes } = pdfImageBudget(engine.model);
 	const reserved = new Set<string>();
 	let imageSlots = imageLimit;
 	function takeImageSlots(keys: readonly string[]) {
@@ -441,7 +441,7 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 			const projected = toLlmMessages(projectPdfHistory(messages, opts.staleBriefs));
 			// Reserve the same base64 budget as the final adapter, so its
 			// last-resort trim never strips a page counted as delivered.
-			const bytes = engine.model.provider === "chatgpt" ? CHATGPT_IMAGE_BYTE_BUDGET : Infinity;
+			const bytes = engine.model.provider === "chatgpt" ? Math.min(CHATGPT_IMAGE_BYTE_BUDGET, imageBytes) : imageBytes;
 			const slots = fitPdfInputs(projected, imageLimit, deliveredPdf, bytes);
 			reserved.clear();
 			imageSlots = slots > 0 ? slots : -1;

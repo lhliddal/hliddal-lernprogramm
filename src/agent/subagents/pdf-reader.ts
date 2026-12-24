@@ -3,7 +3,7 @@ import type { AgentEvent, AgentMessage, AgentTool } from "@earendil-works/pi-age
 import { createAppAgent } from "../app-agent.ts";
 import type { AssistantMessage, Message, ToolResultMessage, Usage, Tool } from "@earendil-works/pi-ai";
 import { normalizeContext } from "@earendil-works/pi-ai";
-import { createPdfTools, openLocalPdf, type RenderedPage } from "../tools/local-pdf.ts";
+import { createPdfTools, openLocalPdf, pdfImageBudget, type RenderedPage } from "../tools/local-pdf.ts";
 import { resolveSourcePath } from "../tools/fs-shared.ts";
 import { APP_IDENTITY, piEngineFor, type PiEngine, type ThinkingLevel } from "../models.ts";
 import { ANTIGRAVITY_PROVIDER } from "../antigravity/constants.ts";
@@ -77,13 +77,14 @@ export async function runPdfReaderAgent(
 	let engine: PiEngine;
 	// This reader combines all calls from a turn into a single image message.
 	let free = Infinity;
+	let freeBytes: number | undefined;
 	// Source denial is an ordinary upfront PDF failure, before parsing,
 	// rendering or any model request (including direct reader invocations).
 	try {
 		pdfPath = resolveSourcePath(input.path);
 		engine = opts.engine ?? piEngineFor("pdfReader");
 		pdf = await openLocalPdf(pdfPath, engine.model, {
-			...opts, takeImageSlots: keys => Math.min(keys.length, free),
+			...opts, remainingImageBytes: () => freeBytes ?? pdfImageBudget(engine.model).bytes, takeImageSlots: keys => Math.min(keys.length, free),
 		}, input.question);
 	} catch (err) {
 		const openError = err instanceof Error ? err.message : String(err);
@@ -229,7 +230,7 @@ export async function runPdfReaderAgent(
 		}
 
 		const limits = engine.model.inputLimits?.images;
-		const capacity = limits?.maxPerRequest ?? Infinity;
+		const { count: capacity, bytes } = pdfImageBudget(engine.model);
 		for (let iteration = 0; maxIterations === undefined || iteration < maxIterations; iteration++) {
 			const result = await streamOnce(
 				streamEngine,
@@ -272,12 +273,14 @@ export async function runPdfReaderAgent(
 			 *  results — the visual-maker's image-in-the-loop idiom. */
 			const renderedImages: RenderedPage[] = [];
 			free = Math.min(capacity, limits?.maxPerMessage ?? Infinity);
+			freeBytes = bytes;
 
 			for (const call of toolCalls) {
 				try {
 					const outcome = await executeTool(call.name, (call.arguments ?? {}) as Record<string, unknown>);
 					renderedImages.push(...outcome.images);
 					free -= outcome.images.length;
+					for (const image of outcome.images) freeBytes -= image.data.length;
 					toolResults.push(toolText(call.id, call.name, outcome.text));
 				} catch (err) {
 					const msg = err instanceof Error ? err.message : String(err);
@@ -291,12 +294,19 @@ export async function runPdfReaderAgent(
 				// Keep previous batches only while they fit. An evicted page
 				// must be renderable again, including at the same resolution.
 				let available = capacity - renderedImages.length;
-				for (let i = messages.length - 1; i >= 0 && available !== Infinity; i--) {
+				let availableBytes = freeBytes;
+				for (let i = messages.length - 1; i >= 0; i--) {
 					const earlier = messages[i]!;
 					if (earlier.role !== "user" || !Array.isArray(earlier.content)) continue;
-					const count = earlier.content.filter(part => part.type === "image").length;
+					const images = earlier.content.filter(part => part.type === "image");
+					const count = images.length;
 					if (!count) continue;
-					if (count <= available) { available -= count; continue; }
+					const size = images.reduce((sum, image) => sum + image.data.length, 0);
+					if (count <= available && size <= availableBytes) {
+						available -= count;
+						availableBytes -= size;
+						continue;
+					}
 					messages[i] = { ...earlier, content: "Earlier page images omitted. Use pdf_render to inspect them again." };
 					pdf.forgetRenderedPages();
 				}

@@ -38,13 +38,14 @@ it("distinguishes navigation from evidence and includes marked answers in the or
 	const extract = await tool.execute("c", { path, action: "extract", pages: "2" });
 	assert.ok(isPdfAccess(extract.details));
 	assert.equal(extract.details.edition, info.details.edition);
-	assert.deepEqual(extract.details.coverage.text, [2]);
+	assert.deepEqual(extract.details.coverage.text, []);
 	assert.deepEqual(extract.details.coverage.visual, [2]);
 	assert.equal(extract.content[1]?.type, "image");
 	assert.equal(JSON.stringify(extract.details).includes("base64"), false);
 	const plain = await tool.execute("plain", { path, action: "extract", pages: "2", images: false });
 	assert.ok(isPdfAccess(plain.details));
 	assert.equal(plain.content.length, 1);
+	assert.deepEqual(plain.details.coverage.text, [2]);
 	assert.deepEqual(plain.details.coverage.visual, []);
 	const forced = await tool.execute("forced", { path, action: "extract", pages: "1", images: true, dpi: 72 });
 	assert.equal(forced.content[1]?.type, "image");
@@ -136,4 +137,29 @@ it("respects the model's image budget and reports cropped, deferred and unavaila
 	assert.deepEqual(missing.details.pagesRead, []);
 	assert.deepEqual(missing.details.coverage.visual, []);
 	assert.equal(missing.content.length, 1);
+});
+
+it("keeps prose as text and delivers visual ranges beyond six, with an exact continuation at a model limit", async t => {
+	const dir = mkdtempSync(join(tmpdir(), "visual-range-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const path = join(dir, "pages.pdf");
+	writeFileSync(path, tinyPdf(Array.from({ length: 10 }, (_, i) => ({
+		runs: [{ text: i ? "Diagram " + i : "Only prose here", x: 30, y: 680 }],
+		rects: i ? [{ x: 62, y: 600, width: 10, height: 12, rgb: [0, 0, 0] as [number, number, number] }] : [],
+	}))));
+	const args = { action: "extract" as const, path, pages: "1-8,10", dpi: 72 };
+	const full = await createLocalPdfTool().execute("full", args);
+	assert.ok(isPdfAccess(full.details));
+	assert.deepEqual(full.details.coverage.text, [1]);
+	assert.deepEqual(full.details.coverage.visual, [2, 3, 4, 5, 6, 7, 8, 10]);
+	assert.equal(full.content.filter(b => b.type === "image").length, 8);
+	const limited = createLocalPdfTool({ input: ["text", "image"], inputLimits: { images: { maxPerRequest: 5 } } });
+	const partial = await limited.execute("start", args);
+	assert.ok(isPdfAccess(partial.details));
+	assert.deepEqual(partial.details.coverage.deferred, [7, 8, 10]);
+	assert.deepEqual(partial.details.pagesRead, [1, 2, 3, 4, 5, 6]);
+	assert.ok(partial.content[0]?.type === "text" && partial.content[0].text.includes('pages="7-8, 10"'));
+	const end = await limited.execute("end", { ...args, action: "render", pages: "7-8, 10" });
+	assert.ok(isPdfAccess(end.details));
+	assert.deepEqual(end.details.coverage.visual, [7, 8, 10]);
 });

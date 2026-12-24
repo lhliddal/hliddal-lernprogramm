@@ -135,14 +135,10 @@ export function fitPdfInputs(messages: Message[], limit: number, delivered: Weak
 		});
 		delivered.set(read, seen);
 		if (fresh.length === images.length) continue;
-		if (deferred.length === images.length) {
-			messages[index] = pdfResultForHistory(result);
-			continue;
-		}
 		const text = [
 			`Images attached here: ${attached.join(", ") || "none"}.`,
 			repeated.length && `Identical images already above for pages ${pdfPageRanges(repeated)}.`,
-			deferred.length && `Images deferred for pages ${pdfPageRanges(deferred)}. Use pdf render to inspect them.`,
+			deferred.length && `Images deferred for pages ${pdfPageRanges(deferred, "-")}. Continue with pdf render pages="${pdfPageRanges(deferred, "-")}".`,
 		].filter(Boolean).join(" ");
 		messages[index] = { ...result, content: [...result.content.filter(block => block.type === "text"), { type: "text", text }, ...fresh] };
 	}

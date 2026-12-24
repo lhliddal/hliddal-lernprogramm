@@ -131,14 +131,14 @@ export function estimateMessageTokens(message: LhMessage | AgentMessage, model?:
 
 // Pi coding-agent 1.4.0 estimateTokens: fixed image allowance, NOT a
 // measurement of encrypted reasoning or actual provider vision tokens.
-const ESTIMATED_IMAGE_CHARS = 4_800;
+export const ESTIMATED_IMAGE_TOKENS = 1_200;
 function textCharsOfContent(content: unknown): number {
 	if (typeof content === "string") return content.length;
 	if (!Array.isArray(content)) return 0;
 	let chars = 0;
 	for (const block of content as Array<string | { type?: string; text?: string }>) {
 		if (typeof block === "string") chars += block.length;
-		else if (block?.type === "image") chars += ESTIMATED_IMAGE_CHARS;
+		else if (block?.type === "image") chars += ESTIMATED_IMAGE_TOKENS * 4;
 		else if (block?.type === "text") chars += block.text?.length ?? 0;
 	}
 	return chars;

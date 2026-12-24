@@ -4,6 +4,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { Tool } from "@earendil-works/pi-ai";
 import { Type, type Static } from "typebox";
 import { pdfPageRanges, type PdfAccess } from "../../core/contracts/jobs.ts";
+import { DEFAULT_COMPACTION_THRESHOLD_TOKENS, ESTIMATED_IMAGE_TOKENS } from "../../core/compaction.ts";
 import { processImage } from "../image-processing/index.ts";
 import { serverExecute } from "../tool-execute.ts";
 import { digest } from "../subjects.ts";
@@ -26,7 +27,7 @@ const queries = Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minIte
 const literal = Type.Optional(Type.Boolean({ description: "Literal search (default), false for regex." }));
 const exact = Type.Optional(Type.Boolean({ description: "Whole words or identifiers, e.g. Q1 excludes Q10. Literal only." }));
 const offset = Type.Optional(Type.Integer({ minimum: 0, description: "Continue info or search from the returned offset." }));
-const images = Type.Optional(Type.Boolean({ description: "extract: original pages with text. Default automatic, false omits images." }));
+const images = Type.Optional(Type.Boolean({ description: "extract: automatic selects text for prose, originals for visual pages. true requests both, false requests text only." }));
 const typst = Type.Optional(Type.Boolean({ description: "extract: include matching verified Typst notation if available (default automatic)." }));
 const context_lines = Type.Optional(Type.Integer({ minimum: 0, maximum: 8 }));
 const selection = { pages: Type.Optional(pages), query, queries, literal, exact };
@@ -37,14 +38,28 @@ const localPdfInput = Type.Object({
 });
 type PdfArgs = Omit<Static<typeof localPdfInput>, "action" | "path">;
 const TEXT_LIMIT = 24_000;
-const IMAGE_LIMIT = 6;
+type PdfModel = ReadModel & { contextWindow?: number };
+
+// Local working set, not a provider guarantee. Leave space for the conversation
+// and output, even for thousands of tiny highly compressible pages.
+export function pdfImageBudget(model?: PdfModel) {
+	const limits = model?.inputLimits;
+	const window = Math.min(model?.contextWindow || Infinity, DEFAULT_COMPACTION_THRESHOLD_TOKENS);
+	const slots = Math.max(1, Math.floor(window / (2 * ESTIMATED_IMAGE_TOKENS)));
+	return {
+		count: Math.min(slots, limits?.images?.maxPerRequest ?? Infinity),
+		workPages: slots,
+		// Allow framing and text in models with a serialized request limit.
+		bytes: Math.min(30 * 1024 * 1024, Math.floor((limits?.maxRequestBytes ?? Infinity) * 0.9)),
+	};
+}
 
 /** The fallback reader already has a fixed source. Both providers use the same operations. */
 export function createPdfTools(_pdfPath: string): Record<string, Tool> {
 	return {
 		pdf_info: { name: "pdf_info", description: "Page guide, optionally for a range.", parameters: Type.Object({ pages: selection.pages, query, offset }) },
 		pdf_extract: { name: "pdf_extract", description: "Read pages by number or query.", parameters: Type.Object({ ...selection, keys, images, typst, dpi }) },
-		pdf_render: { name: "pdf_render", description: "Original images, up to 6 pages by number or query.", parameters: Type.Object({ ...selection, dpi, crop }) },
+		pdf_render: { name: "pdf_render", description: "Original images by page range or focused query.", parameters: Type.Object({ ...selection, dpi, crop }) },
 		pdf_search: { name: "pdf_search", description: "Find query or queries with original lines.", parameters: Type.Object({ ...selection, context_lines, offset }) },
 	};
 }
@@ -55,6 +70,7 @@ type PdfOptions = {
 	isolated?: boolean;
 	abortSignal?: AbortSignal;
 	headless?: HeadlessApi;
+	remainingImageBytes?: () => number;
 	takeImageSlots?: (keys: readonly string[]) => number;
 	onActivity?: (line: string) => void;
 };
@@ -121,7 +137,7 @@ function notation(sections: TypstSection[], terms: string[], automatic: boolean)
 }
 
 /** One snapshot for text, images and edition. Only the text cache outlives the read. */
-export async function openLocalPdf(path: string, model: ReadModel | undefined, opts: PdfOptions = {}, question = "") {
+export async function openLocalPdf(path: string, model: PdfModel | undefined, opts: PdfOptions = {}, question = "") {
 	const signal = opts.abortSignal;
 	signal?.throwIfAborted();
 	const file = await stat(path);
@@ -131,6 +147,8 @@ export async function openLocalPdf(path: string, model: ReadModel | undefined, o
 	const key = digest(bytes);
 	const { doc, task } = await openPdfBytes(new Uint8Array(bytes), signal);
 	const total = doc.numPages;
+	const budget = pdfImageBudget(model);
+	const capacity = Math.min(budget.count, model?.inputLimits?.images?.maxPerMessage ?? Infinity);
 	const source = await pdfSource(path, total, !!opts.isolated, question, key, doc, signal).catch(async error => {
 		await task.destroy();
 		throw error;
@@ -176,22 +194,25 @@ export async function openLocalPdf(path: string, model: ReadModel | undefined, o
 		}
 		if (!wanted.length) return;
 		const limits = model?.inputLimits?.images;
-		let cap = Math.min(IMAGE_LIMIT, limits?.maxPerMessage ?? Infinity, limits?.maxPerRequest ?? Infinity);
+		let cap = capacity;
 		if ((model && !model.input.includes("image")) || cap <= 0) {
 			for (const n of wanted) missing.add(n);
 			lines.push("Current model cannot receive images for pages " + wanted.join(", ") + ".");
 			return;
 		}
 		cap = opts.takeImageSlots?.(wanted.slice(0, cap).map(n => JSON.stringify([key, n, dpi, crop]))) ?? cap;
-		if (wanted.length > cap) {
-			const pending = wanted.slice(Math.max(0, cap));
+		function defer(pending: number[], reason: string) {
 			for (const n of pending) deferred.add(n);
-			lines.push("Images deferred for pages " + pdfPageRanges(pending, "-") + (cap < 0
-				? ". Non-PDF inputs already fill the image limit. Retrying pdf cannot add images."
-				: ". Image batch limited. Use render with these pages in a separate request."));
+			const pages = pdfPageRanges(pending, "-");
+			lines.push("Images deferred for pages " + pages + ". " + reason +
+				(cap < 0 ? " Retrying pdf cannot add images." : ' Continue in a separate request with render pages="' + pages + '".'));
+		}
+		if (wanted.length > cap) {
+			defer(wanted.slice(Math.max(0, cap)), cap < 0 ? "Non-PDF inputs fill the image limit." : "Image batch limited.");
 			if (cap <= 0) return;
 			wanted = wanted.slice(0, cap);
 		}
+		let remaining = opts.remainingImageBytes?.() ?? budget.bytes;
 		opts.onActivity?.(`pdf_render: ${wanted.join(",")} @${dpi}dpi`);
 		const resize = limits?.resize;
 		const rawFit = Math.max(resize?.maxWidth ?? 2000, resize?.maxHeight ?? 2000);
@@ -202,7 +223,7 @@ export async function openLocalPdf(path: string, model: ReadModel | undefined, o
 			lines.push(String(error));
 			return [];
 		});
-		for (const n of wanted) {
+		for (const [index, n] of wanted.entries()) {
 			signal?.throwIfAborted();
 			deferred.delete(n);
 			try {
@@ -211,6 +232,12 @@ export async function openLocalPdf(path: string, model: ReadModel | undefined, o
 				const image = await processImage(png, "image/png", { resizeOptions: resize });
 				signal?.throwIfAborted();
 				if (!image.ok) throw new Error(image.message);
+				if (image.data.length > remaining) {
+					if (image.data.length > budget.bytes) throw new Error("Image exceeds request budget. Use lower dpi or crop.");
+					defer(wanted.slice(index), "Image byte budget reached.");
+					break;
+				}
+				remaining -= image.data.length;
 				images.push({ page: n, data: image.data, mimeType: image.mimeType });
 				if (image.hints.length) lines.push(`p${n}: ${image.hints.join(" ")}`);
 				read.add(n);
@@ -225,7 +252,7 @@ export async function openLocalPdf(path: string, model: ReadModel | undefined, o
 				lines.push(`Page ${n}: ${error instanceof Error ? error.message : String(error)}`);
 			}
 		}
-		if (images.length) lines.push(`Images in order${crop ? " (crop only)" : ""}: ${images.map(i => "p" + i.page).join(", ")}`);
+		if (images.length) lines.push(`Rendered pages in order${crop ? " (crop only)" : ""}: ${images.map(i => "p" + i.page).join(", ")}`);
 	}
 
 	function reportTextGaps(pages: Iterable<number>, lines: string[]) {
@@ -266,8 +293,10 @@ export async function openLocalPdf(path: string, model: ReadModel | undefined, o
 		}
 		if (!snippets) {
 			const matches = new Set(locations.map(h => h.page));
+			const volume = [...matches].reduce((sum, n) => sum + (cache.text.get(n)?.length ?? 0), 0);
+			const broad = matches.size > 1 && (args.crop || volume > TEXT_LIMIT || matches.size === total);
 			if (!matches.size) lines.push("No text or heading matches.");
-			else if (matches.size > (args.crop ? 1 : IMAGE_LIMIT))
+			else if (broad || matches.size > budget.workPages)
 				lines.push("Multiple locations: " + pdfPageRanges([...matches], "-") + ". Specify pages or narrow the query.");
 			else return [...matches].join(",");
 			return;
@@ -329,9 +358,24 @@ export async function openLocalPdf(path: string, model: ReadModel | undefined, o
 				if (args.crop) throw new Error("Use render for a crop.");
 				opts.onActivity?.(`pdf_extract: ${spec}`);
 				const view = { ...source.forExtraction(args.keys), doc, signal };
-				const output = await pdfExtractWithPages(path, spec, TEXT_LIMIT, view);
+				const wanted: number[] = [];
+				const automatic = args.images === undefined && (!model || model.input.includes("image"));
+				// Select the representation before spending the text budget. Table
+				// lookups retain their keyed, structured values alongside the page.
+				const batch = automatic ? selected.slice(0, budget.workPages) : selected;
+				const output = await pdfExtractWithPages(path, batch.join(","), TEXT_LIMIT, view, automatic ? async n => {
+					if (!await needsImage(n)) return false;
+					wanted.push(n);
+					return !args.keys?.length;
+				} : undefined);
+				const rest = selected.slice(output.pagesShown.length);
+				if (output.partial) lines.push("Partial text on page " + output.partial + ". Use render or a focused search for the full passage.");
+				if (rest.length) {
+					const range = pdfPageRanges(rest, "-");
+					lines.push('Continue extract with pages="' + range + '".');
+				}
 				if (args.pages?.trim()) reportTextGaps(output.pagesShown, lines);
-				lines.push(output.text);
+				if (output.text) lines.push(output.text);
 				for (const n of output.pagesRead) {
 					consulted.add(n);
 					read.add(n);
@@ -341,7 +385,7 @@ export async function openLocalPdf(path: string, model: ReadModel | undefined, o
 					text.add(n);
 				}
 				if (args.typst !== false) {
-					const sections = await source.sections(selected);
+					const sections = await source.sections(output.pagesShown);
 					const terms = termsOf(args);
 					const excerpts = notation(sections, terms.length ? terms : [question], args.typst === undefined);
 					if (sections.length && !excerpts.length) lines.push("Multiple Typst sections available. Use a focused query or typst=true.");
@@ -351,11 +395,7 @@ export async function openLocalPdf(path: string, model: ReadModel | undefined, o
 						consulted.add(page);
 					}
 				}
-				const wanted: number[] = args.images ? selected : [];
-				if (args.images === undefined) {
-					for (const n of output.pagesShown) if (!fullPageDpi.has(n) && await needsImage(n)) wanted.push(n);
-				}
-				await render(wanted, args, lines, images);
+				await render(args.images ? selected : wanted, args, lines, images);
 				break;
 			}
 			default: throw new Error("Unknown PDF action " + action);
@@ -374,10 +414,10 @@ export async function openLocalPdf(path: string, model: ReadModel | undefined, o
 	};
 }
 
-export function createLocalPdfTool(model?: ReadModel, isolated = false, takeImageSlots?: PdfOptions["takeImageSlots"]): AgentTool<typeof localPdfInput> {
+export function createLocalPdfTool(model?: PdfModel, isolated = false, takeImageSlots?: PdfOptions["takeImageSlots"]): AgentTool<typeof localPdfInput> {
 	return {
 		name: "pdf", label: "pdf",
-		description: "Read a local PDF. info: page guide. search: text hits. Both accept page ranges and continuation offsets. extract: text with relevant images and notation. render: originals or one crop for handwriting, marks and layout. Select by pages or focused queries for up to 6 matching pages.",
+		description: "Read a local PDF. info: page guide. search: text hits. Both accept page ranges and continuation offsets. extract: prose as text, visual pages as originals, relevant verified Typst when available. render: originals or one crop for handwriting, marks and layout. Select by pages or focused queries and continue with the returned ranges.",
 		parameters: localPdfInput,
 		execute: serverExecute("pdf", localPdfInput, async ({ path, action, ...args }, { signal }) => {
 			const pdf = await openLocalPdf(resolveSourcePath(path.trim()), model, { isolated, abortSignal: signal, takeImageSlots }, action === "info" ? args.query : "");
