@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { describe, it, it as test } from "node:test";
 import {
 	applyClusterLabels,
+	regionLines,
 	arrowGeometry,
 	isImpNodeId,
 	boxBlurRound,
@@ -353,6 +354,14 @@ describe("wrapRegionLabel (wave 7: session names / file paths)", () => {
 	});
 });
 
+
+it("separates the subject from current, legacy and manually renamed topics only for subject chats", () => {
+	const lines = (label: string, subject?: string) => regionLines(label, subject, 220, 3, s => s.length * 5);
+	for (const label of ["CS I · Thema", "Control Systems I · Thema", "Thema"]) {
+		assert.deepEqual(lines(label, "Control Systems I"), ["CS I", "Thema"]);
+	}
+	assert.deepEqual(lines("CS I · Datei.pdf"), ["CS I · Datei.pdf"]);
+});
 
 describe("applyClusterLabels (the label-only rename channel)", () => {
 	const measure = (s: string) => s.length * 5;

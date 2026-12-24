@@ -51,6 +51,7 @@
  * DOM-free so the file imports cleanly under Node.
  */
 
+import { subjectLabel } from "../src/core/subjects.ts";
 import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from "d3-zoom";
 import type { Simulation, SimulationLinkDatum } from "d3-force";
@@ -106,6 +107,7 @@ export const isImpNodeId = (id: string): boolean => id.startsWith("arg_");
 
 /** One cluster region: member node ids + the LLM-coined label (or null). */
 export interface CanvasCluster {
+	subjectTitle?: string;
 	id: string;
 	label: string | null;
 	members: string[];
@@ -257,6 +259,15 @@ function graphemes(s: string): string[] {
 	return Array.from(graphemeSegmenter.segment(s), (g) => g.segment);
 }
 
+/** Keep the stored title intact. Both legacy and current titles can carry a prefix. */
+export function regionLines(label: string, subject: string | undefined, width: number, limit: number, measure: (s: string) => number) {
+	const code = subjectLabel(subject);
+	if (!code) return wrapRegionLabel(label, width, limit, measure);
+	const prefix = [code, subject].map(name => name + " · ").find(start => label.startsWith(start));
+	const topic = prefix ? label.slice(prefix.length) : label;
+	return [code, ...wrapRegionLabel(topic, width, limit - 1, measure)];
+}
+
 /** Label-only cluster patch (rename-shuffle fix, 2026-09-23): apply a set
  *  of live label updates to the data-side cluster records AND the built
  *  region meta (re-wrapping the changed entries with the provided
@@ -267,7 +278,7 @@ function graphemes(s: string): string[] {
  *  redraws when it did). Exported for tests. */
 export function applyClusterLabels(
 	clusters: { id: string; label: string | null }[],
-	regionMeta: { id: string; label: string | null; lines: string[] | null }[],
+	regionMeta: { subjectTitle?: string; id: string; label: string | null; lines: string[] | null }[],
 	labels: ReadonlyMap<string, string | null>,
 	maxWidth: number,
 	maxLines: number,
@@ -289,7 +300,7 @@ export function applyClusterLabels(
 		const label = labels.get(rm.id) ?? null;
 		rm.label = label;
 		rm.lines = label
-			? wrapRegionLabel(label, maxWidth, maxLines, measure)
+			? regionLines(label, rm.subjectTitle, maxWidth, maxLines, measure)
 			: null;
 	}
 	return true;
@@ -666,7 +677,7 @@ export class GraphCanvasRenderer {
 	/** World rect the bitmap covers (drawImage target coords). */
 	private regionRect: { minX: number; minY: number; w: number; h: number } | null = null;
 	/** Region labels: cluster centroid + hue, computed at splat build. */
-	private regionMeta: { id: string; label: string | null; lines: string[] | null; cx: number; cy: number; hue: number }[] = [];
+	private regionMeta: { subjectTitle?: string; id: string; label: string | null; lines: string[] | null; cx: number; cy: number; hue: number }[] = [];
 	private regionTuning: RegionTuning = DEFAULT_REGION_TUNING;
 	private physicsTuning: PhysicsTuning = DEFAULT_PHYSICS_TUNING;
 	/** Gravity center for the live sim (graph bbox centroid at setData). */
@@ -1440,6 +1451,7 @@ export class GraphCanvasRenderer {
 				this.regionMeta.push({
 					id: cluster.id,
 					label: cluster.label || null,
+					subjectTitle: cluster.subjectTitle,
 					cx: sumX / members,
 					cy: sumY / members,
 					hue: clusterHue(cluster.id),
@@ -1460,7 +1472,7 @@ export class GraphCanvasRenderer {
 			ctx.font = `${LABEL_WEIGHT} ${settings.clusterLabelSize}px ${data.fontFamily}`;
 			for (const rm of this.regionMeta) {
 				rm.lines = rm.label
-					? wrapRegionLabel(rm.label, REGION_LABEL_MAX_WIDTH, REGION_LABEL_MAX_LINES, (s) => ctx.measureText(s).width)
+					? regionLines(rm.label, rm.subjectTitle, REGION_LABEL_MAX_WIDTH, REGION_LABEL_MAX_LINES, (s) => ctx.measureText(s).width)
 					: null;
 			}
 			ctx.font = prevFont;
@@ -1757,7 +1769,15 @@ export class GraphCanvasRenderer {
 				ctx.fillStyle = `hsla(${rm.hue}, 55%, ${data.colors.clusterLightness.label}%, 0.85)`;
 				const firstOffset = (-(rm.lines.length - 1) / 2) * lineH;
 				for (let i = 0; i < rm.lines.length; i++) {
-					ctx.fillText(rm.lines[i]!, rm.cx, rm.cy + firstOffset + i * lineH);
+					const y = rm.cy + firstOffset + i * lineH;
+					if (i === 0 && rm.subjectTitle) {
+						ctx.save();
+						ctx.font = `${LABEL_WEIGHT} ${settings.clusterLabelSize * 0.72 / k}px ${data.fontFamily}`;
+						ctx.fillText(rm.lines[i]!, rm.cx, y);
+						ctx.restore();
+					} else {
+						ctx.fillText(rm.lines[i]!, rm.cx, y);
+					}
 				}
 			}
 			ctx.restore();

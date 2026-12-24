@@ -538,7 +538,7 @@ export function deriveView(graph: DerivedGraph): {
 // ─── the /api/graph payload ──────────────────────────────────────────────────
 
 /** Everything the home graph view needs, in one fetch (shape: contracts). */
-export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<string, string>> = {}): GraphSnapshot {
+export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<string, string>> = {}, subjectTitles?: ReadonlyMap<string, string>): GraphSnapshot {
 	const graph = getGraph(deps.graphStore);
 	// The canvas-facing lossy image: propositions + derived implication
 	// nodes, untyped arrows. `chains` (the stored truth) ride along for
@@ -567,6 +567,7 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 		for (const id of chats) sourceIds.add(id);
 	}
 	const sessions: Record<string, string> = {};
+	const sessionSubjects = new Map<string, string>();
 	const fileSources: Record<string, string> = {};
 	// One read of the sources map per snapshot: readSources() re-reads and
 	// re-parses sources.json on every call.
@@ -575,6 +576,8 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 		const chat = deps.chatStore.getChat(id);
 		if (chat) {
 			sessions[id] = chat.title;
+			const title = chat.hybrid?.subject && subjectTitles?.get(chat.hybrid.subject);
+			if (title) sessionSubjects.set(id, title);
 			continue;
 		}
 		const filePath = sourcePaths.get(id);
@@ -603,8 +606,10 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 		.map((community) => {
 			// Display names never replace the original provenance path.
 			const file = fileSources[community.id];
+			const subjectTitle = sessionSubjects.get(community.id);
 			return {
 				id: community.id,
+				...(subjectTitle ? { subjectTitle } : {}),
 				label: sessions[community.id] ?? (file === undefined ? null : sourceNames[community.id] ?? sourceFileLabel(file)),
 				members: community.members,
 			};

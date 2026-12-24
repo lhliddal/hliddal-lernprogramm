@@ -273,6 +273,8 @@ export interface AuditVerdicts {
 /** Rendered cluster in a graph snapshot. Members are proposition node IDs;
  * hull geometry is derived from their positions at render time. */
 export interface Cluster {
+	/** Full subject name of the originating chat, when available. */
+	subjectTitle?: string;
 	/** The labeling record id when claimed; unlabeled clusters still
 	 * appear (hull, no name) with a member-hash id. */
 	id: string;

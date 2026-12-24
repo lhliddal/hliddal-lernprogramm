@@ -1,3 +1,4 @@
+import { readSubjectCatalog } from "../agent/subjects.ts";
 import * as fs from "node:fs";
 import { LEDGER_FILES, POSITIONS_FILE } from "../../config.ts";
 import type { GraphSnapshot } from "../core/contracts.ts";
@@ -22,7 +23,13 @@ import { callCost } from "./pricing.ts";
 export function graphView(): GraphSnapshot {
 	const organization = stores.sourceOrganizationStore.read();
 	const names = Object.fromEntries(Object.entries(organization.placements).flatMap(([id, p]) => p.name === undefined ? [] : [[id, p.name]]));
-	return graphSnapshot(stores, names);
+	const titles = new Map<string, string>();
+	try {
+		for (const subject of readSubjectCatalog().subjects) titles.set(subject.id, subject.title);
+	} catch {
+		// An unreadable subject catalogue must not hide the knowledge graph.
+	}
+	return graphSnapshot(stores, names, titles);
 }
 
 /** The graph view's cost surface (GET /api/graph/costs — the 2026-09 cost
