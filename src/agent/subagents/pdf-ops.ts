@@ -299,7 +299,7 @@ export interface PdfTextCache {
 	signal?: AbortSignal;
 }
 
-export async function pdfExtractWithPages(filePath: string, pageSpec: string, limit = Infinity, cache?: PdfTextCache, imageOnly?: (page: number) => Promise<boolean>) {
+export async function pdfExtractWithPages(filePath: string, pageSpec: string, limit = Infinity, cache?: PdfTextCache, representation?: (page: number) => Promise<"text" | "image" | "stop">) {
 	const pages = parsePageSpec(pageSpec, cache?.count ?? await pdfProbe(filePath));
 	const pagesRead: number[] = [];
 	const pagesShown: number[] = []; // Includes image-only pages whose heading fit the budget.
@@ -311,7 +311,9 @@ export async function pdfExtractWithPages(filePath: string, pageSpec: string, li
 		const batch = pages.slice(start, start + 8);
 		const values = await pageTextsFor(filePath, batch, cache);
 		for (const n of batch) {
-			if (await imageOnly?.(n)) {
+			const mode = await representation?.(n);
+			if (mode === "stop") return { text, pagesRead, pagesShown, partial };
+			if (mode === "image") {
 				pagesShown.push(n);
 				continue;
 			}

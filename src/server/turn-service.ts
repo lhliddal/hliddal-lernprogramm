@@ -20,12 +20,50 @@ import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import type { LhMessage } from "../core/native-messages.ts";
 import { newMessageId, pdfResultForHistory } from "../core/native-messages.ts";
 import { ANTIGRAVITY_PROVIDER } from "../core/contracts/antigravity.ts";
+import { IMAGE_BYTE_BUDGET, type PdfFocus } from "../core/pdf-history.ts";
+import { isPdfAccess } from "../core/contracts/jobs.ts";
 import { QUESTION_TOOLS } from "../core/pending.ts";
 import { planBlocksFor } from "../core/plan-blocks.ts";
 import { coverageOf, teachingEvidenceMessages } from "../core/coverage.ts";
 import type { ChatStore, ChatWriteOptions, GraphStore } from "../core/ports.ts";
 import type { ExtractionPipeline } from "../agent/subagents/extraction.ts";
 import { ModelsNotConfiguredError, ProviderKeyMissingError } from "../core/settings.ts";
+
+// A single unambiguous original can bridge the next question. Never write
+// pixels to disk or the UI. Bound all chats together by one image budget.
+const recentPages = new Map<string, PdfFocus & { answerId: string }>();
+
+export function followUpPage(chatId: string, messages: readonly LhMessage[], model: { id: string; provider: string }) {
+	const page = recentPages.get(chatId);
+	if (!page) return;
+	const last = messages.findLast(m => m.role === "assistant");
+	if (last?.role === "assistant" && last.id === page.answerId && last.provider === model.provider && last.model === model.id)
+		return page;
+}
+
+function rememberPage(chatId: string, stamped: LhMessage[], originals: readonly AgentMessage[]) {
+	recentPages.delete(chatId);
+	const answer = stamped.findLast(m => m.role === "assistant");
+	if (answer?.role !== "assistant" || answer.stopReason !== "stop" || answer.provider === ANTIGRAVITY_PROVIDER) return;
+	const reads = stamped.filter(m => m.role === "toolResult" && m.toolName === "pdf" && isPdfAccess(m.details) && m.details.coverage.visual.length);
+	const read = reads[0];
+	if (reads.length !== 1 || read?.role !== "toolResult" || !isPdfAccess(read.details)) return;
+	const { path, edition, coverage } = read.details;
+	if (read.details.pagesRead.length !== 1 || coverage.visual.length !== 1 || coverage.cropped?.length || coverage.deferred?.length || coverage.missingVisual.length) return;
+	const original = originals.find(m => m.role === "toolResult" && m.details === read.details);
+	if (original?.role !== "toolResult") return;
+	const images = original.content.filter(b => b.type === "image");
+	const image = images[0];
+	if (images.length !== 1 || !image || image.data.length > IMAGE_BYTE_BUDGET) return;
+	let bytes = image.data.length;
+	for (const entry of recentPages.values()) bytes += entry.image.data.length;
+	for (const [key, entry] of recentPages) {
+		if (bytes <= IMAGE_BYTE_BUDGET) break;
+		bytes -= entry.image.data.length;
+		recentPages.delete(key);
+	}
+	recentPages.set(chatId, { id: read.id, answerId: answer.id, path, edition, page: coverage.visual[0]!, image });
+}
 
 /** Distinguish a failed canonical save from later bookkeeping failures. */
 export class TurnPersistenceError extends Error {
@@ -91,6 +129,7 @@ export function persistTurn(
 			...stamped,
 		]);
 		chatStore.saveMessages(chatId, [...record.messages, ...stamped, ...blocks], options);
+		rememberPage(chatId, stamped, isAborted ? [] : turnMessages.slice(baseCount));
 		return stamped;
 	} catch (err) {
 		console.error(`[chat ${chatId}] persist failed:`, err, { isAborted });

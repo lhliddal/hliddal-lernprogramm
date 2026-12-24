@@ -68,12 +68,12 @@ import { sideChats, type SideChatService } from "./side-chat.ts";
 import { savedSessionMemory } from "./session-query/evidence.ts";
 import { ANTIGRAVITY_SIDE_CONTEXT_BUDGET_ERROR, SIDE_CONTEXT_BUDGET_ERROR, nativeSideBudget, sideBudgetRetryDrops, sideContextWindow } from "./side-context-budget.ts";
 import { clearForegroundTurnRequirement, registerTurn, rememberTurnFailure, requireForegroundTurn, settledTurnResponse, turnFailure, turnRequiresForeground, unregisterTurn } from "./turn-runs.ts";
-import { persistTurn, triggerExtraction, TurnPersistenceError } from "./turn-service.ts";
+import { followUpPage, persistTurn, triggerExtraction, TurnPersistenceError } from "./turn-service.ts";
 import { hasProbeDone, hasUnresolvedQuestion, isNeutralTailMarker, pendingPluginQuestionOf, pluginQuestionCallsOf, pluginQuestionResultMatches, questionCallsOf } from "../core/native-messages.ts";
 import { readPluginQuestionMessageAnnotation, samePluginQuestionOccurrence, type PluginQuestionOccurrence } from "../core/plugin-questions.ts";
 import { composeInstructions } from "../agent/teacher-agent.ts";
 import { awaitCompaction, ensureCompacted, kickCompaction, effectiveThresholdTokens, projectedContextTokens, compactionInFlight } from "./compaction.ts";
-import { COMPACTION_RESERVE_TOKENS } from "../core/compaction.ts";
+import { COMPACTION_RESERVE_TOKENS, ESTIMATED_IMAGE_TOKENS } from "../core/compaction.ts";
 import { catalogContextLimits, refreshConnectionCatalog } from "./model-catalog.ts";
 import { emit } from "../core/events.ts";
 import { asAgentMessages, type LhMessage } from "../core/native-messages.ts";
@@ -969,7 +969,12 @@ export async function handleChatInput(
 		owner: chatId, reference: resume, messages: agentMessages.filter(message => (message as { role: string }).role !== "system").slice(0, resume.messageCount),
 		modelId: engine.model.id, thinkingLevel: engine.level ?? "off",
 	}) ? resume : undefined;
+	const focus = !nativeAcp && input.type === "text" && !input.images?.length && engine.model.input?.includes("image") &&
+		effective.agent.tools.pdf !== false ? followUpPage(chatId, agentMessages, engine.model) : undefined;
 	const agentOpts: AgentBuildOptions = {
+		pdfFocus: focus && !subject.staleBriefs.has(focus.id) &&
+			projectedContextTokens(agentMessages, systemPromptTokens, estimateModel, subject.staleBriefs) + ESTIMATED_IMAGE_TOKENS <= thresholdTokens
+			? focus : undefined,
 		pluginContributions,
 		engine,
 		callPurpose,

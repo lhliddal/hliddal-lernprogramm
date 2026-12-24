@@ -5,9 +5,10 @@ import { transformMessages } from "@earendil-works/pi-ai/api/transform-messages"
 import { chatGPTAbortController, chatGPTScope, chatGPTScopeCurrent, chatGPTLease, chatGPTDenial } from "./chatgpt-bridge.ts";
 import type { AdmissionScope, ChatGPTDispatchLifecycle } from "./chatgpt-request-cycle.ts";
 import { capturePreparedBackgroundPayload } from "./background-capture.ts";
+import { IMAGE_BYTE_BUDGET } from "../core/pdf-history.ts";
 
 const USAGE = "https://chatgpt.com/settings/usage";
-export const CHATGPT_IMAGE_BYTE_BUDGET = 30 * 1024 * 1024;
+export { IMAGE_BYTE_BUDGET as CHATGPT_IMAGE_BYTE_BUDGET };
 const OMITTED_IMAGE_NOTE = "[Image omitted to stay within request size limit.]";
 
 export function chatGPTStreamError(message: string): string {
@@ -41,7 +42,7 @@ export function chatGPTPayload(raw: unknown, selectedModelId: string): Record<st
 
 /** Bound base64 image data (not the whole request) to a contiguous newest-first suffix.
  * Once an image does not fit, omit it and all older images, without altering saved history. */
-export function trimChatGPTImagesToBudget(messages: Message[], maxBytes: number = CHATGPT_IMAGE_BYTE_BUDGET): Message[] {
+export function trimChatGPTImagesToBudget(messages: Message[], maxBytes: number = IMAGE_BYTE_BUDGET): Message[] {
 	let usedBytes = 0;
 	let budgetExceeded = false;
 	let anyChanged = false;

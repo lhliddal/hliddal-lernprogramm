@@ -1,8 +1,12 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { Message, ToolResultMessage } from "@earendil-works/pi-ai";
+import type { Message, ToolResultMessage, ImageContent } from "@earendil-works/pi-ai";
 import { isPdfAccess, pdfPageRanges } from "./contracts/jobs.ts";
 import { activeCompactionOf, keptIndexFor } from "./compaction.ts";
-import { pdfResultForHistory, type LhMessage } from "./native-messages.ts";
+import { OMITTED_PDF_IMAGES, pdfResultForHistory, type LhMessage } from "./native-messages.ts";
+
+// Local base64 working-set guard, not a provider limit.
+export const IMAGE_BYTE_BUDGET = 30 * 1024 * 1024;
+export type PdfFocus = { id: string; path: string; edition: string; page: number; image: ImageContent };
 
 const PDF_INLINE_CHARS = 2_000;
 
@@ -13,10 +17,12 @@ function earlierPdf(message: ToolResultMessage): ToolResultMessage {
 	const read = message.details;
 	if (message.isError || !isPdfAccess(read) || read.action === "info" ||
 		!message.content.some(block => block.type === "text" && block.text.length > PDF_INLINE_CHARS)) return pdfResultForHistory(message);
-	const { partial, deferred, missingVisual, noText } = read.coverage;
+	const { partial, deferred, missingVisual, noText, visual, cropped } = read.coverage;
 	const text = [
 		`PDF ${read.sourceLabel || read.path.split(/[\\/]/).pop()} · edition ${read.edition} · ${read.action}`,
 		read.action === "search" ? `hits on pages ${pdfPageRanges(read.pagesConsulted)}` : `pages ${pdfPageRanges(read.pagesRead)}`,
+		visual.length && `previous images: ${pdfPageRanges(visual)}`,
+		cropped?.length && `crops: ${pdfPageRanges(cropped)}`,
 		partial.length && `partial text: ${pdfPageRanges(partial)}`,
 		noText?.length && `no text: ${pdfPageRanges(noText)}`,
 		deferred?.length && `images deferred: ${pdfPageRanges(deferred)}`,
@@ -27,7 +33,7 @@ function earlierPdf(message: ToolResultMessage): ToolResultMessage {
 }
 
 /** Preserve IDs and positions for compaction. Never alter live results or saved evidence. */
-export function projectPdfHistory<T extends AgentMessage>(messages: readonly T[], staleBriefs?: ReadonlyMap<string, string>): T[] {
+export function projectPdfHistory<T extends AgentMessage>(messages: readonly T[], staleBriefs?: ReadonlyMap<string, string>, focus?: PdfFocus): T[] {
 	const answered = messages.findLastIndex(m => m.role === "assistant" && m.stopReason === "stop" && "id" in m);
 	// Receipts before the active cut disappear on replay. Carry their edition
 	// warnings on the projected summary only, never on the saved marker.
@@ -45,6 +51,14 @@ export function projectPdfHistory<T extends AgentMessage>(messages: readonly T[]
 		const path = staleBriefs?.get(id);
 		if (!path) {
 			if (!direct) return message;
+			if (focus?.id === id && staleBriefs && index < answered && isPdfAccess(message.details) &&
+				message.details.path === focus.path && message.details.edition === focus.edition &&
+				message.details.coverage.visual[0] === focus.page) {
+				// Retain the exact previous prefix for short reads. Long excerpts
+				// still collapse to the same page receipt used by compaction.
+				const parts = earlierPdf(message).content.filter(b => b.type === "text" && b.text !== OMITTED_PDF_IMAGES);
+				return { ...message, content: [...parts, focus.image] };
+			}
 			return index < answered ? earlierPdf(message) : pdfResultForHistory(message);
 		}
 		if (index < cut) outdated.add(path.split(/[\\/]/).pop() || path);

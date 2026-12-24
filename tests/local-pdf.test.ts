@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
 import { createLocalPdfTool, openLocalPdf } from "../src/agent/tools/local-pdf.ts";
+import { getHeadless } from "../src/agent/subagents/headless.ts";
 import { isPdfAccess } from "../src/core/contracts/jobs.ts";
 import { tinyPdf } from "./helpers/tiny-pdf.ts";
 
@@ -115,6 +116,55 @@ it("returns page choices for an ambiguous crop without rendering guesses", async
 	assert.deepEqual(result.details.pagesRead, []);
 	assert.equal(result.content.length, 1);
 	assert.match(JSON.stringify(result.content), /Multiple locations: 1-3/);
+});
+
+it("selects original pages independently of text volume and orients a broad search without rendering", async t => {
+	const dir = mkdtempSync(join(tmpdir(), "pdf-focused-"));
+	const path = join(dir, "lecture.pdf");
+	const dense = Array.from({ length: 110 }, (_, i) => ({
+		text: "The measurements were repeated. ".repeat(4), x: 30, y: 680 - i * 6, size: 5,
+	}));
+	writeFileSync(path, tinyPdf(["First", "Second", "Third", "Fourth"].map((section, i) => ({
+		runs: [{ text: section + " lecture" + (i < 2 ? " on oscillation" : ""), x: 30, y: 730 }, ...i < 2 ? dense : []],
+	}))));
+	const pdf = await openLocalPdf(path, undefined, { isolated: true });
+	t.after(() => pdf.close());
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const broad = await pdf.execute("render", { query: "lecture", dpi: 72 });
+	assert.equal(broad.images.length, 0);
+	assert.match(broad.text, /Multiple locations: 1-4/);
+	assert.match(broad.text, /Fourth lecture/);
+	assert.deepEqual(pdf.evidence().pagesRead, []);
+	assert.ok([1, 2].reduce((n, i) => n + pdf.source.edition.text.get(i)!.length, 0) > 24_000);
+	const focused = await pdf.execute("render", { queries: ["First lecture", "Second lecture", "lecture"], dpi: 72 });
+	assert.deepEqual(focused.images.map(image => image.page), [1, 2]);
+	assert.match(focused.text, /Multiple locations: 1-4/);
+	assert.doesNotMatch(focused.text, /measurements/);
+});
+
+it("retains available text once after an automatic image failure without claiming visual evidence", async t => {
+	const dir = mkdtempSync(join(tmpdir(), "pdf-fallback-"));
+	const path = join(dir, "handout.pdf");
+	writeFileSync(path, tinyPdf([
+		{ runs: [{ text: "Marked question", x: 30, y: 680 }], rects: [{ x: 30, y: 630, width: 10, height: 8, rgb: [0, 0, 0] }] },
+		{ image: true },
+		{ runs: [{ text: "Plain text", x: 30, y: 680 }] },
+	]));
+	const pdf = await openLocalPdf(path, undefined, {
+		isolated: true, headless: { ...getHeadless(), renderPdfPages: async () => [] },
+	});
+	t.after(() => pdf.close());
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const result = await pdf.execute("extract", { pages: "all" });
+	assert.match(result.text, /Incomplete text fallback for pages 1\./);
+	assert.equal(result.text.match(/Marked question/g)?.length, 1);
+	assert.equal(result.text.match(/Plain text/g)?.length, 1);
+	const { coverage, pagesRead } = pdf.evidence();
+	assert.deepEqual(coverage.missingVisual, [1, 2]);
+	assert.deepEqual(coverage.noText, [2]);
+	assert.deepEqual(coverage.visual, []);
+	assert.deepEqual(coverage.text, [1, 3]);
+	assert.deepEqual(pagesRead, [1, 3]);
 });
 
 it("respects the model's image budget and reports cropped, deferred and unavailable pages separately", async () => {

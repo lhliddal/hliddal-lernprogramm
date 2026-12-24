@@ -4,6 +4,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { Tool } from "@earendil-works/pi-ai";
 import { Type, type Static } from "typebox";
 import { pdfPageRanges, type PdfAccess } from "../../core/contracts/jobs.ts";
+import { IMAGE_BYTE_BUDGET } from "../../core/pdf-history.ts";
 import { DEFAULT_COMPACTION_THRESHOLD_TOKENS, ESTIMATED_IMAGE_TOKENS } from "../../core/compaction.ts";
 import { processImage } from "../image-processing/index.ts";
 import { serverExecute } from "../tool-execute.ts";
@@ -37,7 +38,10 @@ const localPdfInput = Type.Object({
 	...selection, offset, context_lines, keys, crop, dpi, images, typst,
 });
 type PdfArgs = Omit<Static<typeof localPdfInput>, "action" | "path">;
+// Output limits only. Page selection and rendering do not depend on the
+// amount of extractable text behind an image.
 const TEXT_LIMIT = 24_000;
+const NOTATION_LIMIT = 8_000;
 type PdfModel = ReadModel & { contextWindow?: number };
 
 // Local working set, not a provider guarantee. Leave space for the conversation
@@ -50,7 +54,7 @@ export function pdfImageBudget(model?: PdfModel) {
 		count: Math.min(slots, limits?.images?.maxPerRequest ?? Infinity),
 		workPages: slots,
 		// Allow framing and text in models with a serialized request limit.
-		bytes: Math.min(30 * 1024 * 1024, Math.floor((limits?.maxRequestBytes ?? Infinity) * 0.9)),
+		bytes: Math.min(IMAGE_BYTE_BUDGET, Math.floor((limits?.maxRequestBytes ?? Infinity) * 0.9)),
 	};
 }
 
@@ -116,7 +120,7 @@ function notation(sections: TypstSection[], terms: string[], automatic: boolean)
 	if (automatic && ranked.length > 1 && !ranked[0]?.score) return [];
 	const focused = automatic && ranked[0]?.score;
 	let top = ranked.filter(item => item.score && item.score === ranked[0]?.score).length;
-	let budget = 8000;
+	let budget = NOTATION_LIMIT;
 	const results: { page: number; value: string }[] = [];
 	for (const { section, lines, target, score } of ranked) {
 		if ((focused && !score) || budget <= 0) break;
@@ -278,28 +282,53 @@ export async function openLocalPdf(path: string, model: PdfModel | undefined, op
 		if (args.exact && args.literal === false) throw new Error("exact requires literal search.");
 		opts.onActivity?.("pdf_search: " + terms.join(" / "));
 		const pages = scope(args.pages);
+		const headings = await source.navigation();
 		const { hits, titles } = await pdfSearch(path, terms, {
-			pages, headings: await source.navigation(), exact: args.exact,
+			// A font-size guess cannot choose a page for a visual lookup. Its
+			// text still participates in the ordinary full-text search.
+			pages, headings: snippets ? headings : headings.filter(h => h.depth !== undefined), exact: args.exact,
 			literal: args.literal ?? true, contextLines: snippets ? args.context_lines ?? 1 : 0,
 		}, cache);
 		reportTextGaps(pages, lines);
 		if (titles.length) lines.push("Matching section starts (navigation only): " + pdfPageRanges(titles.map(h => h.page), "-"));
 		const locations = [...titles, ...hits];
-		if (terms.length > 1) {
-			for (const term of terms) {
-				const matches = locations.filter(h => h.terms.includes(term));
-				lines.push(JSON.stringify(term) + ": " + (pdfPageRanges(matches.map(h => h.page), "-") || "no matches"));
+		const selected = new Set<number>();
+		const ambiguous = new Set<number>();
+		for (const term of terms) {
+			const matches = new Set(locations.filter(h => h.terms.includes(term)).map(h => h.page));
+			if (terms.length > 1) lines.push(JSON.stringify(term) + ": " + (pdfPageRanges([...matches], "-") || "no matches"));
+			if (snippets || !matches.size) continue;
+			if (matches.size === 1) {
+				selected.add([...matches][0]!);
+				continue;
 			}
+			// A title is a stronger location than an incidental mention. Compare
+			// each term separately so ambiguous terms do not hide focused ones.
+			const candidates = titles.filter(h => h.terms.includes(term));
+			const key = literalKey(term);
+			const title = (s: string) => literalKey(s).replace(/^\d+(?:\.\d+)*\.?\s+/, "");
+			const named = args.literal === false ? [] : candidates.filter(h => title(h.title) === key);
+			const leading = args.literal === false ? [] : candidates.filter(h => title(h.title).startsWith(key));
+			const best = named.length ? named : leading.length ? leading : candidates;
+			if (best.length === 1 && !args.crop) selected.add(best[0]!.page);
+			else for (const n of matches) ambiguous.add(n);
 		}
 		if (!snippets) {
-			const matches = new Set(locations.map(h => h.page));
-			const volume = [...matches].reduce((sum, n) => sum + (cache.text.get(n)?.length ?? 0), 0);
-			const broad = matches.size > 1 && (args.crop || volume > TEXT_LIMIT || matches.size === total);
-			if (!matches.size) lines.push("No text or heading matches.");
-			else if (broad || matches.size > budget.workPages)
-				lines.push("Multiple locations: " + pdfPageRanges([...matches], "-") + ". Specify pages or narrow the query.");
-			else return [...matches].join(",");
-			return;
+			if (!locations.length) lines.push("No text or heading matches.");
+			if (args.crop && selected.size + ambiguous.size > 1) {
+				for (const n of selected) ambiguous.add(n);
+				selected.clear();
+			}
+			if (ambiguous.size) {
+				lines.push("Multiple locations: " + pdfPageRanges([...ambiguous], "-") + ". Specify pages or narrow the query.");
+				const cues = titles.filter(h => ambiguous.has(h.page)).map(t => "p" + t.page + " " + t.title);
+				if (!cues.length) cues.push(...source.guide(new Map(sorted(ambiguous).map(n => [n, cache.text.get(n)!])), headings, terms.join(" ")));
+				if (cues.length) lines.push("Navigation hints only:", ...distributed(cues, 12).map(cue => cue.slice(0, 120)));
+			}
+			if (!selected.size) return;
+			const other = locations.filter(h => !selected.has(h.page) && !ambiguous.has(h.page));
+			if (other.length) lines.push("Other matches: " + pdfPageRanges(other.map(h => h.page), "-") + ".");
+			return sorted(selected).join(",");
 		}
 
 		const offset = args.offset ?? 0;
@@ -362,33 +391,34 @@ export async function openLocalPdf(path: string, model: PdfModel | undefined, op
 				const automatic = args.images === undefined && (!model || model.input.includes("image"));
 				// Select the representation before spending the text budget. Table
 				// lookups retain their keyed, structured values alongside the page.
-				const batch = automatic ? selected.slice(0, budget.workPages) : selected;
-				const output = await pdfExtractWithPages(path, batch.join(","), TEXT_LIMIT, view, automatic ? async n => {
-					if (!await needsImage(n)) return false;
+				const output = await pdfExtractWithPages(path, spec, TEXT_LIMIT, view, automatic ? async n => {
+					if (!await needsImage(n)) return "text";
+					if (wanted.length >= budget.workPages) return "stop";
 					wanted.push(n);
-					return !args.keys?.length;
+					return args.keys?.length ? "text" : "image";
 				} : undefined);
-				const rest = selected.slice(output.pagesShown.length);
-				if (output.partial) lines.push("Partial text on page " + output.partial + ". Use render or a focused search for the full passage.");
-				if (rest.length) {
-					const range = pdfPageRanges(rest, "-");
-					lines.push('Continue extract with pages="' + range + '".');
+				function includeText(result: typeof output, requested: number[]) {
+					const rest = requested.slice(result.pagesShown.length);
+					if (result.partial) lines.push("Partial text on page " + result.partial + ". Use render or a focused search for the full passage.");
+					if (rest.length) lines.push('Continue extract with pages="' + pdfPageRanges(rest, "-") + '".');
+					if (result.text) lines.push(result.text);
+					for (const n of result.pagesRead) {
+						consulted.add(n);
+						read.add(n);
+						if (result.partial === n || view.text.get(n) !== cache.text.get(n)) {
+							if (!text.has(n)) partial.add(n);
+						} else partial.delete(n);
+						text.add(n);
+					}
 				}
 				if (args.pages?.trim()) reportTextGaps(output.pagesShown, lines);
-				if (output.text) lines.push(output.text);
-				for (const n of output.pagesRead) {
-					consulted.add(n);
-					read.add(n);
-					if (output.partial === n || view.text.get(n) !== cache.text.get(n)) {
-						if (!text.has(n)) partial.add(n);
-					} else partial.delete(n);
-					text.add(n);
-				}
+				includeText(output, selected);
 				if (args.typst !== false) {
 					const sections = await source.sections(output.pagesShown);
 					const terms = termsOf(args);
 					const excerpts = notation(sections, terms.length ? terms : [question], args.typst === undefined);
 					if (sections.length && !excerpts.length) lines.push("Multiple Typst sections available. Use a focused query or typst=true.");
+					if (args.typst && excerpts.length < sections.length) lines.push("Partial Typst selection. Narrow the pages or focus the query for other sections.");
 					for (const { page, value } of excerpts) {
 						lines.push(value);
 						typst.add(page);
@@ -396,6 +426,16 @@ export async function openLocalPdf(path: string, model: PdfModel | undefined, op
 					}
 				}
 				await render(args.images ? selected : wanted, args, lines, images);
+				// A genuine image failure can still leave usable page text. Preserve
+				// missingVisual and do not duplicate keyed values or deferred batches.
+				const fallback = wanted.filter(n => missing.has(n) && !deferred.has(n) && !text.has(n) && cache.text.get(n)?.trim());
+				if (fallback.length) {
+					lines.push("Incomplete text fallback for pages " + pdfPageRanges(fallback, "-") +
+						". Images unavailable. Marks, handwriting and layout remain unverified.");
+					const remaining = TEXT_LIMIT - output.text.length;
+					if (remaining > 0) includeText(await pdfExtractWithPages(path, fallback.join(","), remaining, view), fallback);
+					else lines.push('Use extract with images=false and pages="' + pdfPageRanges(fallback, "-") + '".');
+				}
 				break;
 			}
 			default: throw new Error("Unknown PDF action " + action);

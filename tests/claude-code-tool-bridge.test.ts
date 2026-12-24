@@ -139,7 +139,7 @@ test("tools/call stays pending until resolved and returns its text and image con
 });
 
 test("Claude Code receives PDF pages over MCP and replays the follow-up without old images", async (t) => {
-	const [active, followUp, reload] = await pdfRequests();
+	const [active, followUp, reload, focused] = await pdfRequests();
 	const { tools } = toClaudeInput(active.messages);
 	const bridge = await createToolBridge(tools.filter(tool => tool.name === "pdf"));
 	t.after(() => bridge.close());
@@ -158,7 +158,8 @@ test("Claude Code receives PDF pages over MCP and replays the follow-up without 
 	const replay = toStreamJsonLine(toClaudeInput(followUp.messages).userContent);
 	const last = reload.messages.at(-1);
 	assert.ok(last?.role === "toolResult");
-	checkPdfContent(active, [JSON.stringify(live), replay, JSON.stringify(await deliver(last))]);
+	checkPdfContent(active, [JSON.stringify(live), replay, JSON.stringify(await deliver(last)),
+		toStreamJsonLine(toClaudeInput(focused.messages).userContent)]);
 });
 
 test("individual MCP cancellation removes only that request and leaves the other request resolvable", async (t) => {

@@ -703,6 +703,8 @@ function expandUserCitations(message: UserMessage): UserMessage {
 	return { ...message, content: message.content.map((block) => (block.type === "text" ? { ...block, text: expandCitationsForModel(block.text) } : block)) };
 }
 
+export const OMITTED_PDF_IMAGES = "[All images of this result omitted from this request. Use pdf render to inspect the source.]";
+
 /** A PDF render is a temporary view of an accessible source. Keep its text,
  * exact tool arguments (on the call), and edition/coverage for later lookups. */
 export function pdfResultForHistory<M extends Pick<ToolResultMessage, "content"> & { toolName?: string }>(message: M, toolName = message.toolName): M {
@@ -711,7 +713,7 @@ export function pdfResultForHistory<M extends Pick<ToolResultMessage, "content">
 		...message,
 		content: [
 			...message.content.filter(block => block.type === "text"),
-			{ type: "text", text: "[All images of this result omitted from this request. Use pdf render to inspect the source.]" },
+			{ type: "text", text: OMITTED_PDF_IMAGES },
 		],
 	};
 }

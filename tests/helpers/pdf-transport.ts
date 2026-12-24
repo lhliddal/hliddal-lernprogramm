@@ -4,7 +4,9 @@ import { createFauxCore, fauxAssistantMessage, fauxToolCall, type TranscriptCont
 import type { PiEngine } from "../../src/agent/models.ts";
 import { createIlmAgent } from "../../src/agent/teacher-agent.ts";
 import type { ChatStore } from "../../src/core/ports.ts";
-import { persistTurn } from "../../src/server/turn-service.ts";
+import { followUpPage, persistTurn } from "../../src/server/turn-service.ts";
+import { projectPdfHistory } from "../../src/core/pdf-history.ts";
+import { subjectContext } from "../../src/agent/subjects.ts";
 import { jobStore } from "../../src/store/jobs.ts";
 
 /** Script only the model's choices. The tutor renders real pages, saves the turn
@@ -29,13 +31,27 @@ export async function pdfRequests() {
 		fauxAssistantMessage("Compared"),
 		fauxAssistantMessage([render("2")], { stopReason: "toolUse" }),
 		fauxAssistantMessage("Rechecked"),
+		fauxAssistantMessage("Explained"),
 	]);
 	const agent = createIlmAgent(ctx, { engine });
 	await agent.prompt("Compare");
 	const messages = persistTurn(chatStore, ctx.chatId, 0, agent.state.messages.filter(m => m.role !== "system"), false);
-	await createIlmAgent(ctx, { engine, messages }).prompt("Recheck");
-	assert.equal(requests.length, 4);
-	return [requests[1]!, requests[2]!, requests[3]!] as const;
+	assert.equal(followUpPage(ctx.chatId, messages, engine.model), undefined);
+	const second = createIlmAgent(ctx, { engine, messages });
+	await second.prompt("Recheck");
+	const saved = [...messages, ...persistTurn(chatStore, ctx.chatId, messages.length, second.state.messages.filter(m => m.role !== "system"), false)];
+	const pdfFocus = followUpPage(ctx.chatId, saved, engine.model);
+	assert.equal(pdfFocus?.page, 2);
+	assert.ok(pdfFocus);
+	assert.equal(followUpPage(ctx.chatId, saved, { ...engine.model, id: "another" }), undefined);
+	assert.ok(!JSON.stringify(saved).includes(pdfFocus.image.data));
+	const stale = projectPdfHistory(saved, new Map([[pdfFocus.id, path]]), pdfFocus);
+	assert.ok(!JSON.stringify(stale).includes(pdfFocus.image.data));
+	assert.match(JSON.stringify(stale), /edition changed/);
+	const { staleBriefs } = await subjectContext(undefined, saved);
+	await createIlmAgent(ctx, { engine, messages: saved, pdfFocus, staleBriefs }).prompt("Why?");
+	assert.equal(requests.length, 5);
+	return [requests[1]!, requests[2]!, requests[3]!, requests[4]!] as const;
 }
 
 export async function checkPdfHttp(engine: PiEngine, contexts: readonly TranscriptContext[], model = engine.model.id) {
@@ -55,11 +71,11 @@ export async function checkPdfHttp(engine: PiEngine, contexts: readonly Transcri
 export function checkPdfContent(active: TranscriptContext, bodies: string[]) {
 	const pages = active.messages.flatMap(m => m.role === "toolResult" ? m.content.filter(b => b.type === "image") : []);
 	assert.equal(new Set(pages.map(page => page.data)).size, 3);
-	assert.deepEqual(bodies.map(body => body.match(/"type"\s*:\s*"(input_image|image_url|image)"/g)?.length ?? 0), [3, 0, 1]);
+	assert.deepEqual(bodies.map(body => body.match(/"type"\s*:\s*"(input_image|image_url|image)"/g)?.length ?? 0), [3, 0, 1, 1]);
 	for (const [turn, body] of bodies.entries()) {
 		if (turn < 2) assert.ok(body.includes("force equals mass times acceleration"));
 		for (const [page, image] of pages.entries()) {
-			const expected = turn === 0 || (turn === 2 && page === 1);
+			const expected = turn === 0 || (turn >= 2 && page === 1);
 			assert.equal(body.split(image.data).length - 1, Number(expected), `request ${turn + 1}, page ${page + 1}`);
 		}
 	}

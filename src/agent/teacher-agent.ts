@@ -7,8 +7,7 @@ import type { AcpFrontendOptions } from "./antigravity/acp-agent.ts";
 import type { AgentEvent, AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import { invalidInputResult, questionResult } from "./tool-execute.ts";
 import { createLocalPdfTool, pdfImageBudget } from "./tools/local-pdf.ts";
-import { CHATGPT_IMAGE_BYTE_BUDGET } from "./chatgpt-stream.ts";
-import { fitPdfInputs, projectPdfHistory } from "../core/pdf-history.ts";
+import { fitPdfInputs, projectPdfHistory, type PdfFocus } from "../core/pdf-history.ts";
 import { isPdfAccess } from "../core/contracts/jobs.ts";
 import { SUM_POINTS_TOOL } from "../core/points.ts";
 import { providerEventObserver } from "./provider-events.ts";
@@ -105,6 +104,7 @@ export interface AgentBuildOptions {
 	sourceRefs?: SourceRefs;
 	referenceMode?: ReferenceMode;
 	staleBriefs?: ReadonlyMap<string, string>;
+	pdfFocus?: PdfFocus;
 	revealedSolution?: string;
 	isolated?: boolean;
 	isolatedSourceStore?: Pick<ChatStore, "getChat">;
@@ -438,11 +438,8 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 		// Invalidate obsolete PDF evidence on the wire only. Saved history and
 		// the visible PDF cards retain their original contents and identifiers.
 		convertToLlm: messages => {
-			const projected = toLlmMessages(projectPdfHistory(messages, opts.staleBriefs));
-			// Reserve the same base64 budget as the final adapter, so its
-			// last-resort trim never strips a page counted as delivered.
-			const bytes = engine.model.provider === "chatgpt" ? Math.min(CHATGPT_IMAGE_BYTE_BUDGET, imageBytes) : imageBytes;
-			const slots = fitPdfInputs(projected, imageLimit, deliveredPdf, bytes);
+			const projected = toLlmMessages(projectPdfHistory(messages, opts.staleBriefs, opts.pdfFocus));
+			const slots = fitPdfInputs(projected, imageLimit, deliveredPdf, imageBytes);
 			reserved.clear();
 			imageSlots = slots > 0 ? slots : -1;
 			// Only the current request gets the cue. Never mutate the saved conversation.
