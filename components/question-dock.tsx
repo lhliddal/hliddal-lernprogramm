@@ -478,6 +478,15 @@ function QuestionDockForm({
 	// deliberate (the same number, the same meaning). The dock unmounts
 	// between questions, so each question starts fresh at 50.
 	const [confIdx, setConfIdx] = useState<number>(initialDraft?.confidenceIndex ?? DEFAULT_CONFIDENCE_INDEX);
+	// Persist edits while the card is open, including before a chat change.
+	// Mounting a pristine card must not replace a draft still being loaded.
+	const savedForm = useRef({ sel, thinking, other, text, confIdx });
+	useLayoutEffect(() => {
+		const last = savedForm.current;
+		if (last.sel === sel && last.thinking === thinking && last.other === other && last.text === text && last.confIdx === confIdx) return;
+		savedForm.current = { sel, thinking, other, text, confIdx };
+		onSaveDraft?.({ selection: sel, thinking, other, text, confidenceIndex: confIdx });
+	}, [sel, thinking, other, text, confIdx, onSaveDraft]);
 	const selectMode: SelectMode = qd.mode === "multi-select" ? "multi-select" : "single-select";
 
 	// The PRIMARY dictation input (owner, STT round 1): while a question

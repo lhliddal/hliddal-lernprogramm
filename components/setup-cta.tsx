@@ -18,7 +18,7 @@
 import { useEffect, useState } from "react";
 import { ANTIGRAVITY_PROVIDER, CUSTOM_PROVIDER, MODEL_SLOTS, type AuthKeyStatus, type ModelCatalogHttpResponse, type ModelCatalogResponse } from "@/src/core";
 import { classifyKeys, type ProviderKeyInfo } from "@/components/settings/keys-section";
-import { useModelCatalog } from "@/components/model-catalog";
+import { settledModelCatalog, useModelCatalog } from "@/components/model-catalog";
 
 /** Pure: does a MODEL-PROVIDER key exist among the statuses? Reuses
  *  classifyKeys (the keys section's own classification — no drift):
@@ -43,14 +43,21 @@ export function savedSlotsConfigured(slots: ModelCatalogResponse["slots"] | unde
 	return MODEL_SLOTS.every((slot) => !!slots?.[slot]?.model);
 }
 
+function modelSetup(catalog: ModelCatalogHttpResponse | undefined, previous: boolean) {
+	return {
+		catalog,
+		configured: catalog ? savedSlotsConfigured(catalog.slots) : previous,
+		zeroKeys: !!catalog && !catalog.antigravityDiscoveryNeeded && !catalog.providers.some(p => p.keyPresent),
+	};
+}
+
 /** Keep the last known completeness during connection invalidation, but
  * follow ordinary slot repairs as soon as their shared snapshot arrives. */
 export function useModelSetup(initialConfigured: boolean) {
 	const { catalog } = useModelCatalog();
 	const [lastConfigured, setLastConfigured] = useState(initialConfigured);
-	const configured = catalog ? savedSlotsConfigured(catalog.slots) : lastConfigured;
 	useEffect(() => { if (catalog) setLastConfigured(savedSlotsConfigured(catalog.slots)); }, [catalog]);
-	return { catalog, configured, zeroKeys: catalog ? !catalog.antigravityDiscoveryNeeded && !catalog.providers.some((p) => p.keyPresent) : false };
+	return modelSetup(catalog, lastConfigured);
 }
 
 /** A known unavailable route needs an explicit replacement, never an
@@ -59,6 +66,16 @@ export function useModelSetup(initialConfigured: boolean) {
 export function selectedModelUnavailable(catalog: ModelCatalogHttpResponse | undefined, selected: string | undefined): boolean {
 	if (catalog?.antigravityDiscoveryNeeded && selected?.startsWith(`${ANTIGRAVITY_PROVIDER}:`)) return false;
 	return !!catalog && !!selected && !catalog.models.some((m) => `${m.provider}:${m.id}` === selected);
+}
+
+export async function openingModel(empty: boolean, previouslyConfigured: boolean) {
+	if (empty) return { action: "start" as const };
+	const { catalog, configured, zeroKeys } = modelSetup(await settledModelCatalog(), previouslyConfigured);
+	if (!configured || zeroKeys) return { action: "setup" as const };
+	const strong = catalog?.slots.strong;
+	const model = strong?.model;
+	if (selectedModelUnavailable(catalog, model && `${model.provider}:${model.id}`)) return { action: "picker" as const };
+	return { action: "start" as const, identity: JSON.stringify(strong) };
 }
 
 /** Reuse the ordinary control (also opened by the existing keyboard action). */

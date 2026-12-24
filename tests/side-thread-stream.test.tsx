@@ -6,6 +6,9 @@ import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { collectCitations, type LhMessage, type SideChatThread } from "../src/core/index.ts";
 import { ServerEventsProvider, type NotifySource } from "../components/server-events.tsx";
 import { useSideThread, type SideThreadIdentity, type SideThreadRestoreHistory, type SideThreadRestoreResult } from "../components/use-side-thread.ts";
+import { FollowUpQueue } from "../components/follow-up-queue.tsx";
+
+const draftResponse = (options?: RequestInit) => options?.method === "PUT" ? new Response(null, { status: 204 }) : Response.json({ fields: [], media: {} });
 
 test("a delayed GET cannot rewind newer streamed text; selected quote retains its actual native source", async () => {
 	const { document, window } = parseHTML("<html><body><div id='root'></div></body></html>");
@@ -17,7 +20,8 @@ test("a delayed GET cannot rewind newer streamed text; selected quote retains it
 	let getCount = 0; let requestBody: Record<string, unknown> | undefined;
 	let release!: (response: Response) => void;
 	const delayed = new Promise<Response>((resolve) => { release = resolve; });
-	const fakeFetch: typeof fetch = async (_url, options) => {
+	const fakeFetch: typeof fetch = async (url, options) => {
+		if (String(url).startsWith("/api/drafts/")) return draftResponse(options);
 		if (options?.method === "POST") { requestBody = JSON.parse(String(options.body)); return new Response(stream); }
 		return ++getCount === 1 ? Response.json({ threads: [], answering: {} }) : delayed;
 	};
@@ -98,10 +102,15 @@ async function restoreFixture(t: TestContext, initialList: Response | Promise<Re
 	const connect = () => source;
 	let nextList: () => Response | Promise<Response> = () => initialList;
 	let nextAttach: () => Response | Promise<Response> = () => ndjson({ type: "done", thread: savedThread });
+	let nextPost: ((options: RequestInit) => Response) | undefined;
 	const requests: { url: string; options?: RequestInit }[] = [];
 	const fakeFetch: typeof fetch = async (url, options) => {
+		if (String(url).startsWith("/api/drafts/")) return draftResponse(options);
 		requests.push({ url: String(url), options });
-		assert.notEqual(options?.method, "POST", "a restore or detach must not write the record");
+		if (options?.method === "POST") {
+			assert.ok(nextPost, "a restore or detach must not write the record");
+			return nextPost(options);
+		}
 		return String(url).endsWith("/side-chats") ? nextList() : nextAttach();
 	};
 	const previous = new Map<string, PropertyDescriptor | undefined>();
@@ -136,6 +145,7 @@ async function restoreFixture(t: TestContext, initialList: Response | Promise<Re
 	nextList = () => listed();
 	return { get side() { return side; }, mountRestore, requests,
 		list: (read: typeof nextList) => { nextList = read; }, attach: (read: typeof nextAttach) => { nextAttach = read; },
+		post: (write: typeof nextPost) => { nextPost = write; },
 		notify: () => act(async () => callbacks.get("side-chats-changed")!(JSON.stringify({ chatId }))),
 		setChat: async (id: string) => { chatId = id; await render(); },
 		setHistory: async (native: readonly LhMessage[], canonical: readonly LhMessage[], historyReady: boolean) => {
@@ -184,21 +194,74 @@ test("restores an exact existing earlier conversation with a fresh list and atta
 	assert.deepEqual(f.side.threads, [savedThread], "both late stream and snapshot stay detached");
 });
 
-test("restores the exact older blank dock without resurrecting its unsent passage or DOM anchor", async (t) => {
+test("side follow-ups keep their exact thread and passage through a stopped answer and a refused send", async (t) => {
+	const f = await restoreFixture(t);
+	let writer!: ReadableStreamDefaultController<Uint8Array>;
+	const stateOf = () => f.side.state;
+	const stream = new ReadableStream<Uint8Array>({ start(controller) { writer = controller; } });
+	f.list(() => listed([savedThread], { [savedThread.id]: "Live answer" }));
+	f.attach(() => new Response(stream));
+	assert.equal(await f.restore(savedIdentity), "restored");
+	const queue = FollowUpQueue.forChat("chat_test", savedThread.id);
+	const passage = { text: "Old explanation", sourceMessageId: "lesson", selector: { start: 0, end: 15, prefix: "", suffix: "" } };
+	await act(async () => {
+		f.side.open({ anchor: { kind: "composer" }, passage });
+		f.side.saveDraft(savedThread.id, "A queued follow-up");
+		assert.equal(await f.side.ask("A queued follow-up"), true);
+	});
+	assert.equal(f.side.draftFor(savedThread.id), "");
+	assert.equal(stateOf()?.pendingPassage, undefined);
+	assert.equal(f.requests.filter(request => request.options?.method === "POST").length, 0);
+	assert.equal(FollowUpQueue.forChat("chat_test").snapshot().entries.length, 0);
+	assert.equal(FollowUpQueue.forChat("chat_test", "side_next").snapshot().entries.length, 0);
+	const entry = queue.snapshot().entries[0]!;
+	assert.equal(entry.input.side?.passage, passage);
+	f.post(() => new Response(null, { status: 204 }));
+	await act(async () => f.side.stop());
+	assert.equal(queue.snapshot().paused, true);
+	assert.equal(f.requests.at(-1)?.url, `/api/chats/chat_test/side-chats/${savedThread.id}/stop`);
+	const stopped: SideChatThread = { ...savedThread, messages: [...savedThread.messages, { id: "stopped", role: "assistant", text: "Partial", stopped: true, at: "" }] };
+	await act(async () => {
+		writer.enqueue(new TextEncoder().encode(JSON.stringify({ type: "done", thread: stopped }) + "\n"));
+		writer.close();
+		f.side.open({ anchor: { kind: "composer" }, passage: { text: "New selection", sourceMessageId: "lesson" } });
+		f.side.saveDraft(savedThread.id, "Another draft");
+	});
+	const bodies: { threadId: string; text: string; quoteCitations: string[]; requestId: string }[] = [];
+	f.post(options => {
+		bodies.push(JSON.parse(String(options.body)));
+		return bodies.length === 1 ? Response.json({ error: "Offline" }, { status: 503 }) : ndjson({ type: "done", thread: stopped });
+	});
+	const deliver = () => queue.deliver(entry, (input, accepted) => f.side.sendQueued(input, accepted, savedThread.id));
+	await act(deliver);
+	assert.equal(queue.snapshot().paused, true);
+	assert.deepEqual(queue.snapshot().entries, [entry]);
+	assert.equal(f.side.draftFor(savedThread.id), "Another draft");
+	await act(deliver);
+	assert.equal(queue.snapshot().entries.length, 0);
+	assert.deepEqual(bodies[0], bodies[1], "a refused queued request keeps its idempotency key and payload");
+	assert.equal(bodies[1]?.threadId, savedThread.id);
+	assert.equal(bodies[1]?.text, "A queued follow-up");
+	assert.equal(collectCitations(bodies[1]!.quoteCitations[0]!)[0]?.citation.text, passage.text);
+	assert.equal(stateOf()?.pendingPassage?.text, "New selection");
+});
+
+test("restores the exact older blank dock with its selected passage and draft using a safe DOM anchor", async (t) => {
 	const f = await restoreFixture(t);
 	const stateOf = () => f.side.state;
 	const anchor = { kind: "element" as const, element: document.createElement("div") };
 	await act(async () => {
 		f.side.open({ anchor, passage: { text: "Selected text", sourceMessageId: "lesson" } });
 		f.side.expand();
-		f.side.saveDraft(blankIdentity.threadId, "In-memory only");
+		f.side.saveDraft(blankIdentity.threadId, "Unsent draft");
 	});
 	assert.equal(stateOf()?.pendingPassage?.text, "Selected text");
 	await act(async () => f.side.leave());
 	assert.equal(stateOf(), null);
 	assert.equal(await f.restore(blankIdentity), "restored");
-	assert.deepEqual(stateOf(), { ...blankIdentity, messages: [], answering: false, streamText: "", mode: "panel", restored: true, anchor: { kind: "composer" } });
-	assert.equal(f.side.draftFor(blankIdentity.threadId), "In-memory only", "navigation does not erase the existing draft map");
+	const pendingPassage = { text: "Selected text", sourceMessageId: "lesson" };
+	assert.deepEqual(stateOf(), { ...blankIdentity, messages: [], answering: false, streamText: "", mode: "panel", restored: true, anchor: { kind: "composer" }, pendingPassage });
+	assert.equal(f.side.draftFor(blankIdentity.threadId), "Unsent draft");
 	assert.equal(f.requests.length, 2, "blank restoration creates no server thread or attach");
 	await act(async () => f.side.float());
 	assert.equal(stateOf()?.restored, undefined);
@@ -207,7 +270,7 @@ test("restores the exact older blank dock without resurrecting its unsent passag
 	const frame = { x: 10, y: 30, width: 420, height: 240 };
 	await act(async () => assert.equal(await f.side.restoreFloating(blankIdentity, new AbortController().signal, frame), "restored"));
 	assert.deepEqual(stateOf(), { ...blankIdentity, messages: [], answering: false, streamText: "", mode: "popover", restored: true,
-		anchor: { kind: "composer" }, initialFrame: frame });
+		anchor: { kind: "composer" }, initialFrame: frame, pendingPassage });
 	await act(async () => f.side.open({ sourceMessageId: "next", anchor: { kind: "composer" } }));
 	assert.equal(stateOf()?.threadId, "side_next"); assert.equal(stateOf()?.mode, "popover");
 });

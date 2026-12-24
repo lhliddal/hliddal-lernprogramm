@@ -2,6 +2,7 @@ import React, { act } from "react";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+import { writingField } from "../components/writing-focus.ts";
 import { Chat } from "../components/chat.tsx";
 import { mountPluginChrome } from "./helpers/plugin-chrome.tsx";
 import type { LhMessage } from "../src/core/native-messages.ts";
@@ -9,10 +10,11 @@ import type { LhMessage } from "../src/core/native-messages.ts";
 (globalThis as Record<string, unknown>).React = React;
 const pose = { ...fauxAssistantMessage([fauxToolCall("problem", { statement: "Find force", modelSolution: "PRIVATE" }, { id: "p1" })], { stopReason: "toolUse" }), id: "pose" };
 const ack = { id: "ack", role: "toolResult", toolCallId: "p1", toolName: "problem", content: [{ type: "text", text: "posed" }], details: null, isError: false, timestamp: 1 } as LhMessage;
-async function fixture(messages: LhMessage[], active: "practice" | "ilm" | "teach" = "practice", isolated = false, kind: "teach" | "practice" = "teach") {
+async function fixture(messages: LhMessage[], active: "practice" | "ilm" | "teach" = "practice", isolated = false, kind: "teach" | "practice" = "teach", pendingSave?: Promise<Response>, recovery?: { draftFetch: typeof fetch; initialPrompt?: string }) {
   const requests: {url: string; body: unknown}[] = [];
-  const f = await mountPluginChrome({ activate() {} }, <Chat kind={kind} initialLearningIsolated={isolated} chatId="fixture" title="Fixture" initialConfigured initialMessages={messages} initialHybrid={{ selection: "auto", diagnosis: "active", checks: "adaptive", active, ownership: Object.fromEntries(messages.map(m => [m.id, {owner:"practice" as const}])) }} />, {
+  const f = await mountPluginChrome({ activate() {} }, <Chat kind={kind} initialLearningIsolated={isolated} chatId="fixture" title="Fixture" initialConfigured initialPrompt={recovery?.initialPrompt} initialMessages={messages} initialHybrid={{ selection: "auto", diagnosis: "active", checks: "adaptive", active, ownership: Object.fromEntries(messages.map(m => [m.id, {owner:"practice" as const}])) }} />, {
     pathname: "/chat/fixture",
+    draftFetch: recovery?.draftFetch,
     prepareDom(dom) {
       const old = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
       Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: class { observe() {} unobserve() {} disconnect() {} } });
@@ -28,7 +30,7 @@ async function fixture(messages: LhMessage[], active: "practice" | "ilm" | "teac
       if (url.endsWith("/hybrid") && init?.method === "PATCH") {
         const body = JSON.parse(String(init.body));
         requests.push({url, body});
-        return Response.json({hybrid:body});
+        return pendingSave ?? Response.json({hybrid:body});
       }
       if (url === "/api/settings") return Response.json({settings:{graph:{enabled:true}}});
       if (url === "/api/models") return Response.json({providers:[{id:"fixture",keyPresent:true}], models:[], slots:{}});
@@ -44,6 +46,26 @@ async function fixture(messages: LhMessage[], active: "practice" | "ilm" | "teac
     await f.notify("record-changed", {chatId:"fixture"});
   } };
 }
+test("reopening a legacy link restores the current draft and waits before sending the queue", async () => {
+  const saved = (text: string, data?: unknown) => ({revision:"a".repeat(32),payload:JSON.stringify({text,images:[],data}), media:[]});
+  const f = await fixture([], "ilm", false, "teach", undefined, {
+    initialPrompt: "Veralteter Link",
+    draftFetch: async (_input, init) => init?.method === "PUT" ? new Response(null, {status:204}) : Response.json({
+      fields: [["composer", saved("Meine neue Frage")], ["queue", saved("", {inputs:[{type:"text",text:"Wartende Frage"}]})]], media:{},
+    }),
+  });
+  try {
+    const list = f.document.querySelector('[data-testid="follow-ups"]')!;
+    assert.match(list.textContent!, /Warteschlange pausiert/);
+    assert.match(list.textContent!, /Wartende Frage/);
+    const field = f.document.querySelector('[data-testid="composer"] [data-file-path-input]')!;
+    assert.equal(field.textContent, "Meine neue Frage");
+    assert.equal(f.requests.length, 0);
+    await f.click([...list.querySelectorAll("button")].find(b => b.textContent === "Fortsetzen")!);
+    assert.deepEqual(f.requests.map(r => (r.body as {input:unknown}).input), [{type:"text",text:"Wartende Frage"}]);
+    assert.equal(field.textContent, "Meine neue Frage");
+  } finally { await f.close(); }
+});
 test("subject selection uses the hybrid preference without sending a learner message", async () => {
   const f = await fixture([], "ilm");
   try {
@@ -70,6 +92,46 @@ test("native practice dock owns the input while a problem is open", async () => 
     assert.ok(f.document.querySelector('[data-attachment-composer]'));
   } finally { await f.close(); }
 });
+test("Enter outside a draft sends the text instead of advancing the exercise", async () => {
+  const conclude = { ...fauxAssistantMessage([fauxToolCall("conclude", {outcome:"movedOn"}, {id:"c1"})], {stopReason:"toolUse"}), id:"conclude" };
+  const concluded = { ...ack, id:"done", toolCallId:"c1", toolName:"conclude", details:{outcome:"movedOn",problemCallId:"p1"} } as LhMessage;
+  const f = await fixture([pose, ack, conclude, concluded]);
+  try {
+    const field = f.document.querySelector<HTMLElement>('[data-testid="composer"] [data-file-path-input]')!;
+    await act(async () => {
+      field.replaceChildren(document.createTextNode("Warum gilt das?"));
+      field.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+    await act(async () => { f.document.body.dispatchEvent(Object.assign(new window.Event("keydown", { bubbles: true, cancelable: true }), { key: "Enter" })); });
+    const inputs = f.requests.map(r => (r.body as {input?: {type:string}}).input).filter(i => i && i.type !== "continue");
+    assert.deepEqual(inputs, [{ type: "text", text: "Warum gilt das?" }]);
+  } finally { await f.close(); }
+});
+
+for (const accepted of [true, false]) test(`Enter during subject save holds the draft until ${accepted ? "confirmation" : "refusal"}`, async () => {
+  let resolve!: (response: Response) => void;
+  const save = new Promise<Response>(done => { resolve = done; });
+  const f = await fixture([], "ilm", false, "teach", save);
+  try {
+    const select = f.document.querySelector<HTMLSelectElement>('select[aria-label="Fach"]')!;
+    const field = f.document.querySelector<HTMLElement>('[data-testid="composer"] [data-file-path-input]')!;
+    await act(async () => {
+      select.options[1]!.selected = true;
+      select.dispatchEvent(new window.Event("change", { bubbles: true }));
+      field.replaceChildren(document.createTextNode("F = ma"));
+      field.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+    await act(async () => { field.dispatchEvent(Object.assign(new window.Event("keydown", { bubbles: true, cancelable: true }), { key: "Enter" })); });
+    assert.deepEqual(f.requests.map(r => r.url), ["/api/chats/fixture/hybrid"]);
+    await act(async () => resolve(Response.json({ hybrid: f.requests[0]!.body }, { status: accepted ? 200 : 409 })));
+    assert.equal(f.requests.filter(r => r.url === "/api/chat").length, accepted ? 1 : 0);
+    if (!accepted) {
+      assert.equal(field.textContent, "F = ma");
+      assert.match(f.document.body.textContent!, /konnte nicht gespeichert werden/);
+    }
+  } finally { await f.close(); }
+});
+
 test("practice pause exposes next through the actual button", async () => {
   const conclude = { ...fauxAssistantMessage([fauxToolCall("conclude", {outcome:"movedOn"}, {id:"c1"})], {stopReason:"toolUse"}), id:"conclude" };
   const concluded = { ...ack, id:"done", toolCallId:"c1", toolName:"conclude", details:{outcome:"movedOn",problemCallId:"p1"} } as LhMessage;
@@ -112,6 +174,7 @@ test("side question uses text input without submitting the practice attempt", as
     await f.click(button);
     const field = Array.from(f.document.querySelectorAll<HTMLElement>('[data-attachment-composer] [data-file-path-input]')).find(el => !el.closest("[hidden]"));
     assert.ok(field);
+    assert.equal(writingField(f.document.body), field);
     await act(async () => {
       field.replaceChildren(document.createTextNode("Warum gilt das?"));
       field.dispatchEvent(new window.Event("input", { bubbles: true }));

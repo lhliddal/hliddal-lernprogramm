@@ -11,7 +11,7 @@ import { AgentSection } from "../components/settings/agent-section.tsx";
 import { providerKeyLabel, classifyKeys } from "../components/settings/keys-section.tsx";
 import { checkAntigravityStatus, refreshRemoteModelCatalog, useModelCatalog } from "../components/model-catalog.ts";
 import { notifySettingsSaved } from "../components/settings-signal.ts";
-import { useModelSetup, savedSlotsConfigured, selectedModelUnavailable, strongKeyless, openModelPicker } from "../components/setup-cta.tsx";
+import { openingModel, useModelSetup, savedSlotsConfigured, selectedModelUnavailable, strongKeyless, openModelPicker } from "../components/setup-cta.tsx";
 import { StatsBar } from "../components/stats-bar.tsx";
 import type { ModelCatalogEntry, ModelCatalogHttpResponse, ModelsSettings } from "../src/core/index.ts";
 
@@ -319,6 +319,21 @@ test("saved completeness follows ordinary repairs and survives temporary connect
 	await answer(1, partial); assert.equal(state!.configured, false); assert.equal(state!.zeroKeys, true);
 	await act(async () => notifySettingsSaved("models")); await answer(2, catalog(false));
 	assert.equal(state!.configured, true); assert.equal(state!.zeroKeys, true, "saved is not connected");
+});
+
+test("a typed opening waits for a slot repair while empty local preparation proceeds immediately", async () => {
+	installFetch();
+	const old = catalog();
+	old.models = [b];
+	await warm(old);
+	assert.equal((await openingModel(false, true)).action, "picker");
+	await act(async () => notifySettingsSaved("models"));
+	const typed = openingModel(false, true);
+	assert.equal((await openingModel(true, false)).action, "start");
+	const repaired = catalog();
+	repaired.slots.strong = { model: { provider: b.provider, id: b.id }, thinkingLevel: "medium" };
+	await answer(1, repaired);
+	assert.deepEqual(await typed, { action: "start", identity: JSON.stringify(repaired.slots.strong) });
 });
 
 test("blocked session recovery opens its ordinary picker, never changes Strong or substitutes a model", async () => {

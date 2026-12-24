@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { FileSymlinkIcon, XIcon } from "lucide-react";
 import { directoryReferencePath, quoteFilePath } from "@/src/core";
 import { appendToPrimaryInput } from "@/components/dictation";
+import { writingField } from "./writing-focus";
+import { useOptionalInteractionLayers } from "./interaction-layers";
+import { isInteractionScopeEligible } from "./plugin-input-focus";
 import { INSERT_FILE_PATHS_EVENT } from "@/components/path-input";
 
 export const BROWSER_NOTICE = "Dateipfade lassen sich nur in der Desktop-App anhängen. Du kannst den vollständigen Pfad einfügen.";
@@ -15,6 +18,7 @@ export function FilePathDropZone({ children, className, onContentRoot }: {
 	className?: string;
 	onContentRoot?: (element: HTMLElement | null) => void;
 }) {
+	const controller = useOptionalInteractionLayers();
 	const root = useRef<HTMLElement>(null);
 	useEffect(() => {
 		onContentRoot?.(root.current);
@@ -90,9 +94,11 @@ export function FilePathDropZone({ children, className, onContentRoot }: {
 					return;
 				}
 				const focused = document.activeElement?.closest<HTMLElement>("[data-file-path-input]");
-				if (focused && event.currentTarget.contains(focused)) {
-					focused.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: paths }));
-				} else if (!appendToPrimaryInput(paths.map(quoteFilePath).join(" "))) {
+				const editor = focused && event.currentTarget.contains(focused) && isInteractionScopeEligible(focused, controller)
+					? focused : writingField(event.currentTarget);
+				if (editor && isInteractionScopeEligible(editor, controller)) {
+					editor.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: paths }));
+				} else if (event.currentTarget.querySelector("[data-attachment-composer]") || !appendToPrimaryInput(paths.map(quoteFilePath).join(" "))) {
 					setNotice("Öffne einen Chat, um Dateipfade anzuhängen.");
 					return;
 				}

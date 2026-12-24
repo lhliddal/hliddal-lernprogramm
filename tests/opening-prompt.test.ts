@@ -30,10 +30,16 @@ describe("opening message storage", () => {
 		const text = "a syllabus with Unicode 世界 & ? # ".repeat(1500);
 		assert.equal(stashOpeningPrompt("c1", text), true);
 		assert.deepEqual(readOpeningPromptEntry("c1"), { text, attempted: false });
+		assert.equal(JSON.parse(data.get("lh.openingPrompt.c1")!).attempted, true, "only the live source can authorize automatic delivery");
 		assert.equal(stashOpeningPrompt("c1", text, true), true);
 		assert.deepEqual(readOpeningPromptEntry("c1"), { text, attempted: true });
 		assert.equal(clearOpeningPrompt("c1"), true);
 		assert.equal(readOpeningPrompt("c1"), undefined);
+	});
+
+	it("requires explicit submission after reloading an older, unattempted handoff", () => {
+		data.set("lh.openingPrompt.old", JSON.stringify({ text: "saved text", attempted: false }));
+		assert.deepEqual(readOpeningPromptEntry("old"), { text: "saved text", attempted: true });
 	});
 
 	it("reads a count-only image handoff as incomplete even without opening text", () => {
@@ -179,6 +185,12 @@ describe("new-session create and handover", () => {
 		release(Response.json({ id: "chat_abandoned" }));
 		await assert.rejects(start, { name: "AbortError" });
 		assert.equal(readOpeningPromptEntry("chat_abandoned"), undefined);
+	});
+	it("does not hand over the remaining text when an opening attachment was refused", async () => {
+		const { fetchLike } = createFetch();
+		const file = new File(["not an image"], "invalid.txt", { type: "text/plain" });
+		await assert.rejects(new SessionStarter().start({ title: "Keep both" }, fetchLike, undefined, [file]));
+		assert.equal(data.size, 0);
 	});
 	it("does not stash or navigate on a refused creation or invalid ID", async () => {
 		for (const response of [new Response("unavailable", { status: 503 }), Response.json({}), Response.json({ id: "../bad?prompt=leak" })]) {

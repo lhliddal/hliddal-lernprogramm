@@ -3,6 +3,7 @@
 import { BookOpen, ChevronDown } from "lucide-react";
 import { Hint } from "./ui/hint";
 import { AnchoredPopover } from "./anchored-popover";
+import { restoreWritingFocus } from "./writing-focus";
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { type HybridSettings, type SubjectChoice } from "@/src/core";
 
@@ -43,19 +44,22 @@ export function useSubjects(subject?: string, isolated = false) {
 	return { current, subjects, failed, subject };
 }
 
-function LearningMenu({ title, hint, label, children }: { title: string; hint: string; label: string; children: ReactNode }) {
+function LearningMenu({ title, hint, label, children, closeOnChange }: { closeOnChange?: boolean; title: string; hint: string; label: string; children: ReactNode }) {
 	const anchorRef = useRef<HTMLButtonElement>(null);
 	const [open, setOpen] = useState(false);
 	return <>
 		<Hint label={open ? `${title} schliessen` : hint}>
 			<button type="button" ref={anchorRef} aria-label={title + " · " + label} aria-expanded={open} aria-haspopup="dialog"
 				className="inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-lg px-2 font-sans text-sm text-foreground/75 hover:bg-accent hover:text-foreground aria-expanded:bg-accent"
-				onClick={() => setOpen(!open)}><span className="truncate">{label}</span><ChevronDown size={13} className={open ? "rotate-180" : ""}/></button>
+				onClick={() => { if (open) restoreWritingFocus(anchorRef.current); setOpen(!open); }}><span className="truncate">{label}</span><ChevronDown size={13} className={open ? "rotate-180" : ""}/></button>
 		</Hint>
 		{open && <AnchoredPopover anchorRef={anchorRef} preferredSide="up" followAnchor
-			title={title} testid={title} onClose={() => { setOpen(false); return "closed"; }}
+			title={title} testid={title} onClose={reason => { if (reason === "escape") restoreWritingFocus(anchorRef.current); setOpen(false); return "closed"; }}
 			className="w-72 max-w-[90vw] overflow-auto rounded-xl border bg-popover p-3 text-xs text-popover-foreground shadow-lg">
-			<div className="grid gap-3 wrap-anywhere">{children}</div>
+			<div className="grid gap-3 wrap-anywhere" onChange={closeOnChange ? () => {
+				setOpen(false);
+				restoreWritingFocus(anchorRef.current);
+			} : undefined}>{children}</div>
 		</AnchoredPopover>}
 	</>;
 }
@@ -73,7 +77,11 @@ export function SubjectPicker({ catalog, disabled, onChange }: {
 			<select aria-label="Fach" className="h-8 min-w-0 max-w-full cursor-pointer appearance-none truncate rounded-lg bg-transparent pr-6 pl-7 font-sans text-sm font-medium [field-sizing:content] [&>option]:bg-background"
 			disabled={disabled} value={subject ?? ""}
 			title={current?.title ?? "Fach wählen"}
-			onChange={e => e.target.value === NEW_SUBJECT ? settings.open("subjects", NEW_SUBJECT) : onChange(e.target.value)}>
+			onChange={e => {
+				if (e.target.value === NEW_SUBJECT) return settings.open("subjects", NEW_SUBJECT);
+				onChange(e.target.value);
+				restoreWritingFocus(e.currentTarget);
+			}}>
 			<option value="">{failed ? "Fächer nicht ladbar" : "Ohne Fach"}</option>
 			{subject && !current && <option value={subject}>Fach nicht verfügbar</option>}
 			{subjects.filter(s => !s.archived || s.id === subject).map(s => <option key={s.id} value={s.id}>{s.sources.some(item => !item.available) ? "⚠ " : ""}{s.title}{s.semester && subjects.some(other => other.id !== s.id && other.title === s.title) && ` · ${s.semester}`}{s.archived && " (archiviert)"}</option>)}
@@ -118,7 +126,7 @@ export function HybridControls({ children, value, isolated = false, onChange, on
 		<div className="pointer-events-auto mb-1 flex flex-wrap items-center gap-x-2 px-1 text-xs">
 			{!isolated && <div className="flex min-w-0 flex-wrap grow basis-60 items-center gap-1"><SubjectPicker catalog={catalog} disabled={disabled || saving} onChange={subject => void change({ subject })} />{children}</div>}
 			<div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
-				<LearningMenu title="Lernoptionen" hint="Lernmodus, Vorwissensdiagnose und Verständnisfragen einstellen. Nach «Auto» steht der aktive Modus." label={`${isolated ? "Isoliert · " : ""}${value.selection === "auto" ? "Auto" : modeNames[value.selection]}${value.active && value.active !== value.selection ? " · " + modeNames[value.active] : ""}`}>
+				<LearningMenu closeOnChange title="Lernoptionen" hint="Lernmodus, Vorwissensdiagnose und Verständnisfragen einstellen. Nach «Auto» steht der aktive Modus." label={`${isolated ? "Isoliert · " : ""}${value.selection === "auto" ? "Auto" : modeNames[value.selection]}${value.active && value.active !== value.selection ? " · " + modeNames[value.active] : ""}`}>
 					<label className="grid gap-1">Lernmodus
 						<select title="Bei unklaren Aufträgen kann «Automatisch» das gewählte Modell fragen. Das kostet zusätzliche Tokens. ILM hilft direkt, «Lernen» führt durch Lektionen und «Üben» stellt Aufgaben." className="rounded border bg-background p-1.5" disabled={disabled || saving} value={value.selection}
 							onChange={e => void change({ selection: e.target.value as HybridControlsValue["selection"] })}>

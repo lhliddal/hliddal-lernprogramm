@@ -1,7 +1,11 @@
 "use client";
 
 import { ModelControl } from "./model-picker";
-import { useTwf, type Twf } from "./twf";
+import type { Twf } from "./twf";
+import { useStartDraft, type DraftPick } from "./start-draft";
+import { useLearnerImageClipboard, type LearnerImageClipboard } from "./learner-image-clipboard";
+import { useComposerSettings, ComposerSettings } from "./composer-settings";
+import { SessionStartStatus, type SessionStartPhase } from "./preparation-status";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
@@ -13,7 +17,7 @@ import { useFieldCycle } from "@/components/field-cycle";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
 import { SetupDialog } from "@/components/setup-dialog";
-import { useModelSetup, selectedModelUnavailable, openModelPicker, ZeroKeysPill } from "@/components/setup-cta";
+import { useModelSetup, openingModel, openModelPicker, ZeroKeysPill } from "@/components/setup-cta";
 import { StatsBar } from "@/components/stats-bar";
 import { ChainTableOverlay } from "@/components/chain-table.tsx";
 import { ComposerSetup, NodePickerControl } from "@/components/composer-actions";
@@ -25,12 +29,12 @@ import type { ChatSettings, GraphSnapshot } from "@/src/core";
 
 /** The draft's pick set (owner round 10): the SAME shape the home pick
  *  bar lifts — resolved nodes as the learner SAW them at pick time. */
-export type DraftPick = { id: string; name: string; statement: string };
+export type { DraftPick } from "./start-draft";
 
 /**
  * The sessionless draft view at /chat/new (owner, 2026-09-13): "+ New
  * session" opens THIS, never a created record — a session comes to exist
- * only when the learner sends the first message, and that message becomes
+ * on the first explicit send. A text opening becomes
  * the session's title (the exact create-then-redirect contract the home
  * composer established). Visually identical to a fresh chat: same header
  * (title + probe chip), the same empty state, the same composer blob +
@@ -58,9 +62,8 @@ export async function startDraftSession(
 	signal?: AbortSignal,
 	hybrid?: HybridControlsValue,
 	learningIsolated?: boolean,
-): Promise<string | null> {
+): Promise<string> {
 	const t = text.trim();
-	if (!t && !files.length) return null;
 	const selectedMode = hybrid?.selection ?? mode;
 	return starter.start(
 		{
@@ -79,9 +82,7 @@ export async function startDraftSession(
 
 /** The pure shell (no router) — the render-test seam: the draft view's
  *  visible surface, assembled from the same pieces a fresh chat shows. */
-/* FINISH-FIRST SEND + RUN-END FOCUS live in the shell (it owns the
- * dictation instance); the truth of the text stays in the parent, whose
- * send reads a REF mirror — see NewSession below. */
+/* The shell owns the recorder. Its parent owns the current draft. */
 export function DraftShell({
 	twf,
 	busy,
@@ -89,6 +90,10 @@ export function DraftShell({
 	onChange,
 	onSend,
 	startError = false,
+	ready = true,
+	startPhase,
+	subject,
+	clipboard,
 	setupCta,
 	learningControls,
 	mode = "teach",
@@ -103,6 +108,10 @@ export function DraftShell({
 	onChange: (v: string) => void;
 	onSend: (captureImages?: CaptureClipboardSubmission) => void;
 	startError?: boolean;
+	ready?: boolean;
+	startPhase?: SessionStartPhase;
+	subject?: string;
+	clipboard?: LearnerImageClipboard;
 	/** The current mode determines the draft presentation. */
 	mode?: "teach" | "practice";
 	isolated?: boolean;
@@ -145,15 +154,7 @@ export function DraftShell({
 	const dictation = useDictation({
 		append: (t) => onChange(joinDictation(text, t)),
 	});
-	// A LIVE dictation keeps the composer sendable ("nothing gets lost"
-	// round, owner 2026-10-01): the spoken text is deferred in the run's
-	// buffer — Enter must reach the finish-first send, not be gated out by
-	// an empty textarea. Nothing said → the send no-ops.
-	const canSend = text.trim().length > 0 || dictation.active;
-	/* FINISH DICTATION FIRST (owner, 2026-10-01): stop the run, let the
-	 * last finals land through onChange, THEN call the parent's send —
-	 * which reads its REF mirror, so the post-await timing of React's
-	 * re-render cannot eat the dictated tail. */
+	// A send includes final transcription segments received while stopping.
 	const picker = !isolated && <NodePickerControl count={picks.length} disabled={busy} onOpen={onOpenPicker} onClear={onClearPicks} />;
 	const handleSend = (captureImages?: CaptureClipboardSubmission) => {
 		if (dictation.active) {
@@ -215,15 +216,16 @@ export function DraftShell({
 								<ComposerSetup setup={setupCta} />
 								{learningControls ? learningControls(picker) : picker}
 								{startError && <p role="alert" className="pointer-events-auto mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
+								<SessionStartStatus phase={startPhase} subject={subject} empty={ready && !dictation.active && !text.trim() && !clipboard?.images.length} />
 								<div data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg">
-									<Composer twf={twf} modelControl={<ModelControl />}
+									<Composer globalSubmit clipboard={clipboard} twf={twf} modelControl={<ModelControl />}
 										busy={false}
 										starting={busy}
 										value={text}
 										onChange={onChange}
 										onSend={handleSend}
 										onStop={() => {}}
-										canSend={canSend}
+										canSend={ready}
 										inputRef={composerInputRef}
 										autoFocus
 										onEscape={dictation.active ? dictation.cancel : undefined}
@@ -256,26 +258,17 @@ export function DraftShell({
 
 export function NewSession({ initialConfigured, mode = "teach", isolated = false }: { initialConfigured: boolean; mode?: "teach" | "practice"; isolated?: boolean }) {
 	const entrySelection = mode === "practice" ? "practice" : "auto";
-	const [previousEntrySelection, setPreviousEntrySelection] = useState(entrySelection);
-	const [hybrid, setHybrid] = useState<HybridControlsValue>({ ...HYBRID_DEFAULTS, selection: entrySelection });
-	if (previousEntrySelection !== entrySelection) {
-		// A sidebar entry can change the query on the same draft page.
-		setPreviousEntrySelection(entrySelection);
-		setHybrid(current => ({ ...current, selection: entrySelection }));
-	}
-	const router = useRouter();
-	const [text, setText] = useState("");
-	/* The draft MIRROR ("nothing gets lost" round, 2026-10-01): the shell's
-	 * finish-first send calls THIS send after the dictation flush — which
-	 * landed via setState and may not have re-rendered yet. The send reads
-	 * the mirror; every write keeps it current. */
-	const textRef = useRef("");
-	const applyText = (v: string) => {
-		textRef.current = v;
-		setText(v);
+	const { drafts, draft, choices, update, twf } = useStartDraft(isolated ? "new-isolated" : "new");
+	const settings = useComposerSettings();
+	const hybrid: HybridControlsValue = {
+		...HYBRID_DEFAULTS, ...choices.hybrid,
+		selection: choices.entryMode === mode ? choices.hybrid?.selection ?? entrySelection : entrySelection,
 	};
-	const [busy, setBusy] = useState(false);
-	const twf = useTwf();
+	const setHybrid = (value: HybridControlsValue) => update({ hybrid: value, entryMode: mode });
+	const router = useRouter();
+	const [startPhase, setStartPhase] = useState<SessionStartPhase>();
+	const busy = !!startPhase;
+	const clipboard = useLearnerImageClipboard(!busy, draft.images);
 	const startingRef = useRef<AbortController | null>(null);
 	useLayoutEffect(() => () => startingRef.current?.abort(), []);
 	const starterRef = useRef(new SessionStarter());
@@ -283,12 +276,8 @@ export function NewSession({ initialConfigured, mode = "teach", isolated = false
 	// THE PICK BAR (owner round 10): the draft's lifted pick set + the
 	// snapshot the standalone chain-table picker reads. Lazy — the graph
 	// is fetched on FIRST open only, then reused.
-	const [picks, setPicks] = useState<DraftPick[]>([]);
-	const picksRef = useRef<DraftPick[]>([]);
-	const applyPicks = (next: DraftPick[]) => {
-		picksRef.current = next;
-		setPicks(next);
-	};
+	const picks = choices.picks ?? [];
+	const applyPicks = (picks: DraftPick[]) => update({ picks });
 	const [pickerOpen, setPickerOpen] = useState(false);
 	const [snapshot, setSnapshot] = useState<GraphSnapshot | null>(null);
 	const openPicker = () => {
@@ -312,60 +301,63 @@ export function NewSession({ initialConfigured, mode = "teach", isolated = false
 	// 33 providers, chats cannot start. The draft stays in the textarea;
 	// Save stores the slots and never sends (owner ruling 2026-10-09) —
 	// the learner sends the draft themselves.
-	const { catalog, configured, zeroKeys } = useModelSetup(initialConfigured);
+	const { configured, zeroKeys } = useModelSetup(initialConfigured);
 	const [setupOpen, setSetupOpen] = useState(false);
 
-	const send = useCallback((captureImages?: CaptureClipboardSubmission) => {
-		if (startingRef.current) return;
-		const draft = textRef.current.trim();
+	const send = async (captureImages?: CaptureClipboardSubmission) => {
+		if (!drafts.ready || startingRef.current) return;
+		const text = draft.text.trim();
 		const files = captureImages?.().files ?? [];
-		if (!draft && !files.length) return;
-		if (!configured) {
-			setSetupOpen(true);
-			return;
-		}
-		// The pre-send KEY guards (owner interlude, no-orphan-chats): guard
-		// BEFORE startDraftSession creates the record — a refused first
-		// send would otherwise leave an orphan error-shell chat in the
-		// sidebar. Zero providers opens connection setup; an unavailable
-		// selection with another provider opens the ordinary Strong picker.
-		// The server's admission gate remains the belt.
-		if (zeroKeys) {
-			setSetupOpen(true);
-			return;
-		}
-		const strong = catalog?.slots.strong?.model;
-		if (selectedModelUnavailable(catalog, strong ? `${strong.provider}:${strong.id}` : undefined)) {
-			openModelPicker();
-			return; // The learner replaces it explicitly, then sends again.
-		}
+		const empty = !text && !files.length;
 		const start = new AbortController();
 		startingRef.current = start;
-		setBusy(true);
+		setStartPhase("opening");
 		setStartError(false);
-		void startDraftSession(twf.message(draft), fetch, undefined, picksRef.current,
-			starterRef.current, JSON.stringify(catalog?.slots.strong), files, start.signal, hybrid, isolated)
-			.then((target) => {
-				start.signal.throwIfAborted();
-				if (target) { twf.startChat(target); router.push(target); }
-				else { startingRef.current = null; setBusy(false); }
-			})
-			.catch(() => {
+		try {
+			if (!await settings.ready()) {
 				startingRef.current = null;
-				setBusy(false);
-				if (!start.signal.aborted) setStartError(true);
-			});
-	}, [router, configured, zeroKeys, catalog, hybrid, isolated, twf]);
+				setStartPhase(undefined);
+				return;
+			}
+			const model = await openingModel(empty, configured);
+			start.signal.throwIfAborted();
+			if (model.action !== "start") {
+				startingRef.current = null;
+				setStartPhase(undefined);
+				if (model.action === "setup") setSetupOpen(true);
+				else requestAnimationFrame(openModelPicker);
+				return;
+			}
+			if (empty) setStartPhase(hybrid.subject ? "subject" : "local");
+			const target = await startDraftSession(empty ? "" : twf.message(text), fetch, undefined, picks,
+				starterRef.current, model.identity, files, start.signal, hybrid, isolated);
+			start.signal.throwIfAborted();
+			twf.startChat(target, empty);
+			draft.clear();
+			router.push(target);
+		} catch {
+			startingRef.current = null;
+			setStartPhase(undefined);
+			if (!start.signal.aborted) setStartError(true);
+		}
+	};
 
 	return (
-		<>
+		<ComposerSettings.Provider value={settings}>
 			<DraftShell twf={twf}
-				learningControls={picker => <HybridControls value={hybrid} isolated={isolated} onChange={setHybrid}
-					onIsolate={() => window.location.assign("/chat/new?isolated=1")} disabled={busy}>{picker}</HybridControls>}
+				learningControls={picker => <><HybridControls value={hybrid} isolated={isolated} onChange={setHybrid}
+					onIsolate={() => window.location.assign("/chat/new?isolated=1")} disabled={busy}>{picker}</HybridControls>
+					<div className="pointer-events-auto"><settings.Status /></div>
+					{!drafts.ready && <p role="status" className="mb-1 px-2 text-xs text-muted-foreground">Entwurf wird geladen …</p>}
+					{drafts.error && <p role="alert" className="mb-2 text-sm text-destructive">{drafts.error}</p>}</>}
 				busy={busy}
 				startError={startError}
-				text={text}
-				onChange={applyText}
+				startPhase={startPhase}
+				subject={hybrid.subject}
+				ready={drafts.ready}
+				clipboard={clipboard}
+				text={draft.text}
+				onChange={v => draft.save(v)}
 				onSend={send}
 				mode={hybrid.selection === "practice" ? "practice" : "teach"}
 				isolated={isolated}
@@ -425,6 +417,6 @@ export function NewSession({ initialConfigured, mode = "teach", isolated = false
 					// waits in the composer; the learner sends it.
 				}}
 				/>
-		</>
+		</ComposerSettings.Provider>
 	);
 }

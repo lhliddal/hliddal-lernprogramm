@@ -197,20 +197,17 @@ export interface CallUsage {
  * wake turns. A tool-using turn may span several separately billed model calls.
  * Accounting is captured when the turn persists; cost is estimated from the
  * recorded calls and model catalog at read time. */
-export interface TurnUsage {
+export type TurnUsage = {
 	/** Request identity for one handler invocation and the append-only log's
 	 * idempotency key. Distinct from the transcript association in messageId. */
 	id: string;
-	/** The assistant message the turn produced — provenance, keys this
-	 *  entry to the transcript (the block this turn "belongs" to). */
-	messageId: string;
 	at: string;
 	/** The model that ran the turn, provider-qualified ("provider:id")
 	 * for key-independent Pi catalog lookup at read time. */
 	model: string;
 	/** One entry per agent step (model call) in this turn. */
 	steps: CallUsage[];
-}
+} & ({ kind?: "conversation"; messageId: string } | { kind: "preparation"; messageId?: never });
 
 // ─── Plan blocks (the plan lives in the chat) ────────────────────────────────
 

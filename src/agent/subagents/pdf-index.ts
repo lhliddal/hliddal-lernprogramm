@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { open, readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { PATHS } from "../../../config.ts";
 import { digest } from "../subjects.ts";
@@ -15,11 +15,31 @@ export interface PdfTable {
 }
 interface Copy { version: number; pdf: string; info: PdfInfo; pages: Record<string,string>; tables: PdfTable[] }
 
+// Keep only companions explicitly prepared by an empty start. Open the current
+// file even on a hit so access changes and replacements take effect immediately.
+const prepared = new Map<string, { revision: string; data: unknown }>();
+async function companionJson<T>(path: string, prepare: boolean): Promise<T> {
+	const file = await open(path, "r");
+	try {
+		const stat = await file.stat({ bigint: true });
+		const revision = [stat.dev, stat.ino, stat.ctimeNs, stat.size].join("/");
+		const cached = prepared.get(path);
+		if (cached?.revision === revision) return cached.data as T;
+		const data: T = JSON.parse(await file.readFile("utf8"));
+		prepared.delete(path);
+		if (prepare && stat.size <= 8_000_000n) {
+			prepared.set(path, { revision, data });
+			if (prepared.size > 8) prepared.delete(prepared.keys().next().value!);
+		}
+		return data;
+	} finally { await file.close(); }
+}
+
 // Only explicitly registered builds. The PDF remains usable if its index is missing/stale.
-export async function buildIndex(file: string, key: string): Promise<ZsfIndex | undefined> {
+export async function buildIndex(file: string, key: string, prepare = false): Promise<ZsfIndex | undefined> {
 	try {
 		const path = resolveSourcePath(join(/* turbopackIgnore: true */ dirname(file), "build", basename(file) + ".index.json"));
-		const data: ZsfIndex = JSON.parse(await readFile(path, "utf8"));
+		const data = await companionJson<ZsfIndex>(path, prepare);
 		if (data.version === 1 && data.pdf === key && data.hashes && data.sections.every(s =>
 			typeof s.number === "string" && typeof s.title === "string" && typeof s.tag === "string" &&
 			Array.isArray(s.keywords) && Number.isInteger(s.page) && /^chapters\/\d+_[\w-]+\.typ$/.test(s.file))) return data;
@@ -92,9 +112,9 @@ function pageGuide(text: Map<number, string>, tables: PdfTable[], question: stri
 	return lines.join("\n");
 }
 
-export async function readCopy(key: string, count: number, question = "") {
+export async function readCopy(key: string, count: number, question = "", prepare = false) {
 	try {
-		const data: Copy = JSON.parse(await readFile(join(PATHS.data, "subject-copies", key + ".json"), "utf8"));
+		const data = await companionJson<Copy>(join(/* turbopackIgnore: true */ PATHS.data, "subject-copies", key + ".json"), prepare);
 		if (![1, 2].includes(data.version) || data.pdf !== key || data.info.page_count !== count || data.info.pages.length !== count) return;
 		const text = new Map(Object.entries(data.pages).map(([n, page]) => [Number(n), page]));
 		if (!data.info.pages.every(p => typeof text.get(p.page) === "string")) return;

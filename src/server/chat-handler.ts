@@ -37,6 +37,7 @@ import { NativeConfirmedInputs } from "./pi/native-confirmed-inputs.ts";
 import { setFileAccessPolicy } from "../agent/tools/file-access.ts";
 import { graphicSources, type JobToolContext } from "../agent/tools/jobs.ts";
 import { subjectContext } from "../agent/subjects.ts";
+import { preparedOrientation } from "./session-preparation.ts";
 import { fileAccessPolicy } from "./file-access.ts";
 import { collectToolCallIds } from "./pi/call-ids.ts";
 import { providerEventNote } from "../agent/provider-events.ts";
@@ -621,7 +622,9 @@ export async function handleChatInput(
 	const subject = hybrid?.subject && !record.learningIsolated
 		? await subjectContext(hybrid.subject, input.type === "steers" ? [...record.messages, ...input.steers] : record.messages)
 		: undefined;
-	const systemPromptTokens = Math.ceil((subject?.prompt.length ?? 0) / 4) + Math.ceil(composeInstructions(mode === "ilm" ? "ilm" : practiceTurn ? "practice" : "teacher",
+	const orientation = subject && input.type === "text" && !record.messages.some(m => m.role === "user" || m.role === "assistant")
+		? preparedOrientation(chatId, subject.prompt) : undefined;
+	const systemPromptTokens = Math.ceil(((subject?.prompt.length ?? 0) + (orientation?.length ?? 0)) / 4) + Math.ceil(composeInstructions(mode === "ilm" ? "ilm" : practiceTurn ? "practice" : "teacher",
 		effective.agent.prompts, !record.learningIsolated && effective.agent.tools[QUERY_SESSIONS_TOOL] !== false).length / 4);
 	const estimateModel = effective.compaction.includeReasoning ? conversationEngine.model : undefined;
 	let nativePromptAdmitted = false;
@@ -1042,6 +1045,7 @@ export async function handleChatInput(
 		personalSources: !!hybrid,
 		referenceMode: effective.agent.referenceMode,
 		subjectContext: subject?.prompt,
+		orientation,
 		sourceRefs: subject?.refs,
 		staleBriefs: subject?.staleBriefs,
 		practiceHelp,

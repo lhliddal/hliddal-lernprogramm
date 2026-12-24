@@ -75,13 +75,14 @@ export function toolPayloadOwnsEnter(el: HTMLElement | null): boolean {
 
 /** Mount-scoped: while the dock is mounted (a problem/question is active),
  *  plain Enter submits unless a focused control owns it. */
-export function useEnterSubmits(submit: () => void, scopeRef?: RefObject<HTMLElement | null>): void {
+export function useEnterSubmits(submit: () => void, scopeRef?: RefObject<HTMLElement | null>, enabled = true): void {
 	const controller = useOptionalInteractionLayers();
 	const submitRef = useRef(submit);
 	submitRef.current = submit;
 	useEffect(() => {
+		if (!enabled) return;
 		const onKey = (e: KeyboardEvent) => {
-			if (e.key !== "Enter" || e.defaultPrevented || rightPanelOrigin(e.target) || pluginQuestionKeySuppressed(e) || composingQuestionKey(e)) return;
+			if (e.key !== "Enter" || e.repeat || e.defaultPrevented || rightPanelOrigin(e.target) || pluginQuestionKeySuppressed(e) || composingQuestionKey(e)) return;
 			if (!isInteractionScopeEligible(scopeRef ? scopeRef.current : document.body, controller)) return;
 			if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
 			if (isTypingSurface(e) || isFocusedThinSelectKey(e, controller)) return;
@@ -92,5 +93,5 @@ export function useEnterSubmits(submit: () => void, scopeRef?: RefObject<HTMLEle
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [controller, scopeRef]);
+	}, [controller, scopeRef, enabled]);
 }

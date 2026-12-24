@@ -6,6 +6,7 @@ import { Home } from "../components/home.tsx";
 import { NewSession } from "../components/new-session.tsx";
 import { Chat } from "../components/chat.tsx";
 import { clearOpeningPrompt } from "../components/opening-prompt.ts";
+import { HYBRID_DEFAULTS } from "../components/hybrid-controls.tsx";
 import { mountPluginChrome } from "./helpers/plugin-chrome.tsx";
 
 // Ordinary one-pixel image. Real PathInput events and Chat submission, with
@@ -19,17 +20,22 @@ class Reader {
 	abort() { this.result = null; this.onloadend?.(); }
 }
 
-for (const surface of ["Home", "New teaching", "New practice"] as const) test(`${surface}: clipboard images survive creation and use the native opening submission`, async () => {
-	const home = surface === "Home";
-	const kind = surface === "New practice" ? "practice" : undefined;
+for (const surface of ["Home", "New teaching", "New practice", "New practice with subject", "Home empty", "New empty", "Home empty with subject", "New empty with subject"] as const) test(`${surface}: opening uses the selected submission path`, async () => {
+	const home = surface.startsWith("Home");
+	const empty = surface.includes("empty");
+	const subject = surface.endsWith("subject") ? "fixture-subject" : undefined;
+	const configured = !empty || !!subject && home;
+	let destinationHybrid = { ...HYBRID_DEFAULTS, ...(subject ? { subject } : {}) };
+	const kind = surface.startsWith("New practice") ? "practice" : undefined;
 	const text = kind ? "" : "Read my diagram";
 	const sourcePath = home ? "/" : "/chat/new";
 	const chatId = "opening_fixture";
 	const target = `/chat/${chatId}`;
 	const writes: unknown[] = [];
 	const openings: unknown[] = [];
-	let refuseStorage = home;
+	let refuseStorage = home && !empty;
 	let reply!: (response: Response) => void;
+	let create!: (response: Response) => void;
 	const session = new Map<string, string>();
 	const local = new Map<string, string>();
 	const store = (data: Map<string, string>, canWrite = () => true) => ({
@@ -43,7 +49,7 @@ for (const surface of ["Home", "New teaching", "New practice"] as const) test(`$
 	const model = { provider: "fixture", id: "model", name: "Fixture", input: ["text", "image"], reasoning: false, supportedLevels: ["off"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 8192, maxTokens: 1024 };
 	let fixture: Awaited<ReturnType<typeof mountPluginChrome>> | undefined;
 	try {
-		fixture = await mountPluginChrome({ activate() {} }, home ? <Home initialConfigured /> : <NewSession initialConfigured mode={kind ?? "teach"} />, {
+		fixture = await mountPluginChrome({ activate() {} }, home ? <Home initialConfigured={configured} /> : <NewSession initialConfigured={configured} mode={kind ?? "teach"} />, {
 			pathname: sourcePath,
 			prepareDom(dom) {
 				Object.defineProperty(dom.window, "location", { configurable: true, value: new URL(`http://fixture${sourcePath}`) });
@@ -53,13 +59,22 @@ for (const surface of ["Home", "New teaching", "New practice"] as const) test(`$
 			},
 			fetch: async (input, init) => {
 				const url = String(input);
+				if (!configured && url === "/api/models") return Response.json({ providers: [], models: [], slots: {} });
 				if (url === "/api/models") return Response.json({ providers: [{ id: "fixture", keyPresent: true }], models: [model], slots: Object.fromEntries(["strong", "cheap", "vision"].map(slot => [slot, { model: { provider: model.provider, id: model.id } }])) });
-				if (url === "/api/chats" && init?.method === "POST") { writes.push(JSON.parse(String(init.body))); return Response.json({ id: chatId }); }
+				if (url === "/api/subjects") return Response.json(subject ? [{ id: subject, title: "Mechanik", semester: "", sources: [{ label: "ZSF", available: true }] }] : []);
+				if (url === "/api/chats" && init?.method === "POST") {
+					writes.push(JSON.parse(String(init.body)));
+					return empty ? new Promise<Response>(resolve => { create = resolve; }) : Response.json({ id: chatId });
+				}
 				if (url === "/api/chat" && init?.method === "POST") {
 					openings.push(JSON.parse(String(init.body)));
 					return new Promise<Response>(resolve => { reply = resolve; });
 				}
-				if (url === `/api/chats/${chatId}`) return Response.json({ id: chatId, messages: [], turnInFlight: false });
+				if (url === `/api/chats/${chatId}/hybrid`) {
+					destinationHybrid = JSON.parse(String(init?.body));
+					return Response.json({ hybrid: destinationHybrid });
+				}
+				if (url === `/api/chats/${chatId}`) return Response.json({ id: chatId, messages: [], turnInFlight: false, ...(empty ? { hybrid: destinationHybrid } : {}) });
 				if (url === `/api/chats/${chatId}/side-chats`) return Response.json({ threads: [] });
 				if (url === `/api/jobs?chatId=${chatId}`) return Response.json({ jobs: [], turnInFlight: false });
 				if (url === "/api/graph") return Response.json({ nodes: [], propositions: [], edges: [], logicalEdges: [], impLinks: [], chains: [], sessions: {}, fileSources: {}, nodeSessions: {}, clusters: [] });
@@ -77,7 +92,50 @@ for (const surface of ["Home", "New teaching", "New practice"] as const) test(`$
 			await act(async () => field().dispatchEvent(event));
 		};
 		const submit = () => act(async () => field().closest("form")!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));
+		const chooseSubject = async (option: number) => {
+			const select = fixture!.document.querySelector<HTMLSelectElement>('select[aria-label="Fach"]')!;
+			await act(async () => {
+				select.options[option]!.selected = true;
+				select.dispatchEvent(new window.Event("change", { bubbles: true }));
+			});
+		};
+		const hint = () => fixture!.document.querySelector('[data-testid="session-start-hint"]');
+		const progress = () => fixture!.document.querySelector('[data-testid="session-start-progress"]');
+		assert.deepEqual(writes, [], "opening the page is passive");
+		assert.equal(hint(), null);
+		if (subject) {
+			await chooseSubject(1);
+			assert.match(hint()?.textContent ?? "", /ILM-Regeln.*Struktur, Kapitel und Notation.*Tokens/);
+			assert.equal(progress(), null);
+			assert.deepEqual(writes, [], "selecting a subject is passive");
+		}
+		if (empty) {
+			await fixture.click(fixture.document.querySelector<HTMLButtonElement>('[aria-label="TWF"]')!);
+			assert.deepEqual(writes, [], "changing an option is passive");
+			if (home) {
+				await act(async () => { field().dispatchEvent(Object.assign(new window.Event("keydown", { bubbles: true, cancelable: true }), { key: "Enter" })); });
+			} else await submit();
+			assert.match(progress()?.textContent ?? "", subject ? /ILM und Fachquellen werden .* vorbereitet/ : /Die Sitzung wird lokal vorbereitet/);
+			assert.equal(hint(), null);
+			await submit();
+			assert.deepEqual(writes, [{ title: "", prepare: true, ...(!home || subject ? { hybrid: destinationHybrid } : {}) }]);
+			assert.deepEqual(openings, [], "preparation stays on the create request");
+			await act(async () => create(Response.json({ id: chatId, preparation: "Die ILM-Anweisungen wurden geladen." })));
+			const destination = <PathnameContext.Provider value={target}><Chat chatId={chatId} title="Neue Sitzung" initialConfigured={configured} initialMessages={[]} initialHybrid={destinationHybrid} /></PathnameContext.Provider>;
+			await fixture.render(destination);
+			assert.match(fixture.document.body.textContent ?? "", /ILM-Anweisungen wurden geladen/);
+			assert.equal(fixture.document.querySelector('[aria-label="TWF"]')?.getAttribute("aria-pressed"), "true");
+			assert.deepEqual(openings, [], "a prepared chat waits for the learner's actual question");
+			assert.equal(fixture.document.querySelector('[data-testid="user-message"]'), null);
+			if (subject) {
+				await chooseSubject(0);
+				assert.doesNotMatch(fixture.document.body.textContent ?? "", /ILM-Anweisungen wurden geladen/);
+				assert.deepEqual(openings, []);
+			}
+			return;
+		}
 		await paste("opening.gif", text);
+		assert.equal(hint(), null, "an image-only opening is a learner message");
 		assert.deepEqual(names(), ["opening.gif"]);
 		assert.equal(field().textContent, text);
 		assert.equal(field().closest("form")!.querySelector("button[type=submit]")!.hasAttribute("disabled"), false);
@@ -90,7 +148,7 @@ for (const surface of ["Home", "New teaching", "New practice"] as const) test(`$
 			await submit();
 		}
 		assert.deepEqual(writes, [{ title: text, ...(kind ? { kind } : {}),
-			...(home ? {} : { hybrid: { selection: kind ? "practice" : "auto", diagnosis: "active", checks: "adaptive" } }),
+			...(home ? {} : { hybrid: { ...destinationHybrid, selection: kind ? "practice" : "auto" } }),
 		}], "retry uses the existing creation; bytes do not enter /api/chats");
 		assert.deepEqual([...session.values()].map(entry => JSON.parse(entry)), [{ text, attempted: true, imageCount: 1 }], "storage records the missing-image warning even for an image-only draft, never the bytes");
 		const destination = <PathnameContext.Provider value={target}><Chat chatId={chatId} title="Fixture" kind={kind} initialConfigured initialMessages={[]} /></PathnameContext.Provider>;

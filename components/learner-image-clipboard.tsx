@@ -7,6 +7,7 @@ import type { CaptureClipboardSubmission } from "./plugin-submission-adapters";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
 import { useSessionMermaid } from "./session-overlay";
+import { restoreWritingFocus } from "./writing-focus";
 
 /** Native field owners choose the draft lifetime; the hook only binds the
  * eligible editor, rendering and acknowledgment to that draft. */
@@ -58,7 +59,10 @@ function ClipboardThumbnail({ image, label, remove }: { image: ClipboardImage; l
 			const image = event.currentTarget.querySelector("img");
 			if (image?.naturalWidth && image.naturalHeight) preview({ src: url, width: image.naturalWidth, height: image.naturalHeight });
 		}}>{thumbnail}</button> : thumbnail}
-		<button title={`${label} aus diesem Entwurf entfernen`} type="button" aria-label={`${label} entfernen`} onClick={remove}
+		<button title={`${label} aus diesem Entwurf entfernen`} type="button" aria-label={`${label} entfernen`} onClick={event => {
+			remove();
+			restoreWritingFocus(event.currentTarget);
+		}}
 			className="danger-action absolute top-0.5 right-0.5 grid size-6 place-items-center rounded-md border bg-card hover:bg-accent">
 			<XIcon className="size-3.5" aria-hidden="true" />
 		</button>

@@ -1,5 +1,6 @@
 import { clearOpeningPrompt, OPENING_PROMPT_FAILURE, stashOpeningPrompt } from "./opening-prompt";
-import { ClipboardImageDraft } from "./clipboard-images";
+import { chatDrafts } from "./chat-drafts";
+import { savePreparation } from "./preparation-status";
 
 interface SessionCreation {
 	title: string;
@@ -18,29 +19,48 @@ export class SessionStarter {
 
 	async start(body: SessionCreation, fetchLike: typeof fetch, settingsIdentity?: string, files: readonly File[] = [], signal?: AbortSignal): Promise<string> {
 		signal?.throwIfAborted();
-		const identity = JSON.stringify([body, settingsIdentity]);
+		const prepare = !body.title.trim() && !files.length;
+		const request = prepare ? { ...body, prepare: true } : body;
+		const identity = JSON.stringify([request, settingsIdentity]);
 		if (this.created?.identity !== identity) {
 			if (this.created) clearOpeningPrompt(this.created.id);
 			this.created = undefined;
 			const res = await fetchLike("/api/chats", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(body),
+				body: JSON.stringify(request),
 				signal,
 			});
 			if (!res.ok) throw new Error(OPENING_PROMPT_FAILURE);
-			const result = await res.json() as { id?: unknown };
+			const result = await res.json() as { id?: unknown; preparation?: unknown };
 			// The server may finish creation after the caller has left. It no
 			// longer owns a handoff, even if the late response was successful.
 			signal?.throwIfAborted();
 			if (typeof result.id !== "string" || !/^[A-Za-z0-9_-]+$/.test(result.id)) throw new Error(OPENING_PROMPT_FAILURE);
 			this.created = { identity, id: result.id };
+			if (prepare && typeof result.preparation === "string") savePreparation(result.id, body.hybrid?.subject, result.preparation);
 		}
+		const { id } = this.created;
+		const target = `/chat/${id}`;
+		if (prepare) return target;
 		// The source keeps its own draft on creation/storage failure. The
 		// destination owns this opening snapshot across the client navigation.
-		const imageDraft = files.length ? new ClipboardImageDraft() : undefined;
-		imageDraft?.add(files);
-		if (!stashOpeningPrompt(this.created.id, body.title, false, imageDraft)) throw new Error(OPENING_PROMPT_FAILURE);
-		return `/chat/${this.created.id}`;
+		const drafts = chatDrafts(id);
+		await drafts.load();
+		signal?.throwIfAborted();
+		const draft = drafts.field("composer");
+		draft.clear();
+		draft.images.add(files);
+		draft.save(body.title);
+		if (draft.images.images.length !== files.length || !stashOpeningPrompt(id, body.title, false, files.length ? draft.images : undefined)) {
+			draft.clear();
+			throw new Error(OPENING_PROMPT_FAILURE);
+		}
+		if (!await drafts.flush() || signal?.aborted) {
+			clearOpeningPrompt(id);
+			signal?.throwIfAborted();
+			throw new Error(OPENING_PROMPT_FAILURE);
+		}
+		return target;
 	}
 }

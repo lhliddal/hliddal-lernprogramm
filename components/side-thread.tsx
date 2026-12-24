@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, CornerDownLeft, MessageCircleQuestion, Mic, Square } from "lucide-react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowRight, CornerDownLeft, ListPlus, MessageCircleQuestion, Mic, Square } from "lucide-react";
 import { actionForBinding, collectCitations, eventBinding, isAntigravitySideContinuationUnavailable, SIDE_QUOTE_MAX_CHARS, SIDE_QUESTION_MAX_CHARS, type TextSelector, type TutorCitation } from "@/src/core";
 import { rmsToMeter, type DictationPhase } from "./dictation";
 import { CitationActionsContext } from "./citation-chip";
@@ -16,6 +16,8 @@ import type { SideThreadAnchor, SideThreadOpenArgs, SideThreadState } from "./us
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
 import { useRightPanelChrome } from "./right-panel";
+import { FollowUpQueue, FollowUps, type FollowUpInput } from "./follow-up-queue";
+import { ComposerSettings, useSettingStatus } from "./composer-settings";
 
 /** Ask always opens the selected teaching segment's ONE conversation. Cite
  * is an independent action that inserts a chip into the main/thinking field. */
@@ -41,6 +43,7 @@ export interface SideThreadHandlers {
 	draft?: string;
 	onDraftChange?: (text: string) => void;
 	onAsk: (question: string, retry?: boolean) => Promise<boolean>;
+	onSendQueued?: (input: FollowUpInput, accepted: () => void, expectedThreadId: string) => Promise<boolean>;
 	onStop: () => void;
 	onExpand: () => void;
 	onFloat: () => void;
@@ -72,11 +75,14 @@ function SideInputMeter({ levelRef }: { levelRef?: { current: number } }) {
 
 /** #451's companion body, rendering the durable raw messages supplied by
  * #487's service. There is no sharing toggle, generated note, or deletion. */
-export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onDraftChange, onAsk, onStop, onExpand, onFloat, onClose, onCurrentStep, onDragStart }: {
+export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onDraftChange, onAsk, onSendQueued, onStop, onExpand, onFloat, onClose, onCurrentStep, onDragStart }: {
 	state: SideThreadState; chatId?: string; onDragStart?: (event: React.PointerEvent<HTMLElement>) => void;
 } & SideThreadHandlers) {
 	const controller = useOptionalInteractionLayers();
 	const panelChrome = useRightPanelChrome();
+	const settings = useContext(ComposerSettings);
+	const settingStatus = useSettingStatus(settings);
+	const queue = useMemo(() => chatId ? FollowUpQueue.forChat(chatId, state.threadId) : undefined, [chatId, state.threadId]);
 	const [question, setQuestion] = useState(draft || state.failedQuestion || "");
 	const draftRef = useRef(question);
 	const draftWriter = useRef(onDraftChange); draftWriter.current = onDraftChange;
@@ -90,6 +96,7 @@ export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onD
 		if (draft !== undefined && draft !== draftRef.current) { draftRef.current = draft; setQuestion(draft); }
 	}, [draft]);
 	const inputRef = useRef<HTMLTextAreaElement>(null);
+	const passageRef = useRef(state.pendingPassage); passageRef.current = state.pendingPassage;
 	const scrollRef = useRef<HTMLDivElement>(null);
 	useEffect(() => { if (!state.restored && isInteractionScopeEligible(inputRef.current, controller)) inputRef.current?.focus({ preventScroll: true }); }, [state.mode, state.restored, controller]);
 	useEffect(() => {
@@ -97,7 +104,7 @@ export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onD
 		if (scroll && scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 160) scroll.scrollTop = scroll.scrollHeight;
 	}, [state.messages, state.streamText]);
 	const submit = async () => {
-		if (state.answering || !isInteractionScopeEligible(inputRef.current, controller)) return;
+		if (!isInteractionScopeEligible(inputRef.current, controller)) return;
 		if (dictation?.active) {
 			try { await dictation.finish(); }
 			catch { return; } // Keep the draft and inline dictation error.
@@ -107,9 +114,25 @@ export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onD
 		// React commits its new prop. Never submit the pre-flush local text.
 		const sent = readDraft?.() ?? draftRef.current;
 		if (!sent.trim()) return;
-		if (await onAsk(sent) && (readDraft?.() ?? draftRef.current) === sent) changeDraft("");
+		const passage = passageRef.current;
+		if (settings?.blocked && !(await settings.ready())) return;
+		if (passageRef.current !== passage || (readDraft?.() ?? draftRef.current) !== sent || !isInteractionScopeEligible(inputRef.current, controller)) return;
+		if (await onAsk(sent) && inputRef.current && (!passageRef.current || passageRef.current === passage) &&
+			(readDraft?.() ?? draftRef.current) === sent) changeDraft("");
+	};
+	const retry = async () => {
+		if (settings?.blocked && !(await settings.ready())) return;
+		if (isInteractionScopeEligible(inputRef.current, controller)) void onAsk("", true);
 	};
 	const last = state.messages.at(-1);
+	const canSubmit = !!question.trim() || !!dictation?.active;
+	const enqueue = state.answering || state.connecting;
+	const stop = state.answering && !canSubmit;
+	const failed = !!state.error || (!enqueue && (last?.role === "user" || !!last?.error || !!last?.stopped));
+	const sendQueued = useCallback(async (input: FollowUpInput, accepted: () => void) => {
+		if (settings?.blocked && !(await settings.ready())) return false;
+		return onSendQueued?.(input, accepted, state.threadId) ?? false;
+	}, [onSendQueued, settings, state.threadId]);
 	return (
 		<div className="flex min-h-0 flex-1 flex-col gap-3" data-testid="side-thread" onKeyDown={(event) => {
 				if (!isInteractionScopeEligible(event.currentTarget, controller)) return;
@@ -141,8 +164,8 @@ export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onD
 					{state.streamText ? <MessageResponse streaming>{state.streamText}</MessageResponse> : <BrailleSpinner label="Antwort wird erstellt" />}
 				</div>}
 				{state.error && <p role="alert" className="text-xs text-destructive">{state.error}</p>}
-				{!state.answering && (last?.role === "user" || (last?.role === "assistant" && last.error !== undefined)) && (
-					<button title="Neue Antwort auf diese Zwischenfrage anfordern" type="button" className="self-start font-ui text-xs text-muted-foreground hover:text-foreground" onClick={() => void onAsk("", true)}>Antwort erneut anfordern</button>
+				{!enqueue && (last?.role === "user" || (last?.role === "assistant" && last.error !== undefined)) && (
+					<button title="Neue Antwort auf diese Zwischenfrage anfordern" type="button" className="self-start font-ui text-xs text-muted-foreground hover:text-foreground" onClick={() => void retry()}>Antwort erneut anfordern</button>
 				)}
 			</div>
 			<div className="flex flex-col gap-1.5 font-prose">
@@ -151,13 +174,15 @@ export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onD
 				</button>}
 				{state.pendingPassage && <Passage text={state.pendingPassage.text} chatId={chatId} sourceMessageId={state.pendingPassage.sourceMessageId} selector={state.pendingPassage.selector} />}
 				{dictation?.error && <p role="alert" className="font-ui text-xs text-destructive">{dictation.error}</p>}
+				{queue && onSendQueued && <FollowUps compact queue={queue} busy={state.answering} blocked={!!state.connecting || !!settingStatus}
+					waitReason={settingStatus || undefined} failed={failed} send={sendQueued} />}
 				<div className="flex items-end gap-1.5">
 					<div data-testid="side-composer-surface" className="relative min-w-0 flex-1 rounded-[10px] border bg-card focus-within:border-primary/50">
 					<Textarea ref={inputRef} aria-label="Zwischenfrage" data-testid="side-thread-input" className="min-h-9 resize-none border-0 bg-transparent pr-14 font-prose text-sm shadow-none focus-visible:ring-0 dark:bg-transparent" rows={1}
 						value={question} maxLength={SIDE_QUESTION_MAX_CHARS} placeholder={sideThreadPlaceholder(state)} onChange={(event) => changeDraft(event.target.value)}
 						onKeyDown={(event) => {
 							if (event.nativeEvent.isComposing || !isInteractionScopeEligible(inputRef.current, controller)) return;
-							if (event.key === "Enter" && (!event.shiftKey || event.metaKey || event.ctrlKey)) { event.preventDefault(); event.stopPropagation(); void submit(); }
+							if (event.key === "Enter" && (!event.shiftKey || event.metaKey || event.ctrlKey)) { event.preventDefault(); event.stopPropagation(); if (!event.repeat) void submit(); }
 							else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); }
 						}} />
 					{dictation && <div className="absolute right-1 bottom-1 flex h-7 items-center gap-1">
@@ -170,10 +195,11 @@ export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onD
 						<Mic aria-hidden="true" className="size-3.5" />
 					</button></div>}
 					</div>
-					<button title={state.answering ? "Antwort stoppen" : "Fragen, ohne die Lektion zu unterbrechen"} type="button" aria-label={state.answering ? "Antwort stoppen" : "Zwischenfrage senden"}
-						disabled={!state.answering && !question.trim() && !dictation?.active} onClick={state.answering ? onStop : () => void submit()}
-						className={`flex size-9 shrink-0 items-center justify-center rounded-[10px] transition-colors ${state.answering ? "bg-secondary text-foreground hover:bg-accent" : "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40"}`}>
-						{state.answering ? <Square aria-hidden="true" className="size-4" /> : <CornerDownLeft aria-hidden="true" className="size-5" />}
+					<button title={stop ? "Antwort stoppen" : enqueue ? "Enter zum Einreihen" : "Fragen, ohne die Lektion zu unterbrechen"} type="button"
+						aria-label={stop ? "Antwort stoppen" : enqueue ? "Einreihen" : "Zwischenfrage senden"}
+						disabled={!stop && !canSubmit} onClick={stop ? onStop : () => { inputRef.current?.focus({ preventScroll: true }); void submit(); }}
+						className={`flex size-9 shrink-0 items-center justify-center rounded-[10px] transition-colors ${stop ? "bg-secondary text-foreground hover:bg-accent" : "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40"}`}>
+						{stop ? <Square aria-hidden="true" className="size-4" /> : enqueue ? <ListPlus aria-hidden="true" className="size-4" /> : <CornerDownLeft aria-hidden="true" className="size-5" />}
 					</button>
 				</div>
 			</div>

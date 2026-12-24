@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ClipboardImageDraft } from "./clipboard-images";
+import type { ClipboardImageDraft } from "./clipboard-images";
 import type { ViewReaderRef } from "./session-view-readers";
 import { ChevronRightIcon } from "lucide-react";
 import { ToolContentResponse } from "@/components/ai-elements/message";
@@ -35,11 +35,11 @@ import { cn } from "@/lib/utils";
  * confirm dialog then the silent route) — claimed by the page, not here.
  */
 
-export class PracticeDraft {
-	readonly images = new ClipboardImageDraft();
-	text = "";
-	constructor(readonly key: string) {}
-	save(text: string) { this.text = text; }
+export interface PracticeDraft {
+	readonly key: string;
+	readonly images: ClipboardImageDraft;
+	text: string;
+	save(text: string): void;
 }
 
 export interface PracticeDockProps {

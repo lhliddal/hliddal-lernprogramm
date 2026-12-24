@@ -1,6 +1,8 @@
 "use client";
 
-import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { ComposerSettings, useSettingStatus } from "./composer-settings";
+import { restoreWritingFocus } from "./writing-focus";
+import { createContext, useContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { ChatSettings, ModelCatalogEntry, ModelCatalogResponse, ModelsSettings, UserSettings } from "@/src/core";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { prettyModel } from "@/components/usage-format";
@@ -79,6 +81,8 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 	const [error, setError] = useState<string | null>(null);
 	const containerRef = useRef<HTMLDivElement>(null);
 	const interactions = useInteractionLayers();
+	const writes = useContext(ComposerSettings);
+	const saving = !!useSettingStatus(writes) && writes?.saving;
 
 	// The record read — BOTH mount and the cross-surface signal land
 	// here (fix wave: another surface's models write re-reads into the
@@ -202,7 +206,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 				if (!res.ok) {
 					const body = (await res.json().catch(() => ({}))) as { error?: string };
 					setError(body.error ?? `settings rejected (${res.status})`);
-					return;
+					return false;
 				}
 				// Server truth, never the request body (fix wave): a pick
 				// that rides an unsupported level lands CLAMPED in the record
@@ -215,6 +219,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 				notifySettingsSaved("models");
 			} catch {
 				setError("Server nicht erreichbar. Versuche es erneut.");
+				return false;
 			}
 		},
 		[],
@@ -237,13 +242,14 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 				if (!res.ok) {
 					const body = (await res.json().catch(() => ({}))) as { error?: string };
 					setError(body.error ?? `settings rejected (${res.status})`);
-					return;
+					return false;
 				}
 				const stored = (await res.json().catch(() => null)) as { settings?: ChatSettings } | null;
 				setSession({ settings: stored?.settings ?? next });
 				setOpen(null);
 			} catch {
 				setError("Server nicht erreichbar. Versuche es erneut.");
+				return false;
 			}
 		},
 		[chatId],
@@ -255,14 +261,18 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 	// replace-whole-section discipline).
 	const apply = useCallback(
 		(provider: string, id: string, level: ThinkingLevel | undefined) => {
-			if (chatId) {
-				void saveChat({ model: { provider, id }, thinkingLevel: level });
-			} else {
-				// composeSlotModel's empty-string convention: no level = unset.
-				void save(composeSlotModel(models ?? undefined, "strong", provider, id, level ?? ""));
-			}
+			if (writes?.saving) return;
+			const write = () => chatId
+				? saveChat({ model: { provider, id }, thinkingLevel: level })
+				: save(composeSlotModel(models ?? undefined, "strong", provider, id, level ?? ""));
+			if (!writes) { void write(); return; }
+			setOpen(null);
+			restoreWritingFocus(containerRef.current);
+			void writes.save(async () => {
+				if (await write() === false) throw new Error("Modellauswahl fehlgeschlagen");
+			}, "Modellauswahl");
 		},
-		[chatId, models, save, saveChat],
+		[chatId, models, save, saveChat, writes],
 	);
 
 	// Shortcut seams (keyboard wave A): ⌘K opens the model menu (the
@@ -271,14 +281,14 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 	// tab-focus. Both work from any focus, including mid-typing.
 	useEffect(() => {
 		const onOpenPicker = () => {
-			if (!isInputShortcutScopeEligible(containerRef.current, interactions)) return;
+			if (writes?.saving || !isInputShortcutScopeEligible(containerRef.current, interactions)) return;
 			setOpen("model");
 			setError(null);
 			refresh(); // mid-session key changes widen the menu (cache fix)
 		};
 		window.addEventListener("lh:kbd-open-model-picker", onOpenPicker);
 		return () => window.removeEventListener("lh:kbd-open-model-picker", onOpenPicker);
-	}, [refresh, interactions]);
+	}, [refresh, interactions, writes]);
 
 	useEffect(() => {
 		const onCycleThinking = () => {
@@ -328,6 +338,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 			>
 				<ModelPickerPill
 					data-testid="stats-model"
+					disabled={saving}
 					onClick={() => openMenu("model")}
 					aria-expanded={open === "model"}
 				>{displayLabel}</ModelPickerPill>
@@ -339,6 +350,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 			>
 				<ModelPickerPill
 					data-testid="stats-thinking"
+					disabled={saving}
 					onClick={() => {
 						if (entry === undefined) return;
 						openMenu("thinking");
@@ -353,7 +365,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 			{open === "model" && (
 				<MenuShell
 					anchorRef={containerRef}
-					testid="model-menu" onClose={() => { setOpen(null); return "closed"; }}
+					testid="model-menu" onClose={reason => { if (reason === "escape") restoreWritingFocus(containerRef.current); setOpen(null); return "closed"; }}
 					preferredSide="up"
 					fitViewport
 					menuClass="flex w-[22rem] max-w-[calc(100vw-1rem)] flex-col rounded-xl border bg-card p-2 text-xs shadow-xl"
@@ -376,7 +388,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 			{open === "thinking" && (
 				<MenuShell
 					anchorRef={containerRef}
-					testid="thinking-menu" onClose={() => { setOpen(null); return "closed"; }}
+					testid="thinking-menu" onClose={reason => { if (reason === "escape") restoreWritingFocus(containerRef.current); setOpen(null); return "closed"; }}
 					preferredSide="up"
 					fitViewport
 					menuClass="flex w-44 max-w-[calc(100vw-1rem)] flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs shadow-xl"

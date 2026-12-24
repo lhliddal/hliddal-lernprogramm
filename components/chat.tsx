@@ -1,5 +1,9 @@
 "use client";
 
+import { writingFields, writingField, rememberWritingField, restoreWritingFocus } from "./writing-focus";
+import { useComposerSettings, ComposerSettings, useSettingStatus } from "./composer-settings";
+import { PreparationStatus } from "./preparation-status";
+import { useChatDrafts } from "./chat-drafts";
 import { useTwf } from "./twf";
 import { createContext, useContext, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
@@ -9,7 +13,7 @@ import { useChatSession } from "@/components/session";
 import { usePlugins } from "./plugins";
 import { PluginSubmissionRunner, SubmissionModelEpoch, type SubmissionAttempt } from "./plugin-submission-runner";
 import { assertClipboardSubmissionFits, builtinClipboardSubmission, encodeClipboardImages, restoreSubmittedText, submissionImages, type BuiltinSubmissionCapture, type CaptureClipboardSubmission, type PrepareBuiltinSubmission, type PrepareThinkingSubmission, type PreparePluginQuestionSubmission, type PreparePluginProblemSubmission, type RestoreClearedThinking } from "./plugin-submission-adapters";
-import { ClipboardImageDraft } from "./clipboard-images";
+import type { ClipboardImageDraft } from "./clipboard-images";
 import { afterPathInputComposition, isPathInputComposing } from "./path-input";
 import { useLearnerImageClipboard } from "./learner-image-clipboard";
 import { SubmittedImages } from "./submitted-images";
@@ -43,7 +47,7 @@ import { AnsweredCard } from "@/components/answered-card";
 import { MalformedQuestion } from "@/components/malformed-question";
 import { describeSubagentSteer, SubagentSteerCard } from "@/components/artifacts/steer-card";
 import { ChatSessionComposer } from "@/components/composer";
-import { toolPayloadOwnsEnter, transcriptSummaryKeepsNativeEnter, useEnterSubmits } from "@/components/enter-submits";
+import { toolPayloadOwnsEnter, transcriptSummaryKeepsNativeEnter } from "@/components/enter-submits";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { dockStateKey } from "@/components/dock-state-key";
 import { clearOpeningPrompt, readOpeningPromptEntry, stashOpeningPrompt, updateOpeningPromptAfterImageRemoval, OPENING_IMAGES_LOST, OPENING_PROMPT_FAILURE } from "@/components/opening-prompt";
@@ -108,7 +112,7 @@ import { createSideQuestionActions, SideThreadBody, SideThreadPanel, SideThreadP
 import { useSideThread, type SideThreadOpenArgs } from "@/components/use-side-thread";
 import { useNativeFloatingSideThread } from "./native-floating-side-thread";
 import { useRouter } from "next/navigation";
-import { PracticeDock, PracticeDraft } from "@/components/practice-dock";
+import { PracticeDock, type PracticeDraft } from "@/components/practice-dock";
 import { PluginProblemDockContent, type PluginProblemDockProps } from "./plugin-problem-dock";
 import { practiceProblemForCall } from "@/src/core";
 import { PluginProblemSubmitted } from "./plugin-problem-submitted";
@@ -337,8 +341,19 @@ export function Chat({
 	// (core/view.ts projectView); sends are ONE explicit input event each
 	// ({chatId, input} — the stash indirection died with the SDK), and the
 	// turn stream is the VERBATIM AgentEvent passthrough the server emits.
-	const { hybrid, setHybrid, canonicalMessages, reconciliation, reconcile, pluginQuestionAvailability, pluginQuestionDraft, pluginProblemAvailability, pluginProblemDraft, dismissPluginQuestion, readRecord, readStats, messages, replayDemoIds, activeMarkdownPartId, nativeMessages, hasConfirmedConversation, contextTokens, send, continueIfOwed, steer, steerQueue, submitAnswer, dismissQuestion, dismissProblem, questionDraft, questionImageDraft, saveQuestionDraft, status, evaluating, error, stop, clearError, resumeStream, setReattachSettled } =
+	const { hybrid, setHybrid, canonicalMessages, reconciliation, reconcile, pluginQuestionAvailability, pluginQuestionDraft, pluginProblemAvailability, pluginProblemDraft, dismissPluginQuestion, readRecord, readStats, messages, replayDemoIds, activeMarkdownPartId, nativeMessages, hasConfirmedConversation, contextTokens, send: post, continueIfOwed, steer, steerQueue, submitAnswer, dismissQuestion, dismissProblem, questionDraft, saveQuestionDraft, status, evaluating, error, stop, clearError, resumeStream, setReattachSettled } =
 		useChatSession({ chatId, initialMessages, initialError, initiallyInFlight, selectedModel, kind, initialHybrid });
+	const drafts = useChatDrafts(chatId);
+	const composerDraft = drafts.field("composer");
+	const settings = useComposerSettings();
+	const settingsStatus = useSettingStatus(settings);
+	const send = useCallback<typeof post>(async (...args) => {
+		if (!submissionMounted.current || (settings.blocked && (!await settings.ready() || !submissionMounted.current))) {
+			args[3]?.();
+			return false;
+		}
+		return post(...args);
+	}, [post, settings]);
 	const twf = useTwf(chatId);
 	const activeMode = activeLearningMode(hybrid, kind);
 	const flowMessages = useMemo(() => learningMessages(nativeMessages, hybrid, kind), [nativeMessages, hybrid, kind]);
@@ -347,13 +362,15 @@ export function Chat({
 	const [sideCompose, setSideCompose] = useState(false);
 	useEffect(() => { setSideCompose(false); }, [activeMode]);
 	const saveHybrid = async (value: HybridControlsValue) => {
-		const res = await fetch(`/api/chats/${encodeURIComponent(chatId)}/hybrid`, {
-			method: "PATCH", headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ selection: value.selection, diagnosis: value.diagnosis, checks: value.checks, subject: value.subject ?? "" }),
-		});
-		if (!res.ok) throw new Error("Lernoptionen konnten nicht gespeichert werden");
-		const record = await res.json() as { hybrid?: HybridControlsValue };
-		setHybrid(record.hybrid ?? value);
+		await settings.save(async () => {
+			const res = await fetch(`/api/chats/${encodeURIComponent(chatId)}/hybrid`, {
+				method: "PATCH", headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ selection: value.selection, diagnosis: value.diagnosis, checks: value.checks, subject: value.subject ?? "" }),
+			});
+			if (!res.ok) throw new Error("Lernoptionen konnten nicht gespeichert werden");
+			const record = await res.json() as { hybrid?: HybridControlsValue };
+			setHybrid(record.hybrid ?? value);
+		}, "Lernoption");
 	};
 
 	const controller = useOptionalInteractionLayers();
@@ -388,8 +405,11 @@ export function Chat({
 	const submissionLive = useRef({ nativeMessages, flowMessages, activeMode, surfaceTarget, ready: true });
 	submissionLive.current = { nativeMessages, flowMessages, activeMode, surfaceTarget, ready: true };
 	const runSubmission = async (target: PluginSubmissionTarget, capture: (signal: AbortSignal) => PluginSubmission | Promise<PluginSubmission>, current: () => boolean, deliver: (prepared: PluginSubmission, attempt: SubmissionAttempt) => Promise<boolean>, runner = submissionRunner): Promise<boolean> => {
+		// If Enter follows a settings pick, keep exactly this submission reserved
+		// until the server has committed that pick. A later change still cancels it.
+		const waitingForPick = settings.saving;
 		const modelRevision = submissionModel.capture();
-		const attempt = runner.begin(target, pluginManager?.captureSubmissionInterceptors() ?? [], () => submissionMounted.current && submissionModel.isCurrent(modelRevision) && submissionLive.current.activeMode === activeMode && submissionLive.current.surfaceTarget === target.surfaceTarget && !!findSurfaceBoundary(target.surfaceTarget) && current());
+		const attempt = runner.begin(target, pluginManager?.captureSubmissionInterceptors() ?? [], () => submissionMounted.current && (waitingForPick || submissionModel.isCurrent(modelRevision)) && (submissionLive.current.activeMode === activeMode || (waitingForPick && target.type === "text")) && submissionLive.current.surfaceTarget === target.surfaceTarget && !!findSurfaceBoundary(target.surfaceTarget) && current());
 		if (!attempt) return false;
 		setPreparationError(undefined);
 		try {
@@ -401,6 +421,8 @@ export function Chat({
 				return false;
 			}
 			const input = await attempt.finalize(() => capture(attempt.signal));
+			if (settings.blocked && !await settings.ready()) { attempt.cancel(); return false; }
+			attempt.check();
 			const prepared = await attempt.prepare(input, submissionLive.current.nativeMessages);
 			if (!prepared) return false;
 			attempt.check();
@@ -732,9 +754,11 @@ export function Chat({
 			for (const unsubscribe of unsubscribes) unsubscribe();
 		};
 	}, [controller, expandByDefault]);
+	const questionField = pending ? drafts.field("question:" + pending.key) : undefined;
 	const applyReadingThinking = useCallback((v: string) => {
 		readingThinkingRef.current = v;
-	}, []);
+		questionField?.save(v);
+	}, [questionField]);
 	const clearReadingThinking = useCallback(() => {
 		readingThinkingRef.current = "";
 		setReadingThinkingSeed((previous) => ({ ...previous, value: "", revision: previous.revision + 1 }));
@@ -743,14 +767,14 @@ export function Chat({
 	useLayoutEffect(() => {
 		// Different calls never share a draft; a failed submission of THIS
 		// call restores the reading channel alongside the form's snapshot.
-		const value = pendingPlugin ? pluginQuestionDraft(pendingPlugin).readingThinking : pendingQuestionId ? questionDraft(pendingQuestionId)?.readingThinking ?? "" : "";
+		const value = pendingPlugin ? pluginQuestionDraft(pendingPlugin).readingThinking : pendingQuestionId ? questionField?.text ?? questionDraft(pendingQuestionId)?.readingThinking ?? "" : "";
 		readingThinkingRef.current = value;
 		setReadingThinkingSeed((previous) =>
 			previous.questionId === pendingQuestionId && previous.value === value
 				? previous
 				: { questionId: pendingQuestionId, value, revision: previous.revision + 1 },
 		);
-	}, [pendingQuestionId, questionDraft, pluginQuestionDraft]);
+	}, [pendingQuestionId, questionDraft, pluginQuestionDraft, questionField, drafts.ready]);
 
 	// The phase at every message (one linear fold): the transcript draws a
 	// color-coded dotted divider at each boundary; the header chip reads the
@@ -766,12 +790,19 @@ export function Chat({
 	const composerInputRef = useRef<HTMLDivElement>(null);
 	const composerEditRevision = useRef(0);
 	const applyText = useCallback((v: string) => {
+		composerDraft.save(v);
 		textRef.current = v; composerEditRevision.current++;
 		refreshComposer();
-	}, [refreshComposer]);
+	}, [refreshComposer, composerDraft]);
 	const recordComposerText = useCallback((v: string) => {
+		if (!v && openingDraftRef.current !== null && !submissionRunner.occupied) {
+			clearOpeningPrompt(chatId);
+			openingDraftRef.current = null;
+			setOpeningError(undefined);
+		}
+		composerDraft.save(v);
 		textRef.current = v; composerEditRevision.current++;
-	}, []);
+	}, [composerDraft, chatId, submissionRunner]);
 	// Saved slot completeness is live, but the session's selected route
 	// comes from its own ordinary model control, never today's Strong pin.
 	const { catalog, configured, zeroKeys } = useModelSetup(initialConfigured);
@@ -788,7 +819,7 @@ export function Chat({
 	const openingDraftRef = useRef<string | null>(null);
 	// Stay above the morphing dock, and adopt a handed-off draft only after
 	// mounting. Neither the server render nor hydration reads browser state.
-	const [composerImageDraft, setComposerImageDraft] = useState(() => new ClipboardImageDraft());
+	const composerImageDraft = composerDraft.images;
 	const composerClipboard = useLearnerImageClipboard(true, composerImageDraft, () => {
 		// Removing a newer attachment while the opening is in flight must
 		// not rewrite the recoverable opening with its visually cleared text.
@@ -827,7 +858,7 @@ export function Chat({
 			const input = { type: "answer" as const, toolCallId: original.toolCallId, occurrence: target.question.occurrence, answer: { ...answer, ...(images ? { images } : {}) } };
 			if (clipboard?.files.length && images) assertClipboardSubmissionFits(chatId, input);
 			attempt.deliver();
-			return send(input, () => { clipboard?.accepted(); attempt.accepted(); }, original.key, attempt.refused);
+			return send(input, () => { clipboard?.accepted(); questionField?.clear(); attempt.accepted(); }, original.key, attempt.refused);
 		});
 	};
 	const thinkingTarget = (): Extract<PluginSubmissionTarget, { type: "thinking" }> | undefined => {
@@ -852,17 +883,24 @@ export function Chat({
 			attempt.deliver();
 			let accepted = false;
 			let restoreText: RestoreClearedThinking | void;
+			let finishPreview: ((accepted: boolean) => void) | undefined;
 			return send(input, () => {
 				accepted = true;
+				finishPreview?.(true);
 				clipboard?.accepted();
 				attempt.accepted();
 			}, undefined, () => {
 				if (!accepted) {
+					finishPreview?.(false);
 					clipboard?.restore();
 					if (restoreText) { restoreText(attempt.refused); return; }
 				}
 				attempt.refused();
-			}, () => { restoreText = clear(captured); clipboard?.hide(); });
+			}, () => {
+				if (practiceDraft?.text.trim() === captured) finishPreview = practiceDraft.preview();
+				restoreText = clear(captured);
+				clipboard?.hide();
+			});
 		});
 	};
 	const pluginProblemTarget = (): Extract<PluginSubmissionTarget, { type: "plugin-problem-submission" }> | undefined => {
@@ -914,7 +952,7 @@ export function Chat({
 		const target = textTarget();
 		if (!target || (!sideCompose && (pendingRef.current || pluginOwnsDock || activeProblemRef.current)) || compacting) return Promise.resolve(false);
 		if (!busyRef.current && zeroKeys) { setSetupOpen(true); return Promise.resolve(false); }
-		if (!busyRef.current && selectedModelUnavailable(catalog, selectedModel)) { openModelPicker(); return Promise.resolve(false); }
+		if (!busyRef.current && !settings.saving && selectedModelUnavailable(catalog, selectedModel)) { openModelPicker(); return Promise.resolve(false); }
 		let captured = "", capturedRevision = 0;
 		let clipboard: ReturnType<CaptureClipboardSubmission> | undefined;
 		return runSubmission(target, async signal => {
@@ -928,9 +966,11 @@ export function Chat({
 			if (beforePost && !beforePost(captured)) { attempt.cancel(); return false; }
 			const input = { type: "text" as const, text: prepared.content.text, ...(prepared.content.images.length ? { images: prepared.content.images.map(image => ({ ...image })) } : {}), ...(sideCompose ? { learningInterruption: true as const } : {}) };
 			if (clipboard?.files.length && input.images) assertClipboardSubmissionFits(chatId, input);
-			const clearText = () => {
+			let finishPreview: ((accepted: boolean) => void) | undefined;
+			const clearText = (preview = false) => {
 				if (isPathInputComposing(composerInputRef.current) || composerEditRevision.current !== capturedRevision || textRef.current.trim() !== captured) return;
 				const previous = textRef.current;
+				if (preview) finishPreview = composerDraft.preview();
 				applyText("");
 				return previous;
 			};
@@ -940,11 +980,12 @@ export function Chat({
 				previewed = true;
 				setAwaitingTextAck(true);
 				if (supplied === undefined) twf.accepted();
-				clearedText = clearText();
+				clearedText = clearText(true);
 				clipboard?.hide();
 			};
 			const accepted = () => {
 				delivered = true;
+				finishPreview?.(true);
 				// A queued steer has no optimistic transcript row. Its existing
 				// ACK clears the draft unless it fell back to an ordinary send.
 				if (!previewed) {
@@ -956,6 +997,7 @@ export function Chat({
 				attempt.accepted();
 			};
 			const settled = () => {
+				if (!delivered) finishPreview?.(false);
 				if (previewed && submissionMounted.current) setAwaitingTextAck(false);
 				if (previewed && !delivered && submissionMounted.current) {
 					if (supplied === undefined) twf.restoreOnce();
@@ -1012,22 +1054,30 @@ export function Chat({
 
 	const sentInitial = useRef(false);
 	useEffect(() => {
-		if (sentInitial.current || !surfaceTarget) return;
+		if (sentInitial.current || !surfaceTarget || !drafts.ready) return;
 		return scheduleOpeningSubmission(
 			() => !sentInitial.current && submissionMounted.current && submissionLive.current.surfaceTarget === surfaceTarget && !!findSurfaceBoundary(surfaceTarget),
 			() => {
 				sentInitial.current = true;
 				const entry = readOpeningPromptEntry(chatId);
-				const imageDraft = entry?.imageDraft;
-				const missingImages = !imageDraft && !!entry?.imageCount;
-				const prompt = entry && (imageDraft || missingImages) ? entry.text : initialPrompt || entry?.text || "";
-				if (!initialPromptOwed(initialMessages, prompt, missingImages || !!imageDraft?.images.length)) {
-					if (initialMessages.some(m => m.role === "user" || m.role === "assistant")) clearOpeningPrompt(chatId);
+				if (!composerEditRevision.current && composerDraft.text) applyText(composerDraft.text);
+				if (initialMessages.some(m => m.role === "user" || m.role === "assistant")) {
+					if (entry) clearOpeningPrompt(chatId);
 					return;
 				}
+				// A persisted draft always takes precedence over a legacy ?prompt=
+				// link. Only a live handoff can send this work without another Enter.
+				if (!entry && (!initialPrompt || composerDraft.text || composerImageDraft.images.length)) return;
+				if (entry?.imageDraft && !composerImageDraft.images.length && entry.imageDraft !== composerImageDraft) {
+					composerImageDraft.add(entry.imageDraft.images.map(image => image.file));
+				}
+				const imageDraft = composerImageDraft.images.length ? composerImageDraft : undefined;
+				const missingImages = !imageDraft && !!entry?.imageCount;
+				const prompt = entry?.attempted && (composerDraft.text || imageDraft)
+					? composerDraft.text : initialPrompt || entry?.text || "";
+				if (!initialPromptOwed(initialMessages, prompt, missingImages || !!imageDraft?.images.length)) return;
 				openingDraftRef.current = prompt;
 				applyText(prompt);
-				if (imageDraft) setComposerImageDraft(imageDraft);
 				if (missingImages) {
 					setOpeningError(OPENING_IMAGES_LOST);
 					return; // A document fallback must not send an incomplete draft.
@@ -1039,7 +1089,7 @@ export function Chat({
 				deliverOpeningPrompt(prompt, { imageDraft, captureImages: openingImages ? () => openingImages : undefined });
 			},
 		);
-	}, [chatId, initialPrompt, initialMessages, initiallyInFlight, surfaceTarget, deliverOpeningPrompt, applyText, composerClipboard]);
+	}, [chatId, initialPrompt, initialMessages, initiallyInFlight, surfaceTarget, deliverOpeningPrompt, applyText, composerClipboard, drafts.ready, composerDraft, composerImageDraft]);
 
 	useEffect(() => {
 		if (!hasConfirmedConversation) return;
@@ -1112,15 +1162,7 @@ export function Chat({
 	// focuses the first live field (navigate IN). Gathered from live
 	// DOM at event time — the docks mount and unmount, refs would go
 	// stale. The quiz dock's rows↔thinking claim never reaches here.
-	const cycleChatFields = useCallback((): readonly HTMLElement[] => {
-		const pick = (sel: string) => Array.from(document.querySelectorAll<HTMLElement>(sel));
-		return [
-			...pick('[data-testid="reading-thinking-field"] [data-file-path-input]'),
-			...pick('[data-testid="question-dock"] [data-file-path-input]'),
-			...pick('[data-testid="practice-dock"] [data-file-path-input]'),
-			...pick('[data-testid="composer"] [data-file-path-input]'),
-		];
-	}, []);
+	const cycleChatFields = useCallback(() => writingFields(pageFrameRef.current ?? document), []);
 	useFieldCycle(cycleChatFields);
 	const recording = useDictation({
 		// Ref-first (see textRef): the join is computed from the mirror so a
@@ -1149,15 +1191,11 @@ export function Chat({
 	// arrives late (StickToBottom attaches it), so it is reported up.
 	const [transcriptElement, setTranscriptElement] = useState<HTMLElement | null>(null);
 	const [citationEdit, setCitationEdit] = useState<CitationEditTarget | null>(null);
-	const lastCiteInputRef = useRef<HTMLElement | null>(null);
-	const citeInput = useCallback(() => {
-		const fields = cycleChatFields();
-		return fields.find((field) => field === lastCiteInputRef.current) ?? fields[0] ?? composerInputRef.current;
-	}, [cycleChatFields]);
+	const citeInput = useCallback(() => pageFrameRef.current ? writingField(pageFrameRef.current) ?? null : null, []);
 	useEffect(() => {
 		const remember = (event: FocusEvent) => {
 			const input = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-file-path-input]") : null;
-			if (input && cycleChatFields().includes(input)) lastCiteInputRef.current = input;
+			if (input && cycleChatFields().includes(input)) rememberWritingField(input);
 		};
 		document.addEventListener("focusin", remember);
 		return () => document.removeEventListener("focusin", remember);
@@ -1325,8 +1363,16 @@ export function Chat({
 	// recovers from it. Later compaction requires new input instead.
 	const retryable = !pluginOwnsDock && (status === "ready" || status === "error") && !busy && !compacting && endsInFailedTurn(nativeMessages);
 	const retryFailedTurn = () => retryFailedResponse(send, draftRef);
-	const composerReady = (sideCompose || (!pluginOwnsDock && !pending && !activeProblem)) && reconciliation === "ready" && !compacting && !queueRunner.occupied;
-	const sendAllowed = composerReady && !submissionRunner.occupied;
+	const composerReady = drafts.ready && (sideCompose || (!pluginOwnsDock && !pending && !activeProblem)) && reconciliation === "ready" && !compacting && !queueRunner.occupied;
+	const queueWait = !drafts.ready ? "Entwürfe werden geladen"
+		: !surfaceTarget ? "Chat wird geöffnet"
+		: reconciliation !== "ready" ? "Sitzung wird synchronisiert"
+		: compacting ? "Chatverlauf wird zusammengefasst"
+		: settingsStatus ? settingsStatus
+		: pending || activeProblem || pluginOwnsDock ? "Wartet auf die offene Lernkarte"
+		: zeroKeys || selectedModelUnavailable(catalog, selectedModel) ? "Wartet auf ein verfügbares Modell"
+		: !composerReady || submissionRunner.occupied ? "Nachricht wird vorbereitet"
+		: undefined;
 	const pendingTextTarget = textTarget();
 	const pendingTextInput = !!pendingTextTarget && !!pluginManager?.hasPendingSubmissionInput(pendingTextTarget);
 	const pendingThinkingTarget = thinkingTarget();
@@ -1341,10 +1387,7 @@ export function Chat({
 	// Keep the unsent draft with its open attempt even while ILM owns the dock.
 	const openAttempt = activeProblemOccurrenceOf(practiceHistory);
 	const attemptKey = openAttempt ? nativeSubmissionDraftKey(nativeMessages, openAttempt) : undefined;
-	const [practiceDraft, setPracticeDraft] = useState<PracticeDraft>();
-	if (practiceDraft?.key !== attemptKey) {
-		setPracticeDraft(attemptKey === undefined ? undefined : new PracticeDraft(attemptKey));
-	}
+	const practiceDraft = attemptKey ? drafts.field("practice:" + attemptKey) : undefined;
 	const nextReady =
 		!pending &&
 		!pluginOwnsDock &&
@@ -1358,20 +1401,8 @@ export function Chat({
 		));
 	const sendNext = useCallback(() => {
 		if (!nextReady || submissionRunner.occupied) return;
-		if (openingDraftRef.current === null && composerClipboard.images.length) { void prepareText(undefined, undefined, undefined, composerClipboard.capture); return; }
-		if (pendingTextInput) { void prepareText(); return; }
 		void send({ type: "next" });
-	}, [nextReady, send, submissionRunner, pendingTextInput, composerClipboard]);
-
-	/* ENTER FROM ANYWHERE (owner round 16 refinement, 2026-10-06 —
-	 * keyboard-first): the move-on must not require composer focus. The
-	 * window-level Enter (typing surfaces and buttons excluded — a
-	 * focused composer/button keeps its own lane, so no double fire)
-	 * fires the signal from body focus, a scroll, anywhere. sendNext
-	 * self-guards on nextReady, so the listener is inert outside the
-	 * pause — the dock-mounted listeners are gone by then (docks unmount
-	 * when nothing is active; the two never overlap). */
-	useEnterSubmits(sendNext, sessionFindScopeRef);
+	}, [nextReady, send, submissionRunner]);
 
 	const syncFromServer = useCallback(async () => {
 		const record = await readRecord().catch(() => undefined);
@@ -2148,7 +2179,7 @@ export function Chat({
 
 	const transcriptTail: TranscriptEntry[] = [];
 	if (messages.length === 0 && !busy) transcriptTail.push({ key: "empty", kind: "block", node: <ConversationEmptyState
-		title="Neue Sitzung" description="Der Tutor fragt zuerst nach deinem Vorwissen." /> });
+		title="Neue Sitzung" description="Stelle deine erste Frage oder füge eine Aufgabe ein." /> });
 	// These cues use the spacing of reasoning but may disappear without
 	// leaving a row, so neither can commit a rule.
 	if (compacting) transcriptTail.push({ key: "compacting", kind: "work", provisional: true, node: <TranscriptWorkingNote label="Kontext wird gekürzt" /> });
@@ -2162,6 +2193,7 @@ export function Chat({
 	) });
 
 	return (
+		<ComposerSettings.Provider value={settings}>
 		<ChatActionsContext.Provider
 			value={{
 				chatId,
@@ -2335,11 +2367,11 @@ export function Chat({
 				    fold) and NEVER overlaps the composer. */}
 				<DockOverlay
 					learningControls={hybrid && <HybridControls value={hybrid} isolated={initialLearningIsolated}
-						disabled={busy} onChange={saveHybrid} onIsolate={() => { window.location.assign("/chat/new?isolated=1"); }} />}
+						disabled={busy || settings.saving || submissionRunner.occupied} onChange={saveHybrid} onIsolate={() => { window.location.assign("/chat/new?isolated=1"); }} />}
 					learningNavigation={hybrid ? {
 						composing: sideCompose,
-						onCompose: () => setSideCompose(true),
-						onClose: () => setSideCompose(false),
+						onCompose: () => { setSideCompose(true); restoreWritingFocus(pageFrameRef.current); },
+						onClose: () => { setSideCompose(false); restoreWritingFocus(pageFrameRef.current); },
 						returnAvailable: !!returnFlow && returnFlow !== activeMode,
 						onReturn: () => { if (!busyRef.current) void send({ type: "text", text: "Lernkarte fortsetzen" }); },
 						disabled: busy || compacting,
@@ -2349,7 +2381,8 @@ export function Chat({
 					viewTargets={surfaceTarget ? { text: textTarget()!, answer: builtinTarget, thinking: thinkingTarget(), pluginQuestion: pluginQuestionTarget(), pluginProblem: pluginProblemTarget() } : undefined}
 					pending={pending}
 					onPrepareBuiltin={prepareBuiltin}
-					answerImageDraft={pending ? questionImageDraft(pending.key) : undefined}
+					answerImageDraft={questionField?.images}
+					draftsReady={drafts.ready}
 					practiceDraft={practiceDraft}
 					onBuiltinPendingInput={question => { const target = builtinTarget(question); return !!target && !!pluginManager?.hasPendingSubmissionInput(target); }}
 					onPrepareThinking={prepareThinking}
@@ -2370,8 +2403,8 @@ export function Chat({
 					unavailableOccurrence={unreadablePlugin?.occurrence}
 					reconciliation={reconciliation}
 					onRetrySync={() => { void reconcile(); }}
-					initialQuestionDraft={pending ? questionDraft(pending.key)?.form : undefined}
-					onSaveQuestionDraft={(form) => { if (pending) saveQuestionDraft(pending.key, { form }); }}
+					initialQuestionDraft={questionField?.data<QuestionFormDraft>() ?? (pending ? questionDraft(pending.key)?.form : undefined)}
+					onSaveQuestionDraft={(form) => { questionField?.setData(form); if (pending) saveQuestionDraft(pending.key, { form }); }}
 					workingRef={workingRef}
 					practice={activeProblem}
 					pluginPractice={activeProblem?.pluginProblem && activeProblemOccurrence ? {
@@ -2400,9 +2433,12 @@ export function Chat({
 					dictationSlot={(dictation.active || dictation.error) && <DictationBar dictation={dictation} disabled={pluginOwnsDock && !pluginMicAvailable} />}
 					dictationCancel={dictation.cancel}
 					queuedMessages={<>
+						<settings.Status />
+						{drafts.error && <p role="alert" className="px-3 py-1 text-xs text-destructive">{drafts.error}</p>}
+						{!hasConfirmedConversation && !busy && <PreparationStatus chatId={chatId} subject={hybrid?.subject} />}
 						<QueuedSteersBody steers={visibleQueuedSteers(steerQueue, nativeMessages)} />
 						<FollowUps queue={followUps} busy={busy}
-							blocked={!surfaceTarget || !sendAllowed || !!pending || !!activeProblem || pluginOwnsDock || zeroKeys || selectedModelUnavailable(catalog, selectedModel)}
+							blocked={!!queueWait} waitReason={queueWait}
 							failed={!!error || status === "error" || reconciliation === "failed" || (!busy && turnStopped)}
 							send={sendFollowUp} steer={(input, accepted) => steer(input.text, input.images, accepted)} />
 					</>}
@@ -2487,6 +2523,7 @@ export function Chat({
 						composer={sideComposer}
 						dockAnchor={sideDockAnchor}
 						onAsk={(text, retry) => sideThread.ask(text, retry, sideThread.state!.threadId)}
+						onSendQueued={sideThread.sendQueued}
 						onStop={sideThread.stop}
 						onExpand={expandSideThread}
 						onFloat={floatSideThread}
@@ -2544,6 +2581,7 @@ export function Chat({
 						dictation={sideDictationFor(sideThread.state.threadId)}
 						onDraftChange={sideThread.saveDraft.bind(null, sideThread.state.threadId)}
 						onAsk={(text, retry) => sideThread.ask(text, retry, sideThread.state!.threadId)}
+						onSendQueued={sideThread.sendQueued}
 						onStop={sideThread.stop}
 						onExpand={expandSideThread}
 						onFloat={floatSideThread}
@@ -2573,6 +2611,7 @@ export function Chat({
 			}}
 		/>
 		</ChatActionsContext.Provider>
+		</ComposerSettings.Provider>
 	);
 }
 
@@ -2711,7 +2750,7 @@ export function DockOverlay({
 	viewReader, viewTargets, unavailableOccurrence, statsPortalHostRef,
 	pending,
 	onPrepareBuiltin, onBuiltinPendingInput, onPrepareThinking, pendingThinkingInput, onPreparePluginQuestion, preparing, preparationStatus,
-	answerImageDraft, practiceDraft,
+	answerImageDraft, practiceDraft, draftsReady,
 	pluginQuestion, pluginDraft, pluginAvailable, pluginReady, onPluginMicAvailable, onPluginSend, onPluginDismiss, unreadablePlugin, reconciliation, onRetrySync,
 	initialQuestionDraft,
 	onSaveQuestionDraft,
@@ -2758,6 +2797,7 @@ export function DockOverlay({
 	onPrepareBuiltin: PrepareBuiltinSubmission;
 	answerImageDraft?: ClipboardImageDraft;
 	practiceDraft?: PracticeDraft;
+	draftsReady?: boolean;
 	onBuiltinPendingInput: (question: QuestionData) => boolean;
 	onPrepareThinking: PrepareThinkingSubmission;
 	pendingThinkingInput: boolean;
@@ -3183,7 +3223,7 @@ export function DockOverlay({
 	// opens from inside; a mouse click on a transcript summary does not
 	// take Enter away from the waiting check.
 	useEffect(() => {
-		if ((!pending && !pluginQuestion && !unreadablePlugin) || expanded) return;
+		if (learningNavigation?.composing || (!pending && !pluginQuestion && !unreadablePlugin) || expanded) return;
 		const onKeyDown = (e: KeyboardEvent) => {
 			if (e.key !== "Enter" || e.altKey || e.defaultPrevented || rightPanelOrigin(e.target) || pluginQuestionKeySuppressed(e) || composingQuestionKey(e) || !isInteractionScopeEligible(blockRef.current, controller)) return;
 			if (e.shiftKey && !e.metaKey && !e.ctrlKey) return;
@@ -3204,7 +3244,7 @@ export function DockOverlay({
 		};
 		document.addEventListener("keydown", onKeyDown);
 		return () => document.removeEventListener("keydown", onKeyDown);
-	}, [pending, pluginQuestion, unreadablePlugin, expanded, controller]);
+	}, [pending, pluginQuestion, unreadablePlugin, expanded, controller, learningNavigation?.composing]);
 
 	useEffect(() => {
 		const el = scrollRef.current;
@@ -3346,7 +3386,7 @@ export function DockOverlay({
 									{reconciliation === "ready" && <><p role="status" className="text-sm text-muted-foreground">Frage nicht verfügbar</p><Button title="Frage ohne Antwort schliessen" type="button" variant="ghost" disabled={!pluginReady} onClick={() => { void finishDictation().then(onPluginDismiss, () => {}); }}>Frage überspringen</Button></>}
 								</div>
 							) : pending ? (
-								<QuestionDock
+								<QuestionDock key={draftsReady ? "ready" : "loading"}
 									viewReader={nativeViewReader}
 									toolName={pending.tool as "quiz" | "probe" | "ask_user_question" | "explain" | "recall"}
 									toolCallId={pending.toolCallId}
@@ -3372,7 +3412,7 @@ export function DockOverlay({
 							) : pluginPractice ? (
 								<PluginProblemDockContent {...pluginPractice} viewReader={customViewReader} widthPreference={widthPreference} registration={problemRegistration} expanded={expanded} onExpand={() => { setExpanded(true); void suppressFoldDuringReveal(); }} />
 							) : practice ? (
-								<PracticeDock
+								<PracticeDock key={draftsReady ? "ready" : "loading"}
 									viewReader={practiceViewReader}
 									draft={practiceDraft}
 									problemCallId={practice.toolCallId}

@@ -22,6 +22,7 @@ import { activeProblemOf, danglingQuestionOf, pendingPluginQuestionOf } from "..
 import { activeLearningMode, learningMessages } from "../core/hybrid-settings.ts";
 import { phaseAt3Lh } from "../core/phases.ts";
 import { removeLeftoverTemps, writeFileAtomicSync } from "./atomic-write.ts";
+import { deleteChatDrafts } from "./chat-drafts.ts";
 
 function chatFile(id: string): string {
 	if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error(`Invalid chat id: ${id}`);
@@ -358,6 +359,9 @@ function renameChat(id: string, title: string): ChatRecord {
 function deleteChat(id: string): boolean {
 	try {
 		fs.unlinkSync(chatFile(id));
+		// If unlink fails the chat still exists and must keep its drafts.
+		try { deleteChatDrafts(id); }
+		catch (error) { console.warn("[store] Could not remove drafts of the deleted session.", error); }
 		removeLeftoverTemps(chatFile(id));
 		emit("chats-changed", {}); // only a real removal — the present-entry law
 		return true;

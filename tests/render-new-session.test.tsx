@@ -88,15 +88,25 @@ describe("startDraftSession — the create-on-send contract", () => {
 		}
 	});
 
-	it("empty or whitespace text never creates anything", async () => {
-		const { f, calls } = fakeFetch("never");
-		assert.equal(await startDraftSession("", f), null);
-		assert.equal(await startDraftSession("   ", f), null);
-		assert.equal(calls.length, 0);
+	it("explicit empty starts without a subject request local preparation and hand over no message", async () => {
+		const { f, calls } = fakeFetch("blank");
+		assert.equal(await startDraftSession("   ", f), "/chat/blank");
+		assert.deepEqual(calls, [{ url: "/api/chats", method: "POST", body: { title: "", prepare: true } }]);
+		assert.equal(readOpeningPrompt("blank"), undefined);
 	});
 });
 
 describe("DraftShell — the sessionless surface", () => {
+	it("describes model preparation and token usage only for an empty draft with a subject", () => {
+		const handlers = { busy: false, onChange() {}, onSend() {} };
+		const empty = renderToStaticMarkup(<DraftShell {...handlers} text="" subject="mechanik" />);
+		assert.match(empty, /ILM-Regeln.*Struktur, Kapitel und Notation.*Tokens/);
+		const question = renderToStaticMarkup(<DraftShell {...handlers} text="Warum gilt das?" subject="mechanik" />);
+		assert.doesNotMatch(question, /session-start-hint/);
+		const progress = renderToStaticMarkup(<DraftShell {...handlers} busy text="" subject="mechanik" startPhase="subject" />);
+		assert.match(progress, /ILM und Fachquellen werden .* vorbereitet/);
+		assert.doesNotMatch(progress, /session-start-hint/);
+	});
 	it("storage failure leaves the full draft editable beside the approved error", () => {
 		const html = renderToStaticMarkup(<DraftShell busy={false} text="keep all my text" onChange={() => {}} onSend={() => {}} startError />);
 		assert.ok(html.includes('role="alert"'));

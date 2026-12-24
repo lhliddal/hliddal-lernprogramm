@@ -32,14 +32,15 @@ export function claimClipboardImages(event: ClipboardEvent, receive?: (files: Fi
 
 export type ClipboardImage = { id: number; file: File };
 
-/** In-memory only, owned alongside the eligible field's existing text draft.
- * Preview URLs belong to the mounted thumbnails, not to this draft. */
+/** Preview URLs belong to the mounted thumbnails. Owners may persist the
+ * original files alongside their text, including during an optimistic send. */
 export class ClipboardImageDraft {
 	images: ClipboardImage[] = [];
 	notice = "";
 	private nextId = 0;
+	constructor(private changed?: () => void) {}
 
-	add(files: readonly File[]) {
+	add(files: readonly File[], restoring = false) {
 		const next = [...this.images];
 		// The existing Next proxy limit also applies to /api/chat's JSON body.
 		// Check encoded size (not just original file size); the final request
@@ -52,13 +53,17 @@ export class ClipboardImageDraft {
 			else if (size + encodedSize(file) >= MAX_IMPORT_BODY_BYTES) notices.add("Die eingefügten Bilder sind zusammen zu gross. Entferne ein Bild oder füge ein kleineres ein.");
 			else { next.push({ id: ++this.nextId, file }); size += encodedSize(file); }
 		}
+		const changed = next.length !== this.images.length;
 		this.images = next;
 		this.notice = [...notices].join(" ");
+		if (!restoring && changed) this.changed?.();
 	}
 
 	remove(ids: ReadonlySet<number>) {
+		const previous = this.images.length;
 		this.images = this.images.filter(image => !ids.has(image.id));
 		this.notice = "";
+		if (previous !== this.images.length) this.changed?.();
 	}
 
 	capture(onChange: () => void, hidden?: ReadonlySet<number>) {

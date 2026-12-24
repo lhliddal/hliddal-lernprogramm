@@ -4,9 +4,16 @@ import { LEARNER_PRESENTATION_GUIDANCE } from "../ilm-teach-settings.ts";
 import { FACTORY_SETTINGS, type ReferenceMode } from "../../core/settings.ts";
 import { PATHS } from "../../../config.ts";
 
-/** Personal ILM rules stay independent of the native teaching doctrine. */
+// Read-only application resources. An explicit empty start loads the same
+// fragments the next actual turn composes for its selected reference mode.
+const fragments = new Map<string, string>();
 function readIlmFragment(name: string): string {
-  return fs.readFileSync(path.join(PATHS.root, "src", "agent", "prompts", "ilm", name), "utf8").trim();
+  let text = fragments.get(name);
+  if (text === undefined) {
+    text = fs.readFileSync(path.join(PATHS.root, "src", "agent", "prompts", "ilm", name), "utf8").trim();
+    fragments.set(name, text);
+  }
+  return text;
 }
 
 const referenceFormats: Record<Exclude<ReferenceMode, "detailed">, string> = {

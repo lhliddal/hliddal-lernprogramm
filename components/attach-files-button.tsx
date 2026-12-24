@@ -125,7 +125,7 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 			const chosen = await choose();
 			if (chosen === null) return; // Native cancellation leaves the draft intact.
 			const path = directoryReferencePath(chosen);
-			if (editor?.isConnected && editor === editorRef.current) editor.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: [path] }));
+			if (editor && editor === editorRef.current && isInteractionScopeEligible(editor, controller)) editor.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: [path] }));
 		} catch { setNotice("Der Ordner konnte nicht ausgewählt werden. Versuche es erneut."); }
 		finally { choosingFolder.current = false; }
 	};
@@ -140,7 +140,7 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 				onChange={(e) => {
 					const resolve = window.lh?.getPathForFile;
 					const { paths } = resolve ? pathsForFiles(Array.from(e.currentTarget.files ?? []), resolve) : { paths: [] };
-					if (paths.length > 0) editorRef.current?.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: paths }));
+					if (paths.length > 0 && isInteractionScopeEligible(editorRef.current, controller)) editorRef.current?.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: paths }));
 					e.currentTarget.value = ""; // allow re-picking the same file
 				}}
 			/>

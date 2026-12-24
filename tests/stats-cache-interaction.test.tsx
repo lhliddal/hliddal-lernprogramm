@@ -83,7 +83,8 @@ test("cache hit rate appears only inside expanded session stats, follows the ses
 		assert(!detail.hasAttribute("inert"));
 		assert(!detail.hasAttribute("aria-hidden"));
 
-		await act(async () => render([turn(900), { ...turn(0), id: "second", messageId: "second" }]));
+		await act(async () => render([turn(900), { ...turn(0), id: "second", kind: "preparation", messageId: undefined }]));
+		assert.match(statsDetail()!.textContent!, /Vorbereitung/);
 		assert.equal(cacheRow()?.textContent, "Cache-Trefferquote81.8%", "session totals, not the last request or mean percentages");
 		assert.equal(figures(), collapsedSummary);
 

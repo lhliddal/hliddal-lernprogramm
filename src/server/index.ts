@@ -7,6 +7,7 @@
 export * from "./chat-handler.ts";
 export * from "./events-stream.ts";
 export * from "./chats.ts";
+export { readChatDrafts, patchChatDrafts } from "../store/chat-drafts.ts";
 export { projectNativePoseMessages } from "./antigravity-pose.ts";
 export * from "./graph.ts";
 export * from "./source-organization.ts";
@@ -74,3 +75,4 @@ export * from "./custom-provider.ts";
 export { customProviderGet, customProviderMutation } from "./custom-provider-http.ts";
 export { subjectChoices, subjects } from "../agent/subjects.ts";
 export { subjectCatalog, updateSubjectCatalog } from "./subject-catalog.ts";
+export { prepareSession } from "./session-preparation.ts";

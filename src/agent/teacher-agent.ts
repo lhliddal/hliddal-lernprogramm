@@ -95,6 +95,8 @@ export interface AgentBuildOptions {
 	practiceHelp?: boolean;
 	personalSources?: boolean;
 	subjectContext?: string;
+	/** Model-only navigation aid for the first question. Never part of history. */
+	orientation?: string;
 	sourceRefs?: SourceRefs;
 	referenceMode?: ReferenceMode;
 	staleBriefs?: ReadonlyMap<string, string>;
@@ -356,7 +358,7 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 		? pluginProblemTools(contributions?.problemTypes ?? [], opts.chatId, practice.gate, practice.graphNodes) : [];
 	// Never replace the builtin prompt or tools, or mutate an already-running Agent.
 	if (contributions) prompt.push(...contributions.instructions);
-	const reminder = opts.ilm || opts.personalSources ? referenceReminder(opts.referenceMode) : "";
+	const reminder = [opts.orientation, (opts.ilm || opts.personalSources) && referenceReminder(opts.referenceMode)].filter(Boolean).join("\n\n");
 	const systemPrompt = prompt.join("\n\n---\n\n");
 	// Debug recorder (owner, 2026-10-04): raw provider events when
 	// LH_PROVIDER_EVENTS=1 and the caller handed a chatId; undefined is

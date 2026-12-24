@@ -14,8 +14,11 @@ export const pluginInfo = (id = "fixture"): PluginInfo => ({
 	manifest: { apiVersion: 1, id, name: `Plugin ${id}`, version: "1.0.0", minAppVersion: "0.4.1", main: "main.js" },
 });
 
+export const emptyDraftFetch: typeof fetch = async (_input, init) => init?.method === "PUT"
+	? new Response(null, { status: 204 }) : Response.json({ fields: [], media: {} });
+
 /** In-memory plugins/fetch only: never opens a real data directory or provider. */
-export async function mountPluginChrome(frontend: PluginFrontendModule, children: ReactNode, { strictMode = false, pathname = "/plugins/fixture/overview", fetch: fixtureFetch = async () => { throw new Error("No real requests in chrome fixtures"); }, catalogFetch, prepareDom }: { strictMode?: boolean; pathname?: string; fetch?: typeof globalThis.fetch; catalogFetch?: typeof globalThis.fetch; prepareDom?: (dom: ReturnType<typeof parseHTML>) => void | (() => void) } = {}) {
+export async function mountPluginChrome(frontend: PluginFrontendModule, children: ReactNode, { strictMode = false, pathname = "/plugins/fixture/overview", fetch: fixtureFetch = async () => { throw new Error("No real requests in chrome fixtures"); }, draftFetch = emptyDraftFetch, catalogFetch, prepareDom }: { draftFetch?: typeof globalThis.fetch; strictMode?: boolean; pathname?: string; fetch?: typeof globalThis.fetch; catalogFetch?: typeof globalThis.fetch; prepareDom?: (dom: ReturnType<typeof parseHTML>) => void | (() => void) } = {}) {
 	const dom = parseHTML("<html><head></head><body><div id='root'></div></body></html>");
 	let width = 900;
 	const globals = {
@@ -34,7 +37,8 @@ export async function mountPluginChrome(frontend: PluginFrontendModule, children
 		},
 		requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(0), 0),
 		cancelAnimationFrame: (handle: ReturnType<typeof setTimeout>) => clearTimeout(handle),
-		fetch: fixtureFetch,
+		fetch: ((input, init) => String(input).startsWith("/api/drafts/")
+			? draftFetch(input, init) : fixtureFetch(input, init)) as typeof fetch,
 		IS_REACT_ACT_ENVIRONMENT: true,
 	};
 	const saved = new Map(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));

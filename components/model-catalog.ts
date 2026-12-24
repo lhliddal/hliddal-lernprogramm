@@ -11,6 +11,7 @@ export const MODEL_CATALOG_LOAD_ERROR = "Der Modellkatalog konnte nicht geladen 
 let catalogCache: ModelCatalogHttpResponse | undefined;
 let catalogError = false;
 let catalogInflight: Promise<void> | undefined;
+let catalogAfterWrite: Promise<void> | undefined;
 let catalogGeneration = 0;
 let stopCatalogSignals: (() => void) | undefined;
 const catalogReaders = new Set<() => void>();
@@ -67,6 +68,13 @@ function fetchCatalog(revalidate = false, discoverAntigravity = true): void {
 		.finally(() => { if (generation === catalogGeneration) catalogInflight = undefined; });
 }
 
+/** A slot write triggers a shared catalog reread. A send waiting for that
+ * write needs its confirmed selection even before React rerenders the dock. */
+export async function settledModelCatalog() {
+	if (catalogAfterWrite === catalogInflight) await catalogInflight;
+	return catalogCache;
+}
+
 /** Status copy for the explicit pi.dev refresh, shared by the Agent
  *  settings row and the model menu's no-match state. */
 export const CATALOG_REFRESH_MESSAGES: Record<ModelCatalogRefreshOutcome | "pending" | "failed", string> = {
@@ -107,7 +115,10 @@ export function useModelCatalog(): { catalog: ModelCatalogHttpResponse | undefin
 				if (section === "keys" || section === "claudeCode" || section === "antigravity") {
 					catalogGeneration++; catalogInflight = undefined; catalogCache = undefined;
 					fetchCatalog();
-				} else if (section === "models") fetchCatalog(true);
+				} else if (section === "models") {
+					fetchCatalog(true);
+					catalogAfterWrite = catalogInflight;
+				}
 			});
 			fetchCatalog(true);
 		} else fetchCatalog();

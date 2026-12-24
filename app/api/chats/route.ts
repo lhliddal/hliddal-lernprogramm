@@ -1,6 +1,6 @@
 import { chainsForSelection, formatChainLine } from "@/src/core";
 import { newGraphContextMessage, type GraphContextPick } from "@/src/core";
-import { compactionInFlight, createChat, isTurnRunning, listChats, readSettingsRecord, stores, subjects, titleFromPrompt } from "@/src/server";
+import { compactionInFlight, prepareSession, isTurnRunning, listChats, readSettingsRecord, stores, subjects, titleFromPrompt } from "@/src/server";
 import type { ChatListItem } from "@/src/core";
 import { DEFAULT_HYBRID, parseHybridPreferences } from "@/src/core";
 
@@ -21,7 +21,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-	const body = (await req.json().catch(() => ({}))) as { title?: unknown; kind?: unknown; graphContext?: unknown; hybrid?: unknown; learningIsolated?: unknown } | null;
+	const body = (await req.json().catch(() => ({}))) as { title?: unknown; kind?: unknown; graphContext?: unknown; hybrid?: unknown; learningIsolated?: unknown; prepare?: unknown } | null;
 	if (body === null) return Response.json({ error: "Invalid JSON body" }, { status: 400 });
 	const title = typeof body.title === "string" ? body.title : "";
 	// Practice sessions (owner, 2026-10-04): kind "practice" marks the
@@ -32,8 +32,10 @@ export async function POST(req: Request) {
 		: parseHybridPreferences(body.hybrid);
 	if (!hybrid || (body.learningIsolated && hybrid.subject) || (body.learningIsolated !== undefined && typeof body.learningIsolated !== "boolean")) return Response.json({ error: "Invalid hybrid preferences" }, { status: 400 });
 	if (body.learningIsolated && body.graphContext) return Response.json({ error: "Isolated sessions cannot import graph context" }, { status: 400 });
-	const subject = hybrid.subject ? (await subjects().catch(() => [])).find(s => s.id === hybrid.subject)?.title : undefined;
-	const chat = stores.chatStore.createChat(titleFromPrompt(title || "Untitled session", subject), kind, hybrid, body.learningIsolated === true);
+	if (body.prepare !== undefined && (body.prepare !== true || title.trim())) return Response.json({ error: "Preparation requires an empty start" }, { status: 400 });
+	const subject = hybrid.subject ? (await subjects().catch(() => [])).find(s => s.id === hybrid.subject) : undefined;
+	if (req.signal.aborted) return new Response(null, { status: 499 });
+	const chat = stores.chatStore.createChat(titleFromPrompt(title || (body.prepare ? "Neue Sitzung" : "Untitled session"), subject?.title), kind, hybrid, body.learningIsolated === true);
 	// PER-SESSION MODELS (owner, 2026-09-28): a session owns its model +
 	// thinking level from birth — stamped verbatim from the STRONG slot,
 	// the new-session default. From here the strong slot never reaches
@@ -75,5 +77,6 @@ export async function POST(req: Request) {
 		);
 		stores.chatStore.saveMessages(chat.id, [newGraphContextMessage(picks, chainLines)]);
 	}
-	return Response.json({ id: chat.id, title: chat.title });
+	const preparation = body.prepare ? await prepareSession(chat.id, hybrid.subject, subject, req.signal) : undefined;
+	return Response.json({ id: chat.id, title: chat.title, ...(preparation ? { preparation } : {}) });
 }

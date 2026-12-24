@@ -1,44 +1,53 @@
 "use client";
 
 import { Check, Pin } from "lucide-react";
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Hint } from "./ui/hint";
 
-type Mode = "off" | "once" | "pinned";
+export type TwfMode = "off" | "once" | "pinned";
 
-function savePin(path: string, pinned: boolean) {
+function saveMode(path: string, mode: TwfMode) {
 	try {
-		if (pinned) sessionStorage.setItem("twf:" + path, "1");
+		if (mode !== "off") sessionStorage.setItem("twf:" + path, mode === "pinned" ? "1" : mode);
 		else sessionStorage.removeItem("twf:" + path);
 	} catch { /* The in-memory selection still works without storage. */ }
 }
 
-export function useTwf(chatId?: string) {
+export function useTwf(chatId?: string, draft?: { mode: TwfMode; select(mode: TwfMode): void }) {
 	const path = chatId ? "/chat/" + encodeURIComponent(chatId) : undefined;
-	const [mode, setMode] = useState<Mode>("off");
+	const [chatMode, setMode] = useState<TwfMode>("off");
+	const currentMode = useRef(chatMode);
+	const mode = draft?.mode ?? chatMode;
+	function change(next: TwfMode) {
+		currentMode.current = next;
+		if (draft) draft.select(next);
+		else setMode(next);
+		if (path) saveMode(path, next);
+	}
 	useLayoutEffect(() => {
 		if (!path) return;
-		try { setMode(sessionStorage.getItem("twf:" + path) ? "pinned" : "off"); }
-		catch { setMode("off"); }
+		try {
+			const saved = sessionStorage.getItem("twf:" + path);
+			currentMode.current = saved === "1" ? "pinned" : saved === "once" ? "once" : "off";
+		}
+		catch { currentMode.current = "off"; }
+		setMode(currentMode.current);
 	}, [path]);
 	return {
 		mode,
-		select(next: Mode) {
-			setMode(next);
-			if (path) savePin(path, next === "pinned");
-		},
+		select: change,
 		message(text: string) {
 			if (mode === "off" || /\btwf\b/i.test(text)) return text;
 			return text ? "TWF\n" + text : "TWF";
 		},
 		restoreOnce() {
-			if (mode === "once") setMode(current => current === "off" ? "once" : current);
+			if (mode === "once" && currentMode.current === "off") change("once");
 		},
 		accepted() {
-			if (mode === "once") setMode(current => current === "once" ? "off" : current);
+			if (mode === "once" && currentMode.current === "once") change("off");
 		},
-		startChat(target: string) {
-			if (mode === "pinned") savePin(target, true);
+		startChat(target: string, emptyStart = false) {
+			if (mode === "pinned" || (emptyStart && mode === "once")) saveMode(target, mode);
 		},
 	};
 }
@@ -46,7 +55,7 @@ export function useTwf(chatId?: string) {
 export type Twf = ReturnType<typeof useTwf>;
 
 export function TwfButton({ twf, focusEditor }: { twf: Twf; focusEditor: () => void }) {
-	const select = (mode: Mode) => {
+	const select = (mode: TwfMode) => {
 		twf.select(mode);
 		focusEditor();
 	};

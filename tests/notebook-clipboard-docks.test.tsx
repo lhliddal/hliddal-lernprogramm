@@ -9,7 +9,7 @@ import { Chat } from "../components/chat.tsx";
 import { ChatSessionComposer } from "../components/composer.tsx";
 import { PluginComposer } from "../components/plugin-composer.tsx";
 import { useLearnerImageClipboard } from "../components/learner-image-clipboard.tsx";
-import { mountPluginChrome } from "./helpers/plugin-chrome.tsx";
+import { emptyDraftFetch, mountPluginChrome } from "./helpers/plugin-chrome.tsx";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { PracticeDock } from "../components/practice-dock.tsx";
 import { SessionModel } from "../components/session-core.ts";
@@ -39,7 +39,7 @@ class FixtureFileReader {
 function fixture() {
 	const dom = parseHTML("<html><body><div id='root'></div></body></html>");
 	const previous = new Map<string, PropertyDescriptor | undefined>();
-	for (const [key, value] of Object.entries({ React, window: dom.window, document: dom.document, Node: dom.window.Node, HTMLElement: dom.window.HTMLElement, CustomEvent: dom.window.CustomEvent, FileReader: FixtureFileReader, IS_REACT_ACT_ENVIRONMENT: true })) {
+	for (const [key, value] of Object.entries({ React, fetch: emptyDraftFetch, window: dom.window, document: dom.document, Node: dom.window.Node, HTMLElement: dom.window.HTMLElement, CustomEvent: dom.window.CustomEvent, FileReader: FixtureFileReader, IS_REACT_ACT_ENVIRONMENT: true })) {
 		previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
 		Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
 	}

@@ -139,3 +139,58 @@ describe("POST /api/chats — request bodies", () => {
 		assert.equal(chatStore.getChat(id)?.title, "Untitled session");
 	});
 });
+
+it("without a configured model, explicit empty starts report local rules and current sources only", async () => {
+	fs.rmSync(path.join(TMP_DATA, "settings.json"), { force: true });
+	const { tinyPdf } = await import("./helpers/tiny-pdf.ts");
+	const { digest } = await import("../src/agent/subjects.ts");
+	const { pdfSource } = await import("../src/agent/subagents/pdf-source.ts");
+	const pdf = tinyPdf([{ runs: [{ text: "Formula", x: 30, y: 700, size: 12 }] }]);
+	const file = path.join(TMP_DATA, "summary.pdf");
+	fs.writeFileSync(file, pdf);
+	fs.mkdirSync(path.join(TMP_DATA, "build"), { recursive: true });
+	const companion = path.join(TMP_DATA, "build/summary.pdf.index.json");
+	const index = { version: 1, pdf: digest(pdf), hashes: {}, sections: [] };
+	fs.writeFileSync(companion, JSON.stringify(index));
+	fs.writeFileSync(path.join(TMP_DATA, "subjects.json"), JSON.stringify([{
+		id: "physics", title: "Physik", semester: "", sources: [
+			{ kind: "pdf", label: "ZSF", path: file }, { kind: "pdf", label: "Tabellen", path: path.join(TMP_DATA, "missing.pdf") },
+		],
+	}]));
+	const start = async (extra: object) => {
+		const res = await POST(new Request("http://test/api/chats", {
+			method: "POST", body: JSON.stringify({ title: "", prepare: true, ...extra }),
+		}));
+		assert.equal(res.status, 200);
+		const result = await res.json();
+		const record = chatStore.getChat(result.id)!;
+		assert.deepEqual(record.messages, []);
+		assert.equal(record.turns?.length ?? 0, 0);
+		return { result, record };
+	};
+	const plain = await start({});
+	assert.match(plain.result.preparation, /ILM-Anweisungen lokal geladen/);
+	const physics = await start({ hybrid: { subject: "physics", selection: "practice" } });
+	assert.equal(physics.record.hybrid?.selection, "practice");
+	assert.match(physics.result.preparation, /kein Modell/i);
+	assert.match(physics.result.preparation, /Physik.*ZSF \(mit Index\).*Tabellen \(nicht verfügbar\)/);
+	fs.writeFileSync(companion, JSON.stringify({ ...index, pdf: "outdated" }));
+	assert.equal((await pdfSource(fs.realpathSync(file), 1, false)).kind, "pdf", "the first real question rechecks the prepared companion");
+	const fallback = await start({ hybrid: { subject: "physics" } });
+	assert.match(fallback.result.preparation, /ZSF \(PDF\)/);
+	const copies = path.join(TMP_DATA, "subject-copies");
+	fs.mkdirSync(copies, { recursive: true });
+	const key = digest(pdf);
+	fs.writeFileSync(path.join(copies, key + ".json"), JSON.stringify({
+		version: 2, pdf: key, info: { page_count: 1, pages: [{ page: 1 }] }, pages: { 1: "Formula" }, tables: [],
+	}));
+	const copied = await start({ hybrid: { subject: "physics" } });
+	assert.match(copied.result.preparation, /ZSF \(mit Lesekopie\)/);
+	assert.equal((await pdfSource(fs.realpathSync(file), 1, false)).edition.text.get(1), "Formula");
+	fs.writeFileSync(companion, JSON.stringify(index));
+	const both = await start({ hybrid: { subject: "physics" } });
+	assert.match(both.result.preparation, /ZSF \(mit Index und Lesekopie\)/);
+	const isolated = await start({ learningIsolated: true });
+	assert.equal(isolated.record.learningIsolated, true);
+	assert.equal(isolated.result.preparation, plain.result.preparation);
+});

@@ -1,44 +1,73 @@
 "use client";
 
+import { randomHex, SIDE_QUESTION_MAX_CHARS, type ChatInput } from "@/src/core";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ListOrderedIcon, PencilIcon, SendHorizontalIcon, XIcon } from "lucide-react";
-import type { ChatInput } from "@/src/core";
+import { chatDrafts, type ChatDrafts } from "./chat-drafts";
+import type { SidePassage } from "./use-side-thread";
 
-type Input = Extract<ChatInput, { type: "text" }>;
-type Entry = { id: number; input: Input };
-type Delivery = (input: Input, accepted: () => void) => Promise<boolean>;
+export type FollowUpInput = Extract<ChatInput, { type: "text" }> & {
+	side?: { requestId: string; passage?: SidePassage; working?: string };
+};
+type Entry = { id: number; input: FollowUpInput };
+type Delivery = (input: FollowUpInput, accepted: () => void) => Promise<boolean>;
 
-// Keep prepared attachments in this tab across chat navigation. Only a mounted
-// chat can send. Acknowledgements may arrive after its view has detached.
-const queues = new Map<string, FollowUpQueue>();
+// One live queue per editor in this document. Only the prepared inputs
+// survive restart. Restored work always waits for explicit confirmation.
+const queues = new WeakMap<ChatDrafts, Map<string, FollowUpQueue>>();
 
 export class FollowUpQueue {
 	private nextId = 0;
 	private listeners = new Set<() => void>();
-	private state: { entries: Entry[]; paused: boolean; sending?: number } = { entries: [], paused: false };
-	constructor(private chatId: string) {}
-	static forChat(id: string) { return queues.get(id) ?? new FollowUpQueue(id); }
+	private state: { entries: Entry[]; paused: boolean; reason?: string; sending?: number } = { entries: [], paused: false };
+	private loaded = false;
+	constructor(private drafts: ChatDrafts, private key = "queue") {}
+	static forChat(id: string, threadId?: string) {
+		const drafts = chatDrafts(id);
+		const byEditor = queues.get(drafts) ?? new Map<string, FollowUpQueue>();
+		queues.set(drafts, byEditor);
+		const key = threadId ? `queue:${threadId}` : "queue";
+		const queue = byEditor.get(key) ?? new FollowUpQueue(drafts, key);
+		byEditor.set(key, queue);
+		return queue;
+	}
+	private load = () => {
+		if (this.loaded) return;
+		if (!this.drafts.ready) { void this.drafts.load().then(this.load); return; }
+		this.loaded = true;
+		const inputs = this.drafts.field(this.key).data<{ inputs: FollowUpInput[] }>()?.inputs;
+		const pending = this.state.entries;
+		if (inputs?.length && Array.isArray(inputs)) {
+			const restored = inputs.map(input => ({ id: ++this.nextId, input }));
+			this.state = { entries: [...restored, ...pending], paused: true, reason: "Wiederhergestellt. Prüfe vor dem Fortsetzen, was bereits im Chat steht." };
+			for (const listener of this.listeners) listener();
+		}
+		if (pending.length) this.save();
+	};
+	private save(claim?: string) {
+		const inputs = this.state.entries.map(entry => entry.input);
+		this.drafts.field(this.key).setData(inputs.length ? { inputs, claim } : undefined);
+	}
 	subscribe = (listener: () => void) => {
 		this.listeners.add(listener);
+		this.load();
 		return () => { this.listeners.delete(listener); };
 	};
 	snapshot = () => this.state;
 	private update(change: Partial<typeof this.state>) {
 		this.state = { ...this.state, ...change };
-		if (this.state.entries.length) queues.set(this.chatId, this);
-		else {
-			this.state.paused = false;
-			queues.delete(this.chatId);
-		}
+		if (!this.state.entries.length) { this.state.paused = false; this.state.reason = undefined; }
+		if (change.entries && this.loaded) this.save();
 		for (const listener of this.listeners) listener();
 	}
-	add(input: Input) {
+	add(input: FollowUpInput) {
+		this.load();
 		this.update({ entries: [...this.state.entries, { id: ++this.nextId, input }] });
 	}
-	pause = () => {
-		if (this.state.entries.length && !this.state.paused) this.update({ paused: true });
+	pause = (reason = "Antwort gestoppt.") => {
+		if (this.state.entries.length && !this.state.paused) this.update({ paused: true, reason });
 	};
-	resume = () => this.update({ paused: false });
+	resume = () => this.update({ paused: false, reason: undefined });
 	remove(entry: Entry) {
 		if (this.state.sending !== entry.id) this.update({ entries: this.state.entries.filter(e => e !== entry) });
 	}
@@ -56,46 +85,62 @@ export class FollowUpQueue {
 	}
 	async deliver(entry: Entry, post: Delivery) {
 		if (this.state.sending !== undefined || !this.state.entries.includes(entry)) return;
+		const wasPaused = this.state.paused;
+		const mounted = this.listeners.size > 0;
 		this.update({ sending: entry.id });
 		try {
+			// Compare-and-swap before posting. Two windows restoring the same
+			// queue cannot both deliver an entry, even if one has a stale view.
+			if (!this.loaded) { await this.drafts.load(); this.load(); return; }
+			this.save(randomHex(16));
+			if (!await this.drafts.flush()) return;
+			if ((mounted && !this.listeners.size) || (!wasPaused && this.state.paused)) return;
 			await post(entry.input, () => {
 				this.update({ entries: this.state.entries.filter(e => e !== entry), sending: undefined });
 			});
 		} finally {
 			// A refused POST still belongs to the queue. Never replay it in a loop.
-			if (this.state.sending === entry.id) this.update({ sending: undefined, paused: true });
+			if (this.state.sending === entry.id) this.update({ sending: undefined, paused: true, reason: "Versand nicht bestätigt. Prüfe den Chat vor dem Fortsetzen." });
 		}
 	}
 }
 
-export function FollowUps({ queue, busy, blocked, failed, send, steer }: {
-	queue: FollowUpQueue; busy: boolean; blocked: boolean; failed: boolean; send: Delivery; steer: Delivery;
+export function FollowUps({ queue, busy, blocked, failed, send, steer, compact, waitReason }: {
+	queue: FollowUpQueue; busy: boolean; blocked: boolean; failed: boolean; send: Delivery; steer?: Delivery; compact?: boolean; waitReason?: string;
 }) {
-	const { entries, sending, paused } = useSyncExternalStore(queue.subscribe, queue.snapshot, queue.snapshot);
+	const { entries, sending, paused, reason } = useSyncExternalStore(queue.subscribe, queue.snapshot, queue.snapshot);
 	const [editing, setEditing] = useState<number>();
 	const first = entries[0];
 	useEffect(() => {
 		if (!first) return;
-		if (failed) return queue.pause();
+		if (failed && sending === undefined) return queue.pause("Die letzte Antwort wurde unterbrochen.");
 		if (!busy && !blocked && !paused && sending === undefined && editing === undefined) void queue.deliver(first, send);
 	}, [first, busy, blocked, failed, paused, sending, editing, queue, send]);
 	if (!first) return null;
 	const locked = sending !== undefined || editing !== undefined;
-	return <div className="mb-2 rounded-xl border border-primary/30 bg-card text-sm text-foreground shadow-sm" data-testid="follow-ups">
+	const status = sending !== undefined ? "Wird gesendet …"
+		: paused ? "Warteschlange pausiert"
+		: editing !== undefined ? "Wartet auf deine Änderung"
+		: blocked ? waitReason ?? "Verbindung wird hergestellt …"
+		: busy ? "Eingereiht · Versand nach der Antwort" : "Warteschlange";
+	return <div className={`mb-2 min-w-0 rounded-xl border border-primary/30 bg-card text-foreground shadow-sm ${compact ? "text-xs" : "text-sm"}`} data-testid="follow-ups">
 		<div className="flex items-center justify-between gap-2 rounded-t-xl bg-primary/10 px-3 py-2">
 			<span role="status" aria-atomic="true" className="flex items-center gap-2 font-medium">
 				<ListOrderedIcon className="size-4 shrink-0" aria-hidden="true" />
-				{paused ? "Warteschlange pausiert" : sending !== undefined ? "Wird gesendet…" : busy ? "Eingereiht · Versand nach der Antwort" : "Warteschlange"} · {entries.length}
+				{status} · {entries.length}
 			</span>
-			{paused && <button type="button" title={failed ? "Fehlgeschlagene Nachricht erneut senden" : "Eingereihte Nachrichten weiter abarbeiten"} disabled={locked || blocked || (failed && busy)} className="underline disabled:opacity-50" onClick={() => {
+			{paused && <button type="button" title="Eingereihte Nachrichten weiter abarbeiten" disabled={locked || blocked || (failed && busy)} className="underline disabled:opacity-50" onClick={() => {
 				queue.resume();
 				if (failed) void queue.deliver(first, send);
 			}}>Fortsetzen</button>}
 		</div>
-		<div className="max-h-36 overflow-y-auto px-3">
+		{paused && (waitReason || reason) && <p className="px-3 pt-1 text-xs text-muted-foreground">{waitReason || reason}</p>}
+		<div className={compact ? "max-h-28 overflow-y-auto px-1" : "max-h-36 overflow-y-auto px-3"}>
 			{entries.map((entry, index) => {
 				const { text, images } = entry.input;
 				const action = busy ? "Jetzt eingreifen" : "Jetzt senden";
+				const deliver = busy ? steer : send;
+				const passage = entry.input.side?.passage?.text;
 				return <div key={entry.id} className="flex items-center gap-1 border-t py-1 text-foreground [&_button]:rounded-md [&_button]:p-1.5 [&_button:hover]:bg-accent [&_button:disabled]:opacity-30 [&_svg]:size-3.5">
 					<span className="w-5 shrink-0 text-xs tabular-nums text-muted-foreground">{index + 1}.</span>
 					{images?.length ? <span className="shrink-0">{images.length} {images.length === 1 ? "Bild" : "Bilder"}</span> : null}
@@ -106,7 +151,7 @@ export function FollowUps({ queue, busy, blocked, failed, send, steer }: {
 						queue.edit(entry, value);
 						setEditing(undefined);
 					}}>
-						<textarea autoFocus aria-label="Eingereihte Nachricht" defaultValue={text} className="min-w-0 flex-1 rounded border p-1" onKeyDown={event => {
+						<textarea autoFocus maxLength={compact ? SIDE_QUESTION_MAX_CHARS : undefined} aria-label="Eingereihte Nachricht" defaultValue={text} className="min-w-0 flex-1 rounded border p-1" onKeyDown={event => {
 							if (event.nativeEvent.isComposing) return;
 							if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setEditing(undefined); }
 							if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
@@ -114,13 +159,20 @@ export function FollowUps({ queue, busy, blocked, failed, send, steer }: {
 						<button type="submit" title="Änderungen speichern"><CheckIcon /></button>
 						<button type="button" title="Bearbeiten abbrechen" onClick={() => setEditing(undefined)}><XIcon /></button>
 					</form> : <>
-						<span className="min-w-0 flex-1 truncate" title={text}>{text}</span>
+						<span className="min-w-0 flex-1 truncate" title={text}>
+							{passage && <span className="block truncate text-xs text-muted-foreground" title={passage}>«{passage}»</span>}
+							{text}
+						</span>
 						{entries.length > 1 && <>
 							<button type="button" title="Nachricht in der Warteschlange vorziehen" disabled={locked || !index} onClick={() => queue.move(entry, -1)}><ArrowUpIcon /></button>
 							<button type="button" title="Nachricht in der Warteschlange nach hinten verschieben" disabled={locked || index === entries.length - 1} onClick={() => queue.move(entry, 1)}><ArrowDownIcon /></button>
 						</>}
 						<button type="button" title="Nachricht bearbeiten" disabled={locked} onClick={() => setEditing(entry.id)}><PencilIcon /></button>
-						<button type="button" title={action} disabled={locked || blocked} onClick={() => void queue.deliver(entry, busy ? steer : send)}><SendHorizontalIcon /></button>
+						{deliver && <button type="button" title={action} aria-label={busy ? "Steer · Jetzt eingreifen" : action}
+							className="flex items-center gap-1 text-xs font-medium text-primary" disabled={locked || blocked}
+							onClick={() => void queue.deliver(entry, deliver)}>
+							<SendHorizontalIcon />{busy && "Steer"}
+						</button>}
 						<button type="button" className="danger-action" title="Nachricht entfernen" disabled={locked} onClick={() => queue.remove(entry)}><XIcon /></button>
 					</>}
 				</div>;

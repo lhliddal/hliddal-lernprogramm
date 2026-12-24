@@ -4,7 +4,8 @@ import { TwfButton, type Twf } from "./twf";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowRightIcon, ArrowUpIcon, ListPlusIcon, SendHorizontalIcon, SquareIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { PathInput } from "@/components/path-input";
+import { useEnterSubmits } from "./enter-submits";
+import { PathInput, focusPathInput } from "@/components/path-input";
 import { Hint } from "./ui/hint";
 import { AttachFilesButton } from "@/components/attach-files-button";
 import { useOptionalInteractionLayers } from "./interaction-layers";
@@ -89,7 +90,7 @@ export function ChatSessionComposer({
 	}, [onChange]);
 
 	return (
-		<Composer
+		<Composer globalSubmit
 			busy={busy}
 			value={draft}
 			onChange={applyDraft}
@@ -113,6 +114,7 @@ export function ChatSessionComposer({
 }
 
 export function Composer({
+	globalSubmit = false,
 	busy,
 	value,
 	onChange,
@@ -139,6 +141,7 @@ export function Composer({
 	busy: boolean;
 	value: string;
 	onChange: (v: string) => void;
+	globalSubmit?: boolean;
 	onSend: (captureImages?: CaptureClipboardSubmission) => void;
 	onSteer?: () => void;
 	queueOnly?: boolean;
@@ -176,7 +179,8 @@ export function Composer({
 	const controller = useOptionalInteractionLayers();
 	const local = useLearnerImageClipboard(clipboard === undefined && !starting);
 	const images = clipboard === false ? undefined : clipboard ?? local;
-	const canSend = sendAllowed && (canSendWithoutImages || !!images?.images.length);
+	const hasDraft = canSendWithoutImages || !!images?.images.length;
+	const canSend = sendAllowed && hasDraft;
 	const queueEnabled = !!onSteer && busy;
 	const followUp = queueEnabled && canSend;
 	const [modifier, setModifier] = useState(false);
@@ -196,24 +200,26 @@ export function Composer({
 	}, [queueEnabled, queueOnly]);
 	const act = (steer = false) => {
 		if (starting) return;
-		const action = enterAction({ busy, canSend, nextProblem });
+		const action = enterAction({ busy, canSend, nextProblem: sendAllowed && nextProblem });
 		if (action === "send" && followUp && steer && !queueOnly) onSteer();
 		else if (action === "send") onSend(images?.capture);
 		else if (action === "next") onNext?.();
 	};
-	const stop = busy && !canSend;
+	const formRef = useRef<HTMLFormElement>(null);
+	useEnterSubmits(act, formRef, globalSubmit);
+	const stop = busy && !hasDraft;
 	const SendIcon = stop ? SquareIcon : !followUp ? ArrowUpIcon : modifier ? SendHorizontalIcon : ListPlusIcon;
 	const buttonLabel = stop ? "Stopp" : !followUp ? sendLabel : modifier ? "Jetzt eingreifen" : "Einreihen";
 	const hint = starting ? "Sitzung wird gestartet…"
 		: stop ? "Laufende Antwort stoppen"
 		: followUp && queueOnly ? "Enter zum Einreihen"
-		: followUp ? "Enter zum Einreihen · ⌘/Ctrl+Enter zum Eingreifen"
+		: followUp ? "Enter zum Einreihen · ⌘/Ctrl+Enter für Steer"
 		: busy ? "Während der Antwort Anweisungen senden"
 		: `${sendLabel} mit Enter · Umschalt+Enter für eine neue Zeile`;
 	const ownInputRef = useRef<HTMLDivElement>(null);
 	const editorRef = inputRef ?? ownInputRef;
 	return (
-		<form
+		<form ref={formRef}
 			data-testid="composer"
 			aria-busy={starting || undefined}
 			inert={starting || undefined}
@@ -221,7 +227,10 @@ export function Composer({
 			onSubmit={(e) => {
 				e.preventDefault();
 				if (stop) onStop();
-				else act();
+				else {
+					if (editorRef.current && document.activeElement !== editorRef.current) focusPathInput(editorRef.current);
+					act();
+				}
 			}}
 		>
 			{images && <LearnerImageStrip clipboard={images} />}
@@ -260,10 +269,10 @@ export function Composer({
 				/>
 				<div className="flex max-w-full flex-wrap items-center gap-1">
 					<AttachFilesButton editorRef={editorRef} />
-					{twf && <TwfButton twf={twf} focusEditor={() => editorRef.current?.focus({ preventScroll: true })}/>}
+					{twf && <TwfButton twf={twf} focusEditor={() => { if (editorRef.current) focusPathInput(editorRef.current); }}/>}
 					<div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">
 						{modelControl}
-						{nextProblem && !busy && !canSend ? (
+						{nextProblem && sendAllowed && !busy && !hasDraft ? (
 							<Hint label="Nächste Übungsaufgabe starten" binding="enter">
 								<button
 									type="submit"
@@ -286,7 +295,7 @@ export function Composer({
 											act(true);
 										}
 									}}
-									disabled={starting || (!busy && !canSend)}
+									disabled={starting || (!stop && !canSend)}
 									className={cn(
 										"flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[10px] transition-colors",
 										followUp && !modifier ? "px-3" : "w-10",

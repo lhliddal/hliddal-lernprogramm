@@ -79,10 +79,18 @@ try {
   assert.equal(settings.appearance.collapseReferences, false);
   const start = async body => fetch(base + "/api/chats", { method: "POST", headers, body: JSON.stringify(body) });
   assert.equal((await start({ learningIsolated: true, hybrid: { subject } })).status, 400);
-  const selected = await start({ hybrid: { subject } });
+  const selected = await start({ title: "", prepare: true, hybrid: { subject } });
   assert.equal(selected.status, 200);
-  const session = base + "/api/chats/" + (await selected.json()).id;
-  assert.equal((await (await fetch(session, { headers })).json()).hybrid.subject, subject);
+  const prepared = await selected.json();
+  assert.match(prepared.preparation, /Kein Modell.*Zusammenfassung \(PDF\).*Tabellenwerk \(PDF\)/);
+  const session = base + "/api/chats/" + prepared.id;
+  const empty = await (await fetch(session, { headers })).json();
+  assert.equal(empty.hybrid.subject, subject);
+  assert.deepEqual(empty.messages, []);
+  const drafts = base + "/api/drafts/" + prepared.id;
+  const next = { revision: "a".repeat(32), payload: JSON.stringify({ text: "Test", images: [] }), media: [] };
+  assert.equal((await put(drafts, { changes: [{ key: "composer", next }], media: {} })).status, 204);
+  assert.deepEqual((await (await fetch(drafts, { headers })).json()).fields, [["composer", next]]);
   const clear = await fetch(session + "/hybrid", { method: "PATCH", headers, body: JSON.stringify({ subject: "" }) });
   assert.equal(clear.status, 200);
   assert.equal((await (await fetch(session, { headers })).json()).hybrid.subject, undefined);
@@ -101,7 +109,7 @@ try {
     const relative = path.join("src/agent/prompts/ilm", name);
     assert.deepEqual(await fs.readFile(path.join(server, relative)), await fs.readFile(path.resolve(relative)));
   }
-  console.log("Packaged server, subject selection, isolation and ILM prompts passed.");
+  console.log("Packaged server, explicit start, draft storage, subject selection, isolation and ILM prompts passed.");
 } catch (error) {
   console.error(output);
   throw error;

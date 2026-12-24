@@ -40,11 +40,18 @@ export type PathInputProps = Omit<React.HTMLAttributes<HTMLDivElement>, "childre
 type Controller = {
 	external: (value: string) => void;
 	remember: () => void;
+	focus: () => void;
 	isComposing: () => boolean;
 	afterComposition: (action: () => void) => void;
 };
 
 const editors = new WeakMap<HTMLDivElement, Controller>();
+
+export function focusPathInput(root: HTMLElement) {
+	const editor = editors.get(root as HTMLDivElement);
+	if (editor) editor.focus();
+	else root.focus({ preventScroll: true });
+}
 
 export function isPathInputComposing(root: HTMLDivElement | null): boolean {
 	return !!root && (editors.get(root)?.isComposing() ?? false);
@@ -105,10 +112,12 @@ export const PathInput = React.forwardRef<HTMLDivElement, PathInputProps>(functi
 		let currentChips: ChipHost[] = [];
 		const history = new PathInputHistory();
 
-		function remember() {
-			if (document.activeElement !== root) return;
+		function rememberSelection() {
 			const selection = readPathSelection(root);
 			if (selection) saved = selection;
+		}
+		function remember() {
+			if (document.activeElement === root) rememberSelection();
 		}
 		function focusAfterAppend() {
 			if (!appendCaretOnFocus) return;
@@ -331,7 +340,12 @@ export const PathInput = React.forwardRef<HTMLDivElement, PathInputProps>(functi
 			});
 		}
 		const controller: Controller = {
-			remember,
+			remember: rememberSelection,
+			focus() {
+				const position = saved;
+				root.focus({ preventScroll: true });
+				if (document.activeElement === root && !composing.current) restorePathSelection(root, position);
+			},
 			isComposing: () => composing.current,
 			afterComposition: (action) => { if (composing.current) afterComposition.push(action); else action(); },
 			external(next) {

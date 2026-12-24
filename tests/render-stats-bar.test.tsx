@@ -16,7 +16,7 @@ function step(inputTokens: number, outputTokens: number, over: Record<string, nu
 	return { inputTokens, outputTokens, cacheReadTokens: undefined, cacheWriteTokens: undefined, reasoningTokens: undefined, ...over };
 }
 
-function turn(over: Partial<TurnUsage> = {}): TurnUsage {
+function turn(over: Partial<Extract<TurnUsage, { messageId: string }>> = {}): TurnUsage {
 	return {
 		id: "t1",
 		messageId: "m1",

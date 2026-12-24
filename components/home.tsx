@@ -1,7 +1,11 @@
 "use client";
 
 import { ModelControl } from "./model-picker";
-import { useTwf } from "./twf";
+import { useStartDraft, type DraftPick } from "./start-draft";
+import { useLearnerImageClipboard } from "./learner-image-clipboard";
+import { useComposerSettings, ComposerSettings } from "./composer-settings";
+import { SessionStartStatus, type SessionStartPhase } from "./preparation-status";
+import { restoreWritingFocus } from "./writing-focus";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
@@ -11,7 +15,7 @@ import { GraphView } from "@/components/graph-view";
 import { MinimalHome } from "@/components/minimal-home";
 import { SetupDialog } from "@/components/setup-dialog";
 import { ComposerSetup, NodePickerControl } from "@/components/composer-actions";
-import { useModelSetup, selectedModelUnavailable, openModelPicker, ZeroKeysPill } from "@/components/setup-cta";
+import { useModelSetup, openingModel, openModelPicker, ZeroKeysPill } from "@/components/setup-cta";
 import { DictationBar, joinDictation, useDictation } from "@/components/dictation";
 import { useFieldCycle } from "@/components/field-cycle";
 import { useOptionalInteractionLayers } from "./interaction-layers";
@@ -51,35 +55,28 @@ export function Home({
 	const surfaceTarget = usePageSurfaceBoundary({ active: pathname === "/", viewKey: "/", bodyRef, frameRef, panelRef, panelView: ["home"] });
 	const chromeStyle = useSurfaceChromeStyle(surfaceTarget);
 	const [folderFilterSlot, setFolderFilterSlot] = useState<HTMLElement | null>(null);
-	const [topic, setTopic] = useState("");
-	/* The topic MIRROR ("nothing gets lost" round, 2026-10-01 — same
-	 * mechanics as the chat composer, owner's consistency ruling): a
-	 * dictation flush lands via setState, invisible to a closure that
-	 * waited through `await finish()`. Kept current at every write. */
-	const topicRef = useRef("");
+	const { drafts, draft, choices, update, twf } = useStartDraft("home");
+	const settings = useComposerSettings();
 	// First-run gate (model-slots wave, owner 2026-09-20): chats cannot
 	// start until the user has picked all three slots — no defaults for
 	// 33 providers. The dock shows the CTA while unconfigured; submitting
 	// a topic opens the setup dialog WITH THE DRAFT PRESERVED (Save
 	// stores slots only; the learner sends the message themselves).
-	const { catalog, configured, zeroKeys } = useModelSetup(initialConfigured);
+	const { configured, zeroKeys } = useModelSetup(initialConfigured);
 	const [setupOpen, setSetupOpen] = useState(false);
 	// Voice dictation (STT wave, 2026-09-17): finals append at the end of the
 	// topic draft; the strip lives in the stats bar's middle slot.
 	const dictation = useDictation({
-		// Ref-first: the join reads the mirror so the send resuming after
-		// `await finish()` sees the dictated tail.
-		append: (t) => {
-			const v = joinDictation(topicRef.current, t);
-			topicRef.current = v;
-			setTopic(v);
-		},
+		append: t => draft.save(joinDictation(draft.text, t)),
 	});
-	const [busy, setBusy] = useState(false);
-	const twf = useTwf();
+	const [startPhase, setStartPhase] = useState<SessionStartPhase>();
+	const busy = !!startPhase;
+	const clipboard = useLearnerImageClipboard(!busy, draft.images);
 	const startingRef = useRef<AbortController | null>(null);
 	useLayoutEffect(() => () => startingRef.current?.abort(), []);
-	const [subject, setSubject] = useState("");
+	const hybrid = choices.hybrid ?? HYBRID_DEFAULTS;
+	const subject = hybrid.subject ?? "";
+	const setSubject = (subject: string) => update({ hybrid: { ...hybrid, subject } });
 	const subjects = useSubjects(subject);
 	const starterRef = useRef(new SessionStarter());
 	const [startError, setStartError] = useState(false);
@@ -109,17 +106,15 @@ export function Home({
 	 *  may carry proposition picks from the chain table (the chip above
 	 *  the composer opens the picker; the picks seed the opening prompt).
 	 *  Not enforcing any input format — the picks are a convenience. */
-	const [mode, setMode] = useState<"teach" | "practice">("teach");
-	const [practiceProps, setPracticeProps] = useState<{ id: string; name: string; statement: string }[]>([]);
+	const mode = hybrid.selection === "practice" ? "practice" : "teach";
+	const setMode = (mode: "teach" | "practice") => update({ hybrid: { ...hybrid, selection: mode === "practice" ? "practice" : "auto" } });
+	const practiceProps = choices.picks ?? [];
+	const setPracticeProps = (picks: DraftPick[]) => update({ picks });
 	const [chainSelectOpen, setChainSelectOpen] = useState(false);
 	// The chain table is CONTROLLED off this id set (the lifted pick).
 	const pickedIds = useMemo(() => new Set(practiceProps.map((p) => p.id)), [practiceProps]);
 
-	/* FINISH DICTATION FIRST (owner, 2026-10-01): Enter may arrive while a
-	 * run is live with the topic still deferred in the run's buffer — stop
-	 * the run, let the last finals land, THEN read the REF mirror (not the
-	 * state closure) and run. Applies before the setup/key guards too, so
-	 * an intercepted draft is the complete one. */
+	// Finish any recording before deciding whether this is an empty start.
 	const start = (captureImages?: CaptureClipboardSubmission) => {
 		if (!dictation.active) {
 			void begin(captureImages);
@@ -129,59 +124,54 @@ export function Home({
 		void dictation.finish().then(() => begin(captureImages), () => {});
 	};
 	const begin = async (captureImages?: CaptureClipboardSubmission) => {
-		if (startingRef.current) return;
-		const t = topicRef.current.trim();
+		if (!drafts.ready || startingRef.current) return;
+		const t = draft.text.trim();
 		const files = captureImages?.().files ?? [];
-		if (!t && !files.length) return;
-		// Unconfigured: the send INTERCEPTS into the setup flow (the draft
-		// stays in the textarea; the learner sends it after Save).
-		if (!configured) {
-			setSetupOpen(true);
-			return;
-		}
-		// The pre-send KEY guards (owner interlude, no-orphan-chats): the
-		// models case guards BEFORE creation; the key cases must too — a
-		// refused first send would otherwise leave an orphan error-shell
-		// chat in the sidebar (the 503 lands only after POST /api/chats
-		// already created the record). Zero providers opens connection setup;
-		// an unavailable selection with another provider opens its ordinary
-		// picker. The server's admission gate remains the belt.
-		if (zeroKeys) {
-			setSetupOpen(true);
-			return;
-		}
-		const strong = catalog?.slots.strong?.model;
-		if (selectedModelUnavailable(catalog, strong ? `${strong.provider}:${strong.id}` : undefined)) {
-			openModelPicker();
-			return; // Preserve the draft and never create an orphan session.
-		}
+		const empty = !t && !files.length;
 		const start = new AbortController();
 		startingRef.current = start;
-		setBusy(true);
+		setStartPhase("opening");
 		setStartError(false);
 		try {
+			if (!await settings.ready()) {
+				startingRef.current = null;
+				setStartPhase(undefined);
+				return;
+			}
+			const model = await openingModel(empty, configured);
+			start.signal.throwIfAborted();
+			if (model.action !== "start") {
+				startingRef.current = null;
+				setStartPhase(undefined);
+				if (model.action === "setup") setSetupOpen(true);
+				else requestAnimationFrame(openModelPicker);
+				return;
+			}
 			// The map context (owner, 2026-10-04): picks in EITHER mode ride
 			// the CREATION as graphContext — the server writes a
 			// graph-context marker as message[0] (a separate custom message
 			// before the learner's first user message, propositions + the
 			// chains among them); the prompt stays the learner's own words.
+			if (empty) setStartPhase(subject ? "subject" : "local");
 			const target = await starterRef.current.start({
-				title: twf.message(t),
+				title: empty ? "" : twf.message(t),
 				...(subject ? { hybrid: { ...HYBRID_DEFAULTS, subject, selection: mode === "practice" ? "practice" : "auto" } } : {}),
 				...(mode === "practice" ? { kind: "practice" } : {}),
 				...(practiceProps.length > 0 ? { graphContext: { propositions: practiceProps } } : {}),
-			}, fetch, JSON.stringify(catalog?.slots.strong), files, start.signal);
+			}, fetch, model.identity, files, start.signal);
 			start.signal.throwIfAborted();
-			twf.startChat(target);
+			twf.startChat(target, empty);
+			draft.clear();
 			router.push(target);
 		} catch {
 			startingRef.current = null;
-			setBusy(false);
+			setStartPhase(undefined);
 			if (!start.signal.aborted) setStartError(true);
 		}
 	};
 
 	return (
+		<ComposerSettings.Provider value={settings}>
 		<div ref={frameRef} data-page-frame="" className="flex h-dvh min-w-0">
 			<div className="relative min-w-0 flex-1">
 			{/* Window-drag strip (merged chrome, owner 2026-09-17): a dedicated
@@ -252,20 +242,21 @@ export function Home({
 								onOpen={() => setChainSelectOpen(true)} onClear={() => setPracticeProps([])} />
 						)}
 					</div>
+					<settings.Status />
+					{!drafts.ready && <p role="status" className="mb-1 px-2 text-xs text-muted-foreground">Entwurf wird geladen …</p>}
+					{drafts.error && <p role="alert" className="mb-2 text-sm text-destructive">{drafts.error}</p>}
 					{startError && <p role="alert" className="mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
+					<SessionStartStatus phase={startPhase} subject={subject} empty={drafts.ready && !dictation.active && !draft.text.trim() && !clipboard.images.length} />
 					<div data-attachment-composer="" className="rounded-2xl border bg-card shadow-lg">
-						<Composer twf={twf} modelControl={<ModelControl />}
+						<Composer globalSubmit clipboard={clipboard} twf={twf} modelControl={<ModelControl />}
 							inputRef={topicInputRef}
-							value={topic}
-							onChange={(value) => {
-								topicRef.current = value;
-								setTopic(value);
-							}}
+							value={draft.text}
+							onChange={v => draft.save(v)}
 							onSend={start}
 							onStop={() => {}}
 							busy={false}
 							starting={busy}
-							canSend={!!topic.trim() || dictation.active}
+							canSend={drafts.ready}
 							sendLabel="Sitzung starten"
 							onEscape={dictation.active ? dictation.cancel : undefined}
 							placeholder={mode === "practice" ? "Was möchtest du üben?" : "Was möchtest du lernen?"}
@@ -282,7 +273,8 @@ export function Home({
 										key={m}
 										type="button"
 										data-testid={`home-mode-${m}`}
-										onClick={() => setMode(m)}
+										disabled={busy}
+										onClick={event => { setMode(m); restoreWritingFocus(event.currentTarget); }}
 										className={
 											"flex items-center gap-1 rounded-sm px-2 py-0.5 text-[11px] uppercase tracking-wider transition-colors " +
 											(mode === m
@@ -332,5 +324,6 @@ export function Home({
 				}}
 				/>
 		</div>
+		</ComposerSettings.Provider>
 	);
 }

@@ -9,7 +9,7 @@ import type { SideThreadState } from "../components/use-side-thread.ts";
 let dispose: (() => Promise<void>) | undefined;
 afterEach(async () => { await dispose?.(); dispose = undefined; });
 
-async function fixture(recording: boolean, mode: "popover" | "panel" = "popover", restored = false) {
+async function fixture(recording: boolean, mode: "popover" | "panel" = "popover", restored = false, initialDraft = "") {
 	const dom = parseHTML("<html><body><div id='root'></div></body></html>");
 	// Linkedom has no native oninput property; advertise modern input
 	// support so React does not select its legacy IE value-change polyfill.
@@ -28,7 +28,7 @@ async function fixture(recording: boolean, mode: "popover" | "panel" = "popover"
 	const { createRoot } = await import("react-dom/client");
 	const root = createRoot(document.getElementById("root")!);
 	const sent: string[] = [];
-	let saved = ""; let toggles = 0; let finishes = 0; let mainSubmits = 0;
+	let saved = initialDraft; let toggles = 0; let finishes = 0; let mainSubmits = 0;
 	const levelRef = { current: 0 };
 	let state: SideThreadState = { threadId: "side_lesson", segmentId: "lesson", messages: [], answering: false,
 		streamText: "", mode, anchor: { kind: "composer" }, restored };
@@ -90,6 +90,18 @@ test("docked side-control Enter stays native and cannot submit the main question
 	assert.equal(enter.defaultPrevented, false, "the browser still owns native button activation");
 	await act(async () => button.click());
 	assert.equal(f.toggles(), 1);
+});
+
+test("Enter during a side answer submits the draft to its own queue path", async () => {
+	const f = await fixture(false, "panel", false, "Next clarification");
+	await f.changeThread({ answering: true });
+	assert.ok(document.querySelector('[aria-label="Einreihen"]'));
+	const enter = Object.assign(new f.dom.window.Event("keydown", { bubbles: true, cancelable: true }), { key: "Enter" });
+	await act(async () => document.querySelector("textarea")!.dispatchEvent(enter));
+	assert.equal(enter.defaultPrevented, true);
+	assert.equal(f.mainSubmits(), 0);
+	assert.deepEqual(f.sent, ["Next clarification"]);
+	assert.ok(document.querySelector('[aria-label="Antwort stoppen"]'));
 });
 
 test("restored side dock never autofocuses until an explicit open or presentation change", async () => {
