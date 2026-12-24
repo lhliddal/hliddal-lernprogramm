@@ -94,7 +94,8 @@ export function SubjectPicker({ catalog, disabled, onChange }: {
 	</>;
 }
 
-export function HybridControls({ value, isolated = false, onChange, onIsolate, disabled = false }: {
+export function HybridControls({ children, value, isolated = false, onChange, onIsolate, disabled = false }: {
+	children?: ReactNode;
 	value: HybridControlsValue;
 	isolated?: boolean;
 	onChange: (value: HybridControlsValue) => void | Promise<void>;
@@ -115,7 +116,7 @@ export function HybridControls({ value, isolated = false, onChange, onIsolate, d
 	}
 	return (
 		<div className="pointer-events-auto mb-1 flex flex-wrap items-center gap-x-2 px-1 text-xs">
-			{!isolated && <div className="flex min-w-0 flex-wrap grow basis-60 items-center gap-1"><SubjectPicker catalog={catalog} disabled={disabled || saving} onChange={subject => void change({ subject })} /></div>}
+			{!isolated && <div className="flex min-w-0 flex-wrap grow basis-60 items-center gap-1"><SubjectPicker catalog={catalog} disabled={disabled || saving} onChange={subject => void change({ subject })} />{children}</div>}
 			<div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
 				<LearningMenu title="Lernoptionen" hint="Lernmodus, Vorwissensdiagnose und Verständnisfragen einstellen. Nach «Auto» steht der aktive Modus." label={`${isolated ? "Isoliert · " : ""}${value.selection === "auto" ? "Auto" : modeNames[value.selection]}${value.active && value.active !== value.selection ? " · " + modeNames[value.active] : ""}`}>
 					<label className="grid gap-1">Lernmodus

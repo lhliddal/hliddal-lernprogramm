@@ -1,25 +1,13 @@
 "use client";
 
 import type { ReactNode, Ref } from "react";
-import { DumbbellIcon } from "lucide-react";
+import { NetworkIcon } from "lucide-react";
 
-/** Home and the draft share one wrapping action row. Picker controls lead;
- * setup is centered only when it is the sole action. */
-export function ComposerActions({ picker, setup }: { picker?: ReactNode; setup?: ReactNode }) {
-	if (!picker && !setup) return null;
-	return (
-		<div
-			data-testid="composer-actions"
-			className={`pointer-events-auto mb-2 flex flex-wrap items-center gap-2 ${picker ? "justify-start" : "justify-center"}`}
-		>
-			{picker}
-			{setup}
-		</div>
-	);
+export function ComposerSetup({ setup }: { setup?: ReactNode }) {
+	if (!setup) return null;
+	return <div data-testid="composer-actions" className="pointer-events-auto mb-2 flex justify-center">{setup}</div>;
 }
 
-/** Count and Clear stay together if the setup action wraps onto another line.
- * These are node counts, even when a whole chain supplied the selection. */
 export function NodePickerControl({ count, onOpen, onClear, disabled, triggerRef }: {
 	count: number;
 	onOpen?: () => void;
@@ -28,21 +16,16 @@ export function NodePickerControl({ count, onOpen, onClear, disabled, triggerRef
 	triggerRef?: Ref<HTMLButtonElement>;
 }) {
 	return (
-		<div className="flex items-center gap-1.5">
+		<div className="flex items-center gap-0.5">
 			<button title="Knoten aus dem Wissensgraphen für diese Sitzung auswählen"
 				type="button"
 				data-testid="practice-props-chip"
 				ref={triggerRef}
 				disabled={disabled}
 				onClick={onOpen}
-				className={
-					"flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 font-ui text-xs transition-colors " +
-					(count > 0
-						? "border-border bg-card text-foreground hover:bg-accent"
-						: "border-dashed border-border/80 bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground")
-				}
+				className={`flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2 font-sans text-sm transition-colors hover:bg-accent hover:text-foreground ${count ? "font-medium text-foreground" : "text-foreground/75"}`}
 			>
-				<DumbbellIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+				<NetworkIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
 				{count > 0 ? `${count} Knoten ausgewählt` : "Knoten wählen"}
 			</button>
 			{count > 0 && (
@@ -51,7 +34,7 @@ export function NodePickerControl({ count, onOpen, onClear, disabled, triggerRef
 					data-testid="practice-props-clear"
 					disabled={disabled}
 					onClick={onClear}
-					className="danger-action cursor-pointer rounded-full px-2 py-1 font-ui text-xs transition-colors"
+					className="danger-action cursor-pointer rounded-lg px-2 py-1 font-sans text-sm transition-colors"
 				>
 					Aufheben
 				</button>

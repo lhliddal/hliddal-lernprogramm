@@ -16,7 +16,7 @@ import { SetupDialog } from "@/components/setup-dialog";
 import { useModelSetup, selectedModelUnavailable, openModelPicker, ZeroKeysPill } from "@/components/setup-cta";
 import { StatsBar } from "@/components/stats-bar";
 import { ChainTableOverlay } from "@/components/chain-table.tsx";
-import { ComposerActions, NodePickerControl } from "@/components/composer-actions";
+import { ComposerSetup, NodePickerControl } from "@/components/composer-actions";
 import { OPENING_PROMPT_FAILURE } from "@/components/opening-prompt";
 import { SessionStarter } from "@/components/start-session";
 import type { CaptureClipboardSubmission } from "./plugin-submission-adapters";
@@ -111,7 +111,7 @@ export function DraftShell({
 	 *  NewSession, which owns the configured state and the SetupDialog. */
 	setupCta?: ReactNode;
 	twf?: Twf;
-	learningControls?: ReactNode;
+	learningControls?: (picker: ReactNode) => ReactNode;
 	/** THE PICK BAR (owner round 10): the SAME pill the home screen
 	 *  carries above its composer — dashed "Pick nodes" when empty,
 	 *  count + Clear when picked. The draft screen has
@@ -154,6 +154,7 @@ export function DraftShell({
 	 * last finals land through onChange, THEN call the parent's send —
 	 * which reads its REF mirror, so the post-await timing of React's
 	 * re-render cannot eat the dictated tail. */
+	const picker = !isolated && <NodePickerControl count={picks.length} disabled={busy} onOpen={onOpenPicker} onClear={onClearPicks} />;
 	const handleSend = (captureImages?: CaptureClipboardSubmission) => {
 		if (dictation.active) {
 			// Failed transcription stays visible in the dictation bar, with the draft intact.
@@ -211,13 +212,8 @@ export function DraftShell({
 						<div className="h-24 bg-gradient-to-t from-background via-background/85 to-transparent" />
 						<div className="bg-background pb-4">
 							<div className={DOCK}>
-								<ComposerActions
-									picker={!isolated && (
-										<NodePickerControl count={picks.length} onOpen={onOpenPicker} onClear={onClearPicks} />
-									)}
-									setup={setupCta}
-								/>
-								{learningControls}
+								<ComposerSetup setup={setupCta} />
+								{learningControls ? learningControls(picker) : picker}
 								{startError && <p role="alert" className="pointer-events-auto mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
 								<div data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg">
 									<Composer twf={twf} modelControl={<ModelControl />}
@@ -364,8 +360,8 @@ export function NewSession({ initialConfigured, mode = "teach", isolated = false
 	return (
 		<>
 			<DraftShell twf={twf}
-				learningControls={<HybridControls value={hybrid} isolated={isolated} onChange={setHybrid}
-					onIsolate={() => window.location.assign("/chat/new?isolated=1")} disabled={busy} />}
+				learningControls={picker => <HybridControls value={hybrid} isolated={isolated} onChange={setHybrid}
+					onIsolate={() => window.location.assign("/chat/new?isolated=1")} disabled={busy}>{picker}</HybridControls>}
 				busy={busy}
 				startError={startError}
 				text={text}
