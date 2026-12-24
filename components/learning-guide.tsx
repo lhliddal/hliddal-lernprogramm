@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, ArrowUpRight, CircleHelp, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, CircleHelp, X } from "lucide-react";
 import { HostDialog } from "@/components/host-dialog";
 import { Hint } from "@/components/ui/hint";
 
@@ -33,6 +33,77 @@ function Reference({ href, children }: { href: string; children: ReactNode }) {
 	</a>;
 }
 
+const features = [
+	{
+		name: "Intuitiver Lernmodus (ILM)",
+		summary: "Eine einzelne Verständnislücke klären.",
+		description: "Markiere die Stelle, an der du den Faden verlierst. Im ILM setzt die Erklärung direkt dort an, ohne vorher dein Vorwissen abzufragen.",
+		example: "Warum fällt der zweite Term in der markierten Zeile weg? Erklär mir die Idee dahinter.",
+	},
+	{
+		name: "TWF",
+		summary: "Deinen Lösungsweg prüfen und selbst weiterrechnen.",
+		description: <>Schick deinen bisherigen Versuch mit dem Kürzel <strong>TWF</strong>. Einen richtigen Zwischenschritt bestätigt die KI kurz. Bei einem Fehler erklärt sie, welche Regel du verletzt hast, und überlässt dir die Korrektur.<br/><br/>Steht die richtige Endformel schon fest, setzt die KI die Zahlen mit Einheiten ein. Ergänze «nicht ausrechnen», wenn du auch das selbst machen möchtest.</>,
+		example: "TWF – Stimmt mein Ansatz bis hierhin? Bitte nicht ausrechnen.",
+	},
+	{
+		name: "Gezielte Hilfestellung",
+		summary: "Vom ersten Tipp bis zur vollständigen Lösung.",
+		description: "Mit «Wo anfangen?» bekommst du einen Einstieg. «Nur ein Tipp» lässt die Lösung offen. Mit «Löse vollständig» kannst du anschliessend die ganze Rechnung nachvollziehen.",
+		example: "Nur ein Tipp. Welche Angabe in der Aufgabe sollte ich genauer anschauen?",
+	},
+	{
+		name: "ZSF-Integration",
+		summary: "Mit den Formeln und Symbolen deiner Vorlesung arbeiten.",
+		description: "Verknüpfe deine Zusammenfassung (ZSF) unter «Fächer & Hilfsmittel» und wähle das Fach im Chat. Deine Fachanweisungen legen fest, welche Konventionen die KI beim Erklären und Üben berücksichtigen soll.",
+		example: "Übersetze die Musterlösung in die Notation meiner ZSF. Welche Symbole entsprechen einander?",
+	},
+	{
+		name: "ZSF-Referenzen",
+		summary: "Die verwendete Formel auf deinem Blatt wiederfinden.",
+		description: "Lass dir PDF-Seite und Abschnitt zu einem Rechenschritt zeigen. Unter «Lernen & ILM» wählst du, ob du die Fundstellen ausführlich, kompakt oder nur auf Nachfrage siehst.",
+		example: "Wo steht die Ausgangsformel in meiner ZSF? Welche Voraussetzung muss ich hier prüfen?",
+	},
+	{
+		name: "Prüfungskorrektur",
+		summary: "Fehlerursachen von Folgefehlern unterscheiden.",
+		description: "Hänge Aufgabenblatt, eigene Antworten und Musterlösung gemeinsam an. Lass auch abweichende Lösungswege prüfen und markiere richtige Antworten, bei denen du unsicher warst.",
+		example: "Korrigiere meine Prüfung aufgabenweise. Wo habe ich jeweils den ersten Fehler gemacht?",
+	},
+	{
+		name: "Visuelle Erklärungen",
+		summary: "Zusammenhänge an einer Skizze oder interaktiven Grafik erkunden.",
+		description: "Bei räumlichen Fragen kannst du um eine beschriftete Zeichnung bitten. Wenn du wissen willst, wie ein Parameter das Ergebnis verändert, probiere eine interaktive Darstellung aus.",
+		example: "Zeig mir an einer Sinuskurve, wie sich Amplitude und Frequenz auswirken. Lass mich beide einzeln verändern.",
+	},
+	{
+		name: "Wissensgraph",
+		summary: "Verbindungen zwischen Themen aus früheren Sitzungen entdecken.",
+		description: "Im Wissensgraphen kannst du nachvollziehen, welche Aussagen aufeinander aufbauen. Wähle zusammenhängende Inhalte als Ausgangspunkt für eine neue Übung.",
+		example: "Gib mir eine Aufgabe, in der ich die beiden ausgewählten Konzepte miteinander verbinden muss.",
+	},
+];
+
+function Features() {
+	return <div className="divide-y divide-border/70 border-y border-border/70">
+		{features.map(({ name, summary, description, example }) => (
+			<details key={name} className="group">
+				<summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-lg px-2 py-2 hover:bg-accent/60 [&::-webkit-details-marker]:hidden">
+					<span>
+						<span className="block font-semibold">{name}</span>
+						<span className="block text-base text-muted-foreground">{summary}</span>
+					</span>
+					<ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground group-open:rotate-180" />
+				</summary>
+				<div className="px-2 pt-1 pb-5">
+					<p>{description}</p>
+					<blockquote className="mt-3 border-l-2 border-foreground/40 pl-4">«{example}»</blockquote>
+				</div>
+			</details>
+		))}
+	</div>;
+}
+
 const topics = [
 	{ group: "Das Lernsystem", label: "Die Idee", heading: "Lerne, wie du geprüft wirst.", body: <>
 		<p className="text-xl leading-relaxed">Hliddal begleitet dich vom ersten Verständnis eines Konzepts bis zu dem Moment, in dem du eine Prüfungsaufgabe selbständig lösen kannst.</p>
@@ -56,6 +127,7 @@ const topics = [
 		<Topic name="Deine Sicherheit einschätzen">Bei manchen Fragen gibst du an, wie sicher du dir bist. Vergleiche deine Einschätzung mit der Rückmeldung. Eine richtige Antwort, bei der du geraten hast, lohnt einen zweiten Blick. Diese Auseinandersetzung mit dem eigenen Denken gehört zur <strong>Metakognition</strong>.</Topic>
 		<Topic name="Die Idee in einem neuen Kontext erkennen">Kannst du die Methode auch dann einsetzen, wenn das Integral erst mitten in einer anderen Rechnung auftaucht? Genau das ist <strong>Wissenstransfer</strong>. Bitte im Übungsmodus um eine neue Aufgabe, in der du das Verfahren selbst entdecken musst.</Topic>
 	</> },
+	{ label: "Features", heading: "Features", body: <Features /> },
 	{ label: "Zusammenfassungen", heading: "Deine Zusammenfassung als Grundlage", body: <>
 		<p className="text-xl leading-relaxed">Ein gutes Cheat Sheet ist besonders wertvoll, wenn du weisst, wann, wo und wie du es einsetzen kannst.</p>
 		<Topic name="Mit den Unterlagen deiner Vorlesung lernen">Verknüpfe deine eigene Zusammenfassung (ZSF), eine vorgegebene Formelsammlung oder ein Tabellenwerk mit dem Fach. Lege unter «Persönliche Fachanweisungen» fest, welche Konventionen und Lösungswege du üben möchtest.</Topic>
