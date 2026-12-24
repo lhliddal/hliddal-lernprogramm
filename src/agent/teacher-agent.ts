@@ -123,6 +123,7 @@ export interface AgentBuildOptions {
 	messages?: AgentMessage[];
 	/** Money channel: one call per model request. */
 	onUsage?: StepUsageCollector;
+	contextMeter?: ReturnType<typeof import("../core/context-metrics.ts").contextMeter>;
 	/** Append-only reference updates before each already-scheduled internal
 	 * model call. Does not schedule an extra call or interrupt live output. */
 	contextUpdates?: (messages: readonly AgentMessage[]) => AgentMessage[];
@@ -448,6 +449,7 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 				const content = typeof user.content === "string" ? [{ type: "text" as const, text: user.content }] : user.content;
 				projected[projected.indexOf(user)] = { ...user, content: [...content, { type: "text", text: "\n\n" + reminder }] };
 			}
+			opts.contextMeter?.observe(messages, projected, opts.staleBriefs);
 			return projected;
 		},
 		...(opts.contextUpdates ? { prepareNextTurnWithContext: ({ context }: { context: { messages: AgentMessage[] } }) => {

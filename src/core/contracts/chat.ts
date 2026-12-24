@@ -198,6 +198,8 @@ export interface CallUsage {
  * Accounting is captured when the turn persists; cost is estimated from the
  * recorded calls and model catalog at read time. */
 export type TurnUsage = {
+	/** Local context selection, separate from provider-reported usage. */
+	contextMetrics?: import("../context-metrics.ts").ContextMetrics;
 	/** Request identity for one handler invocation and the append-only log's
 	 * idempotency key. Distinct from the transcript association in messageId. */
 	id: string;

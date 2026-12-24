@@ -1,5 +1,6 @@
 import { newMessageId, newUserMessage, activeProblemCallOf, practiceConclusionPair } from "../core/native-messages.ts";
 import { activeLearningMode } from "../core/hybrid-settings.ts";
+import { contextMeter } from "../core/context-metrics.ts";
 import { inferLearningMode } from "../agent/learning-intent.ts";
 import { continuationFlow, resolveMode, projectFlowMessages, learningRequest, learnerText, pendingActions, practiceHelpOf, practiceCanAdvance, type LearningMode, type OwnershipMap } from "../core/ilm-routing.ts";
 import type { Usage } from "@earendil-works/pi-ai";
@@ -971,7 +972,10 @@ export async function handleChatInput(
 	}) ? resume : undefined;
 	const focus = !nativeAcp && input.type === "text" && !input.images?.length && engine.model.input?.includes("image") &&
 		effective.agent.tools.pdf !== false ? followUpPage(chatId, agentMessages, engine.model) : undefined;
+	const meter = contextMeter({ trigger: automaticTurn ? "automatic" : "interactive",
+		mode: mode ?? legacyMode, references: effective.agent.referenceMode, thresholdTokens });
 	const agentOpts: AgentBuildOptions = {
+		contextMeter: meter,
 		pdfFocus: focus && !subject.staleBriefs.has(focus.id) &&
 			projectedContextTokens(agentMessages, systemPromptTokens, estimateModel, subject.staleBriefs) + ESTIMATED_IMAGE_TOKENS <= thresholdTokens
 			? focus : undefined,
@@ -1240,6 +1244,7 @@ export async function handleChatInput(
 				if (response && steps.length > 0) {
 					stores.chatStore.appendTurnUsage(chatId, {
 						id: turnUsageId,
+						contextMetrics: meter.result,
 						messageId: response.id,
 						at: new Date().toISOString(),
 						model: modelId,

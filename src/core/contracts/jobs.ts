@@ -312,6 +312,21 @@ export type PdfAccess = Omit<PdfResult, "brief" | "question"> & {
 	action: "info" | "search" | "extract" | "render";
 	edition: string;
 	coverage: NonNullable<PdfResult["coverage"]>;
+	/** Local tool decisions before the separate model-context filter. */
+	selection?: {
+		selected?: number;
+		matchPages?: number;
+		ambiguousPages?: number;
+		continuation?: boolean;
+		extractStopped?: boolean;
+		notationOffered?: number;
+		notationIncluded?: number;
+		countDeferred?: number;
+		bytesDeferred?: number;
+		tokensDeferred?: number;
+		fallbackPages?: number;
+		rendered?: number;
+	};
 };
 
 export function isPdfAccess(value: unknown): value is PdfAccess {
