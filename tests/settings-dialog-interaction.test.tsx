@@ -162,7 +162,7 @@ it("the setup guide opens provider settings, the subject list or a new subject d
 	const f = fixture(); await f.mount(); await f.open();
 	for (const label of ["Anbieter-Einstellungen", "Fächer & Hilfsmittel", "neues Fach anlegen"]) {
 		await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Hliddal Lernprogramm · Info & Hilfe"]')!.click());
-		await act(async () => [...document.querySelectorAll("nav button")].find(b => b.textContent === "Einrichtung")!.click());
+		await act(async () => [...document.querySelectorAll<HTMLButtonElement>("nav button")].find(b => b.textContent === "Einrichtung")!.click());
 		const article = document.querySelector("article")!;
 		assert.ok(article.querySelector('a[href="/chat/new"]'));
 		await act(async () => [...article.querySelectorAll("button")].find(b => b.textContent === label)!.click());
