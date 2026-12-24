@@ -247,12 +247,23 @@ body {
 }
 
 .lh-glass-dock {
-	background: color-mix(in srgb, var(--background) 78%, transparent);
-	backdrop-filter: blur(20px) saturate(135%);
-	border-top: 1px solid color-mix(in srgb, var(--foreground) 7%, transparent);
+	position: relative;
+	isolation: isolate;
+}
+
+/* Blend only the backdrop, leaving the controls and focus rings sharp. */
+.lh-glass-dock::before {
+	content: "";
+	position: absolute;
+	inset: -22px 0 0;
+	z-index: -1;
+	pointer-events: none;
+	background: color-mix(in srgb, var(--background) 94%, transparent);
+	backdrop-filter: blur(7px);
+	mask-image: linear-gradient(to bottom, transparent, rgb(0 0 0 / 12%) 6px, rgb(0 0 0 / 88%) 22px, black 28px);
 }
 @media (prefers-reduced-transparency: reduce) {
-	.lh-glass-dock { background: var(--background); backdrop-filter: none; }
+	.lh-glass-dock::before { background: var(--background); backdrop-filter: none; }
 }
 
 .lh-chat-dock-overlay {
