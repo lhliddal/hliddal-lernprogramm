@@ -105,6 +105,25 @@ The flag must reach the **Next server**; restart an existing server to change it
 
 For frontend failures, inspect the actual UI, requests, console, and state. A static render alone does not establish that an interaction works.
 
+## Local learning usage
+
+Run [learning-usage.ts](../scripts/learning-usage.ts) at the project root to examine saved chats and background jobs locally. The report uses counts, timestamps and identifiers, with no chat text or document content. Omit `--mac` to use `LH_DATA_DIR` or the project's default data directory. Use the chat IDs from the first command in the remaining examples.
+
+```sh
+node --import tsx scripts/learning-usage.ts --mac
+node --import tsx scripts/learning-usage.ts --mac CHAT_ID
+node --import tsx scripts/learning-usage.ts --mac --json CHAT_ID
+node --import tsx scripts/learning-usage.ts --mac --compare CHAT_A:1 CHAT_B:1
+```
+
+`--compare` reports trial minus baseline. Omit the turn suffixes to compare whole chats. Each numbered row corresponds to one recorded main handler invocation, including automatic continuations. Match task, model, thinking level, source revision and prior context where possible. Check the original answers for completeness before attributing savings to a change.
+
+- `firstTextMs` measures time to public prose on the server. `durationMs` ends at transcript persistence. The starred fallback for older records starts at the first assistant message. `toolMs` merges concurrent intervals. Model, tool and background durations can overlap.
+- `input` sums fresh input, cache reads and cache writes across calls. `measuredContext` gives the last known context size. `firstWrite` shows cache writes on the first reporting call. Reasoning is included in output. Missing measurements stay unknown. Subscription charges cannot be inferred from these counts.
+- JSON separates main `totals`, `allTurns` (includes preparation, side chats and compaction), `graph` and `jobTokens`. The breakdown in `extra` repeats individual contributions.
+- `context.first` and peak sizes measure the app projection. `archivedPdfChars` counts clipped text from retained PDF receipts. `reloadedWithEmptyProjection` counts full pages seen in an earlier turn and requested again when no PDF images were in the first projection. When `claudeResumed` is set these sizes describe fallback replay. A provider can retain prior content independently.
+- In `rows[].pdf`, document numbers identify distinct editions within a chat. `unresolved` lists deferred or missing page images through that turn. `events[].selection` records ambiguous matches, limits and fallbacks. `fromPreviousTurn` counts repeated full pages, and `afterCut` counts repeats whose prior copy preceded the compaction boundary. Crops are counted separately. A repeat can be useful and an open page can be irrelevant. Check the source before deciding to change a limit.
+
 ## Checks
 
 ```sh
