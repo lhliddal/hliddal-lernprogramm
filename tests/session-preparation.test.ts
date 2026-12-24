@@ -73,7 +73,8 @@ test("empty subject start prepares the first ILM question with the same model se
 	assert.equal(prepared.status, 200);
 	const { id: chatId, preparation } = await prepared.json();
 	const ready = performance.now();
-	assert.equal(calls.length, 1, preparation);
+	assert.equal(preparation, undefined);
+	assert.equal(calls.length, 1);
 	const empty = stores.chatStore.getChat(chatId)!;
 	assert.deepEqual(empty.messages, []);
 	assert.equal(empty.turns?.[0]?.kind, "preparation");
@@ -117,7 +118,7 @@ test("empty subject start prepares the first ILM question with the same model se
 	assert.equal(preparedOrientation(chatId, (await subjectContext("physics")).prompt), undefined);
 	faux.setResponses([reply("Ungefragte Lektion")]);
 	const failed = await (await create(post("chats", { prepare: true, title: "", hybrid }))).json();
-	assert.match(failed.preparation, /keine verwendbare Orientierung/);
+	assert.match(failed.preparation, /Fachvorbereitung fehlgeschlagen/);
 	assert.deepEqual(stores.chatStore.getChat(failed.id)?.messages, []);
 
 	// Descriptive only. No provider latency, inference, browser or network.

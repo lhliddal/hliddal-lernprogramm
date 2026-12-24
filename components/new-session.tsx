@@ -92,7 +92,6 @@ export function DraftShell({
 	startError = false,
 	ready = true,
 	startPhase,
-	subject,
 	clipboard,
 	setupCta,
 	learningControls,
@@ -110,7 +109,6 @@ export function DraftShell({
 	startError?: boolean;
 	ready?: boolean;
 	startPhase?: SessionStartPhase;
-	subject?: string;
 	clipboard?: LearnerImageClipboard;
 	/** The current mode determines the draft presentation. */
 	mode?: "teach" | "practice";
@@ -216,7 +214,7 @@ export function DraftShell({
 								<ComposerSetup setup={setupCta} />
 								{learningControls ? learningControls(picker) : picker}
 								{startError && <p role="alert" className="pointer-events-auto mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
-								<SessionStartStatus phase={startPhase} subject={subject} empty={ready && !dictation.active && !text.trim() && !clipboard?.images.length} />
+								<SessionStartStatus phase={startPhase} />
 								<div data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg">
 									<Composer globalSubmit clipboard={clipboard} twf={twf} modelControl={<ModelControl />}
 										busy={false}
@@ -353,7 +351,6 @@ export function NewSession({ initialConfigured, mode = "teach", isolated = false
 				busy={busy}
 				startError={startError}
 				startPhase={startPhase}
-				subject={hybrid.subject}
 				ready={drafts.ready}
 				clipboard={clipboard}
 				text={draft.text}

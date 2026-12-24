@@ -105,7 +105,7 @@ for (const surface of ["Home", "New teaching", "New practice", "New practice wit
 		assert.equal(hint(), null);
 		if (subject) {
 			await chooseSubject(1);
-			assert.match(hint()?.textContent ?? "", /ILM-Regeln.*Struktur, Kapitel und Notation.*Tokens/);
+			assert.equal(hint(), null);
 			assert.equal(progress(), null);
 			assert.deepEqual(writes, [], "selecting a subject is passive");
 		}
@@ -115,21 +115,21 @@ for (const surface of ["Home", "New teaching", "New practice", "New practice wit
 			if (home) {
 				await act(async () => { field().dispatchEvent(Object.assign(new window.Event("keydown", { bubbles: true, cancelable: true }), { key: "Enter" })); });
 			} else await submit();
-			assert.match(progress()?.textContent ?? "", subject ? /ILM und Fachquellen werden .* vorbereitet/ : /Die Sitzung wird lokal vorbereitet/);
+			assert.ok(progress());
 			assert.equal(hint(), null);
 			await submit();
 			assert.deepEqual(writes, [{ title: "", prepare: true, ...(!home || subject ? { hybrid: destinationHybrid } : {}) }]);
 			assert.deepEqual(openings, [], "preparation stays on the create request");
-			await act(async () => create(Response.json({ id: chatId, preparation: "Die ILM-Anweisungen wurden geladen." })));
+			await act(async () => create(Response.json({ id: chatId, preparation: "Modellverbindung fehlt." })));
 			const destination = <PathnameContext.Provider value={target}><Chat chatId={chatId} title="Neue Sitzung" initialConfigured={configured} initialMessages={[]} initialHybrid={destinationHybrid} /></PathnameContext.Provider>;
 			await fixture.render(destination);
-			assert.match(fixture.document.body.textContent ?? "", /ILM-Anweisungen wurden geladen/);
+			assert.match(fixture.document.body.textContent ?? "", /Modellverbindung fehlt/);
 			assert.equal(fixture.document.querySelector('[aria-label="TWF"]')?.getAttribute("aria-pressed"), "true");
 			assert.deepEqual(openings, [], "a prepared chat waits for the learner's actual question");
 			assert.equal(fixture.document.querySelector('[data-testid="user-message"]'), null);
 			if (subject) {
 				await chooseSubject(0);
-				assert.doesNotMatch(fixture.document.body.textContent ?? "", /ILM-Anweisungen wurden geladen/);
+				assert.doesNotMatch(fixture.document.body.textContent ?? "", /Modellverbindung fehlt/);
 				assert.deepEqual(openings, []);
 			}
 			return;

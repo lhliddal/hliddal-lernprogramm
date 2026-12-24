@@ -97,14 +97,14 @@ describe("startDraftSession — the create-on-send contract", () => {
 });
 
 describe("DraftShell — the sessionless surface", () => {
-	it("describes model preparation and token usage only for an empty draft with a subject", () => {
+	it("shows only a spinner during preparation", () => {
 		const handlers = { busy: false, onChange() {}, onSend() {} };
-		const empty = renderToStaticMarkup(<DraftShell {...handlers} text="" subject="mechanik" />);
-		assert.match(empty, /ILM-Regeln.*Struktur, Kapitel und Notation.*Tokens/);
-		const question = renderToStaticMarkup(<DraftShell {...handlers} text="Warum gilt das?" subject="mechanik" />);
+		const empty = renderToStaticMarkup(<DraftShell {...handlers} text="" />);
+		assert.doesNotMatch(empty, /session-start-hint|session-start-progress/);
+		const question = renderToStaticMarkup(<DraftShell {...handlers} text="Warum gilt das?" />);
 		assert.doesNotMatch(question, /session-start-hint/);
-		const progress = renderToStaticMarkup(<DraftShell {...handlers} busy text="" subject="mechanik" startPhase="subject" />);
-		assert.match(progress, /ILM und Fachquellen werden .* vorbereitet/);
+		const progress = renderToStaticMarkup(<DraftShell {...handlers} busy text="" startPhase="subject" />);
+		assert.match(progress, /session-start-progress/);
 		assert.doesNotMatch(progress, /session-start-hint/);
 	});
 	it("storage failure leaves the full draft editable beside the approved error", () => {

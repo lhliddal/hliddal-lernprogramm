@@ -246,7 +246,7 @@ export function Home({
 					{!drafts.ready && <p role="status" className="mb-1 px-2 text-xs text-muted-foreground">Entwurf wird geladen …</p>}
 					{drafts.error && <p role="alert" className="mb-2 text-sm text-destructive">{drafts.error}</p>}
 					{startError && <p role="alert" className="mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
-					<SessionStartStatus phase={startPhase} subject={subject} empty={drafts.ready && !dictation.active && !draft.text.trim() && !clipboard.images.length} />
+					<SessionStartStatus phase={startPhase} />
 					<div data-attachment-composer="" className="rounded-2xl border bg-card shadow-lg">
 						<Composer globalSubmit clipboard={clipboard} twf={twf} modelControl={<ModelControl />}
 							inputRef={topicInputRef}

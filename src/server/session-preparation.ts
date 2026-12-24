@@ -87,18 +87,17 @@ function recordUsage(chatId: string, engine: PiEngine, usage: Usage) {
 
 /** Called only by an explicit empty send. A provider failure still leaves an
  * ordinary empty chat ready for a direct question, with an honest status. */
-export async function prepareSession(chatId: string, subjectId: string | undefined, subject: Subject | undefined, request: AbortSignal): Promise<string> {
+export async function prepareSession(chatId: string, subjectId: string | undefined, subject: Subject | undefined, request: AbortSignal): Promise<string | undefined> {
 	const settings = effectiveSettings();
 	try { composeIlmInstructions(settings.agent.referenceMode); }
 	catch { return "ILM-Anweisungen konnten nicht geladen werden. Keine KI-Vorbereitung."; }
-	if (!subjectId) return "ILM-Anweisungen lokal geladen. Ohne Fach startet die KI mit deiner ersten Frage.";
+	if (!subjectId) return;
 	if (!subject) return "Das gewählte Fach ist nicht verfügbar. Keine KI-Vorbereitung.";
 	const claim = claimPreparingTurn(chatId);
 	if (!claim) return "Die Sitzung ist bereits aktiv. Keine zusätzliche KI-Vorbereitung.";
 	const timeout = AbortSignal.timeout(35_000);
 	const signal = AbortSignal.any([request, timeout, claim.signal]);
-	const sources: string[] = [];
-	const status = (text: string) => [text, subject.title + " · " + (sources.join(", ") || "Keine Fachquellen eingelesen") + "."].join(" ");
+	let unavailable = 0;
 	try {
 		const context = await subjectContext(subjectId);
 		const excerpts: string[] = [];
@@ -107,20 +106,19 @@ export async function prepareSession(chatId: string, subjectId: string | undefin
 			signal.throwIfAborted();
 			try {
 				const file = resolveSourcePath(source.path);
-				const { kind, orientation, digest: hash, readable, limitation } = await prepareRegisteredPdf(source);
+				const { orientation, digest: hash, readable } = await prepareRegisteredPdf(source);
 				const ref = [...context.refs].find(([, item]) => item.path === file && item.edition === editionStamp(hash));
 				if (!ref) throw new Error("Edition changed");
-				const format = kind === "PDF" ? kind : "mit " + kind;
-				sources.push(`${source.label} (${format})` + (limitation ? " – " + limitation : ""));
 				if (readable) excerpts.push(ref[0] + "\n" + orientation);
-			} catch { sources.push(`${source.label} (nicht verfügbar)`); }
+				else unavailable++;
+			} catch { unavailable++; }
 		}
 		const record = stores.chatStore.getChat(chatId);
 		if (!record || record.learningIsolated || record.hybrid?.subject !== subjectId) return "Fachauswahl geändert. Keine KI-Vorbereitung.";
 		const spec = resolveConversationSpec(record.settings, settings.models.strong);
-		if (!spec) return status("Nur lokal vorbereitet. Kein Modell eingerichtet.");
+		if (!spec) return "Kein Modell eingerichtet.";
 		if (isSubscriptionProvider(spec.provider) || spec.provider === ANTIGRAVITY_PROVIDER) await refreshConnectionCatalog(spec.provider);
-		if (!providerKeyPresent(spec.provider)) return status("Nur lokal vorbereitet. Modellverbindung fehlt.");
+		if (!providerKeyPresent(spec.provider)) return "Modellverbindung fehlt.";
 		signal.throwIfAborted();
 		// Foreground, one request, no provider substitution or automatic retry.
 		const engine = piEngineForSpec({ ...spec, thinkingLevel: "off" }, false, undefined,
@@ -136,13 +134,13 @@ export async function prepareSession(chatId: string, subjectId: string | undefin
 		if (usage && usageWasAdmitted(usage)) recordUsage(chatId, engine, usage);
 		signal.throwIfAborted();
 		const content = note.trim().match(/^ORIENTIERUNG:\s*([\s\S]+)/i)?.[1]?.trim();
-		if (!content || !claim.isCurrent()) return status("Die KI hat keine verwendbare Orientierung geliefert. Du kannst direkt fragen.");
+		if (!content || !claim.isCurrent()) return "Fachvorbereitung fehlgeschlagen.";
 		notes.set(chatId, { revision: digest(context.prompt), note: content.slice(0, 1200) });
 		if (notes.size > 64) notes.delete(notes.keys().next().value!);
-		return status(excerpts.length
-			? "Die KI hat den ILM und Auszüge aus den Fachquellen gelesen. Die Orientierung für deine erste Frage ist bereit."
-			: "Die KI hat den ILM gelesen. Für eine fachliche Orientierung fehlen lesbare Quellen.");
+		if (!excerpts.length) return "Keine lesbaren Fachquellen.";
+		if (unavailable) return "Einige Fachquellen sind nicht lesbar.";
+		return;
 	} catch {
-		return status((timeout.aborted ? "Zeitlimit für die KI-Vorbereitung erreicht." : signal.aborted ? "KI-Vorbereitung abgebrochen." : "KI-Vorbereitung fehlgeschlagen.") + " Du kannst direkt fragen.");
+		return timeout.aborted ? "Zeitlimit für die Vorbereitung erreicht." : signal.aborted ? "Vorbereitung abgebrochen." : "Vorbereitung fehlgeschlagen.";
 	} finally { claim.finish(); }
 }

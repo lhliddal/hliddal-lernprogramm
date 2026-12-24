@@ -82,7 +82,7 @@ try {
   const selected = await start({ title: "", prepare: true, hybrid: { subject } });
   assert.equal(selected.status, 200);
   const prepared = await selected.json();
-  assert.match(prepared.preparation, /Kein Modell.*Zusammenfassung \(PDF\).*Tabellenwerk \(PDF\)/);
+  assert.equal(prepared.preparation, "Kein Modell eingerichtet.");
   const session = base + "/api/chats/" + prepared.id;
   const empty = await (await fetch(session, { headers })).json();
   assert.equal(empty.hybrid.subject, subject);

@@ -169,27 +169,24 @@ it("without a configured model, explicit empty starts report local rules and cur
 		return { result, record };
 	};
 	const plain = await start({});
-	assert.match(plain.result.preparation, /ILM-Anweisungen lokal geladen/);
+	assert.equal(plain.result.preparation, undefined);
 	const physics = await start({ hybrid: { subject: "physics", selection: "practice" } });
 	assert.equal(physics.record.hybrid?.selection, "practice");
 	assert.match(physics.result.preparation, /kein Modell/i);
-	assert.match(physics.result.preparation, /Physik.*ZSF \(mit Index\).*Tabellen \(nicht verfügbar\)/);
+
 	fs.writeFileSync(companion, JSON.stringify({ ...index, pdf: "outdated" }));
 	assert.equal((await pdfSource(fs.realpathSync(file), 1, false)).kind, "pdf", "the first real question rechecks the prepared companion");
-	const fallback = await start({ hybrid: { subject: "physics" } });
-	assert.match(fallback.result.preparation, /ZSF \(PDF\)/);
+	assert.equal((await start({ hybrid: { subject: "physics" } })).result.preparation, physics.result.preparation);
 	const copies = path.join(TMP_DATA, "subject-copies");
 	fs.mkdirSync(copies, { recursive: true });
 	const key = digest(pdf);
 	fs.writeFileSync(path.join(copies, key + ".json"), JSON.stringify({
 		version: 2, pdf: key, info: { page_count: 1, pages: [{ page: 1 }] }, pages: { 1: "Formula" }, tables: [],
 	}));
-	const copied = await start({ hybrid: { subject: "physics" } });
-	assert.match(copied.result.preparation, /ZSF \(mit Lesekopie\)/);
+	assert.equal((await start({ hybrid: { subject: "physics" } })).result.preparation, physics.result.preparation);
 	assert.equal((await pdfSource(fs.realpathSync(file), 1, false)).edition.text.get(1), "Formula");
 	fs.writeFileSync(companion, JSON.stringify(index));
-	const both = await start({ hybrid: { subject: "physics" } });
-	assert.match(both.result.preparation, /ZSF \(mit Index und Lesekopie\)/);
+	assert.equal((await start({ hybrid: { subject: "physics" } })).result.preparation, physics.result.preparation);
 	const isolated = await start({ learningIsolated: true });
 	assert.equal(isolated.record.learningIsolated, true);
 	assert.equal(isolated.result.preparation, plain.result.preparation);
