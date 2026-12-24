@@ -14,7 +14,7 @@ describe("status colors are theme tokens", () => {
 		try {
 			out = execFileSync(
 				"git",
-				["grep", "--untracked", "-n", "-E", "\\b(text|bg|border|fill|stroke|ring)-(red|green|amber)-[0-9]{3}", "--", "components", "app"],
+				["grep", "--untracked", "-n", "-E", "(^|[^[:alnum:]_])(text|bg|border|fill|stroke|ring)-(red|green|amber)-[0-9]{3}", "--", "components", "app"],
 				{ cwd: new URL("..", import.meta.url), encoding: "utf8" },
 			).trim();
 		} catch (e) {

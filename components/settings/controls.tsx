@@ -161,7 +161,7 @@ export function Toggle({
 			onClick={() => onChange(!checked)}
 			className={cn(
 				"relative h-4.5 w-8 shrink-0 rounded-full border border-border transition-colors",
-				checked ? "bg-green-600 border-transparent dark:bg-green-500" : "bg-muted",
+				checked ? "bg-success border-transparent" : "bg-muted",
 				disabled && "cursor-not-allowed",
 			)}
 		>

@@ -16,6 +16,10 @@ function deferred() {
 /** Production entry point, with only process/CDP transport mocked. No process,
  * browser, DNS lookup or socket is actually opened by this fixture. */
 function lifecycleFixture() {
+	// The fake spawn needs a path only. Electron otherwise downloads its
+	// binary on first require, even with the process transport mocked.
+	const previousDist = process.env.ELECTRON_OVERRIDE_DIST_PATH;
+	process.env.ELECTRON_OVERRIDE_DIST_PATH = import.meta.dirname;
 	const killed: number[] = [];
 	const spawned = deferred(), heldLoad = deferred(), releaseLoad = deferred();
 	let pauseHandshake = false, connections = 0;
@@ -75,6 +79,8 @@ function lifecycleFixture() {
 			// Mark mocks dead before restoring spawn: the next test must not reuse
 			// this fixture's module-global helper, or start a real process.
 			for (const helper of helpers) { helper.owner.alive = false; helper.proc.exitCode = 0; }
+			if (previousDist === undefined) delete process.env.ELECTRON_OVERRIDE_DIST_PATH;
+			else process.env.ELECTRON_OVERRIDE_DIST_PATH = previousDist;
 			mock.restoreAll(); syncBuiltinESMExports();
 		},
 	};

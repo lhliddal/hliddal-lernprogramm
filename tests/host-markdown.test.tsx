@@ -256,8 +256,9 @@ it("ctx.ui colors the same source as native code fences in both themes without t
 	let ui!: PluginUi, activation!: AbortSignal;
 	const f = await fixture({ activate(ctx) { ui = ctx.ui; activation = ctx.signal; } });
 	try {
-		// Warm each independent adapter so the assertion isn't timed against
-		// cold grammar compilation or a browser's paint scheduling.
+		// Compare token colors independently of runner load. The deadline has its own test.
+		t.mock.method(performance, "now", () => 0);
+		t.mock.method(Date, "now", () => 0);
 		await new Promise(resolve => {
 			const ready = nativeCode.highlight({ code: text, language: "js", themes: nativeCode.getThemes() }, resolve);
 			if (ready) resolve(ready);
@@ -266,9 +267,6 @@ it("ctx.ui colors the same source as native code fences in both themes without t
 		await f.render(<><section id="native"><MessageResponse mode="static">{`\`\`\`js\n${text}\n\`\`\``}</MessageResponse></section><div id="editor" contentEditable suppressContentEditableWarning>{text}</div></>);
 		const editor = document.querySelector("#editor")!;
 		const original = editor.firstChild;
-		// Compare token colors independently of runner load. The deadline has its own test.
-		t.mock.method(performance, "now", () => 0);
-		t.mock.method(Date, "now", () => 0);
 		const result = await ui.highlightCode({ text, language: " JS " }, { signal: activation });
 		assert.equal(result.status, "highlighted");
 		const spans = [...document.querySelectorAll<HTMLElement>("#native pre code span span")];

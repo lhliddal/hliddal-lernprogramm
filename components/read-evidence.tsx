@@ -143,7 +143,7 @@ function AccessRow({ access }: { access: Access }) {
 
 export function ReadWarnings({ accesses }: { accesses?: Access[] }) {
 	return accesses?.map(({ path, label, warning }, index) => warning && <div key={index} className="mt-2 flex items-start gap-2 font-ui text-xs text-foreground">
-			<TriangleAlertIcon aria-label="Hinweis" className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+			<TriangleAlertIcon aria-label="Hinweis" className="size-3.5 shrink-0 text-warning" />
 			<span className="break-words">{label || filePathLabel(path)} · {warning}</span>
 		</div>);
 }
