@@ -38,6 +38,7 @@ const { activeCompactionOf, newCompactionMarker, newUserMessage, measuredContext
 const dismissRoute = await import("../app/api/chats/[id]/dismiss/route.ts");
 const artifactUiRoute = await import("../app/api/chats/[id]/artifact-ui/route.ts");
 import type { LhMessage } from "../src/core/index.ts";
+import { projectPdfHistory } from "../src/core/pdf-history.ts";
 const { claimPreparingTurn } = await import("../src/server/turn-preparation.ts");
 const { beginTurn, endTurn } = await import("../src/server/turn-liveness.ts");
 
@@ -80,6 +81,44 @@ const depsOf = (chatId: string, thresholdTokens: number): CompactionDeps => ({
 // ── the laws ────────────────────────────────────────────────────────────────
 
 describe("the compaction service", () => {
+	it("keeps stale source warnings across a summary cut without changing saved evidence", () => {
+		const kept = newUserMessage("continue");
+		const summary = newCompactionMarker("Earlier findings", { firstKeptMessageId: kept.id, tokensBefore: 100, at: "today" });
+		const receipt = (id: string): LhMessage => ({ id, role: "toolResult", toolCallId: id, toolName: "pdf", isError: false, timestamp: 0, content: [] });
+		const saved = [receipt("old"), receipt("same"), kept, receipt("recent"), summary];
+		const stale = new Map([["old", "/folder/notes.pdf"], ["same", "/folder/notes.pdf"], ["recent", "later.pdf"]]);
+		const head = JSON.stringify(toLlmMessages(projectPdfHistory(saved, stale))[0]);
+		assert.equal(head.match(/notes\.pdf/g)?.length, 1);
+		assert.doesNotMatch(head, /folder|later\.pdf/);
+		assert.doesNotMatch(summary.content, /notes\.pdf/);
+		assert.equal(projectPdfHistory(saved).at(-1), summary);
+	});
+
+	it("uses the PDF replay for the next turn and cut, then trusts fresh provider usage again", async () => {
+		const answer = (id: string, input: number): LhMessage => ({
+			...fauxAssistantMessage("Feedback"), id, usage: { ...fauxAssistantMessage("").usage, input, totalTokens: input },
+		});
+		const read = (visual: boolean): LhMessage => ({
+			id: "receipt", role: "toolResult", toolCallId: "pdf-call", timestamp: 1, toolName: "pdf", isError: false,
+			content: [{ type: "text", text: visual ? "Images omitted on replay" : "raw".repeat(50_000) }],
+			details: {
+				action: visual ? "render" : "extract", path: "notes.pdf", edition: "v1", pagesRead: [1], pagesConsulted: [1],
+				coverage: { total: 1, text: visual ? [] : [1], visual: visual ? [1] : [], typst: [], partial: [], missingVisual: [] },
+			},
+		});
+		const done = answer("answer", 186_194);
+		assert.ok(projectedContextTokens([read(false)], 100) > 30_000, "unfinished text still counts");
+		for (const result of [read(true), read(false)]) {
+			assert.ok(projectedContextTokens([result, done], 100) < 500);
+			assert.equal(projectedContextTokens([result, done, answer("followup", 750)], 100), 750);
+		}
+		const chat = chatStore.createChat("replay cut");
+		const kept = big("keep question");
+		chatStore.saveMessages(chat.id, [big("old"), kept, read(false), done]);
+		await ensureCompacted(depsOf(chat.id, 40_000), chat.id);
+		assert.equal(activeCompactionOf(chatStore.getChat(chat.id)!.messages)?.details.firstKeptMessageId, kept.id);
+	});
+
 	for (const includeReasoning of [false, true]) for (const nativeUnderestimates of [false, true]) {
 		it(`ordinary preflight after Antigravity uses the legacy usage anchor (reasoning=${includeReasoning}, native occupancy ${nativeUnderestimates ? "below" : "above"} threshold)`, async () => {
 			const chat = chatStore.createChat("Context after Antigravity");

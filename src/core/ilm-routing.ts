@@ -1,5 +1,6 @@
 import { learnerProse } from "./composer-tokens.ts";
-import { activeProblemCallOf, activeProblemOf, pendingQuestionOf, nativePoseErrorSource, pendingPluginQuestionOf, pendingProblemDismissalOf, type LhMessage } from "./native-messages.ts";
+import type { TextContent, ToolCall } from "@earendil-works/pi-ai";
+import { activeProblemCallOf, activeProblemOf, pendingQuestionOf, nativePoseErrorSource, pendingPluginQuestionOf, pendingProblemDismissalOf, SEND_TO_USER_TOOL, sendToUserText, type LhMessage } from "./native-messages.ts";
 
 export type LearningMode = "ilm" | "teach" | "practice";
 export type ModeSelection = "auto" | LearningMode;
@@ -16,6 +17,29 @@ export interface MessageOwnership {
   group?: string;
 }
 export type OwnershipMap = Record<string, MessageOwnership>;
+
+/** Match explicit output to its own delivery receipt. Providers can reuse a
+ * call ID in a later batch, so never authorize by ID alone across a chat. */
+export function deliveredText(messages: readonly LhMessage[]) {
+  const delivered = new Map<ToolCall, TextContent>();
+  const pending = new Map<string, ToolCall | undefined>();
+  for (const message of messages) {
+    if (message.role === "assistant") {
+      pending.clear();
+      if (message.stopReason === "aborted" || message.stopReason === "error") continue;
+      for (const part of message.content) {
+        if (part.type === "toolCall" && part.name === SEND_TO_USER_TOOL && !part.argumentsError)
+          pending.set(part.id, pending.has(part.id) ? undefined : part);
+      }
+    } else if (message.role === "toolResult" && message.toolName === SEND_TO_USER_TOOL) {
+      const call = pending.get(message.toolCallId);
+      pending.delete(message.toolCallId);
+      const text = sendToUserText(call);
+      if (call && text && message.isError === false) delivered.set(call, { type: "text", text });
+    }
+  }
+  return delivered;
+}
 
 interface LearningRequest {
   mode?: LearningMode;
@@ -152,6 +176,7 @@ export function projectFlowMessages(
     return ownership[source ?? message.id]?.owner ?? legacy;
   };
   const projected: LhMessage[] = [];
+  const delivered = deliveredText(messages);
   const outstanding = new Set<string>();
   const deferred: LhMessage[] = [];
   let batchStart = 0;
@@ -193,12 +218,13 @@ export function projectFlowMessages(
     // Recorded side conversations are visible dialogue shared by the chat.
     // The delivery-only marker never needs to enter another model context.
     if (message.role === "custom" && message.customType === "side-question") shared = message;
-    if (!shared && entry?.shareable) {
-      if (message.role === "user") shared = message;
-      if (message.role === "assistant") {
-        const content = message.content.filter(part => part.type === "text");
-        if (content.length) shared = { ...message, stopReason: "stop", content };
-      }
+    if (!shared && entry?.shareable && message.role === "user") shared = message;
+    if (!shared && message.role === "assistant" && owner !== "practice" && entry?.shareable !== false) {
+      // Older records mark only plain text shareable. A successful explicit
+      // delivery proves that particular block was public, not its siblings.
+      const content = message.content.flatMap<TextContent>(part =>
+        part.type === "toolCall" ? delivered.get(part) ?? [] : part.type === "text" && entry?.shareable ? [part] : []);
+      if (content.length) shared = { ...message, stopReason: "stop", content };
     }
     if (!shared) return;
     if (outstanding.size) deferred.push(shared);

@@ -626,7 +626,7 @@ export async function handleChatInput(
 	const orientation = subject.prompt && input.type === "text" && !record.messages.some(m => m.role === "user" || m.role === "assistant")
 		? preparedOrientation(chatId, subject.prompt) : undefined;
 	const systemPromptTokens = Math.ceil((subject.prompt.length + (orientation?.length ?? 0)) / 4) + Math.ceil(composeInstructions(mode === "ilm" ? "ilm" : practiceTurn ? "practice" : "teacher",
-		effective.agent.prompts, !record.learningIsolated && effective.agent.tools[QUERY_SESSIONS_TOOL] !== false).length / 4);
+		effective.agent.prompts, !record.learningIsolated && effective.agent.tools[QUERY_SESSIONS_TOOL] !== false, undefined, effective.agent.referenceMode).length / 4);
 	const estimateModel = effective.compaction.includeReasoning ? conversationEngine.model : undefined;
 	let nativePromptAdmitted = false;
 	const nativeBudget = (messages: readonly LhMessage[]) => {
@@ -655,7 +655,7 @@ export async function handleChatInput(
 		const reportHistory = saved.length ? [...saved, ...live.filter((message) => !savedIds.has(message.id))] : live;
 		const window = sideContextWindow(reportHistory, conversationEngine.model, contextWindow, input.type === "retry");
 		const budget = window === undefined ? thresholdTokens : Math.max(1, window - Math.min(COMPACTION_RESERVE_TOKENS, conversationEngine.model.maxTokens));
-		return projectedContextTokens(live, systemPromptTokens, estimateModel) <= budget;
+		return projectedContextTokens(live, systemPromptTokens, estimateModel, subject.staleBriefs) <= budget;
 	};
 	const sideBudgetError = () => new Error(nativeConversation ? ANTIGRAVITY_SIDE_CONTEXT_BUDGET_ERROR : SIDE_CONTEXT_BUDGET_ERROR);
 	const beforeCompaction = record.messages;
@@ -671,6 +671,7 @@ export async function handleChatInput(
 			includeReasoning: effective.compaction.includeReasoning,
 			thresholdTokens,
 			systemPromptTokens,
+			staleBriefs: subject.staleBriefs,
 			projectMessages: (current) => {
 				try {
 					if (input.type === "plugin-question-answer" || input.type === "plugin-problem-submission") {
@@ -1311,8 +1312,9 @@ export async function handleChatInput(
 								fresh.compaction?.thresholdTokens,
 								catalogContextLimits().get(kickModelId),
 							),
-							systemPromptTokens: Math.ceil(composeInstructions(flow === "teach" ? "teacher" : flow,
-								fresh.agent.prompts, !freshRecord.learningIsolated && fresh.agent.tools[QUERY_SESSIONS_TOOL] !== false).length / 4),
+							staleBriefs: subject.staleBriefs,
+							systemPromptTokens: Math.ceil(subject.prompt.length / 4) + Math.ceil(composeInstructions(flow === "teach" ? "teacher" : flow,
+								fresh.agent.prompts, !freshRecord.learningIsolated && fresh.agent.tools[QUERY_SESSIONS_TOOL] !== false, undefined, fresh.agent.referenceMode).length / 4),
 						};
 					}, chatId);
 			},

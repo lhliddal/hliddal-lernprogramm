@@ -10,6 +10,7 @@ const parameters = Type.Object({
 	literal: Type.Optional(Type.Boolean({ description: "Match the pattern as plain text (default false)." })),
 	ignoreCase: Type.Optional(Type.Boolean({ description: "Match without case sensitivity (default false)." })),
 	session_id: Type.Optional(Type.String({ minLength: 1, description: "Restrict to this exact saved session ID." })),
+	subject_id: Type.Optional(Type.String({ minLength: 1, description: "Restrict to this exact subject ID. Hits include subject_id and the event's flow when recorded." })),
 	limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: "Maximum hits (default 20)." })),
 	context: Type.Optional(Type.Integer({ minimum: 0, maximum: 2, description: "Adjacent evidence rows to show on either side (default 0); side context stays in its own thread." })),
 }, { additionalProperties: false });

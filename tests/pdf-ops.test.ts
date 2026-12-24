@@ -15,6 +15,26 @@ import { tinyPdf } from "./helpers/tiny-pdf.ts";
 const FIXTURE = path.join(import.meta.dirname, "fixtures", "sample-3page.pdf");
 
 describe("pdf-ops — the pdfjs text layer", () => {
+	it("maps folded spelling and wrapped search phrases back to the original lines without conflating identifiers or primes", async () => {
+		const cache = { count: 2, text: new Map([
+			[1, "Q10: 2.10\n\nQ1: 2.1\n\nKirchhoff’sche   Regel\n\nfür Stabili-\n\ntät und Eﬀekt.\n\nf'(x)"],
+			[2, "Q1: other result"],
+		]) };
+		const { hits } = await pdfSearch("", ["Q1", "2.1", "Kirchhoffsche Regel für", "Stabilität", "Effekt", "f"], {
+			pages: [1], literal: true, exact: true, contextLines: 0,
+		}, cache);
+		assert.deepEqual(hits.map(h => [h.page, h.line, h.endLine, h.terms]), [
+			[1, 3, 3, ["Q1", "2.1"]],
+			[1, 5, 7, ["Kirchhoffsche Regel für"]],
+			[1, 7, 9, ["Stabilität"]],
+			[1, 9, 9, ["Effekt"]],
+			[1, 11, 11, ["f"]],
+		]);
+		assert.match(hits[1]!.context, /Kirchhoff’sche   Regel/);
+		assert.match(hits[2]!.context, /Stabili-[\s>]+tät und Eﬀekt/);
+		assert.equal((await pdfSearch("", "f(x)", { literal: true }, cache)).hits.length, 0);
+	});
+
 	it("detects layout-sensitive equations and preserves the printed spelling on a literal lookup", async t => {
 		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pdf-formula-"));
 		t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

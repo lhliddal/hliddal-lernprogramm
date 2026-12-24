@@ -16,6 +16,8 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { Type } from "typebox";
 
 import { BRIDGE_SERVER_NAME, createToolBridge, toolNameFromMcp, type ToolBridge } from "../src/agent/claude-code/tool-bridge.ts";
+import { toClaudeInput, toStreamJsonLine } from "../src/agent/claude-code/transcript.ts";
+import { checkPdfContent, pdfRequests } from "./helpers/pdf-transport.ts";
 
 const READ_TOOL: Tool = { name: "read", description: "Read a file", parameters: Type.Object({ path: Type.String() }) };
 const SCREENSHOT_TOOL: Tool = { name: "screenshot", description: "Capture the screen", parameters: Type.Object({}) };
@@ -134,6 +136,29 @@ test("tools/call stays pending until resolved and returns its text and image con
 	]);
 	assert.notEqual(result.isError, true);
 	assert.deepEqual(bridge.getPendingToolCalls(), []);
+});
+
+test("Claude Code receives PDF pages over MCP and replays the follow-up without old images", async (t) => {
+	const [active, followUp, reload] = await pdfRequests();
+	const { tools } = toClaudeInput(active.messages);
+	const bridge = await createToolBridge(tools.filter(tool => tool.name === "pdf"));
+	t.after(() => bridge.close());
+	const client = await connectClient(bridge);
+	t.after(() => client.close());
+	const calls = reload.messages.flatMap(m => m.role === "assistant" ? m.content.filter(b => b.type === "toolCall") : []);
+	const deliver = async (result: ToolResultMessage) => {
+		const args = calls.find(call => call.id === result.toolCallId)!.arguments;
+		const pending = client.callTool({ name: result.toolName, arguments: args, _meta: { "claudecode/toolUseId": result.toolCallId } });
+		const [call] = await bridge.waitForToolCalls(1);
+		bridge.resolveToolCall(call!, result);
+		return (await pending).content;
+	};
+	const live = [];
+	for (const result of active.messages) if (result.role === "toolResult") live.push(await deliver(result));
+	const replay = toStreamJsonLine(toClaudeInput(followUp.messages).userContent);
+	const last = reload.messages.at(-1);
+	assert.ok(last?.role === "toolResult");
+	checkPdfContent(active, [JSON.stringify(live), replay, JSON.stringify(await deliver(last))]);
 });
 
 test("individual MCP cancellation removes only that request and leaves the other request resolvable", async (t) => {

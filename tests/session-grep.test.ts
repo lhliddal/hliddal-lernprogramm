@@ -36,6 +36,32 @@ const whereRow = (hit: SessionGrepHit) => `session_id='${hit.session_id}' AND me
 	hit.table === "events" ? `part_index=${hit.part_index}` : `thread_id='${hit.thread_id}'`
 );
 
+test("subject-scoped evidence retains speakers, flow and PDF provenance without private content", async () => {
+	const record: ChatRecord = {
+		...cuedCheck, id: "chat_subject", hybrid: { selection: "auto", checks: "adaptive", diagnosis: "active",
+			subject: "control", ownership: { msg_teach_prose: { owner: "ilm" } } },
+		messages: [...cuedCheck.messages, {
+			role: "toolResult", id: "pdf", toolName: "pdf", toolCallId: "read", isError: false, timestamp: 0,
+			content: [{ type: "text", text: "PRIVATE_CONTENT" }],
+			details: { action: "render", path: "/PRIVATE_PATH/notes.pdf", edition: "abc", pagesRead: [3, 4], pagesConsulted: [3, 4],
+				coverage: { total: 4, text: [], visual: [3, 4], partial: [], typst: [], missingVisual: [] } },
+		}],
+	};
+	const isolated = { ...record, id: "chat_private", learningIsolated: true };
+	try {
+		await save(record);
+		await save(isolated);
+		const result = await grep({ pattern: "per unit of input|PRIVATE_", subject_id: "control" });
+		assert.deepEqual(result.hits.map(hit => [hit.subject_id, hit.session_id, hit.table === "events" && [hit.kind, hit.flow]]),
+			[["control", record.id, ["tutor_text", "ilm"]]]);
+		const found = await sql(`SELECT e.kind,e.flow,p.file,p.edition,p.pages FROM sessions s JOIN events e USING(session_id)
+			JOIN pdf_reads p USING(session_id) WHERE s.subject_id='control' AND e.message_index=1`);
+		assert.deepEqual(found.rows, [["tutor_text", "ilm", "notes.pdf", "abc", "3–4"]]);
+	} finally {
+		for (const r of [record, isolated]) await rm(path.join(chats, `${r.id}.json`), { force: true });
+	}
+});
+
 test("grep finds a distant match in saved thinking and SQL slices the intended row and follows its pose link", async () => {
 	const { content, details } = await tool.execute("fixture", { pattern: latePhrase, literal: true, context: 1 });
 	assert.equal(content[0]?.type, "text");

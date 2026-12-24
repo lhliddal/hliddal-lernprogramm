@@ -118,3 +118,39 @@ test("duplicate reads reuse exact text and pixels; only completed large reads be
 	assert.doesNotMatch(prior, /Original page text/);
 	assert.match(JSON.stringify(requests[2]), /Original page text/, "resume keeps unfinished evidence");
 });
+
+test("overlapping renders share slots without hiding different crops or dropping a new page", async () => {
+	const faux = createFauxCore({ models: [{ id: "vision", input: ["text", "image"], inputLimits: { images: { maxPerRequest: 3 } } }] });
+	const engine = { model: faux.getModel(), streamFn: faux.streamSimple };
+	const requests: Message[][] = [];
+	const crop = fauxToolCall("pdf", { path, action: "render", pages: "2", crop: { x: 0, y: 0, width: 0.6, height: 0.5 } }, { id: "zoom" });
+	faux.setResponses([
+		fauxAssistantMessage([page("1-2"), page("2-3")], { stopReason: "toolUse" }),
+		({ messages }) => { requests.push(messages); return fauxAssistantMessage([crop], { stopReason: "toolUse" }); },
+		({ messages }) => { requests.push(messages); return fauxAssistantMessage("Checked"); },
+	]);
+	await createIlmAgent(ctx, { engine }).prompt("Compare");
+	const images = requests.map(request => request.filter(m => m.role === "toolResult").map(m => m.content.filter(x => x.type === "image")));
+	assert.deepEqual(images[0]!.map(list => list.length), [2, 1]);
+	assert.deepEqual(images[1]!.map(list => list.length), [1, 1, 1]);
+	assert.notEqual(images[1]![0]![0]!.data, images[1]![2]![0]!.data);
+	assert.match(JSON.stringify(requests[1]!.find(m => m.role === "toolResult")!.content), /deferred for pages 1/);
+});
+
+test("the base64 budget protects learner images and reports only PDF pages that still fit", async () => {
+	const { fitPdfInputs } = await import("../src/core/pdf-history.ts");
+	const { trimChatGPTImagesToBudget } = await import("../src/agent/chatgpt-stream.ts");
+	const details = { path, edition: "stamp", action: "render", pagesRead: [1, 2], pagesConsulted: [1, 2],
+		coverage: { total: 3, text: [], visual: [1, 2], partial: [], typst: [], missingVisual: [] } };
+	const image = (data: string) => ({ type: "image" as const, mimeType: "image/png", data });
+	const request: Message[] = [
+		{ role: "user", content: [image("AAAA")], timestamp: 0 },
+		{ role: "toolResult", toolName: "pdf", toolCallId: "pdf", isError: false, timestamp: 1, details,
+			content: [image("BBBB"), image("CCCC")] },
+	];
+	const delivered = new WeakMap<object, Set<number>>();
+	fitPdfInputs(request, 3, delivered, 8);
+	assert.equal(trimChatGPTImagesToBudget(request, 8), request);
+	assert.deepEqual(delivered.get(details), new Set([1]));
+	assert.match(JSON.stringify(request), /deferred for pages 2/);
+});

@@ -7,17 +7,17 @@ import type { AcpFrontendOptions } from "./antigravity/acp-agent.ts";
 import type { AgentEvent, AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import { invalidInputResult, questionResult } from "./tool-execute.ts";
 import { createLocalPdfTool } from "./tools/local-pdf.ts";
-import { isPdfAccess, pdfPageRanges } from "../core/contracts/jobs.ts";
+import { CHATGPT_IMAGE_BYTE_BUDGET } from "./chatgpt-stream.ts";
+import { fitPdfInputs, projectPdfHistory } from "../core/pdf-history.ts";
+import { isPdfAccess } from "../core/contracts/jobs.ts";
 import { SUM_POINTS_TOOL } from "../core/points.ts";
 import { providerEventObserver } from "./provider-events.ts";
 import {
 	createAssistantMessageEventStream,
 	type Api,
 	type AssistantMessage,
-	type Message,
 	type Model,
 	type StreamFunction,
-	type ToolResultMessage,
 	type Usage,
 } from "@earendil-works/pi-ai";
 import { CUSTOM_PROVIDER } from "../core/auth-keys.ts";
@@ -49,7 +49,7 @@ import type { ChatStore } from "../core/ports.ts";
 import { quizInputObject, quizInputProblems } from "../core/question-core.ts";
 import { filterEnabledTools, QUERY_SESSIONS_TOOL, QUESTION_TOOLS, TOGGLEABLE_TOOLS, type EnabledTools } from "../core/pending.ts";
 import type { PluginToolContext } from "../core/plugins.ts";
-import { isPdfDispatch, pdfResultForHistory, toLlmMessages, nativeInputCause, PRACTICE_PROBLEM_TOOL } from "../core/native-messages.ts";
+import { isPdfDispatch, toLlmMessages, nativeInputCause, PRACTICE_PROBLEM_TOOL } from "../core/native-messages.ts";
 import type { ChatGPTRequestCycle } from "./chatgpt-request-cycle.ts";
 import { usageWasAdmitted } from "./subscription-request-cycle.ts";
 import { PluginQuestionLedger, type NativePluginQuestionContribution } from "./plugin-question-tools.ts";
@@ -312,79 +312,6 @@ function guardEmptyLengthStream(streamFn: StreamFunction): StreamFunction {
 	};
 }
 
-const PDF_INLINE_CHARS = 2_000;
-
-// Archive long raw reads once the answer has settled. Keep the original in
-// the record and short lookups and page guides in the conversation. This
-// projection stays stable across follow-ups (no moving cache boundary).
-function earlierPdf(message: ToolResultMessage): ToolResultMessage {
-	const read = message.details;
-	if (message.isError || !isPdfAccess(read) || read.action === "info" ||
-		!message.content.some(block => block.type === "text" && block.text.length > PDF_INLINE_CHARS)) return pdfResultForHistory(message);
-	const { partial, deferred, missingVisual, noText } = read.coverage;
-	const text = [
-		`PDF ${read.sourceLabel || read.path.split(/[\\/]/).pop()} · edition ${read.edition} · ${read.action}`,
-		read.action === "search" ? `hits on pages ${pdfPageRanges(read.pagesConsulted)}` : `pages ${pdfPageRanges(read.pagesRead)}`,
-		partial.length && `partial text: ${pdfPageRanges(partial)}`,
-		noText?.length && `no text: ${pdfPageRanges(noText)}`,
-		deferred?.length && `images deferred: ${pdfPageRanges(deferred)}`,
-		missingVisual.length && `images unavailable: ${pdfPageRanges(missingVisual)}`,
-		"Earlier content omitted. Repeat pdf for the original.",
-	].filter(Boolean).join(" · ");
-	return { ...message, content: [{ type: "text", text }] };
-}
-
-// Pi exposes per-request limits but doesn't enforce them across tools.
-// Reserve the non-PDF inputs and retain the newest complete batches.
-function fitPdfInputs(messages: Message[], limit: number, delivered: WeakSet<object>) {
-	const reads: { index: number; count: number }[] = [];
-	const texts = new Set<string>();
-	let slots = limit, pdfCount = 0;
-	for (const [index, message] of messages.entries()) {
-		if ((message.role !== "toolResult" && message.role !== "user") || typeof message.content === "string") continue;
-		const count = message.content.filter(block => block.type === "image").length;
-		if (message.role === "toolResult" && message.toolName === "pdf") {
-			const body = message.content[0];
-			if (body?.type === "text" && body.text.length > PDF_INLINE_CHARS && !message.isError && isPdfAccess(message.details)) {
-				if (texts.has(body.text)) {
-					const text = `[Identical PDF text already present above. Edition ${message.details.edition}, pages ${pdfPageRanges(message.details.pagesConsulted) || "guide"}.]`;
-					messages[index] = { ...message, content: [{ type: "text", text }, ...message.content.slice(1)] };
-				} else texts.add(body.text);
-			}
-			if (count) reads.push({ index, count });
-			pdfCount += count;
-		} else slots -= count;
-	}
-	// Keep the first copy in place for prompt caching. A crop or a higher
-	// resolution may bring new information, so compare actual pixels.
-	const seen = new Map<string, string>();
-	for (const { index, count } of reads) {
-		const result = messages[index]!;
-		if (result.role !== "toolResult") continue;
-		if (pdfCount > slots) {
-			messages[index] = pdfResultForHistory(result);
-			pdfCount -= count;
-			continue;
-		}
-		const read = result.details;
-		if (!isPdfAccess(read) || read.coverage.visual.length !== count) continue;
-		delivered.add(read);
-		const pages = read.coverage.visual;
-		const images = result.content.filter(block => block.type === "image");
-		const fresh = images.filter((image, i) => {
-			const key = `${read.edition}:${pages[i]}`;
-			if (seen.get(image.data) === key) return false;
-			seen.set(image.data, key);
-			return true;
-		});
-		if (fresh.length === count) continue;
-		const attached = pages.filter((_, i) => fresh.includes(images[i]!));
-		const text = `[Images attached here: ${attached.join(", ") || "none"}. The other listed images are identical to earlier images in this request.]`;
-		messages[index] = { ...result, content: [...result.content.filter(block => block.type === "text"), { type: "text", text }, ...fresh] };
-	}
-	return slots;
-}
-
 function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: AgentTool<any, any>[], nodeExists?: (nodeId: string) => boolean,
 	practice?: { gate: PracticeGate; graphNodes: PracticeToolContext["graphNodes"] }) {
 	// Practice never reaches the role fallback (the handler ALWAYS injects
@@ -392,14 +319,17 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 	// conversation-spec resolution as teaching); the cast keeps AgentKind
 	// ("practice" is not a ModelRole) honest about that.
 	const engine = opts.engine ?? piEngineFor(kind as "prober" | "teacher");
-	const deliveredPdf = new WeakSet<object>();
+	const deliveredPdf = new WeakMap<object, Set<number>>();
 	const imageLimit = engine.model.inputLimits?.images?.maxPerRequest ?? Infinity;
+	const reserved = new Set<string>();
 	let imageSlots = imageLimit;
-	function takeImageSlots(wanted: number) {
+	function takeImageSlots(keys: readonly string[]) {
 		if (imageSlots < 0) return -1;
-		const count = Math.min(imageSlots, wanted);
-		imageSlots -= count;
-		return count;
+		for (const [i, key] of keys.entries()) {
+			if (!reserved.has(key) && reserved.size >= imageSlots) return i;
+			reserved.add(key);
+		}
+		return keys.length;
 	}
 	const stopper = makeQuestionStopper(kind);
 	const narrationGuard = narrationGuardApplies(kind, engine.model, opts.tools !== undefined);
@@ -508,21 +438,12 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 		// Invalidate obsolete PDF evidence on the wire only. Saved history and
 		// the visible PDF cards retain their original contents and identifiers.
 		convertToLlm: messages => {
-			const answered = messages.findLastIndex(m => m.role === "assistant" && m.stopReason === "stop" && "id" in m);
-			const projected = toLlmMessages(messages.map((message, index) => {
-				const direct = message.role === "toolResult" && message.toolName === "pdf";
-				if (!direct && !(message.role === "custom" && message.customType === "subagent-steer")) return message;
-				const id = (message as { id?: string }).id;
-				if (!id) return message; // Live tool results, including across steers.
-				const path = opts.staleBriefs?.get(id);
-				if (!path) {
-					if (!direct) return message;
-					return index < answered ? earlierPdf(message) : pdfResultForHistory(message);
-				}
-				const text = `PDF edition changed or could not be verified: ${path}. This result and earlier answers are unverified. Check the current file with pdf if available. Otherwise flag the missing source.`;
-				return message.role === "custom" ? { ...message, content: text } : { ...message, content: [{ type: "text" as const, text }] };
-			}));
-			const slots = fitPdfInputs(projected, imageLimit, deliveredPdf);
+			const projected = toLlmMessages(projectPdfHistory(messages, opts.staleBriefs));
+			// Reserve the same base64 budget as the final adapter, so its
+			// last-resort trim never strips a page counted as delivered.
+			const bytes = engine.model.provider === "chatgpt" ? CHATGPT_IMAGE_BYTE_BUDGET : Infinity;
+			const slots = fitPdfInputs(projected, imageLimit, deliveredPdf, bytes);
+			reserved.clear();
 			imageSlots = slots > 0 ? slots : -1;
 			// Only the current request gets the cue. Never mutate the saved conversation.
 			const user = reminder && projected.findLast(message => message.role === "user");
@@ -578,12 +499,17 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 	if (!nativeAcp) agent.subscribe(event => {
 		if (event.type !== "agent_end") return;
 		for (const m of event.messages) {
-			if (m.role !== "toolResult" || m.toolName !== "pdf" || "id" in m || !isPdfAccess(m.details) || deliveredPdf.has(m.details)) continue;
+			if (m.role !== "toolResult" || m.toolName !== "pdf" || "id" in m || !isPdfAccess(m.details)) continue;
 			const { coverage } = m.details;
-			if (!coverage.visual.length) continue;
-			const deferred = [...coverage.visual, ...coverage.deferred ?? []];
-			m.details = { ...m.details, pagesRead: coverage.text, pagesConsulted: coverage.text,
-				coverage: { ...coverage, visual: [], cropped: [], deferred } };
+			const seen = deliveredPdf.get(m.details);
+			const omitted = coverage.visual.filter(page => !seen?.has(page));
+			if (!omitted.length) continue;
+			const visual = coverage.visual.filter(page => seen?.has(page));
+			const deferred = [...omitted, ...coverage.deferred ?? []];
+			const pagesRead = m.details.pagesRead.filter(page => !omitted.includes(page) || coverage.text.includes(page));
+			const pagesConsulted = m.details.pagesConsulted.filter(page => pagesRead.includes(page) || coverage.typst.includes(page));
+			m.details = { ...m.details, pagesRead, pagesConsulted,
+				coverage: { ...coverage, visual, cropped: (coverage.cropped ?? []).filter(page => seen?.has(page)), deferred } };
 		}
 	});
 	// ACP reports aggregate prompt usage after streamed tool-call snapshots

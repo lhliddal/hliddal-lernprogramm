@@ -10,6 +10,7 @@ import * as fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { backgroundCaptureDir, backgroundCaptureStream, createBackgroundCapture } from "../src/agent/background-capture.ts";
+import { checkPdfHttp, pdfRequests } from "./helpers/pdf-transport.ts";
 
 const originalSend = Object.getOwnPropertyDescriptor(process, "send"), originalConnected = Object.getOwnPropertyDescriptor(process, "connected");
 const marker = process.env.LH_DESKTOP_SERVER, secret = process.env.LH_DESKTOP_API_SECRET;
@@ -104,6 +105,15 @@ for (const p of NATIVE_SUBSCRIPTIONS) test(`${p.providerId}: every SDK transport
 		assert.equal(record.request.model.provider, p.logicalId);
 		assert(!JSON.stringify(record).includes("fixture-oauth-only"));
 		assert(!JSON.stringify(record).includes("native-retained"));
+	}
+});
+test("Copilot transports deliver PDF text and distinct pages, including Auto's leased model", async () => {
+	const contexts = await pdfRequests();
+	const models = piModels().getModels("github-copilot").filter(m => m.input.includes("image"));
+	for (const api of new Set(models.map(m => m.api))) {
+		const id = api === autoModel().api ? "auto" : models.find(m => m.api === api)!.id;
+		const engine = piEngineForSpec({ provider: "github-copilot-subscription", id }, false);
+		await checkPdfHttp(engine, contexts, id === "auto" ? "mai-code-1.1-flash" : id);
 	}
 });
 test("Copilot Auto dispatches the leased model and keeps Auto in the chat", async () => {

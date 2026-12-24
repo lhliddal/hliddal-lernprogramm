@@ -2,12 +2,12 @@ import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { pageMarkdown } from "./pdf-markdown.ts";
 import type { SubjectSource } from "../../core/subjects.ts";
 import { digest, editionStamp, registeredSource } from "../subjects.ts";
-import { buildIndex, indexedSections, pageGuide, pageHeadings, readCopy, tableExcerpt } from "./pdf-index.ts";
+import { bookmarks, buildIndex, indexedSections, pageGuide, pageHeadings, readCopy, tableExcerpt, type Heading, type TypstSection } from "./pdf-index.ts";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { PATHS } from "../../../config.ts";
 import { resolveSourcePath } from "../tools/fs-shared.ts";
-import { openPdfBytes, type PdfTextCache } from "./pdf-ops.ts";
+import { literalKey, openPdfBytes, type PdfTextCache } from "./pdf-ops.ts";
 
 // Only explicitly registered course PDFs may have precomputed, local reading copies.
 const recent = new Map<string, PdfTextCache>();
@@ -21,7 +21,7 @@ async function sourceCompanions(file: string, key: string, count: number, source
 	return { index, kind, copy };
 }
 
-function distributed<T>(items: readonly T[], max: number): readonly T[] {
+export function distributed<T>(items: readonly T[], max: number): readonly T[] {
 	if (items.length <= max) return items;
 	return Array.from({ length: max }, (_, i) => items[Math.round(i * (items.length - 1) / (max - 1))]!);
 }
@@ -65,7 +65,7 @@ async function sourceOrientation(doc: PDFDocumentProxy, file: string, { index, c
 		let haveFormula = false, haveDefinition = false;
 		if (index) {
 			const location = `Abschnitt ab S. ${page}, Typst`;
-			for (const block of await indexedSections(file, index, page, "")) {
+			for (const { text: block } of await indexedSections(file, index, [page])) {
 				// Keep complete, literal math spans from edition-matched chapters.
 				if (!haveFormula) {
 					const formula = [...block.matchAll(/\$([^$]*)\$/g)].find(m => m[0].length <= 200 && relation.test(m[1]!));
@@ -148,24 +148,37 @@ export async function pdfSource(file: string, count: number, isolated: boolean, 
 	// A newly linked PDF can use the same verified companion index as a
 	// source registered explicitly as Typst in an older profile.
 	const { index, kind, copy } = await sourceCompanions(file, key, count, registration?.kind, doc, signal);
-	// A decimal in a calculation is not a chapter request.
-	const requested = new Set([...question.matchAll(/(?:\b(?:Kapitel|Abschnitt|Kap\.|section|chapter)|§)\s*(\d+\.\d+)\b/gi)].map(m => m[1]));
-	const matched = index?.sections.filter(s => requested.has(s.number));
-	const sections = matched?.length ? matched : index?.sections;
 	const edition: PdfTextCache = { count, text: new Map(copy?.text ?? cached?.text) };
+	const uniqueTitles = (items: Heading[]) => {
+		const seen = new Set<string>();
+		return items.filter(h => {
+			// Typst and the PDF outline can differ by a trailing section dot.
+			const id = h.page + "/" + literalKey(h.title).replace(/^(\d+(?:\.\d+)*)\. /, "$1 ");
+			if (seen.has(id)) return false;
+			seen.add(id);
+			return true;
+		}).sort((a, b) => a.page - b.page);
+	};
+	const headings = uniqueTitles([
+		...index?.sections.map(s => ({ page: s.page, title: `${s.number} ${s.title}`, depth: s.number.split(".").length - 1 })) ?? [],
+		...copy?.outline ?? [],
+		...copy?.headings ?? [],
+	]);
+	const guide = (text: Map<number, string>, titles: Heading[], focus: string, sample = false) =>
+		pageGuide(text, copy?.tables ?? [], focus, titles, count, sample);
 	let manifest: Promise<Record<string, string> | null> | undefined;
 	return {
 		edition, stamp: editionStamp(key), kind, label: registration?.label,
-		headings: [
-			...index?.sections.map(s => ({ page: s.page, title: `${s.number} ${s.title}` })) ?? [],
-			...copy?.outline ?? [],
-			...copy?.headings ?? [],
-		],
+		headings, guide, indexed: !!copy,
+		async navigation(text?: Map<number, string>) {
+			if (copy || !doc) return headings;
+			return uniqueTitles([...headings, ...await bookmarks(doc, signal), ...text ? pageHeadings(text) : []]);
+		},
 		get directory() {
-			if (sections?.length) return sections.map(s => `p${s.page} ${s.number} ${s.title}`).join("\n");
-			if (!copy) return;
-			const outline = copy.outline.map(b => `${"  ".repeat(Math.min(8, b.depth))}p${b.page} ${b.title}`);
-			return [...outline, pageGuide(copy.text, copy.tables, question)].join("\n");
+			const rows = copy ? guide(copy.text, headings, question) : headings.map(h => `p${h.page} ${h.title}`);
+			if (!rows.length) return;
+			const complete = rows.join("\n");
+			return complete.length <= 4000 ? complete : distributed(rows, 30).map(row => row.slice(0, 130)).join("\n");
 		},
 		// Filter only the model-facing view. Full pages stay available for search and follow-up reads.
 		forExtraction(keys?: string[]) {
@@ -185,29 +198,30 @@ export async function pdfSource(file: string, count: number, isolated: boolean, 
 			recent.set(key, { count, text });
 			if (recent.size > 8) recent.delete(recent.keys().next().value!);
 		},
-		async sections(page: string, question: string, number?: number) {
+		async sections(pages: number[]) {
 			if (isolated) return [];
-			if (index && number) return indexedSections(file, index, number, question);
-			const headings = [...page.matchAll(/^(?:#+\s*)?(\d+)\.(\d+)\.?[ \t]+(.+)$/gm)];
-			if (!headings.length) return [];
+			if (index) return indexedSections(file, index, pages);
+			const starts = pages.flatMap(page =>
+				[...(edition.text.get(page) ?? "").matchAll(/^(?:#+\s*)?(\d+)\.(\d+)\.?[ \t]+(.+)$/gm)]
+					.map(m => ({ page, chapter: Number(m[1]), number: m[1] + "." + m[2], title: m[3]!.trim() })));
+			if (!starts.length) return [];
 			manifest ??= readFile(join(/* turbopackIgnore: true */ PATHS.data, "zsf-links", key + ".json"), "utf8")
 				.then(text => JSON.parse(text) as Record<string, string>).catch(() => null);
 			const links = await manifest;
 			if (!links) return [];
-			const sections: string[] = [];
+			const sections: TypstSection[] = [];
 			for (const [name, hash] of Object.entries(links)) {
 				const chapter = /^chapters\/(\d+)_[\w-]+\.typ$/.exec(name)?.[1];
-				if (!chapter || !headings.some(h => Number(h[1]) === Number(chapter))) continue;
+				if (!chapter || !starts.some(h => h.chapter === Number(chapter))) continue;
 				try {
 					const bytes = await readFile(resolveSourcePath(join(/* turbopackIgnore: true */ dirname(file), name)));
 					if (digest(bytes) !== hash) continue;
 					const source = bytes.toString("utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 					for (const section of source.split(/(?=^={1,3} )/m)) {
 						const title = /^== (.+?)\s*(?:<[^>]+>)?$/m.exec(section)?.[1]?.trim();
-						const match = headings.find(h => Number(h[1]) === Number(chapter) && h[3]!.trim() === title);
+						const match = starts.find(h => h.chapter === Number(chapter) && h.title === title);
 						if (!match) continue;
-						if (question.includes(`${match[1]}.${match[2]}`)) sections.unshift(section.trim());
-						else sections.push(section.trim());
+						sections.push({ ...match, keywords: [], text: section.trim() });
 					}
 				} catch { /* Missing or disallowed chapter: use only the PDF. */ }
 			}

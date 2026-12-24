@@ -23,7 +23,7 @@ const referenceFormats: Record<Exclude<ReferenceMode, "detailed">, string> = {
 
 export function referenceReminder(mode: ReferenceMode = FACTORY_SETTINGS.agent.referenceMode): string {
   return mode === "detailed"
-    ? "Bei Fachquellen mit **ZSF-Referenzen** beginnen. Nach der Trennlinie bei jedem Gebrauch einer Quelle zwingend dieses Satzmuster verwenden: «Mit **R2** ($E_p=mgh$) ergibt sich …». Direkt nach jeder fettgedruckten R-Nummer muss die Klammer mit der passenden Originalformel, dem Tabellenwert oder dem Originalwortlaut aus dem Block stehen, auch bei erneuter Anwendung. Erst danach übersetzen und einsetzen. Prüfe jede R-Nummer im Lösungsweg auf diese Klammer. Bei offenen Aufgaben, Tipps und TWF hat der Schutz des Lösungswegs Vorrang."
+    ? "Im Lösungsweg bei jedem R-Verweis, auch bei erneuter Anwendung, direkt nach der fettgedruckten Kennung in Klammern die verwendete Originalformel, den Wert mit Einheit oder den genauen Wortlaut angeben. «Mit **R2** ($E_p=mgh$) ergibt sich …». Erst dann übersetzen und einsetzen. Bei offenen Aufgaben, Tipps und TWF hat der Schutz des Lösungswegs Vorrang."
     : "";
 }
 

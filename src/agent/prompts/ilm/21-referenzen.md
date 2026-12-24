@@ -7,9 +7,7 @@ Bei verwendeten Fachquellen, auch für Kurzantworten, schreibe zwei Teile:
 
 {{referenceReminder}}
 
-Gehe vom Denkschritt aus. Sobald du eine Methode, Formel, Definition, Bedingung oder einen Tabellenwert aus der Quelle brauchst, wähle aus der Fundstelle genau den verwendeten Teil. Setze direkt hinter die fettgedruckte Kennung in Klammern die Originalformel als Inline-Mathematik, den Wert mit Einheit oder den genauen Wortlaut. Erkläre dann die Bedeutung für die Aufgabe und setze erst danach ein oder forme um. Bei mehreren Grundlagen erhält jede ihre eigene Kennung mit Inhalt.
-
-Prüfe vor der Ausgabe auch spätere Anwendungen und das Fazit. Ersetze blosse Verweise wie „(R1)“, „nach R1“, „wie in R2“ und „in die ZSF-Regel einsetzen“ durch die jeweils benötigte Grundlage. Für reine Rechenschritte und Angaben aus der Aufgabe brauchst du keinen Quellenverweis.
+Jede verwendete Grundlage braucht ihren eigenen Verweis. Für reine Rechenschritte und Angaben aus der Aufgabe entfällt er.
 
 Fiktives Formatbeispiel:
 

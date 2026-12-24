@@ -24,7 +24,7 @@ it("distinguishes navigation from evidence and includes marked answers in the or
 	}]));
 	const tool = createLocalPdfTool();
 	const info = await tool.execute("a", { path, action: "info" });
-	assert.match(JSON.stringify(info.content), /p1 .*Aufgabe 2.*1\. Grundlagen.*p2 Q17/);
+	assert.match(JSON.stringify(info.content), /p1 Aufgabe 2.*p2 Q17.*p1-2 1\. Grundlagen/);
 	assert.ok(isPdfAccess(info.details));
 	assert.deepEqual(info.details.pagesRead, []);
 	const search = await tool.execute("b", { path, action: "search", query: "Q17" });
@@ -42,6 +42,12 @@ it("distinguishes navigation from evidence and includes marked answers in the or
 	assert.deepEqual(extract.details.coverage.visual, [2]);
 	assert.equal(extract.content[1]?.type, "image");
 	assert.equal(JSON.stringify(extract.details).includes("base64"), false);
+	const plain = await tool.execute("plain", { path, action: "extract", pages: "2", images: false });
+	assert.ok(isPdfAccess(plain.details));
+	assert.equal(plain.content.length, 1);
+	assert.deepEqual(plain.details.coverage.visual, []);
+	const forced = await tool.execute("forced", { path, action: "extract", pages: "1", images: true, dpi: 72 });
+	assert.equal(forced.content[1]?.type, "image");
 
 	const open = await openLocalPdf(path, undefined);
 	writeFileSync(path, tinyPdf([{ runs: [{ text: "A new page", x: 30, y: 685 }] }]));
@@ -50,6 +56,38 @@ it("distinguishes navigation from evidence and includes marked answers in the or
 	assert.ok(isPdfAccess(fresh.details));
 	assert.notEqual(fresh.details.edition, info.details.edition);
 	assert.match(JSON.stringify(fresh.content), /A new page/);
+});
+
+it("offers the whole directory and stable search continuations beyond an attachment's initial sample", async t => {
+	const dir = mkdtempSync(join(tmpdir(), "local-pdf-"));
+	const path = join(dir, "long.pdf");
+	writeFileSync(path, tinyPdf(Array.from({ length: 111 }, (_, i) => ({ runs: [
+		{ text: (i + 1) + ". A technical section about torque, rotational motion and fluids in large hydraulic systems", x: 30, y: 680 },
+	] }))));
+	const pdf = await openLocalPdf(path, undefined, { isolated: true });
+	t.after(() => pdf.close());
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const sample = await pdf.execute("info", {});
+	assert.match(sample.text, /text sampled on pages/);
+	assert.equal(pdf.source.edition.text.size, 10);
+	const scope = await pdf.execute("info", { pages: "101-102" });
+	assert.match(scope.text, /p101 101\. A technical section/);
+	assert.doesNotMatch(scope.text, /p103 /);
+	assert.ok(pdf.source.edition.text.size <= 12);
+	const all = await pdf.execute("info", { pages: "all" });
+	const offset = Number(all.text.match(/Continue info with offset=(\d+)/)?.[1]);
+	assert.ok(offset > 0);
+	const tail = await pdf.execute("info", { pages: "all", offset });
+	assert.match(tail.text, /p111 111\. A technical section/);
+	const options = { pages: "64-111", queries: ["torque", "111", "nothing"] };
+	const first = await pdf.execute("search", options);
+	assert.match(first.text, /"torque": 64-111/);
+	assert.match(first.text, /"nothing": no matches/);
+	assert.match(first.text, /Continue search with offset=40/);
+	const last = await pdf.execute("search", { ...options, offset: 40 });
+	assert.deepEqual([...(first.text + last.text).matchAll(/=== Page (\d+),/g)].map(m => Number(m[1])),
+		Array.from({ length: 48 }, (_, i) => i + 64));
+	assert.deepEqual(pdf.evidence().pagesRead, []);
 });
 
 it("reports text gaps and leaves scans visually accessible even without a prepared profile", async () => {

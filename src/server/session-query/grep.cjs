@@ -40,7 +40,7 @@ function position(id, row, side) {
 	const common = { session_id: id, message_index: row.messageIndex };
 	return side
 		? { table: "side_messages", ...common, thread_id: row.threadId, role: row.role }
-		: { table: "events", ...common, part_index: row.partIndex, kind: row.kind };
+		: { table: "events", ...common, part_index: row.partIndex, kind: row.kind, flow: row.flow };
 }
 
 function* fields(row, side) {
@@ -68,7 +68,7 @@ function createGrep(input) {
 		sessions: Number.MAX_SAFE_INTEGER, skipped: Number.MAX_SAFE_INTEGER, complete: false, scanFinished: false,
 	} }));
 
-	function scanRows(id, title, rows, side) {
+	function scanRows(id, title, subjectId, rows, side) {
 		for (const [index, row] of rows.entries()) {
 			let matchedField;
 			for (const { text, ...location } of fields(row, side)) {
@@ -79,7 +79,7 @@ function createGrep(input) {
 				if (hits.length >= limit) { truncated.hits = true; return false; }
 				const start = charBoundary(text, match.index);
 				const end = match.index + match[0].length;
-				const hit = { ...position(id, row, side), ...location, title: title.snippet, snippet: "" };
+				const hit = { ...position(id, row, side), ...location, title: title.snippet, subject_id: subjectId, snippet: "" };
 				if (location.entry_index === undefined) {
 					let offset = 1;
 					for (let i = 0; i < start; i = afterChar(text, i)) offset++;
@@ -118,9 +118,9 @@ function createGrep(input) {
 	}
 
 	return {
-		load({ id, title, events, sideMessages }) {
+		load({ id, title, subjectId, events, sideMessages }) {
 			const label = excerpt(title, 0, 0);
-			return scanRows(id, label, events, false) && scanRows(id, label, sideMessages, true);
+			return scanRows(id, label, subjectId, events, false) && scanRows(id, label, subjectId, sideMessages, true);
 		},
 		result(coverage, scanFinished) {
 			return { hits, truncated, coverage: { ...coverage, scanFinished } };

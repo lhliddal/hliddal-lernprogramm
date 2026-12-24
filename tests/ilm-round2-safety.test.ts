@@ -20,11 +20,18 @@ test("T20: compaction summarizes only the selected flow and cannot expose privat
   const old = newUserMessage("old teaching " + "x".repeat(150_000));
   const privatePose = { ...fauxAssistantMessage([fauxToolCall("problem", {statement:"Question", modelSolution:"SECRET_PRIVATE_42"}, {id:"p1"})], {stopReason:"toolUse"}), id:"private" } as LhMessage;
   const teaching = { ...fauxAssistantMessage([fauxText("Teaching explanation")]), id:"teaching" } as LhMessage;
+  const delivery = { ...fauxAssistantMessage([
+    fauxToolCall("send_to_user", {message:"My public correction"}, {id:"ok"}),
+    fauxToolCall("send_to_user", {message:"FAILED_OUTPUT"}, {id:"failed"}),
+    fauxToolCall("send_to_user", {message:"UNCONFIRMED_OUTPUT"}, {id:"interrupted"}),
+    fauxToolCall("read", {path:"PRIVATE_FILE"}, {id:"read"}),
+  ], {stopReason:"toolUse"}), id:"delivery" } as LhMessage;
+  const receipt = (id: string, isError: boolean): LhMessage => ({role:"toolResult", id, timestamp:1, toolName:"send_to_user", toolCallId:id, isError, content:[]});
   const recent = newUserMessage("recent " + "y".repeat(150_000));
-  const messages = [old, privatePose, teaching, recent];
+  const messages = [old, privatePose, teaching, delivery, receipt("ok",false), receipt("failed",true), recent];
   const hybrid = { ...chat.hybrid!, ownership: {
     [old.id]: {owner:"teach" as const}, private: {owner:"practice" as const},
-    teaching: {owner:"teach" as const}, [recent.id]: {owner:"teach" as const},
+    teaching: {owner:"teach" as const}, delivery:{owner:"teach" as const}, [recent.id]: {owner:"teach" as const},
   }};
   chatStore.saveMessages(chat.id, messages, {hybrid});
   let prompt = "";
@@ -38,7 +45,11 @@ test("T20: compaction summarizes only the selected flow and cannot expose privat
   }, chat.id);
   const saved = chatStore.getChat(chat.id)!;
   assert.ok(prompt.length > 0, "a real compaction ran");
-  assert.doesNotMatch(prompt, /SECRET_PRIVATE_42/);
+  const handedOff = JSON.stringify(projectFlowMessages(saved.messages, saved.hybrid?.ownership ?? {}, "ilm", "teach"));
+  for (const view of [prompt, handedOff]) {
+    assert.match(view, /My public correction/);
+    assert.doesNotMatch(view, /SECRET_PRIVATE_42|FAILED_OUTPUT|UNCONFIRMED_OUTPUT|PRIVATE_FILE|send_to_user/);
+  }
   const marker = saved.messages.find(m => m.role === "custom" && m.customType === "compaction");
   assert.ok(marker);
   assert.equal(saved.hybrid?.ownership?.[marker.id]?.owner, "teach");

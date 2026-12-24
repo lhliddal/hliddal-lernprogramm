@@ -15,7 +15,7 @@ export interface PdfTable {
 	columns: string[];
 	rows: string[][];
 }
-interface Heading { page: number; title: string }
+export interface Heading { page: number; title: string; depth?: number }
 interface Bookmark extends Heading { depth: number }
 interface Copy {
 	version: number;
@@ -52,25 +52,30 @@ export async function buildIndex(file: string, key: string, count: number): Prom
 		const data = await companionJson<ZsfIndex>(path);
 		if (data.version === 1 && data.pdf === key && data.hashes && data.sections.every(s =>
 			typeof s.number === "string" && typeof s.title === "string" && typeof s.tag === "string" &&
-			Array.isArray(s.keywords) && Number.isInteger(s.page) && s.page >= 1 && s.page <= count && /^chapters\/\d+_[\w-]+\.typ$/.test(s.file))) return data;
+			Array.isArray(s.keywords) && s.keywords.every(word => typeof word === "string") &&
+			Number.isInteger(s.page) && s.page >= 1 && s.page <= count && /^chapters\/\d+_[\w-]+\.typ$/.test(s.file))) return data;
 	} catch { /* PDF only */ }
 }
 
-export async function indexedSections(file: string, index: ZsfIndex, page: number, question: string) {
-	const results: string[] = [];
-	const requested = new Set(question.match(/\b\d+\.\d+\b/g));
-	const chapters = new Map<string,string>();
-	for (const { file: name, tag, number } of index.sections.filter(s => s.page === page)) {
+export type TypstSection = Pick<Section, "page" | "number" | "title" | "keywords"> & { text: string };
+
+/** Read each verified chapter once per lookup, even for multiple pages. */
+export async function indexedSections(file: string, index: ZsfIndex, pages: number[]) {
+	const wanted = new Set(pages);
+	const results: TypstSection[] = [];
+	const chapters = new Map<string, string[]>();
+	for (const { file: name, tag, number, title, page, keywords } of index.sections) {
+		if (!wanted.has(page)) continue;
 		try {
 			if (!chapters.has(name)) {
+				chapters.set(name, []);
 				const bytes = await readFile(resolveSourcePath(join(/* turbopackIgnore: true */ dirname(file), name)));
 				if (digest(bytes) !== index.hashes[name]) continue;
-				chapters.set(name, bytes.toString("utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, ""));
+				const source = bytes.toString("utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+				chapters.set(name, source.split(/(?=^={1,2} )/m));
 			}
-			const block = chapters.get(name)!.split(/(?=^={1,2} )/m).find(b => b.split("\n", 1)[0]?.trimEnd().endsWith(tag));
-			if (!block) continue;
-			if (requested.has(number)) results.unshift(block.trim());
-			else results.push(block.trim());
+			const block = chapters.get(name)!.find(b => b.split("\n", 1)[0]?.trimEnd().endsWith(tag));
+			if (block) results.push({ page, number, title, keywords, text: block.trim() });
 		} catch { /* File removed or no longer permitted. */ }
 	}
 	return results;
@@ -107,11 +112,40 @@ export function pageHeadings(text: Map<number, string>) {
 	return headings;
 }
 
-/** Navigation hints, never evidence. Strip repeated headers and avoid presenting flattened equations as titles. */
-export function pageGuide(text: Map<number, string>, tables: PdfTable[], question: string) {
+/** Preserve every bookmark and section. End pages are inferred from the next
+ * sibling or ancestor and are only navigation hints. Large mathematical type
+ * and prose fragments often look like headings in the extracted Markdown. */
+export function pageGuide(text: Map<number, string>, tables: PdfTable[], question: string, headings: Heading[], count: number, sample: boolean) {
 	const terms = question.toLowerCase().match(/\p{L}{5,}/gu) ?? [];
 	const seen = new Set<string>();
 	const lines: string[] = [];
+	const inferred: string[] = [];
+	const mapped = new Set(headings.filter(h => h.depth !== undefined).map(h => h.page));
+	// A guessed heading must never shorten a real bookmark's range.
+	for (const structured of [true, false]) {
+		const stack: { page: number; depth: number }[] = [];
+		const entries: string[] = [];
+		for (let i = headings.length - 1; i >= 0; i--) {
+			const { page, title, depth } = headings[i]!;
+			if ((depth !== undefined) !== structured) continue;
+			if (!structured && (mapped.has(page) || title.length > 100 || !/\p{L}{3}/u.test(title)
+				|| !/^[\p{L}\p{N}]/u.test(title) || /[=⇔→−+]|[.,;?!:-]$/u.test(title))) continue;
+			const number = title.match(/^(?:Chapter |Kapitel )?(\d+(?:\.\d+)*\.?)\s+\p{L}{3}/u)?.[1];
+			const level = depth ?? (number?.includes(".") && text.size === count ? number.replace(/\.$/, "").split(".").length - 1 : undefined);
+			let last = page;
+			if (level !== undefined) {
+				// A child can start on the same page as the next chapter.
+				while (stack.length && stack.at(-1)!.depth > level) last = Math.max(last, stack.pop()!.page);
+				last = Math.max(last, (stack.at(-1)?.page ?? count + 1) - 1);
+				stack.push({ depth: level, page });
+			}
+			if (!text.has(page) && !sample) continue;
+			seen.add(title);
+			const indent = "  ".repeat(Math.min(8, level ?? 0));
+			entries.push(indent + "p" + page + (last > page ? "-" + last : "") + " " + title);
+		}
+		(structured ? lines : inferred).push(...entries.reverse());
+	}
 	for (const [page, content] of [...text].sort(([a], [b]) => a - b)) {
 		const table = tables.find(t => t.page === page);
 		if (table) {
@@ -127,21 +161,23 @@ export function pageGuide(text: Map<number, string>, tables: PdfTable[], questio
 			const cue = plain.split(/[=:]/, 1)[0]!.trim();
 			// Numbered headings and exercise identifiers are useful even when
 			// the question itself is long or spans several pages.
-			const label = plain.match(/^(?:[A-Z]{1,3}\s*\d+[a-z]?(?=\s*[:(]|$)|(?:Aufgabe|Teil|Exercise|Problem|Question|Kapitel|Section)\s*\d+(?:\.\d+)*[a-z]?\b)/);
-			if (label) labels.add(label[0]);
-			if (cue.length > 65 || !/\p{L}{5}/u.test(cue) || seen.has(cue)) continue;
+			const label = (!mapped.has(page) && plain.match(/^\d+(?:\.\d+)+(?=\.?\s+\p{L}{2})/u))
+				|| plain.match(/^(?:[A-Z]{1,3}\s*\d+[a-z]?(?=\s*[:(]|$)|(?:Aufgabe|Teil|Exercise|Problem|Question|Kapitel|Section)\s*\d+(?:\.\d+)*[a-z]?\b)/);
+			if (label) {
+				labels.add(label[0]);
+				if (!/\p{L}{4}/u.test(cue.slice(label[0].length).replace(/\(.*?\)/g, ""))) continue;
+			}
 			const match = terms.some(term => cue.toLowerCase().includes(term));
+			if ((!match && mapped.has(page)) || cue.length > 65 || !/\p{L}{5}/u.test(cue) || seen.has(cue)) continue;
 			const score = (match ? 4 : 0) + (line.startsWith("#") ? 2 : 0) + (/^\d+(?:\.\d+)*[.)]?\s/.test(cue) ? 1 : 0);
 			hints.push({ cue, score });
 		}
 		const ordered = hints.sort((a, b) => b.score - a.score).map(h => h.cue);
-		const selected = labels.size
-			? [...new Set([...labels, ...ordered.slice(0, 1)])].slice(0, 64)
-			: [...new Set(ordered)].slice(0, text.size <= 5 ? 10 : 4);
+		const selected = [...new Set([...labels, ...ordered.slice(0, labels.size ? 1 : text.size <= 5 ? 5 : 2)])];
 		for (const cue of selected) seen.add(cue);
-		if (selected.length) lines.push(`p${page} ${selected.join(" / ")}`);
+		for (let i = 0; i < selected.length; i += 32) lines.push(`p${page} ${selected.slice(i, i + 32).join(" / ")}`);
 	}
-	return lines.join("\n");
+	return [...lines, ...inferred];
 }
 
 const copyFile = (key: string) => join(/* turbopackIgnore: true */ PATHS.data, "subject-copies", key + ".json");

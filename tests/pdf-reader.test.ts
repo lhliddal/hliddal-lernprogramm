@@ -342,3 +342,24 @@ it("automatically supplies a scan as an image and never credits failed renders",
 		assert.equal(result.brief.startsWith("PDF failed:"), fail);
 	}
 });
+
+it("shares the fallback reader's image budget across calls and allows a fresh read after eviction", async () => {
+	const received: number[] = [];
+	const headless = fakeHeadless();
+	const render = (pages: string, id: string) => fauxToolCall("pdf_render", { pages }, { id });
+	const engine = fauxEngine([
+		fauxAssistantMessage([render("1", "a"), render("2-3", "b")], { stopReason: "toolUse" }),
+		...["3", "1", ""].map((page, i): FauxResponseStep => ({ messages }) => {
+			received.push(messages.flatMap(m => m.role === "user" && Array.isArray(m.content)
+				? m.content.filter(p => p.type === "image") : []).length);
+			if (!i) assert.match(JSON.stringify(messages), /Images deferred for pages 3/);
+			return page ? fauxAssistantMessage([render(page, "retry" + i)], { stopReason: "toolUse" })
+				: fauxAssistantMessage("Checked (p. 1).");
+		}),
+	]);
+	engine.model = { ...engine.model, inputLimits: { images: { maxPerRequest: 2 } } };
+	const result = await runPdfReaderAgent({ path: FIXTURE, question: "Compare" }, { engine, headless });
+	assert.deepEqual(received, [2, 1, 2]);
+	assert.deepEqual(headless.calls, ["render:1", "render:2", "render:3", "render:1"]);
+	assert.deepEqual(result.coverage?.visual, [1, 2, 3]);
+});

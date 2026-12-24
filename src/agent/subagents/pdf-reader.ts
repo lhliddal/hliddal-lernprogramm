@@ -75,12 +75,16 @@ export async function runPdfReaderAgent(
 	let pdfPath = input.path;
 	let pdf: Awaited<ReturnType<typeof openLocalPdf>>;
 	let engine: PiEngine;
+	// This reader combines all calls from a turn into a single image message.
+	let free = Infinity;
 	// Source denial is an ordinary upfront PDF failure, before parsing,
 	// rendering or any model request (including direct reader invocations).
 	try {
 		pdfPath = resolveSourcePath(input.path);
 		engine = opts.engine ?? piEngineFor("pdfReader");
-		pdf = await openLocalPdf(pdfPath, engine.model, opts, input.question);
+		pdf = await openLocalPdf(pdfPath, engine.model, {
+			...opts, takeImageSlots: keys => Math.min(keys.length, free),
+		}, input.question);
 	} catch (err) {
 		const openError = err instanceof Error ? err.message : String(err);
 		return { path: pdfPath, question: input.question, brief: `PDF failed: ${openError}`, pagesRead: [], pagesConsulted: [] };
@@ -95,13 +99,14 @@ export async function runPdfReaderAgent(
 	const capture = createBackgroundCapture({ role: "pdfReader", runId: sessionId, sourceId: opts.chatId });
 	const requests = createWorkerRequestScope(engine.streamFn, opts.abortSignal);
 	const streamEngine = { ...engine, streamFn: backgroundCaptureStream(requests.streamFn, capture) };
+	const directory = source.directory;
 	const prompt = [
 		`PDF path: ${pdfPath}`,
 		`Question (what the teacher needs from this document): ${input.question || "(no question — give a structural overview)"}`,
 		"",
 		`Pages: ${pageCount}`,
-		source.directory
-			? `Page guide (partial, for navigation only; ${source.kind === "pdf" ? "PDF" : source.kind}):\n${source.directory.slice(0, 4000)}`
+		directory
+			? `Page guide (navigation only, ranges estimated; pdf_info for details):\n${directory}`
 			: "Use pdf_info for triage.",
 	].join("\n");
 
@@ -223,6 +228,8 @@ export async function runPdfReaderAgent(
 			}
 		}
 
+		const limits = engine.model.inputLimits?.images;
+		const capacity = limits?.maxPerRequest ?? Infinity;
 		for (let iteration = 0; maxIterations === undefined || iteration < maxIterations; iteration++) {
 			const result = await streamOnce(
 				streamEngine,
@@ -264,11 +271,13 @@ export async function runPdfReaderAgent(
 			/** Rendered pages this batch, appended as images AFTER the tool
 			 *  results — the visual-maker's image-in-the-loop idiom. */
 			const renderedImages: RenderedPage[] = [];
+			free = Math.min(capacity, limits?.maxPerMessage ?? Infinity);
 
 			for (const call of toolCalls) {
 				try {
 					const outcome = await executeTool(call.name, (call.arguments ?? {}) as Record<string, unknown>);
 					renderedImages.push(...outcome.images);
+					free -= outcome.images.length;
 					toolResults.push(toolText(call.id, call.name, outcome.text));
 				} catch (err) {
 					const msg = err instanceof Error ? err.message : String(err);
@@ -279,6 +288,18 @@ export async function runPdfReaderAgent(
 			for (const result of toolResults) capture?.toolResult(result);
 			messages = [...messages, ...toolResults];
 			if (renderedImages.length) {
+				// Keep previous batches only while they fit. An evicted page
+				// must be renderable again, including at the same resolution.
+				let available = capacity - renderedImages.length;
+				for (let i = messages.length - 1; i >= 0 && available !== Infinity; i--) {
+					const earlier = messages[i]!;
+					if (earlier.role !== "user" || !Array.isArray(earlier.content)) continue;
+					const count = earlier.content.filter(part => part.type === "image").length;
+					if (!count) continue;
+					if (count <= available) { available -= count; continue; }
+					messages[i] = { ...earlier, content: "Earlier page images omitted. Use pdf_render to inspect them again." };
+					pdf.forgetRenderedPages();
+				}
 				messages = [
 					...messages,
 					{

@@ -33,12 +33,14 @@ it("reuses text by edition, checks chapter hashes and honours isolation", async 
 	const second = await pdfSource(file, 1, false);
 	const page = second.edition.text.get(1)!;
 	assert.match(page, /Matrix exponential/);
-	assert.deepEqual(await second.sections(page, "2.4"), ["== Matrix exponential <sec:exp>\n$e^(A t)$"]);
+	const expected = "== Matrix exponential <sec:exp>\n$e^(A t)$";
+	assert.deepEqual((await second.sections([1])).map(s => s.text), [expected]);
 	const isolated = await pdfSource(file, 1, true);
 	assert.equal(isolated.edition.text.size, 0);
-	assert.deepEqual(await isolated.sections(page, "2.4"), []);
+	isolated.edition.text.set(1, page);
+	assert.deepEqual(await isolated.sections([1]), []);
 	writeFileSync(join(root, chapter), typ + " changed");
-	assert.deepEqual(await second.sections(page, "2.4"), []);
+	assert.deepEqual(await second.sections([1]), []);
 	const { subjectContext } = await import("../src/agent/subjects.ts");
 	const { buildSubagentSteer } = await import("../src/core/contracts/jobs.ts");
 	writeFileSync(join(root, "subjects.json"), JSON.stringify([{
@@ -93,9 +95,40 @@ it("reuses text by edition, checks chapter hashes and honours isolation", async 
 	const indexed = await pdfSource(file, 1, false);
 	assert.equal(indexed.kind, "typst");
 	assert.match(indexed.directory ?? "", /2\.4 Matrix exponential/);
-	assert.deepEqual(await indexed.sections(page, "2.4", 1), ["== Matrix exponential <sec:exp>\n$e^(A t)$"]);
+	assert.deepEqual((await indexed.sections([1])).map(s => s.text), [expected]);
 	writeFileSync(companion, JSON.stringify({ ...index, pdf: "outdated" }));
 	assert.equal((await pdfSource(file, 1, false)).kind, "pdf");
+
+	// A later, oversized section must win the notation budget even when
+	// both pages have already been selected explicitly.
+	const { createLocalPdfTool } = await import("../src/agent/tools/local-pdf.ts");
+	const two = tinyPdf(["First", "Second"].map(text => ({ runs: [{ text, x: 30, y: 680 }] })));
+	const filler = "A paragraph of technical prose.\n".repeat(300);
+	const chapters = "== Unrelated <sec:first>\n" + filler + "== Energy <sec:target>\n" + filler + "Specific work: $E = F x$";
+	writeFileSync(file, two);
+	writeFileSync(join(root, chapter), chapters);
+	writeFileSync(companion, JSON.stringify({
+		version: 1, pdf: hash(two), hashes: { [chapter]: hash(chapters) },
+		sections: [
+			{ number: "2.1", tag: "<sec:first>", title: "Unrelated", page: 1, keywords: [], file: chapter },
+			{ number: "2.2", tag: "<sec:target>", title: "Energy", page: 2, keywords: [], file: chapter },
+		],
+	}));
+	const tool = createLocalPdfTool();
+	const request = { path: file, action: "extract" as const, pages: "1-2", images: false };
+	const general = await tool.execute("a", request);
+	assert.match(JSON.stringify(general.content), /Multiple Typst sections available/);
+	assert.doesNotMatch(JSON.stringify(general.content), /technical prose/);
+	const focused = await tool.execute("b", { ...request, query: "Specific work" });
+	assert.match(JSON.stringify(focused.content), /2\.2 Energy.*excerpt.*Specific work/);
+	assert.doesNotMatch(JSON.stringify(focused.content), /Unrelated/);
+	const both = await tool.execute("both", { ...request, queries: ["2.1", "2.2"], typst: true });
+	assert.match(JSON.stringify(both.content), /2\.1 Unrelated.*2\.2 Energy/);
+	const off = await tool.execute("c", { ...request, query: "Specific work", typst: false });
+	assert.doesNotMatch(JSON.stringify(off.content), /Specific work/);
+	writeFileSync(join(root, chapter), chapters + "updated");
+	const stale = await tool.execute("d", { ...request, query: "Specific work", typst: true });
+	assert.doesNotMatch(JSON.stringify(stale.content), /Specific work/);
 });
 
 it("selects whole pressure blocks with exact keys and flags missing values", async () => {

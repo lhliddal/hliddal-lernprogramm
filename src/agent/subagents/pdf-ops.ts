@@ -161,7 +161,7 @@ export async function pdfPageInfo(page: PDFPageProxy): Promise<PdfPageInfo> {
 	let paths = 0;
 	for (const fn of ops.fnArray) {
 		if (fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject || fn === OPS.paintImageMaskXObject) imageCount++;
-		if (fn === OPS.constructPath) paths++;
+		if (fn === OPS.constructPath || fn === OPS.beginAnnotation) paths++;
 	}
 	return {
 		page: page.pageNumber,
@@ -333,47 +333,125 @@ export async function pdfExtractWithPages(filePath: string, pageSpec: string, li
 export interface PdfSearchHit {
 	page: number;
 	line: number;
-	/** contextLines around the hit, `>>>` marking the hit line. */
+	endLine: number;
+	terms: string[];
+	/** Original lines, even when the match crosses a discretionary line break. */
 	context: string;
 }
 
-/** pdf_search: keyword/regex across all pages with context lines.
- *  pageTexts rides along so the agent can extract a hit's full page without
- *  a second pass (the skill pipelines `search → extract` the same way). */
+interface SearchOptions {
+	contextLines?: number;
+	literal?: boolean;
+	exact?: boolean;
+	pages?: number[];
+	headings?: readonly { page: number; title: string }[];
+}
+
+/** Fold typography only for navigation. NFKC on all of the text would turn
+ * superscripts and unit symbols into different mathematical expressions. */
+export function literalKey(s: string) {
+	return s.normalize("NFC").replace(/[ﬀ-ﬆ]/gu, c => c.normalize("NFKC"))
+		.replace(/[’‘]/g, "'").replace(/(?<=\p{L}{2})'(?=\p{L})/gu, "")
+		.replace(/[‐‑–]/g, "-").replace(/\u00ad/g, "")
+		.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function wholeTerm(text: string, start: number, end: number) {
+	const before = text.slice(Math.max(0, start - 2), start);
+	const after = text.slice(end, end + 2);
+	if (/[\p{L}\p{N}\p{M}_]$/u.test(before) || /^[\p{L}\p{N}\p{M}_]/u.test(after)) return false;
+	// A section reference may itself be part of a longer dotted identifier.
+	return !(/\d\.$/.test(before) && /^\d/.test(text[start]!)) && !(/\d$/.test(text[end - 1]!) && /^\.\d/.test(after));
+}
+
+function searchMatcher(queries: string[], { literal, exact }: SearchOptions) {
+	const terms = queries.map(term => {
+		try {
+			return { term, key: literalKey(term), regex: literal ? undefined : new RegExp(term, "i") };
+		} catch (err) {
+			throw new Error("Invalid regex: " + (err as Error).message);
+		}
+	});
+
+	return (lines: string[]) => {
+		const hits = new Map<number, { end: number; terms: Set<string> }>();
+		const mark = (start: number, end: number, term: string) => {
+			const hit = hits.get(start) ?? { end, terms: new Set<string>() };
+			hit.terms.add(term);
+			hit.end = Math.max(end, hit.end);
+			hits.set(start, hit);
+		};
+		if (!literal) {
+			for (const [i, line] of lines.entries()) {
+				for (const { term, regex } of terms) if (regex!.test(line)) mark(i, i, term);
+			}
+			return hits;
+		}
+
+		const rows = lines.map(literalKey);
+		// Track only nonempty line starts. A printed end-of-line hyphen may
+		// either be discretionary or part of a compound. Try both readings.
+		function scan(removeHyphens: boolean) {
+			const starts: { offset: number; line: number }[] = [];
+			let text = "", hyphenated = false;
+			for (const [i, row] of rows.entries()) {
+				if (!row) continue;
+				if (/\p{L}-$/u.test(text.slice(-3)) && /^\p{L}/u.test(row)) {
+					hyphenated = true;
+					if (removeHyphens) text = text.slice(0, -1);
+				} else if (text && !lines[starts.at(-1)!.line]!.trimEnd().endsWith("\u00ad")) text += " ";
+				starts.push({ offset: text.length, line: i });
+				text += row;
+			}
+			for (const { term, key } of terms) {
+				if (!key) continue;
+				let row = 0;
+				for (let i = text.indexOf(key); i !== -1; i = text.indexOf(key, i + key.length)) {
+					if (exact && !wholeTerm(text, i, i + key.length)) continue;
+					while (row + 1 < starts.length && starts[row + 1]!.offset <= i) row++;
+					let last = row;
+					while (last + 1 < starts.length && starts[last + 1]!.offset < i + key.length) last++;
+					mark(starts[row]!.line, starts[last]!.line, term);
+				}
+			}
+			return hyphenated;
+		}
+		if (scan(false)) scan(true);
+		return hits;
+	};
+}
+
+/** Search the selected pages once for all terms. A warm cache may hold many
+ * other pages. It never expands the requested scope. */
 export async function pdfSearch(
 	filePath: string,
-	query: string,
-	opts?: { contextLines?: number; literal?: boolean },
+	query: string | string[],
+	opts: SearchOptions = {},
 	cache?: PdfTextCache,
-): Promise<{ hits: PdfSearchHit[]; pageTexts: Map<number, string> }> {
-	const contextLines = opts?.contextLines ?? 3;
-	// Match typography variants only for literal lookups. Keep original symbols in the returned evidence.
-	const literalKey = (s: string) => s.normalize("NFC").replace(/[’‘]/g, "'").replace(/[‐‑–]/g, "-").toLowerCase();
-	const needle = literalKey(query);
-	let pattern: RegExp | undefined;
-	try {
-		if (!opts?.literal) pattern = new RegExp(query, "i");
-	} catch (err) {
-		throw new Error(`Invalid regex: ${(err as Error).message}`);
-	}
+) {
+	const find = searchMatcher(Array.isArray(query) ? query : [query], opts);
+	const context = opts.contextLines ?? 3;
 	const hits: PdfSearchHit[] = [];
-	const pageTexts = await pageTextsFor(filePath, cache && parsePageSpec("all", cache.count), cache);
-	for (const i of [...pageTexts.keys()].sort((a,b) => a-b)) {
-		const text = pageTexts.get(i)!;
-		const lines = text.split("\n");
-		for (let ln = 0; ln < lines.length; ln++) {
-			const match = pattern ? pattern.test(lines[ln]!) : literalKey(lines[ln]!).includes(needle);
-			if (!match) continue;
-			const start = Math.max(0, ln - contextLines);
-			const end = Math.min(lines.length, ln + contextLines + 1);
-			const context = lines
-				.slice(start, end)
-				.map((l, j) => `${start + j === ln ? ">>>" : "   "} ${l}`)
-				.join("\n");
-			hits.push({ page: i, line: ln + 1, context });
+	const requested = opts.pages ?? (cache && parsePageSpec("all", cache.count));
+	const pageTexts = await pageTextsFor(filePath, requested, cache);
+	const pages = requested ?? [...pageTexts.keys()].sort((a, b) => a - b);
+	const scope = new Set(pages);
+	const titles = (opts.headings ?? []).flatMap(({ page, title }) => {
+		if (!scope.has(page)) return [];
+		const hit = find([title]).get(0);
+		return hit ? [{ page, title, terms: [...hit.terms] }] : [];
+	});
+	for (const page of pages) {
+		cache?.signal?.throwIfAborted();
+		const lines = pageTexts.get(page)!.split("\n");
+		for (const [first, { end, terms }] of [...find(lines)].sort(([a], [b]) => a - b)) {
+			const start = Math.max(0, first - context);
+			const excerpt = lines.slice(start, end + context + 1)
+				.map((line, i) => (start + i >= first && start + i <= end ? ">>> " : "   ") + line).join("\n");
+			hits.push({ page, line: first + 1, endLine: end + 1, terms: [...terms], context: excerpt });
 		}
 	}
-	return { hits, pageTexts };
+	return { hits, titles, pageTexts };
 }
 
 /** Where rendered pages land (mirrors the skill's /tmp convention). */

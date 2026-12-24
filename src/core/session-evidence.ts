@@ -1,5 +1,7 @@
 import type { AssistantMessage, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { ChatRecord } from "./contracts/chat.ts";
+import { pdfPageRanges, pdfReadOf } from "./contracts/jobs.ts";
+import type { LearningMode } from "./ilm-routing.ts";
 import { ANTIGRAVITY_PROVIDER, antigravityPoseErrorId } from "./contracts/antigravity.ts";
 import {
 	nativePoseBlocked, pluginQuestionResultMatches, PRACTICE_CONCLUDE_TOOL, PRACTICE_PROBLEM_TOOL,
@@ -16,6 +18,7 @@ type EvidenceKind = "learner_text" | "tutor_text" | "question" | "answer" | "pro
 interface Choice { label: string; index?: number; letter?: string }
 export interface SessionEvidenceEvent extends SourcePosition {
 	kind: EvidenceKind;
+	flow?: LearningMode;
 	text?: string;
 	context?: string;
 	tool?: string;
@@ -49,6 +52,8 @@ export interface SideEvidenceMessage {
 	anchorBlockIndex?: number;
 }
 export interface SessionEvidence {
+	subjectId?: string;
+	pdfReads?: { messageIndex: number; file: string; edition?: string; pages: string }[];
 	events: SessionEvidenceEvent[];
 	sideMessages: SideEvidenceMessage[];
 }
@@ -68,12 +73,13 @@ export interface SessionGrepInput {
 	literal?: boolean;
 	ignoreCase?: boolean;
 	session_id?: string;
+	subject_id?: string;
 	limit?: number;
 	context?: number;
 }
 
 type GrepRow = { session_id: string; message_index: number } & (
-	| { table: "events"; part_index: number; kind: EvidenceKind }
+	| { table: "events"; part_index: number; kind: EvidenceKind; flow?: LearningMode }
 	| { table: "side_messages"; thread_id: string; role: SideEvidenceMessage["role"] }
 );
 type GrepField =
@@ -81,6 +87,7 @@ type GrepField =
 	| { field: "options_json" | "choices_json"; entry_index: number };
 export type SessionGrepHit = GrepRow & GrepField & {
 	title: string;
+	subject_id?: string;
 	snippet: string;
 	/** Character offset for plain fields, one-based like SQLite substr(). */
 	offset?: number;
@@ -291,9 +298,17 @@ export function projectSessionEvidence(record: ChatRecord): SessionEvidence | nu
 		if (event.role === "assistant" && event.provider === ANTIGRAVITY_PROVIDER && event.stopReason === "error") nativeErrors.set(event.id, { event, index });
 	}
 	const events: SessionEvidenceEvent[] = [];
+	const pdfReads: NonNullable<SessionEvidence["pdfReads"]> = [];
 	const resultEvents = new Map<number, SessionEvidenceEvent>();
 	let active: ActiveProblem | undefined;
 	for (const [index, m] of messages.entries()) {
+		// Record only original names and read positions. Tool inputs, file
+		// locations, extracted contents and generated briefs stay private.
+		const pdf = pdfReadOf(m);
+		if (pdf && Array.isArray(pdf.pagesRead) && pdf.pagesRead.every(Number.isSafeInteger)) {
+			const file = pdf.path.split(/[\\/]/).pop();
+			if (file) pdfReads.push({ messageIndex: index, file, edition: text(pdf.edition), pages: pdfPageRanges(pdf.pagesRead) });
+		}
 		if (m.role === "user") {
 			const content = typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content;
 			for (const [part, block] of content.entries()) {
@@ -309,7 +324,7 @@ export function projectSessionEvidence(record: ChatRecord): SessionEvidence | nu
 				if (!call || !cleanCall(call, nativeErrors)) continue;
 				if (call.block.name === SEND_TO_USER_TOOL) {
 					const prose = sendToUserText(call.block);
-					if (prose && !call.result?.isError) events.push({ ...call.position, ...toolMetadata(call), kind: "tutor_text", text: prose });
+					if (prose && call.result?.isError === false) events.push({ ...call.position, ...toolMetadata(call), kind: "tutor_text", text: prose });
 					continue;
 				}
 				const question = questionEvidence(call);
@@ -363,5 +378,9 @@ export function projectSessionEvidence(record: ChatRecord): SessionEvidence | nu
 			}
 		}
 	}
-	return { events, sideMessages };
+	for (const event of events) {
+		const owner = record.hybrid?.ownership?.[event.messageId]?.owner;
+		if (owner === "teach" || owner === "practice" || owner === "ilm") event.flow = owner;
+	}
+	return { events, sideMessages, subjectId: text(record.hybrid?.subject), pdfReads };
 }

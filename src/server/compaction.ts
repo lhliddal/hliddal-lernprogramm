@@ -27,7 +27,6 @@
  * marker's id.
  */
 
-import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Usage } from "@earendil-works/pi-ai";
 import {
 	activeCompactionOf,
@@ -51,8 +50,10 @@ import type { PiEngine } from "../agent/models.ts";
 import { runSubagent } from "../agent/subagents/pi-run.ts";
 import { ANTIGRAVITY_PROVIDER } from "../agent/antigravity/constants.ts";
 import { isTurnRunning } from "./turn-liveness.ts";
-import { projectFlowMessages, type LearningMode, type OwnershipMap } from "../core/ilm-routing.ts";
+import { deliveredText, projectFlowMessages, type LearningMode, type OwnershipMap } from "../core/ilm-routing.ts";
 import { activeProblemOf, danglingQuestionOf, pendingPluginQuestionOf } from "../core/native-messages.ts";
+import { isPdfAccess } from "../core/contracts/jobs.ts";
+import { projectPdfHistory } from "../core/pdf-history.ts";
 
 /** The summarizer's system prompt — server-owned operational framing,
  *  not model-facing doctrine (buildCompactionPrompt carries the shape). */
@@ -124,6 +125,7 @@ export interface CompactionDeps {
 	/** The composed system prompt's token estimate (chars/4) — the
 	 *  projection the provider actually receives starts with it. */
 	systemPromptTokens: number;
+	staleBriefs?: ReadonlyMap<string, string>;
 	/** Trigger against a prospective request without recording/summarizing
 	 * its new cargo. The cut and summary still use only saved history. */
 	projectMessages?: (record: ChatRecord) => readonly LhMessage[];
@@ -142,15 +144,18 @@ function flowProjection(record: ChatRecord, messages: readonly LhMessage[], flow
 /** Private tool arguments and results are never summarizer input. The
  * uncut native tail retains the exact call needed to resume an open action. */
 function summarySafeMessages(messages: readonly LhMessage[]): LhMessage[] {
+	const delivered = deliveredText(messages);
 	return messages.flatMap<LhMessage>(message => {
 		if (message.role === "toolResult") return [];
 		if (message.role !== "assistant") return [message];
 		const content = message.content.flatMap<(typeof message.content)[number]>(block => {
 			if (block.type !== "toolCall") return [block];
+			const prose = delivered.get(block);
+			if (prose) return [prose];
 			const args = block.arguments as Record<string, unknown> | undefined;
-			const visible: Record<string, string> = block.name === "problem" && typeof args?.statement === "string" ? { statement: args.statement }
-				: (block.name === "quiz" || block.name === "ask_user_question" || block.name === "explain") && typeof args?.question === "string" ? { question: args.question } : {};
-			return [{ ...block, arguments: visible }];
+			const visible: Record<string, string> | undefined = block.name === "problem" && typeof args?.statement === "string" ? { statement: args.statement }
+				: (block.name === "quiz" || block.name === "ask_user_question" || block.name === "explain") && typeof args?.question === "string" ? { question: args.question } : undefined;
+			return visible ? [{ ...block, arguments: visible }] : [];
 		});
 		return content.length ? [{ ...message, content }] : [];
 	});
@@ -213,10 +218,26 @@ export function effectiveThresholdTokens(settingTokens: number | undefined, cont
  *  CUT-HONORED projection (never the dropped span) plus the additive
  *  prompt term the anchor would have covered. Supplying a model opts into
  *  reasoning-aware estimates; the service supplies it only when enabled. */
-export function projectedContextTokens(messages: readonly LhMessage[], systemPromptTokens: number, model?: PiEngine["model"]): number {
-	const est = estimateContextTokens(messages, model);
-	if (est.lastUsageIndex !== null) return est.tokens;
-	return estimateTokens(toLlmMessages(messages as readonly AgentMessage[]) as unknown as readonly LhMessage[], model) + systemPromptTokens;
+export function projectedContextTokens(messages: readonly LhMessage[], systemPromptTokens: number, model?: PiEngine["model"],
+	staleBriefs?: ReadonlyMap<string, string>): number {
+	const replay = projectPdfHistory(messages, staleBriefs);
+	const est = estimateContextTokens(replay, model);
+	if (est.lastUsageIndex !== null) {
+		// The last live request still paid for raw PDF text and images. A
+		// subsequent answer already saw older sources in their replay form.
+		let changed = false;
+		for (let i = est.lastUsageIndex - 1; i >= 0; i--) {
+			const m = messages[i]!;
+			if (m.role === "assistant" && m.stopReason === "stop") break;
+			if (m !== replay[i] || (m.role === "toolResult" && m.toolName === "pdf" && m.id &&
+				isPdfAccess(m.details) && m.details.coverage.visual.length)) {
+				changed = true;
+				break;
+			}
+		}
+		if (!changed) return est.tokens;
+	}
+	return estimateTokens(toLlmMessages(replay), model) + systemPromptTokens;
 }
 
 // ─── the compaction run ─────────────────────────────────────────────────────
@@ -236,10 +257,12 @@ async function compact(deps: CompactionDeps, chatId: string): Promise<void> {
 	if (!record) return;
 	const messages = flowProjection(record, record.messages, deps.flow);
 	const model = deps.includeReasoning ? deps.engine.model : undefined;
-	const tokensBefore = projectedContextTokens(flowProjection(record, deps.projectMessages?.(record) ?? messages, deps.flow), deps.systemPromptTokens, model);
+	const prospective = deps.projectMessages ? flowProjection(record, deps.projectMessages(record), deps.flow) : messages;
+	const tokensBefore = projectedContextTokens(prospective, deps.systemPromptTokens, model, deps.staleBriefs);
 	if (tokensBefore <= deps.thresholdTokens) return; // settled beneath while we waited
 
-	const proposedCut = compactionCutIndex(messages, undefined, model);
+	const replay = projectPdfHistory(messages, deps.staleBriefs);
+	const proposedCut = compactionCutIndex(replay, undefined, model);
 	const cut = deps.flow ? keepOpenActions(messages, proposedCut) : proposedCut;
 	if (cut <= 0 || cut >= messages.length) return; // no history can be dropped
 
@@ -267,7 +290,7 @@ async function compact(deps: CompactionDeps, chatId: string): Promise<void> {
 		spanStart = prevKept;
 		priorSummary = previous.content;
 	}
-	const span = messages.slice(spanStart, cut);
+	const span = replay.slice(spanStart, cut);
 	// The separately supplied prior summary replaces all summary markers
 	// in this span. Without a resolved prior boundary, retain the existing
 	// legacy fallback rather than silently discarding summary-only context.
@@ -371,7 +394,7 @@ export async function ensureCompacted(deps: CompactionDeps, chatId: string): Pro
 	const record = deps.chatStore.getChat(chatId);
 	if (!record) return;
 	const model = deps.includeReasoning ? deps.engine.model : undefined;
-	if (projectedContextTokens(flowProjection(record, deps.projectMessages?.(record) ?? record.messages, deps.flow), deps.systemPromptTokens, model) <= deps.thresholdTokens) return;
+	if (projectedContextTokens(flowProjection(record, deps.projectMessages?.(record) ?? record.messages, deps.flow), deps.systemPromptTokens, model, deps.staleBriefs) <= deps.thresholdTokens) return;
 	const admitted = state().inFlight.get(chatId);
 	if (admitted) {
 		await admitted;
@@ -400,7 +423,7 @@ export function kickCompaction(buildDeps: () => CompactionDeps | null, chatId: s
 	if (!deps || deps.engine.model.provider === ANTIGRAVITY_PROVIDER || deps.canStart?.() === false) return;
 	const record = deps.chatStore.getChat(chatId);
 	if (!record) return;
-	if (projectedContextTokens(record.messages, deps.systemPromptTokens, deps.includeReasoning ? deps.engine.model : undefined) <= deps.thresholdTokens) return;
+	if (projectedContextTokens(flowProjection(record, record.messages, deps.flow), deps.systemPromptTokens, deps.includeReasoning ? deps.engine.model : undefined, deps.staleBriefs) <= deps.thresholdTokens) return;
 	const run = compact(deps, chatId);
 	state().inFlight.set(chatId, run);
 	void run.finally(() => {

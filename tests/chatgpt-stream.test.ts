@@ -10,6 +10,7 @@ import { piModels, piEngineForSpec } from "../src/agent/models.ts";
 import { chatGPTAbortController, chatGPTModels, refreshChatGPTModels } from "../src/agent/chatgpt-bridge.ts";
 import { CHATGPT_IMAGE_BYTE_BUDGET, chatGPTHistory, chatGPTPayload, chatGPTStreamError, trimChatGPTImagesToBudget } from "../src/agent/chatgpt-stream.ts";
 import { refreshConnectionCatalog } from "../src/server/model-catalog.ts";
+import { checkPdfHttp, pdfRequests } from "./helpers/pdf-transport.ts";
 
 const originalSend = Object.getOwnPropertyDescriptor(process, "send");
 const originalConnected = Object.getOwnPropertyDescriptor(process, "connected");
@@ -93,6 +94,10 @@ test("alias resolves only OAuth; native Responses body is stateless/namespaced, 
 	assert(replay.some((item: any) => item.encrypted_content === "scratch-encrypted-reasoning"));
 	assert(replay.some((item: any) => item.type === "function_call" && item.id === "fc_scratch" && item.namespace === "learnharness"));
 	assert(replay.some((item: any) => item.type === "function_call_output" && item.call_id === "call_scratch"));
+});
+
+test("ChatGPT sends each requested PDF page once and only reattaches the requested page on follow-up", async () => {
+	await checkPdfHttp(piEngineForSpec({ provider: "chatgpt", id: model.id }, false), await pdfRequests());
 });
 
 const omittedImage = "[Image omitted to stay within request size limit.]";

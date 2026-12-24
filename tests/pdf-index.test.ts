@@ -52,7 +52,7 @@ test("registered PDF text, headings and nested destinations survive a cold read 
 		],
 	}] as never;
 	const indexed = await load();
-	assert.match(indexed.directory ?? "", /^p1 Chapter\n  p2 Heat/);
+	assert.match(indexed.directory ?? "", /^p1-3 Chapter\n  p2-3 Heat/);
 	assert.ok(indexed.headings.some(h => h.title === "Foundations" && h.page === 1));
 	assert.ok(indexed.headings.some(h => h.title === "2. Energy" && h.page === 2));
 	assert.ok(!indexed.headings.some(h => h.title === "Unknown"));
