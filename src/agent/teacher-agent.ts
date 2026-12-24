@@ -1,5 +1,5 @@
 import { bindSourcePaths, type SourceRefs } from "./tools/source-refs.ts";
-import { composeIlmInstructions, composeIlmSourceInstructions, composePracticeHelpGuidance } from "./ilm/instructions.ts";
+import { composeIlmInstructions, composeIlmSourceInstructions, composePracticeHelpGuidance, referenceReminder } from "./ilm/instructions.ts";
 import { composeProbeGuidance, composeTeachGuidance, LEARNER_PRESENTATION_GUIDANCE, type TeachGuidanceOptions } from "./ilm-teach-settings.ts";
 import { createAppAgent } from "./app-agent.ts";
 import { ANTIGRAVITY_PROVIDER } from "./antigravity/constants.ts";
@@ -356,6 +356,7 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 		? pluginProblemTools(contributions?.problemTypes ?? [], opts.chatId, practice.gate, practice.graphNodes) : [];
 	// Never replace the builtin prompt or tools, or mutate an already-running Agent.
 	if (contributions) prompt.push(...contributions.instructions);
+	const reminder = opts.ilm || opts.personalSources ? referenceReminder(opts.referenceMode) : "";
 	const systemPrompt = prompt.join("\n\n---\n\n");
 	// Debug recorder (owner, 2026-10-04): raw provider events when
 	// LH_PROVIDER_EVENTS=1 and the caller handed a chatId; undefined is
@@ -413,11 +414,20 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 		// must never throw (pi's convertToLlm contract).
 		// Invalidate obsolete PDF evidence on the wire only. Saved history and
 		// the visible PDF cards retain their original contents and identifiers.
-		convertToLlm: opts.staleBriefs?.size ? messages => toLlmMessages(messages.map(message => {
-			if (message.role !== "custom" || message.customType !== "subagent-steer") return message;
-			const path = opts.staleBriefs?.get(message.id);
-			return path ? { ...message, content: `PDF edition changed or could not be verified: ${path}. This brief and earlier answers are unverified. Check the current file with pdf if available. Otherwise flag the missing source.` } : message;
-		})) : toLlmMessages,
+		convertToLlm: messages => {
+			const projected = toLlmMessages(opts.staleBriefs?.size ? messages.map(message => {
+				if (message.role !== "custom" || message.customType !== "subagent-steer") return message;
+				const path = opts.staleBriefs?.get(message.id);
+				return path ? { ...message, content: `PDF edition changed or could not be verified: ${path}. This brief and earlier answers are unverified. Check the current file with pdf if available. Otherwise flag the missing source.` } : message;
+			}) : messages);
+			// Only the current request gets the cue. Never mutate the saved conversation.
+			const user = reminder && projected.findLast(message => message.role === "user");
+			if (user) {
+				const content = typeof user.content === "string" ? [{ type: "text" as const, text: user.content }] : user.content;
+				projected[projected.indexOf(user)] = { ...user, content: [...content, { type: "text", text: "\n\n" + reminder }] };
+			}
+			return projected;
+		},
 		...(opts.contextUpdates ? { prepareNextTurnWithContext: ({ context }: { context: { messages: AgentMessage[] } }) => {
 			const messages = opts.contextUpdates!(context.messages);
 			return messages.length ? { messages } : undefined;
@@ -451,6 +461,7 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 		// tool. Background and worker adapters have independent completion rules.
 		requireVisibleReply: nativeAcp && !!opts.chatId,
 		onPromptDispatched: opts.onNativePromptDispatched,
+		promptReminder: reminder,
 		...(questionLedger ? {
 			annotatedQuestionToolNames: questionLedger.tools.map(tool => tool.name),
 			attestAnnotatedQuestionAck: (assistant, call, result) => questionLedger.attestNativeAck(assistant, call, result),

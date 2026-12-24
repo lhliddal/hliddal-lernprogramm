@@ -423,6 +423,7 @@ export interface AcpFrontendOptions {
 	strictHistoryConfiguration?: boolean;
 	invalidateResume?: () => void;
 	normalizeAssistant?: (message: AssistantMessage) => AssistantMessage;
+	promptReminder?: string;
 	onPromptDispatched?: (messages: readonly AgentMessage[]) => void;
 	/** Managed plugin host's declared input tools, not plugin-supplied predicates. */
 	externalInputToolNames?: readonly string[];
@@ -613,7 +614,9 @@ export function createAcpFrontendAgent(base: Agent, onUsageOrOpts?: ((usage: Ass
 			const source = [...state.messages];
 			const wirePrompt = latestWirePrompt = Symbol();
 			wirePending.add(wirePrompt);
-			const request = live.client.request<AcpPromptResult>("session/prompt", { sessionId: live.sessionId, prompt: ensureNonEmptyAcpPrompt(blocks) }, {
+			const prompt = ensureNonEmptyAcpPrompt(blocks);
+			if (opts.promptReminder) prompt.push({ type: "text", text: opts.promptReminder });
+			const request = live.client.request<AcpPromptResult>("session/prompt", { sessionId: live.sessionId, prompt }, {
 				onSent: () => { promptAdmitted = true; opts.onPromptDispatched?.(source); },
 				onResponseReceived: () => { wirePending.delete(wirePrompt); },
 			}).then(async result => {
