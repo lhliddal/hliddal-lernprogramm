@@ -1,6 +1,6 @@
 # Getting started
 
-See [Garçon Studios](https://garcon-studios.ch/labs/hliddal-lernprogramm/) for Hliddal Lernprogramm and [the README](../README.md) for installation, subjects and PDF study aids. This technical guide uses English labels from the underlying LearnHarness project. For running from source, see [Development](development.md).
+See [Garçon Studios](https://garcon-studios.ch/labs/eth-loris-hliddal-zusammenfassungen/#lernprogramm) for Hliddal Lernprogramm and [the README](../README.md) for installation, subjects and PDF study aids. This technical guide uses English labels from the underlying LearnHarness project. For running from source, see [Development](development.md).
 
 ## Connect models
 

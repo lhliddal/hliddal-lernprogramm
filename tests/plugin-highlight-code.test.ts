@@ -37,12 +37,14 @@ it("validates inputs and does not prepare a grammar for aborted, empty, plain, u
 	assert.equal(prepare.mock.callCount(), 0);
 });
 
-it("styles exact UTF-16 slices through emoji, tabs, CRLF, empty lines and a multiline comment", async () => {
+it("styles exact UTF-16 slices through emoji, tabs, CRLF, empty lines and a multiline comment", async t => {
 	const { highlight } = fixture();
 	const text = '\tconst x = "🎨"; /* first\r\n\tsecond */\r\n\r\nconst y = 42;\r\n';
 	const engine = await codeRuntime.prepare("javascript", false);
 	assert.ok(engine);
-	engine.privateMarkdownTokens(text, "javascript"); // Warm exact grammar paths; clock tests cover the cold budget.
+	// These tests assert token contents. The deadline test advances the clock separately.
+	t.mock.method(performance, "now", () => 0);
+	t.mock.method(Date, "now", () => 0);
 	const result = await highlight(text, " JS ");
 	assert.equal(result.status, "highlighted");
 	assert.deepEqual(await highlight(text, "javascript"), result);
@@ -75,6 +77,8 @@ it("uses exact same-length middle edits in both private paths without the native
 	const first = await tokens(before), updated = await tokens(after);
 	assert.equal(first.tokens[1]?.map(t => t.content).join(""), "const swap = 12;");
 	assert.equal(updated.tokens[1]?.map(t => t.content).join(""), "const swap = '';");
+	t.mock.method(performance, "now", () => 0);
+	t.mock.method(Date, "now", () => 0);
 	const original = await highlight(before), changed = await highlight(after);
 	assert.equal(original.status, "highlighted"); assert.equal(changed.status, "highlighted");
 	assert.notDeepEqual(original.ranges, changed.ranges);

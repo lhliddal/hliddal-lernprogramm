@@ -2,11 +2,11 @@
 
 Eine kostenlose Desktop-App zum Verstehen, Üben und Prüfen eigener Lösungswege. Du bringst deinen KI-Zugang und deine Unterlagen mit. Je nach Modell und Anbieter können Kosten entstehen. Die App ist eine unabhängige Weiterentwicklung von [LearnHarness](https://github.com/amosblomqvist/learnharness) von Amos Blomqvist und weiteren Mitwirkenden.
 
-[Anleitung und Screenshots bei Garçon Studios](https://garcon-studios.ch/labs/hliddal-lernprogramm/) · [Releases und Quellstände](https://github.com/lhliddal/hliddal-lernprogramm/releases) · [Lizenz](LICENSE)
+[Anleitung und Downloads bei Garçon Studios](https://garcon-studios.ch/labs/eth-loris-hliddal-zusammenfassungen/#lernprogramm) · [Releases und Quellstände](https://github.com/lhliddal/hliddal-lernprogramm/releases) · [Lizenz](LICENSE)
 
 ## Installation
 
-Sobald beide Installer einer Version bereitstehen, verlinkt die Produktseite auf das GitHub-Release. Prüfe dort die Version, den Quellstand und die Dateinamen.
+Sobald beide Installer einer Version bereitstehen, verlinkt die Archivkarte auf das GitHub-Release. Prüfe dort die Version, den Quellstand und die Dateinamen.
 
 - **macOS mit Apple Silicon** — Öffne `Hliddal-Lernprogramm-macOS-arm64.dmg` und ziehe die App in «Programme». Sie ist ad hoc signiert und von Apple nicht notarisiert. macOS kann den Start blockieren.
 - **Windows x64** — Starte `Hliddal-Lernprogramm-Windows-x64.exe`. Der Installer ist unsigniert. Windows kann einen unbekannten Herausgeber melden oder die Ausführung blockieren.

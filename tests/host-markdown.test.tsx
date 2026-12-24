@@ -251,7 +251,7 @@ it("HostMarkdown uses only the private adapter and never paints callbacks from r
 	} finally { await f.close(); }
 });
 
-it("ctx.ui colors the same source as native code fences in both themes without taking over its DOM", async () => {
+it("ctx.ui colors the same source as native code fences in both themes without taking over its DOM", async t => {
 	const text = "const answer = 42; // 🎨";
 	let ui!: PluginUi, activation!: AbortSignal;
 	const f = await fixture({ activate(ctx) { ui = ctx.ui; activation = ctx.signal; } });
@@ -266,6 +266,9 @@ it("ctx.ui colors the same source as native code fences in both themes without t
 		await f.render(<><section id="native"><MessageResponse mode="static">{`\`\`\`js\n${text}\n\`\`\``}</MessageResponse></section><div id="editor" contentEditable suppressContentEditableWarning>{text}</div></>);
 		const editor = document.querySelector("#editor")!;
 		const original = editor.firstChild;
+		// Compare token colors independently of runner load. The deadline has its own test.
+		t.mock.method(performance, "now", () => 0);
+		t.mock.method(Date, "now", () => 0);
 		const result = await ui.highlightCode({ text, language: " JS " }, { signal: activation });
 		assert.equal(result.status, "highlighted");
 		const spans = [...document.querySelectorAll<HTMLElement>("#native pre code span span")];

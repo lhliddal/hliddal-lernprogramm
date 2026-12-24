@@ -16,7 +16,6 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   package:
-    needs: quality
     name: Build and test ${{ matrix.os }} installer
     strategy:
       fail-fast: false
@@ -92,7 +91,7 @@ jobs:
           retention-days: 7
 
   publish:
-    needs: package
+    needs: [quality, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     # Serialize only the short publishing step. Keep pending jobs on bursts of pushes.
