@@ -77,6 +77,7 @@ export function Home({
 	const hybrid = choices.hybrid ?? HYBRID_DEFAULTS;
 	const subject = hybrid.subject ?? "";
 	const setSubject = (subject: string) => update({ hybrid: { ...hybrid, subject } });
+	const [subjectHost, setSubjectHost] = useState<HTMLDivElement | null>(null);
 	const subjects = useSubjects(subject);
 	const starterRef = useRef(new SessionStarter());
 	const [startError, setStartError] = useState(false);
@@ -236,7 +237,7 @@ export function Home({
 						)}
 					/>
 					<div className="mb-1 flex flex-wrap items-center gap-1 px-1">
-						<SubjectPicker catalog={subjects} disabled={busy} onChange={setSubject} />
+						<SubjectPicker subjectHost={subjectHost} catalog={subjects} disabled={busy} onChange={setSubject} />
 						{(practiceProps.length > 0 || mode === "practice") && (
 							<NodePickerControl count={practiceProps.length} disabled={busy}
 								onOpen={() => setChainSelectOpen(true)} onClear={() => setPracticeProps([])} />
@@ -249,6 +250,7 @@ export function Home({
 					<SessionStartStatus phase={startPhase} />
 					<div data-attachment-composer="" className="rounded-2xl border bg-card shadow-lg">
 						<Composer globalSubmit clipboard={clipboard} twf={twf} modelControl={<ModelControl />}
+							subjectSlot={<div ref={setSubjectHost} className="min-w-0 max-w-[48%] empty:hidden" />}
 							inputRef={topicInputRef}
 							value={draft.text}
 							onChange={v => draft.save(v)}

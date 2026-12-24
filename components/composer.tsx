@@ -136,6 +136,7 @@ export function Composer({
 	fileInsertion = true,
 	clipboard,
 	twf,
+	subjectSlot,
 	modelControl,
 }: {
 	busy: boolean;
@@ -174,6 +175,7 @@ export function Composer({
 	fileInsertion?: boolean;
 	modelControl?: React.ReactNode;
 	twf?: Twf;
+	subjectSlot?: React.ReactNode;
 	clipboard?: LearnerImageClipboard | false;
 }) {
 	const controller = useOptionalInteractionLayers();
@@ -270,6 +272,7 @@ export function Composer({
 				<div className="flex max-w-full flex-wrap items-center gap-1">
 					<AttachFilesButton editorRef={editorRef} />
 					{twf && <TwfButton twf={twf} focusEditor={() => { if (editorRef.current) focusPathInput(editorRef.current); }}/>}
+					{subjectSlot}
 					<div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">
 						{modelControl}
 						{nextProblem && sendAllowed && !busy && !hasDraft ? (

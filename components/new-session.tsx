@@ -118,7 +118,7 @@ export function DraftShell({
 	 *  NewSession, which owns the configured state and the SetupDialog. */
 	setupCta?: ReactNode;
 	twf?: Twf;
-	learningControls?: (picker: ReactNode, modeHost: HTMLDivElement | null) => ReactNode;
+	learningControls?: (picker: ReactNode, modeHost: HTMLDivElement | null, subjectHost: HTMLDivElement | null) => ReactNode;
 	/** THE PICK BAR (owner round 10): the SAME pill the home screen
 	 *  carries above its composer — dashed "Pick nodes" when empty,
 	 *  count + Clear when picked. The draft screen has
@@ -139,6 +139,7 @@ export function DraftShell({
 	const frameRef = useRef<HTMLDivElement>(null);
 	const panelRef = useRef<HTMLElement>(null);
 	const surfaceTarget = usePageSurfaceBoundary({ active: pathname === "/chat/new", viewKey: `/chat/new:${mode === "practice" ? "practice" : "teach"}`, bodyRef, frameRef, panelRef, panelView: ["draft", mode === "practice" ? "practice" : "teaching"] });
+	const [subjectHost, setSubjectHost] = useState<HTMLDivElement | null>(null);
 	const [modeHost, setModeHost] = useState<HTMLDivElement | null>(null);
 	const chromeStyle = useSurfaceChromeStyle(surfaceTarget);
 	// Voice dictation (STT wave, 2026-09-17): finals append at the end of the
@@ -216,6 +217,7 @@ export function DraftShell({
 								<SessionStartStatus phase={startPhase} />
 								<div data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card">
 									<Composer globalSubmit clipboard={clipboard} twf={twf} modelControl={<ModelControl />}
+										subjectSlot={<div ref={setSubjectHost} className="min-w-0 max-w-[48%] empty:hidden" />}
 										busy={false}
 										starting={busy}
 										value={text}
@@ -233,7 +235,7 @@ export function DraftShell({
 										placeholder={mode === "practice" ? "Was möchtest du üben?" : "Stelle eine Frage oder beschreibe dein Lernziel"}
 									/>
 								</div>
-								<StatsBar modelInComposer trailingSlot={learningControls ? learningControls(picker, modeHost) : picker}
+								<StatsBar modelInComposer trailingSlot={learningControls ? learningControls(picker, modeHost, subjectHost) : picker}
 									dictationSlot={(dictation.active || dictation.error) && <DictationBar dictation={dictation} disabled={busy} />}
 									turns={[]}
 								/>
@@ -343,7 +345,7 @@ export function NewSession({ initialConfigured, mode = "teach", isolated = false
 	return (
 		<ComposerSettings.Provider value={settings}>
 			<DraftShell twf={twf}
-				learningControls={(picker, host) => <><HybridControls modeHost={host} value={hybrid} isolated={isolated} onChange={setHybrid}
+				learningControls={(picker, host, field) => <><HybridControls subjectHost={field} modeHost={host} value={hybrid} isolated={isolated} onChange={setHybrid}
 					onIsolate={() => window.location.assign("/chat/new?isolated=1")} disabled={busy}>{picker}</HybridControls>
 					<div className="pointer-events-auto empty:hidden"><settings.Status /></div>
 					{!drafts.ready && <p role="status" className="mb-1 px-2 text-xs text-muted-foreground">Entwurf wird geladen …</p>}

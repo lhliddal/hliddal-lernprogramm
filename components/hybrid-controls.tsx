@@ -65,14 +65,15 @@ function LearningMenu({ title, hint, label, children, closeOnChange }: { closeOn
 	</>;
 }
 
-export function SubjectPicker({ catalog, disabled, onChange }: {
+export function SubjectPicker({ subjectHost, catalog, disabled, onChange }: {
+	subjectHost?: HTMLElement | null;
 	catalog: ReturnType<typeof useSubjects>;
 	disabled: boolean;
 	onChange: (subject: string) => void;
 }) {
 	const { subjects, current, failed, subject } = catalog;
 	const settings = useSettingsDialog();
-	return <>
+	const select = (
 		<div className="relative flex min-w-0 max-w-full items-center rounded-lg hover:bg-accent">
 			<BookOpen size={15} className="pointer-events-none absolute left-2 text-muted-foreground"/>
 			<select aria-label="Fach" className="h-8 min-w-0 max-w-full cursor-pointer appearance-none truncate rounded-lg bg-transparent pr-6 pl-7 font-sans text-sm font-medium [field-sizing:content] [&>option]:bg-background"
@@ -90,6 +91,9 @@ export function SubjectPicker({ catalog, disabled, onChange }: {
 		</select>
 			<ChevronDown size={13} className="pointer-events-none absolute right-2 text-muted-foreground"/>
 		</div>
+	);
+	return <>
+		{subjectHost ? createPortal(select, subjectHost) : subjectHost === undefined && select}
 		{current && <LearningMenu title="Hilfsmittel" hint="Hilfsmittel anzeigen" label={`Hilfsmittel (${current.sources.length})`}>
 			<strong>{current.title}</strong>
 			<ul className="grid gap-1">
@@ -103,7 +107,8 @@ export function SubjectPicker({ catalog, disabled, onChange }: {
 	</>;
 }
 
-export function HybridControls({ modeHost, children, value, isolated = false, onChange, onIsolate, disabled = false }: {
+export function HybridControls({ subjectHost, modeHost, children, value, isolated = false, onChange, onIsolate, disabled = false }: {
+	subjectHost?: HTMLElement | null;
 	modeHost?: HTMLElement | null;
 	children?: ReactNode;
 	value: HybridControlsValue;
@@ -153,7 +158,7 @@ export function HybridControls({ modeHost, children, value, isolated = false, on
 	);
 	return (
 		<div className="pointer-events-auto ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end text-xs">
-			{!isolated && <div className="flex min-w-0 flex-wrap justify-end items-center gap-1"><SubjectPicker catalog={catalog} disabled={disabled || saving} onChange={subject => void change({ subject })} />{children}</div>}
+			{!isolated && <div className="flex min-w-0 flex-wrap justify-end items-center gap-1"><SubjectPicker subjectHost={subjectHost} catalog={catalog} disabled={disabled || saving} onChange={subject => void change({ subject })} />{children}</div>}
 			{modeHost ? createPortal(mode, modeHost) : modeHost === undefined && mode}
 			{error && <p role="alert" className="text-destructive">{error}</p>}
 		</div>
