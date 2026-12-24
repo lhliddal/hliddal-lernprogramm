@@ -55,7 +55,7 @@ describe("SettingsDialog (the designed surface, SSR)", () => {
 	it("built-in navigation uses the agreed decorative Lucide icons without changing labels or selection", () => {
 		const { document } = parseHTML(renderToStaticMarkup(<SettingsDialogBody onClose={() => {}} />));
 		const expected = [
-			["subjects", "Fächer & Quellen", "book-open"],
+			["subjects", "Fächer & Hilfsmittel", "book-open"],
 			["learning", "Lernen & ILM", "graduation-cap"],
 			["keys", "Providers", "key"],
 			["agent", "Agent", "bot"],

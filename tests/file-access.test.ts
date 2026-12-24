@@ -141,15 +141,14 @@ describe("default multi-root discovery", () => {
 		const { chatStore } = await import("../src/store/chats.ts");
 		const file = path.join(a, "sample.pdf");
 		const refs = new Map<string, import("../src/agent/tools/source-refs.ts").SourceRef>([
-			["@zsf", { path: file, folder: false, edition: "test" }],
-			["@serien", { path: a, folder: true }],
+			["@zsf", { path: file, edition: "test" }],
 		]);
 		const bind = (tool: AgentTool<any>) => bindSourcePaths(tool, refs);
 		policy = { restricted: true, folders: [a] };
 		assert.equal(await text(bind(findTool), { pattern: "sample.pdf" }), "@zsf");
-		const hit = await text(bind(findTool), { path: "@serien", pattern: "notes.md" });
-		assert.equal(hit, "@serien/notes.md");
-		assert.match(await text(bind(lsTool), { path: "@serien" }), /@serien\/notes.md/);
+		const hit = await text(bind(findTool), { path: a, pattern: "notes.md" });
+		assert.equal(hit, path.join(a, "notes.md"));
+		await assert.rejects(text(bind(readTool), { path: "@zsf/notes.md" }), /Unknown source/);
 		assert.match(await text(bind(readTool), { path: hit }), /shared course marker A/);
 		assert.equal(await text(bind(grepTool), { path: hit, pattern: "marker A" }), hit + ":1: shared course marker A");
 		const chatId = chatStore.createChat("synthetic aliases").id;
@@ -160,9 +159,6 @@ describe("default multi-root discovery", () => {
 		assert.deepEqual(jobStore.findJobByToolCallId(chatId, "short")?.input, { path: file, question: "?" });
 		assert.deepEqual(jobStore.findJobByToolCallId(chatId, "page")?.input, { pdf: { path: file, page: 1 }, brief: "mark" });
 		await assert.rejects(text(bind(readTool), { path: "@zsf" }), /Unknown source/);
-		await assert.rejects(text(bind(readTool), { path: "@serien/../StudyA/notes.md" }), /Invalid source/);
-		policy = { restricted: true, folders: [a, b] };
-		await assert.rejects(text(bind(readTool), { path: "@serien/other-root/notes.md" }), /outside/);
 		policy = { restricted: true, folders: [b] };
 		await assert.rejects(text(bind(readTool), { path: hit }), boundary);
 	});

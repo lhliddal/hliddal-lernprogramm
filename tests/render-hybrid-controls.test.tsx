@@ -13,9 +13,9 @@ test("subject sources and learning options open independently without starting w
 		] }]) });
 	try {
 		const button = (label: string) => [...fixture.document.querySelectorAll("button")].find(b => b.textContent?.startsWith(label))!;
-		await fixture.click(button("Quellen (2)"));
+		await fixture.click(button("Hilfsmittel (2)"));
 		assert.deepEqual([...fixture.document.querySelectorAll('[role="dialog"] li')].map(li => li.textContent), ["✓ Wasser · A-1 bis A-6", "✓ Offizielle Formelsammlung"]);
-		await fixture.click(button("Quellen (2)"));
+		await fixture.click(button("Hilfsmittel (2)"));
 		await fixture.click(button("Lernmodus · Auto"));
 		const html = fixture.document.body.innerHTML;
 		for (const text of ["Automatisch", "ILM", "Teach", "Practice", "Vorwissensdiagnose", "Verständnisprüfungen", "Neuen isolierten Chat öffnen"]) assert.ok(html.includes(text), text);
@@ -26,5 +26,5 @@ test("subject sources and learning options open independently without starting w
 test("isolated sessions identify isolation", () => {
 	const html = renderToStaticMarkup(<HybridControls value={HYBRID_DEFAULTS} isolated onChange={() => {}} onIsolate={() => {}} />);
 	assert.ok(html.includes("Isoliert · Lernmodus"));
-	assert.ok(!html.includes("Quellen"));
+	assert.ok(!html.includes("Hilfsmittel"));
 });

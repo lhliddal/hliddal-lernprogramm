@@ -63,7 +63,7 @@ export function graphicSources(messages: readonly LhMessage[], refs?: SourceRefs
 		const pdf = job.result as PdfResult;
 		if (!pdf?.edition || !pdf.brief || pdf.brief.startsWith("PDF failed:")) continue;
 		for (const [key, source] of refs)
-			if (!source.folder && source.path === pdf.path && source.edition === pdf.edition) reports.set(key, pdf.brief);
+			if (source.path === pdf.path && source.edition === pdf.edition) reports.set(key, pdf.brief);
 	}
 	return { reports, photos };
 }

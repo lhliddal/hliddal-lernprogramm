@@ -70,7 +70,7 @@ import { NativeSubscriptionUIProvider } from "./subscription-connections.tsx";
  *  prose is out; only the keyboard note stays (storage location is a
  *  real question users ask). */
 const SECTIONS = [
-	{ id: "subjects", label: "Fächer & Quellen", icon: BookOpenIcon },
+	{ id: "subjects", label: "Fächer & Hilfsmittel", icon: BookOpenIcon },
 	{ id: "learning", label: "Lernen & ILM", icon: GraduationCapIcon },
 	{ id: "keys", label: "Providers", icon: KeyIcon },
 	{ id: "agent", label: "Agent", icon: BotIcon },

@@ -63,7 +63,7 @@ it("reuses text by edition, checks chapter hashes and honours isolation", async 
 	assert.doesNotMatch(updated.prompt, /veraltet/);
 	const { graphicSources } = await import("../src/agent/tools/jobs.ts");
 	assert.equal(graphicSources([old], updated.refs).reports.size, 0);
-	assert.equal(graphicSources([old, fresh], updated.refs).reports.get("@pdf"), "New text");
+	assert.equal(graphicSources([old, fresh], updated.refs).reports.get("@zsf"), "New text");
 	assert.deepEqual([...updated.staleBriefs.keys()], [old.id]);
 	await assert.rejects(second.remember(), /changed/);
 	assert.equal((await pdfSource(file, 1, false)).edition.text.size, 0);

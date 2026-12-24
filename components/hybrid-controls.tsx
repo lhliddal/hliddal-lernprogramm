@@ -82,7 +82,7 @@ export function SubjectPicker({ catalog, disabled, onChange }: {
 		</select>
 			<ChevronDown size={13} className="pointer-events-none absolute right-2 text-muted-foreground"/>
 		</div>
-		{current && <LearningMenu title="Quellen" hint="Quellen anzeigen" label={`Quellen (${current.sources.length})`}>
+		{current && <LearningMenu title="Hilfsmittel" hint="Hilfsmittel anzeigen" label={`Hilfsmittel (${current.sources.length})`}>
 			<strong>{current.title}</strong>
 			<ul className="grid gap-1">
 				{current.sources.map((s, index) => <li key={index}>
@@ -90,7 +90,7 @@ export function SubjectPicker({ catalog, disabled, onChange }: {
 					{!s.available && <span className="text-error"> · Nicht verfügbar</span>}
 				</li>)}
 			</ul>
-			<button type="button" className="border-t pt-2 text-left underline" onClick={() => settings.open("subjects", current.id)}>Fach und Quellen bearbeiten</button>
+			<button type="button" className="border-t pt-2 text-left underline" onClick={() => settings.open("subjects", current.id)}>Fach und Hilfsmittel bearbeiten</button>
 		</LearningMenu>}
 	</>;
 }

@@ -58,7 +58,9 @@ test("unfinished source entries survive switching settings sections and explicit
 	});
 	try {
 		const button = (text: string) => [...fixture.document.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
-		await fixture.click(button("Quelle hinzufügen"));
+		await fixture.click(button("Hilfsmittel hinzufügen"));
+		assert.deepEqual(fixture.document.querySelector("form select")?.textContent, "ZusammenfassungTabellenwerk");
+		assert.doesNotMatch(fixture.document.body.textContent!, /Materialordner/);
 		await fixture.render(<div/>);
 		await fixture.render(<SubjectsSection/>);
 		await fixture.click(button("Neues Fach · Entwurf fortsetzen"));

@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { digest, readSubjectCatalog, subjectCatalogPath, subjectPathAvailable } from "../agent/subjects.ts";
 import { isSubjectList, type SubjectCatalog } from "../core/subjects.ts";
@@ -7,19 +7,14 @@ import { writeFileAtomicSync } from "../store/atomic-write.ts";
 type Snapshot = Omit<SubjectCatalog, "availability">;
 
 async function withAvailability(snapshot: Snapshot): Promise<SubjectCatalog> {
-	const paths = new Map<string, boolean>();
-	for (const { sources, materials } of snapshot.subjects) {
-		for (const path of Object.values(materials ?? {})) {
-			if (!paths.has(path)) paths.set(path, true);
-		}
-		for (const { path } of sources) paths.set(path, false);
-	}
-	const entries = await Promise.all([...paths].map(async ([path, directory]) => [path, await subjectPathAvailable(path, directory)] as const));
+	const paths = new Set(snapshot.subjects.flatMap(subject => subject.sources.map(source => source.path)));
+	const entries = await Promise.all([...paths].map(async path => [path, await subjectPathAvailable(path)] as const));
 	return { ...snapshot, availability: Object.fromEntries(entries) };
 }
 
 export async function subjectCatalog() {
-	return withAvailability(readSubjectCatalog());
+	const { subjects, revision } = readSubjectCatalog();
+	return withAvailability({ subjects, revision });
 }
 
 type UpdateResult =
@@ -43,6 +38,7 @@ export async function updateSubjectCatalog(body: unknown): Promise<UpdateResult>
 	}
 	const raw = JSON.stringify(update.subjects, null, "\t") + "\n";
 	mkdirSync(dirname(subjectCatalogPath), { recursive: true, mode: 0o700 });
+	if (before.migrated) copyFileSync(subjectCatalogPath, `${subjectCatalogPath}.${before.revision}.bak`);
 	writeFileAtomicSync(subjectCatalogPath, raw, { mode: 0o600 });
 	return { ok: true, catalog: await withAvailability({ subjects: update.subjects, revision: digest(raw) }) };
 }

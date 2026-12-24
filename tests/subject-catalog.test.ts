@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -33,7 +33,12 @@ test("the profile catalog preserves legacy subjects and protects writes and sour
 		semester: "HS 26",
 		sources: [{ label: "Formeln", path: formula, kind: "pdf" }],
 	}];
-	writeFileSync(join(root, "subjects.json"), JSON.stringify(initial));
+	const raw = JSON.stringify([{ ...initial[0], materials: { Serien: notes }, sources: [
+		{ ...initial[0]!.sources[0], documentType: "formula" },
+		{ label: "Index", kind: "book", path: "index.md" },
+		{ label: "Skript", kind: "pdf", documentType: "script", path: script },
+	] }]);
+	writeFileSync(join(root, "subjects.json"), raw);
 	const legacy = await subjectCatalog();
 	assert.deepEqual(legacy.subjects, initial);
 
@@ -45,11 +50,10 @@ test("the profile catalog preserves legacy subjects and protects writes and sour
 			instructions: "Verwende die Vorlesungsnotation.",
 			sources: [
 				{ ...initial[0]!.sources[0]!, exam: "provided", editable: false },
-				{ label: "Skript", path: script, kind: "pdf", exam: "forbidden", editable: true },
+				{ label: "ZSF", path: script, kind: "pdf", exam: "forbidden", editable: true },
 				{ label: "Alte Sammlung", path: unavailable, kind: "pdf" },
-				{ label: "Vertraulicher Pfad", path: protectedFile, kind: "book" },
+				{ label: "Vertraulicher Pfad", path: protectedFile, kind: "pdf" },
 			],
-			materials: { Serien: notes },
 		}],
 	};
 	const [saved, competing] = await Promise.all([
@@ -61,7 +65,8 @@ test("the profile catalog preserves legacy subjects and protects writes and sour
 	assert.equal(saved.catalog.availability[formula], true);
 	assert.equal(saved.catalog.availability[unavailable], false);
 	assert.equal(saved.catalog.availability[protectedFile], false);
-	assert.equal(saved.catalog.availability[notes], true);
+	assert.equal(saved.catalog.availability[notes], undefined);
+	assert.equal(readFileSync(join(root, `subjects.json.${legacy.revision}.bak`), "utf8"), raw);
 	const choices = await subjectChoices();
 	assert.equal(choices[0]?.archived, true);
 	assert.equal(choices[0]?.sources[0]?.exam, "provided");
@@ -69,15 +74,15 @@ test("the profile catalog preserves legacy subjects and protects writes and sour
 
 	const updated = await subjectContext("control-26");
 	assert.match(updated.prompt, /Wird an der Prüfung abgegeben, keine Bearbeitungsvorschläge/);
-	assert.match(updated.prompt, /"Skript".*Prüfungsstatus laut Facheinstellungen: An der Prüfung verboten .*selbst bearbeitbar/);
+	assert.match(updated.prompt, /"ZSF".*Prüfungsstatus laut Facheinstellungen: An der Prüfung verboten .*selbst bearbeitbar/);
 	assert.match(updated.prompt, /"Alte Sammlung".*Prüfungszulassung unbekannt/);
 	assert.match(updated.prompt, /Verwende die Vorlesungsnotation/);
 	assert.equal(updated.prompt.includes(protectedFile), false);
 	assert.equal(updated.prompt.includes(formula), false);
-	assert.equal(updated.refs.get("@pdf")?.path, formula);
-	assert.equal(updated.refs.get("@pdf-2")?.path, script);
-	assert.equal(updated.refs.get("@serien")?.path, notes);
-	assert.equal(updated.refs.size, 3);
+	assert.equal(updated.refs.get("@zsf")?.path, formula);
+	assert.equal(updated.refs.get("@zsf-2")?.path, script);
+	assert.equal(updated.refs.has("@serien"), false);
+	assert.equal(updated.refs.size, 2);
 
 	const missingId = await updateSubjectCatalog({ revision: saved.catalog.revision, subjects: [] });
 	assert.deepEqual(missingId.ok ? null : missingId.status, 400);
@@ -93,5 +98,5 @@ test("the profile catalog preserves legacy subjects and protects writes and sour
 	assert.equal(restricted.prompt.includes(formula), false);
 	assert.equal(restricted.refs.size, 0);
 	assert.equal((await subjectCatalog()).availability[formula], false);
-	assert.equal((await subjectCatalog()).availability[notes], false);
+	assert.equal((await subjectCatalog()).availability[notes], undefined);
 });
