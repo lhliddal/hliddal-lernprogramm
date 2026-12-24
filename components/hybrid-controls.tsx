@@ -89,7 +89,7 @@ export function SubjectPicker({ catalog, disabled, onChange }: {
 					{!s.available && <span className="text-error"> · Nicht verfügbar</span>}
 				</li>)}
 			</ul>
-			<button type="button" className="border-t pt-2 text-left underline" onClick={() => settings.open("subjects", current.id)}>Fach und Hilfsmittel bearbeiten</button>
+			<button type="button" title="Fach direkt in den Einstellungen öffnen" className="border-t pt-2 text-left underline" onClick={() => settings.open("subjects", current.id)}>Fach und Hilfsmittel bearbeiten</button>
 		</LearningMenu>}
 	</>;
 }

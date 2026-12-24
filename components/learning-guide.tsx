@@ -82,7 +82,7 @@ function Features() {
 	return <div className="divide-y divide-border/70 border-y border-border/70">
 		{features.map(({ name, summary, description, example }) => (
 			<details key={name} className="group">
-				<summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-lg px-2 py-2 hover:bg-accent/60 [&::-webkit-details-marker]:hidden">
+				<summary title={`Erklärung und Chatbeispiel zu «${name}» ein- oder ausblenden`} className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-lg px-2 py-2 hover:bg-accent/60 [&::-webkit-details-marker]:hidden">
 					<span>
 						<span className="block font-semibold">{name}</span>
 						<span className="block text-base text-muted-foreground">{summary}</span>
@@ -188,9 +188,9 @@ function LearningGuide({ close }: { close: () => void }) {
 		</header>
 		<div className="flex min-h-0 flex-1">
 			<nav aria-label="Hilfethemen" className="w-50 shrink-0 overflow-y-auto overscroll-contain border-r border-border/60 bg-background/65 px-3 py-6 md:w-56">
-				{topics.map(({ group, label }, i) => <div key={label}>
+				{topics.map(({ group, label, heading }, i) => <div key={label}>
 					{group && <h3 className={"mb-2 px-3 font-ui text-xs uppercase tracking-wider text-muted-foreground" + (i ? " mt-6" : "")}>{group}</h3>}
-					<button type="button" aria-current={index === i ? "page" : undefined} onClick={() => setIndex(i)}
+					<button type="button" title={label === "Features" ? "Funktionen mit Anwendungsbeispielen ansehen" : heading} aria-current={index === i ? "page" : undefined} onClick={() => setIndex(i)}
 						className="mb-0.5 min-h-10 w-full rounded-lg px-3 text-left text-lg text-muted-foreground hover:bg-accent/60 aria-[current=page]:bg-accent aria-[current=page]:font-semibold aria-[current=page]:text-foreground">
 						{label}
 					</button>
@@ -202,8 +202,8 @@ function LearningGuide({ close }: { close: () => void }) {
 			</article>
 		</div>
 		<footer className="flex min-h-15 shrink-0 items-center justify-between gap-2 border-t border-border/70 px-4 md:px-6">
-			<button type="button" aria-label="Vorheriges Thema" disabled={!index} onClick={() => setIndex(index - 1)} className={iconButton + " disabled:invisible"}><ArrowLeft size={17} /></button>
-			<button type="button" onClick={() => next ? setIndex(index + 1) : close()}
+			<button type="button" title={topics[index - 1]?.heading} aria-label="Vorheriges Thema" disabled={!index} onClick={() => setIndex(index - 1)} className={iconButton + " disabled:invisible"}><ArrowLeft size={17} /></button>
+			<button type="button" title={next ? `Weiter zu «${next.label}»` : "Zurück zur App"} onClick={() => next ? setIndex(index + 1) : close()}
 				className="flex min-h-10 items-center gap-2 rounded-lg px-3 text-base font-semibold hover:bg-accent">
 				{next?.label ?? "Hilfe schliessen"}{next && <ArrowRight size={17} aria-hidden />}
 			</button>

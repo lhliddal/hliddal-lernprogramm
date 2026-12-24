@@ -155,7 +155,7 @@ export function Toggle({
 			role="switch"
 			aria-checked={checked}
 			aria-label={label}
-			title={title ?? `${label} ${checked ? "ausschalten" : "einschalten"}`}
+			title={title ?? `${checked ? "Ausschalten" : "Einschalten"} · ${label}`}
 			disabled={disabled}
 			data-testid={testid ?? `toggle-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
 			onClick={() => onChange(!checked)}

@@ -30,6 +30,22 @@
 	outline: none;
 }
 
+/* Shared buttons, including plugin controls. Component variants take precedence. */
+@layer base {
+	:where(button, summary, [role="button"]):not(:disabled, [aria-disabled="true"], .cursor-not-allowed, [inert] *) {
+		cursor: pointer;
+	}
+	@media (hover: hover) {
+		:where(button, summary, [role="button"]):not(:disabled, [aria-disabled="true"], .cursor-not-allowed, [inert] *):hover {
+			background-color: var(--accent);
+		}
+		:where(button[role="switch"]):enabled:not([aria-disabled="true"]):hover {
+			outline: 2px solid color-mix(in srgb, var(--foreground) 38%, transparent);
+			outline-offset: 2px;
+		}
+	}
+}
+
 /* Dropdown option feedback matches the session-list row: an immediate
    accent fill on hover or keyboard focus, never a color fade. MenuShell
    marks option panels, while the two bespoke file menus use menuitem roles.
@@ -1034,7 +1050,7 @@ blockquote[data-streamdown="blockquote"] { padding-left: var(--lh-md-quote-inset
 
 	--muted-foreground: color-mix(in srgb, var(--foreground) 80%, var(--card));
 }
-.settings-frame :is(button, select, input[type="checkbox"], input[type="radio"]):enabled:not([aria-disabled="true"], .cursor-not-allowed) {
+.settings-frame :is(select, input[type="checkbox"], input[type="radio"]):enabled:not([aria-disabled="true"], .cursor-not-allowed) {
 	cursor: pointer;
 }
 .settings-frame :is(button, select, input, textarea, summary):focus-visible {

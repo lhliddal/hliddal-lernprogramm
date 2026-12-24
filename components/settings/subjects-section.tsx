@@ -28,7 +28,7 @@ function PathPicker({ add, onPick }: { add?: boolean; onPick: (path: string) => 
 	const picker = typeof window === "undefined" ? undefined : window.lh?.getPathForFile;
 	if (!picker && !add) return null;
 	return <>
-		<button type="button" className={action} onClick={() => picker ? input.current?.click() : onPick("")}>
+		<button type="button" title={add ? "Zusammenfassung oder Tabellenwerk als PDF verknüpfen" : "Eine andere PDF-Datei auswählen"} className={action} onClick={() => picker ? input.current?.click() : onPick("")}>
 			{add && <Plus size={14}/>}
 			{add ? "Hilfsmittel hinzufügen" : "Wählen…"}
 		</button>
@@ -65,7 +65,7 @@ function SourceEditor({ row, availability, change, remove }: {
 	const source = row.value;
 	const Icon = source.kind === "tables" ? Table2 : FileText;
 	return <details data-source="" open={!row.original} className="group min-w-0 overflow-hidden rounded-xl border border-border/80">
-		<summary className="flex w-full cursor-pointer list-none items-center gap-3 px-4 py-3 text-left hover:bg-accent group-open:bg-accent/50 focus-visible:-outline-offset-2 [&::-webkit-details-marker]:hidden">
+		<summary title="Dateipfad, Bearbeitbarkeit und Prüfungszulassung anzeigen oder ändern" className="flex w-full cursor-pointer list-none items-center gap-3 px-4 py-3 text-left hover:bg-accent group-open:bg-accent/50 focus-visible:-outline-offset-2 [&::-webkit-details-marker]:hidden">
 			<Icon aria-hidden="true" size={19} className="shrink-0 text-foreground/70"/>
 			<span className="min-w-0 flex-1 wrap-anywhere">
 				<span className="block text-base font-semibold">{source.label || "Neues Hilfsmittel"}</span>
@@ -91,7 +91,7 @@ function SourceEditor({ row, availability, change, remove }: {
 				<input type="checkbox" className="mt-1 size-4 shrink-0 accent-foreground" checked={source.editable === true} onChange={e => change({ editable: e.target.checked })}/>
 				<span>Selbst bearbeitbar<small className="block text-sm text-muted-foreground">Nur dann schlägt die KI auf Wunsch Änderungen am Dokument vor.</small></span>
 			</label>
-			<button type="button" className={"danger-action justify-self-start rounded-md px-2 py-1.5 text-sm font-medium"} onClick={remove}>Hilfsmittel aus Fach entfernen</button>
+			<button type="button" className={"danger-action justify-self-start rounded-md px-2 py-1.5 text-sm font-medium"} title="Verknüpfung entfernen · Die PDF-Datei bleibt erhalten" onClick={remove}>Hilfsmittel aus Fach entfernen</button>
 		</div>
 	</details>;
 }
@@ -177,8 +177,8 @@ function SubjectForm({ subject, catalog, busy, conflict, onSave, onCancel }: {
 		<Field name="Persönliche Fachanweisungen (optional)"><textarea rows={3} className={field} value={instructions} placeholder="z. B. Verwende die Notation aus der Vorlesung." onChange={e => setInstructions(e.target.value)}/></Field>
 		<div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 bg-card py-4">
 			{error && <p role="alert" className="w-full text-sm text-error">{error}</p>}
-			<button type="button" className={recovered ? "danger-action rounded-md px-2 py-1 text-sm" : subtle} disabled={conflict} onClick={() => { drafts.delete(key); onCancel(); }}>{recovered ? "Entwurf verwerfen" : "Abbrechen"}</button>
-			<button type="submit" disabled={stale || conflict} className="rounded-lg bg-foreground px-4 py-2 text-sm font-semibold text-background hover:opacity-90 disabled:opacity-50">{busy ? "Speichert…" : "Fach speichern"}</button>
+			<button type="button" title={recovered ? "Gespeicherten Entwurf verwerfen" : "Zurück zur Übersicht ohne Speichern"} className={recovered ? "danger-action rounded-md px-2 py-1 text-sm" : subtle} disabled={conflict} onClick={() => { drafts.delete(key); onCancel(); }}>{recovered ? "Entwurf verwerfen" : "Abbrechen"}</button>
+			<button type="submit" title="Fach mit Hilfsmitteln und persönlichen Anweisungen speichern" disabled={stale || conflict} className="rounded-lg bg-foreground px-4 py-2 text-sm font-semibold text-background hover:opacity-90 disabled:opacity-50">{busy ? "Speichert…" : "Fach speichern"}</button>
 		</div>
 	</fieldset></form>;
 }
@@ -243,7 +243,7 @@ export function SubjectsSection({ initialRow }: { initialRow?: string | null }) 
 			].filter(Boolean).join(" · ");
 			const archiveLabel = row.archived ? "Wiederherstellen" : "Archivieren";
 			return <li key={row.id} className="flex items-center gap-1">
-				<button type="button" className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-3.5 text-left hover:bg-accent focus-visible:bg-accent" disabled={busy} onClick={() => start(row.id)}>
+				<button type="button" className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-3.5 text-left hover:bg-accent focus-visible:bg-accent" disabled={busy} title={`«${row.title}» und zugehörige Hilfsmittel bearbeiten`} onClick={() => start(row.id)}>
 					<span className="flex min-w-0 flex-1 flex-col gap-x-3 @xl:flex-row @xl:items-center @xl:justify-between">
 						<span className="wrap-anywhere text-base font-medium">{row.title}{drafts.has(row.id) && " · Entwurf"}</span>
 						<span className="text-sm text-muted-foreground @xl:text-right">
@@ -255,7 +255,7 @@ export function SubjectsSection({ initialRow }: { initialRow?: string | null }) 
 					<ChevronRight size={16} className="shrink-0 text-muted-foreground"/>
 				</button>
 				<button type="button" className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" disabled={busy || conflict}
-					aria-label={row.title + (row.archived ? " wiederherstellen" : " archivieren")} title={archiveLabel}
+					aria-label={row.title + (row.archived ? " wiederherstellen" : " archivieren")} title={`${archiveLabel} · ${row.title}`}
 					onClick={() => void save({ ...row, archived: !row.archived }, row.title + (row.archived ? " wiederhergestellt." : " archiviert."))}>
 					{row.archived ? <ArchiveRestore size={16}/> : <Archive size={16}/>}
 				</button>
@@ -265,15 +265,15 @@ export function SubjectsSection({ initialRow }: { initialRow?: string | null }) 
 	return <section data-testid="section-subjects" className="@container grid min-w-0 grid-cols-1 gap-4 px-5 pt-5 pb-2 font-sans md:px-8 md:pt-6">
 		<header ref={header} className="flex scroll-mt-5 flex-wrap items-center justify-between gap-2">
 			{editing ? <>
-				<button type="button" disabled={busy || conflict} className="-ml-1 flex items-center gap-1 text-sm text-foreground/75 hover:text-foreground" onClick={() => start("")}><ChevronLeft size={15}/> Alle Fächer</button>
+				<button type="button" disabled={busy || conflict} title="Zur Fachübersicht zurückkehren" className="-ml-1 flex items-center gap-1 text-sm text-foreground/75 hover:text-foreground" onClick={() => start("")}><ChevronLeft size={15}/> Alle Fächer</button>
 				<h3 className="w-full wrap-anywhere text-xl font-semibold">{editing === NEW_SUBJECT ? "Fach hinzufügen" : subject?.title}</h3>
 			</> : catalog && <>
 				<h3 className={sectionTitle}>{active.length === 1 ? "1 aktives Fach" : `${active.length} aktive Fächer`}</h3>
-				<button type="button" disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3.5 py-2 text-sm font-semibold text-background hover:opacity-90" onClick={() => start(NEW_SUBJECT)}><Plus size={16}/>{drafts.has(NEW_SUBJECT) ? "Neues Fach · Entwurf fortsetzen" : catalog.subjects.length ? "Fach hinzufügen" : "Erstes Fach hinzufügen"}</button>
+				<button type="button" disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3.5 py-2 text-sm font-semibold text-background hover:opacity-90" title={drafts.has(NEW_SUBJECT) ? "Ungespeicherten Fachentwurf öffnen" : "Neues Fach mit eigenen Hilfsmitteln einrichten"} onClick={() => start(NEW_SUBJECT)}><Plus size={16}/>{drafts.has(NEW_SUBJECT) ? "Neues Fach · Entwurf fortsetzen" : catalog.subjects.length ? "Fach hinzufügen" : "Erstes Fach hinzufügen"}</button>
 			</>}
 		</header>
 		{error && <p role="alert" className="text-sm text-error">{error}</p>}
-		{(conflict || (!catalog && error)) && <button type="button" className={action + (editing && conflict ? " danger-action justify-self-start" : " justify-self-start")} onClick={() => {
+		{(conflict || (!catalog && error)) && <button type="button" title={editing && conflict ? "Lokale Änderungen verwerfen und gespeichertes Fach öffnen" : "Fächer erneut laden"} className={action + (editing && conflict ? " danger-action justify-self-start" : " justify-self-start")} onClick={() => {
 			drafts.delete(editing); setEditing(""); setCatalog(null); setError(""); setConflict(false); setReload(v => v + 1);
 		}}>{editing && conflict ? "Entwurf verwerfen und aktuellen Stand laden" : "Aktuellen Stand laden"}</button>}
 		{notice && <p role="status" className="text-sm font-medium text-success">{notice}</p>}
@@ -285,7 +285,7 @@ export function SubjectsSection({ initialRow }: { initialRow?: string | null }) 
 					<h3 className="rounded-md bg-accent/70 px-2 py-1.5 text-sm font-semibold text-foreground/85">{semester || "Ohne Semester"}</h3>
 					{subjectList(active.filter(s => s.semester === semester))}
 				</section>)}
-				{archived.length > 0 && <details className="border-t pt-3"><summary className="cursor-pointer text-sm">Archivierte Fächer ({archived.length})</summary>{subjectList(archived)}</details>}
+				{archived.length > 0 && <details className="border-t pt-3"><summary title="Archivierte Fächer ansehen und wiederherstellen" className="cursor-pointer text-sm">Archivierte Fächer ({archived.length})</summary>{subjectList(archived)}</details>}
 			</>}
 	</section>;
 }

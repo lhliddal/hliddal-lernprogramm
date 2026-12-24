@@ -39,7 +39,7 @@ export function LearningSection({ record, write }: {
 			</div>
 		</fieldset>
 		<SettingsRow label="ZSF-Referenzen aufgeklappt anzeigen">
-			<Toggle label="ZSF-Referenzen aufgeklappt anzeigen" checked={!collapsed} disabled={saving}
+			<Toggle title={collapsed ? "Fundstellen in neuen Antworten direkt anzeigen" : "Fundstellen in neuen Antworten zunächst einklappen"} label="ZSF-Referenzen aufgeklappt anzeigen" checked={!collapsed} disabled={saving}
 				onChange={open => void save("appearance", { ...record.appearance, collapseReferences: !open })} />
 		</SettingsRow>
 	</SettingsSection>;

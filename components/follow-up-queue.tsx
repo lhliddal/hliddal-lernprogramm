@@ -84,7 +84,7 @@ export function FollowUps({ queue, busy, blocked, failed, send, steer }: {
 	return <div className="mb-1 max-h-40 overflow-y-auto rounded-xl border bg-card px-3 py-1 text-xs text-muted-foreground" data-testid="follow-ups">
 		<div className="flex items-center justify-between py-1">
 			<span>{paused ? "Warteschlange pausiert" : "Eingereiht"} · {entries.length}</span>
-			{paused && <button type="button" disabled={locked || blocked || (failed && busy)} className="underline disabled:opacity-50" onClick={() => {
+			{paused && <button type="button" title={failed ? "Fehlgeschlagene Nachricht erneut senden" : "Eingereihte Nachrichten weiter abarbeiten"} disabled={locked || blocked || (failed && busy)} className="underline disabled:opacity-50" onClick={() => {
 				queue.resume();
 				if (failed) void queue.deliver(first, send);
 			}}>Fortsetzen</button>}
@@ -111,8 +111,8 @@ export function FollowUps({ queue, busy, blocked, failed, send, steer }: {
 				</form> : <>
 					<span className="min-w-0 flex-1 truncate" title={text}>{text}</span>
 					{entries.length > 1 && <>
-						<button type="button" title="Nach oben" disabled={locked || !index} onClick={() => queue.move(entry, -1)}><ArrowUpIcon /></button>
-						<button type="button" title="Nach unten" disabled={locked || index === entries.length - 1} onClick={() => queue.move(entry, 1)}><ArrowDownIcon /></button>
+						<button type="button" title="Nachricht in der Warteschlange vorziehen" disabled={locked || !index} onClick={() => queue.move(entry, -1)}><ArrowUpIcon /></button>
+						<button type="button" title="Nachricht in der Warteschlange nach hinten verschieben" disabled={locked || index === entries.length - 1} onClick={() => queue.move(entry, 1)}><ArrowDownIcon /></button>
 					</>}
 					<button type="button" title="Nachricht bearbeiten" disabled={locked} onClick={() => setEditing(entry.id)}><PencilIcon /></button>
 					<button type="button" title={action} disabled={locked || blocked} onClick={() => void queue.deliver(entry, busy ? steer : send)}><SendHorizontalIcon /></button>

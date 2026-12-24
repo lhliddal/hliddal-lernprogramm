@@ -83,6 +83,19 @@ const SECTIONS = [
 ] as const;
 type SectionId = (typeof SECTIONS)[number]["id"] | "plugins" | "core-plugins" | `plugin:${string}`;
 
+const sectionHints: Partial<Record<SectionId, string>> = {
+	subjects: "Fächer, Zusammenfassungen und Tabellenwerke verwalten",
+	learning: "Lernhinweise und Anzeige der ZSF-Referenzen anpassen",
+	keys: "KI-Anbieter verbinden und Modelle einrichten",
+	agent: "Werkzeuge und Anweisungen der KI anpassen",
+	appearance: "Farben, Schrift und Layout anpassen",
+	graph: "Darstellung des Wissensgraphen anpassen",
+	keyboard: "Tastenkombinationen ansehen und ändern",
+	general: "Allgemeine Einstellungen und Updates prüfen",
+	"core-plugins": "Mitgelieferte Erweiterungen ein- oder ausschalten",
+	plugins: "Erweiterungen aus der Community suchen und verwalten",
+};
+
 /** `open(section?, row?)` — the optional ROW selects a subject, starts a new subject (@new), or deep-links into the Keys
  *  section with that row unfolded (zero-keys wave: the dictation error's
  *  click lands on the Deepgram row). `row` is the KEY ID (the env-var
@@ -473,7 +486,7 @@ export function SettingsDialogBody({
 					{navSections.map(s => (
 						<div key={s.id} className="shrink-0 not-first:has-[h4]:mt-5">
 							{categories[s.id] && <h4 className="mb-1.5 px-3 font-ui text-xs font-medium uppercase tracking-wider text-muted-foreground">{categories[s.id]}</h4>}
-							<button type="button" data-testid={`settings-nav-${s.id}`} aria-current={selected === s.id}
+							<button type="button" data-testid={`settings-nav-${s.id}`} aria-current={selected === s.id} title={sectionHints[s.id] ?? `Einstellungen für ${s.label} öffnen`}
 								className={`flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 text-left font-sans text-base transition-colors ${
 									selected === s.id ? "bg-accent font-semibold text-foreground ring-1 ring-inset ring-foreground/10" : "text-foreground/75 hover:bg-accent/60 hover:text-foreground"
 								}`}
@@ -517,7 +530,7 @@ export function SettingsDialogBody({
 					) : record === null ? (
 						<div className="flex flex-wrap items-center gap-3 px-6 py-5">
 							<p role="alert" className="text-sm">Die Einstellungen konnten nicht geladen werden.</p>
-							<button type="button" className="rounded-lg border px-3 py-1.5 text-sm hover:bg-accent"
+							<button type="button" title="Einstellungen erneut laden" className="rounded-lg border px-3 py-1.5 text-sm hover:bg-accent"
 								onClick={() => { setRecord(undefined); setRetry(n => n + 1); }}>Erneut versuchen</button>
 						</div>
 					) : (
