@@ -1,9 +1,11 @@
-import { open, readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
+import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { basename, dirname, join } from "node:path";
 import { PATHS } from "../../../config.ts";
 import { digest } from "../subjects.ts";
 import { resolveSourcePath } from "../tools/fs-shared.ts";
-import type { PdfInfo } from "./pdf-ops.ts";
+import { pageMarkdown } from "./pdf-markdown.ts";
 
 interface Section { number: string; tag: string; title: string; file: string; page: number; x: string; y: string; keywords: string[] }
 interface ZsfIndex { version: number; pdf: string; hashes: Record<string, string>; sections: Section[] }
@@ -13,12 +15,20 @@ export interface PdfTable {
 	columns: string[];
 	rows: string[][];
 }
-interface Copy { version: number; pdf: string; info: PdfInfo; pages: Record<string,string>; tables: PdfTable[] }
+interface Heading { page: number; title: string }
+interface Bookmark extends Heading { depth: number }
+interface Copy {
+	version: number;
+	pdf: string;
+	pages: Record<string, string>;
+	tables: PdfTable[];
+	outline?: Bookmark[];
+	headings?: Heading[];
+}
 
-// Keep only companions explicitly prepared by an empty start. Open the current
-// file even on a hit so access changes and replacements take effect immediately.
+// Reopen on a hit so access changes and replacements take effect immediately.
 const prepared = new Map<string, { revision: string; data: unknown }>();
-async function companionJson<T>(path: string, prepare: boolean): Promise<T> {
+async function companionJson<T>(path: string): Promise<T> {
 	const file = await open(path, "r");
 	try {
 		const stat = await file.stat({ bigint: true });
@@ -27,7 +37,7 @@ async function companionJson<T>(path: string, prepare: boolean): Promise<T> {
 		if (cached?.revision === revision) return cached.data as T;
 		const data: T = JSON.parse(await file.readFile("utf8"));
 		prepared.delete(path);
-		if (prepare && stat.size <= 8_000_000n) {
+		if (stat.size <= 8_000_000n) {
 			prepared.set(path, { revision, data });
 			if (prepared.size > 8) prepared.delete(prepared.keys().next().value!);
 		}
@@ -36,13 +46,13 @@ async function companionJson<T>(path: string, prepare: boolean): Promise<T> {
 }
 
 // Only explicitly registered builds. The PDF remains usable if its index is missing/stale.
-export async function buildIndex(file: string, key: string, prepare = false): Promise<ZsfIndex | undefined> {
+export async function buildIndex(file: string, key: string, count: number): Promise<ZsfIndex | undefined> {
 	try {
 		const path = resolveSourcePath(join(/* turbopackIgnore: true */ dirname(file), "build", basename(file) + ".index.json"));
-		const data = await companionJson<ZsfIndex>(path, prepare);
+		const data = await companionJson<ZsfIndex>(path);
 		if (data.version === 1 && data.pdf === key && data.hashes && data.sections.every(s =>
 			typeof s.number === "string" && typeof s.title === "string" && typeof s.tag === "string" &&
-			Array.isArray(s.keywords) && Number.isInteger(s.page) && /^chapters\/\d+_[\w-]+\.typ$/.test(s.file))) return data;
+			Array.isArray(s.keywords) && Number.isInteger(s.page) && s.page >= 1 && s.page <= count && /^chapters\/\d+_[\w-]+\.typ$/.test(s.file))) return data;
 	} catch { /* PDF only */ }
 }
 
@@ -83,6 +93,20 @@ export function tableExcerpt(table: PdfTable, keys: string[]) {
 	].join("\n");
 }
 
+/** Font-derived headings already carry Markdown markers. Numbered headings
+ * can also be recognisable in handouts using a uniform type size. */
+export function pageHeadings(text: Map<number, string>) {
+	const headings: Heading[] = [];
+	for (const [page, content] of text) {
+		for (const line of content.split("\n")) {
+			if (!/^#{1,3} |^(?:Kapitel |Chapter )?\d+(?:\.\d+)*\.?\s+\p{L}/u.test(line)) continue;
+			const title = line.replace(/^#+ /, "").trim();
+			if (title.length && title.length <= 150) headings.push({ page, title });
+		}
+	}
+	return headings;
+}
+
 /** Navigation hints, never evidence. Strip repeated headers and avoid presenting flattened equations as titles. */
 export function pageGuide(text: Map<number, string>, tables: PdfTable[], question: string) {
 	const terms = question.toLowerCase().match(/\p{L}{5,}/gu) ?? [];
@@ -116,17 +140,28 @@ export function pageGuide(text: Map<number, string>, tables: PdfTable[], questio
 			: [...new Set(ordered)].slice(0, text.size <= 5 ? 10 : 4);
 		for (const cue of selected) seen.add(cue);
 		if (selected.length) lines.push(`p${page} ${selected.join(" / ")}`);
-		else if (!content.trim()) lines.push(`p${page} [no page text]`);
 	}
 	return lines.join("\n");
 }
 
-export async function readCopy(key: string, count: number, question = "", prepare = false) {
+const copyFile = (key: string) => join(/* turbopackIgnore: true */ PATHS.data, "subject-copies", key + ".json");
+
+async function cachedCopy(key: string, count: number) {
 	try {
-		const data = await companionJson<Copy>(join(/* turbopackIgnore: true */ PATHS.data, "subject-copies", key + ".json"), prepare);
-		if (![1, 2].includes(data.version) || data.pdf !== key || data.info.page_count !== count || data.info.pages.length !== count) return;
-		const text = new Map(Object.entries(data.pages).map(([n, page]) => [Number(n), page]));
-		if (!data.info.pages.every(p => typeof text.get(p.page) === "string")) return;
+		const data = await companionJson<Copy>(copyFile(key));
+		if (![1, 2, 3].includes(data.version) || data.pdf !== key) return;
+		const text = new Map<number, string>();
+		for (let n = 1; n <= count; n++) {
+			const page = data.pages[n];
+			if (typeof page !== "string") return;
+			text.set(n, page);
+		}
+		if (Object.keys(data.pages).length !== count || !Array.isArray(data.tables) ||
+			!data.tables.every(t => text.has(t.page) && typeof t.name === "string" && Array.isArray(t.columns) &&
+				Array.isArray(t.rows) && t.rows.every(row => Array.isArray(row) && typeof row[0] === "string"))) return;
+		const isHeading = (b: Heading) => text.has(b.page) && typeof b.title === "string";
+		if (data.version === 3 && (!Array.isArray(data.headings) || !data.headings.every(isHeading) ||
+			!Array.isArray(data.outline) || !data.outline.every(b => isHeading(b) && Number.isInteger(b.depth) && b.depth >= 0))) return;
 		// Old copies stored the original text separately from the verified rows.
 		if (data.version === 1) {
 			for (const table of data.tables) {
@@ -140,6 +175,80 @@ export async function readCopy(key: string, count: number, question = "", prepar
 				text.set(table.page, other.join("\n"));
 			}
 		}
-		return { text, info: data.info, tables: data.tables, directory: pageGuide(text, data.tables, question) };
+		return { text, tables: data.tables, headings: data.version === 3 ? data.headings! : pageHeadings(text), outline: data.version === 3 ? data.outline : undefined };
 	} catch { /* Missing or unusable copy: read the PDF directly. */ }
+}
+
+/** PDF.js bookmarks can point at named destinations, page references or zero-based indices.
+ * Keep child destinations even when their parent is only a group or external link. */
+export async function bookmarks(doc: PDFDocumentProxy, signal?: AbortSignal) {
+	const entries: Bookmark[] = [];
+	const roots = await doc.getOutline().catch(() => null);
+	async function visit(items: NonNullable<typeof roots>, depth: number) {
+		for (const item of items) {
+			signal?.throwIfAborted();
+			try {
+				const dest = typeof item.dest === "string" ? await doc.getDestination(item.dest) : item.dest;
+				if (dest?.length) {
+					const page = 1 + (typeof dest[0] === "number" ? dest[0] : await doc.getPageIndex(dest[0]));
+					const title = item.title.trim().replace(/\s+/g, " ");
+					if (title && Number.isInteger(page) && page >= 1 && page <= doc.numPages) entries.push({ page, title, depth });
+				}
+			} catch { /* An unresolved target is not a page reference. */ }
+			if (item.items?.length) await visit(item.items, depth + 1);
+		}
+	}
+	await visit(roots ?? [], 0);
+	return entries;
+}
+
+/** Build only searchable data. Page images are rendered on demand from the original. */
+export async function indexPdf(doc: PDFDocumentProxy, signal?: AbortSignal) {
+	const text = new Map<number, string>();
+	for (let n = 1; n <= doc.numPages; n++) {
+		signal?.throwIfAborted();
+		text.set(n, await pageMarkdown(await doc.getPage(n), signal));
+	}
+	return { text, tables: [] as PdfTable[], headings: pageHeadings(text), outline: await bookmarks(doc, signal) };
+}
+
+type Index = Awaited<ReturnType<typeof indexPdf>>;
+
+export async function writeCopy(key: string, { text, tables, outline, headings }: Index) {
+	const dest = copyFile(key);
+	await mkdir(dirname(dest), { recursive: true, mode: 0o700 });
+	const pending = dest + "." + randomUUID() + ".tmp";
+	const data: Copy = { version: 3, pdf: key, pages: Object.fromEntries(text), tables, outline, headings };
+	try {
+		await writeFile(pending, JSON.stringify(data), { mode: 0o600 });
+		await rename(pending, dest);
+	} finally { await rm(pending, { force: true }); }
+}
+
+// Several tools can open the same edition concurrently. Share only the local extraction,
+// never a question, a rendered image, a provider request or an unverified path.
+const indexing = new Map<string, Promise<Index>>();
+
+export async function readCopy(key: string, count: number, doc?: PDFDocumentProxy, signal?: AbortSignal) {
+	const copy = await cachedCopy(key, count);
+	if (copy?.outline) return { ...copy, outline: copy.outline };
+	if (!doc) return copy && { ...copy, outline: [] };
+	let pending = indexing.get(key);
+	if (!pending) {
+		pending = (async () => {
+			// Earlier versions include reviewed table rows. Retain them and extract only the missing outline.
+			const result = copy ? { ...copy, outline: await bookmarks(doc, signal) } : await indexPdf(doc, signal);
+			signal?.throwIfAborted();
+			await writeCopy(key, result).catch(() => { /* Read-only profile: use the index in memory. */ });
+			return result;
+		})().finally(() => indexing.delete(key));
+		indexing.set(key, pending);
+	}
+	try {
+		return await pending;
+	} catch {
+		signal?.throwIfAborted();
+		// If indexing failed, selected pages and original images are still accessible.
+		return copy && { ...copy, outline: [] };
+	}
 }

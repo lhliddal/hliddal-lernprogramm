@@ -31,6 +31,10 @@ it("distinguishes navigation from evidence and includes marked answers in the or
 	assert.ok(isPdfAccess(search.details));
 	assert.deepEqual(search.details.pagesRead, []);
 	assert.deepEqual(search.details.pagesConsulted, [2]);
+	const focused = await tool.execute("focused", { path, action: "render", query: "Q17", dpi: 72 });
+	assert.ok(isPdfAccess(focused.details));
+	assert.deepEqual(focused.details.coverage.visual, [2]);
+	assert.equal(focused.content[1]?.type, "image");
 	const extract = await tool.execute("c", { path, action: "extract", pages: "2" });
 	assert.ok(isPdfAccess(extract.details));
 	assert.equal(extract.details.edition, info.details.edition);
@@ -46,6 +50,32 @@ it("distinguishes navigation from evidence and includes marked answers in the or
 	assert.ok(isPdfAccess(fresh.details));
 	assert.notEqual(fresh.details.edition, info.details.edition);
 	assert.match(JSON.stringify(fresh.content), /A new page/);
+});
+
+it("reports text gaps and leaves scans visually accessible even without a prepared profile", async () => {
+	const path = join(import.meta.dirname, "fixtures", "scanned-ccitt.pdf");
+	const tool = createLocalPdfTool(undefined, true);
+	const search = await tool.execute("search", { path, action: "search", query: "diagram" });
+	assert.ok(isPdfAccess(search.details));
+	assert.deepEqual(search.details.coverage.noText, [1]);
+	assert.match(JSON.stringify(search.content), /No searchable text on pages 1/);
+	const scan = await tool.execute("scan", { path, action: "extract", pages: "1" });
+	assert.ok(isPdfAccess(scan.details));
+	assert.deepEqual(scan.details.coverage.text, []);
+	assert.deepEqual(scan.details.coverage.visual, [1]);
+	assert.equal(scan.content[1]?.type, "image");
+});
+
+it("returns page choices for an ambiguous crop without rendering guesses", async () => {
+	const tool = createLocalPdfTool();
+	const result = await tool.execute("crop", {
+		path: fixture, action: "render", query: ".+", literal: false,
+		crop: { x: 0, y: 0, width: 0.25, height: 0.25 },
+	});
+	assert.ok(isPdfAccess(result.details));
+	assert.deepEqual(result.details.pagesRead, []);
+	assert.equal(result.content.length, 1);
+	assert.match(JSON.stringify(result.content), /Multiple locations: 1-3/);
 });
 
 it("respects the model's image budget and reports cropped, deferred and unavailable pages separately", async () => {

@@ -33,11 +33,6 @@ interface Line {
 	x0: number;
 }
 
-interface PageScan {
-	page: PDFPageProxy;
-	lines: Line[];
-}
-
 type Block =
 	| { type: "heading"; level: 1 | 2 | 3; text: string }
 	| { type: "item"; depth: number; y: number; text: string }
@@ -154,7 +149,8 @@ function splitColumns(lines: Glyph[][]): Glyph[][] {
 	return lines;
 }
 
-async function scanPage(page: PDFPageProxy, signal?: AbortSignal): Promise<PageScan> {
+/** Text lookups never need to decode images to distinguish a scan from a blank page. */
+export async function pageMarkdown(page: PDFPageProxy, signal?: AbortSignal): Promise<string> {
 	signal?.throwIfAborted();
 	const content = await page.getTextContent();
 	signal?.throwIfAborted();
@@ -165,7 +161,11 @@ async function scanPage(page: PDFPageProxy, signal?: AbortSignal): Promise<PageS
 		if (glyph.hasEOL) groups.push([]);
 	}
 	const lines = splitColumns(groups).flatMap((group) => toLine(group) ?? []);
-	return { page, lines };
+	if (!lines.length) return "";
+	// Compute heading sizes per page so search and selected reads agree.
+	const top = Math.max(...lines.map(roundSize));
+	const body = bodySize(lines.filter(l => roundSize(l) < top)) || bodySize(lines);
+	return toMarkdown(toBlocks(titleFirst(lines, body), body));
 }
 
 /** Whether a page without text draws a picture. Asked only of such pages: building the operator list
@@ -264,27 +264,15 @@ function toMarkdown(blocks: readonly Block[]): string {
 export async function documentToMarkdown(doc: PDFDocumentProxy, pageNumbers?: readonly number[], signal?: AbortSignal): Promise<PdfPage[]> {
 	signal?.throwIfAborted();
 	const numbers = pageNumbers ?? Array.from({ length: doc.numPages }, (_, i) => i + 1);
-	const pages: PageScan[] = [];
+	const out: PdfPage[] = [];
 	for (const n of numbers) {
 		signal?.throwIfAborted();
 		const page = await doc.getPage(n);
+		const markdown = await pageMarkdown(page, signal);
 		signal?.throwIfAborted();
-		pages.push(await scanPage(page, signal));
-	}
-	const out: PdfPage[] = [];
-	for (const p of pages) {
-		signal?.throwIfAborted();
-		const number = p.page.pageNumber;
-		if (!p.lines.length) {
-			out.push({ kind: (await drawsImage(p.page, signal)) ? "image-only" : "empty", number });
-			continue;
-		}
-		// Judge the body below the page's largest size (often its title), falling
-		// back to the page's dominant size for uniform text. Never depend on which
-		// other pages were requested: that would change title order and search lines.
-		const top = Math.max(...p.lines.map(roundSize));
-		const body = bodySize(p.lines.filter((l) => roundSize(l) < top)) || bodySize(p.lines);
-		out.push({ kind: "text", number, markdown: toMarkdown(toBlocks(titleFirst(p.lines, body), body)) });
+		const number = page.pageNumber;
+		out.push(markdown ? { kind: "text", number, markdown }
+			: { kind: (await drawsImage(page, signal)) ? "image-only" : "empty", number });
 	}
 	signal?.throwIfAborted();
 	return out;

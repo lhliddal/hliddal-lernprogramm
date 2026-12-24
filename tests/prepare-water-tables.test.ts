@@ -29,7 +29,7 @@ it("prepares all six Moran tables from the original edition", {
 		pages: Record<string, string>;
 		tables: { page: number; name: string; columns: string[]; rows: string[][] }[];
 	};
-	assert.equal(copy.version, 2);
+	assert.equal(copy.version, 3);
 	assert.deepEqual(copy.tables.map(t => [t.page, t.name.split(" ")[0], t.rows.length]), [
 		[3, "A-1", 27], [4, "A-2", 35], [5, "A-2", 35], [6, "A-3", 40], [7, "A-3", 10],
 		[8, "A-4", 71], [9, "A-4", 72], [10, "A-4", 70], [11, "A-4", 65], [12, "A-5", 66], [13, "A-6", 22],

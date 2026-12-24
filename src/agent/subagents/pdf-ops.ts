@@ -2,7 +2,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { documentToMarkdown, type PdfPage } from "./pdf-markdown.ts";
+import { documentToMarkdown, pageMarkdown, type PdfPage } from "./pdf-markdown.ts";
 
 /**
  * Shared PDF primitives for direct reading and the vision fallback. Node
@@ -269,11 +269,6 @@ export async function convertPdf(data: Uint8Array, maxPages: number, options?: {
 	return defaultPdfConverter(data, maxPages, options);
 }
 
-/** A page's Markdown, or "" for a page with no text (the agent renders those). */
-function pageMarkdown(page: PdfPage): string {
-	return page.kind === "text" ? page.markdown : "";
-}
-
 /** pdf_extract: Markdown of the requested pages, `--- Page N ---` headed. */
 export async function pdfExtract(filePath: string, pageSpec: string): Promise<string> {
 	return (await pdfExtractWithPages(filePath, pageSpec)).text;
@@ -286,7 +281,10 @@ export async function pageTextsFor(file: string, requested?: number[], input?: P
 	const { doc, task } = input?.doc ? { doc: input.doc, task: undefined } : await openDocument(file);
 	try {
 		const missing = (requested ?? parsePageSpec("all", doc.numPages)).filter(n => !cache.has(n));
-		for (const page of await documentToMarkdown(doc, missing, input?.signal)) cache.set(page.number, pageMarkdown(page));
+		for (const n of missing) {
+			input?.signal?.throwIfAborted();
+			cache.set(n, await pageMarkdown(await doc.getPage(n), input?.signal));
+		}
 		return cache;
 	} finally {
 		await task?.destroy();

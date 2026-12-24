@@ -10,18 +10,19 @@ import type { ChatStore } from "../src/core/ports.ts";
 import { runPiTurn } from "../src/server/pi/ui-stream.ts";
 import { persistTurn } from "../src/server/turn-service.ts";
 
+const path = join(import.meta.dirname, "fixtures/sample-3page.pdf");
+const store = { getChat: () => ({ messages: [] }), saveMessages() {} } as unknown as ChatStore;
+const ctx = { chatId: "fixture", chatStore: store, jobStore, spawn: () => assert.fail("unexpected background dispatch") };
+const page = (pages: string) => fauxToolCall("pdf", { path, action: "render", pages, dpi: 72 }, { id: "p" + pages });
+
 test("direct PDF images reach the active model across a steer, but never the replay stream or later requests", async () => {
 	const faux = createFauxCore({ models: [{ id: "vision", input: ["text", "image"], inputLimits: { images: { maxPerRequest: 2 } } }] });
 	const engine = { model: faux.getModel(), streamFn: faux.streamSimple };
-	const path = join(import.meta.dirname, "fixtures/sample-3page.pdf");
-	const store = { getChat: () => ({ messages: [] }), saveMessages() {} } as unknown as ChatStore;
-	const ctx = { chatId: "fixture", chatStore: store, jobStore, spawn: () => assert.fail("unexpected background dispatch") };
 	const requests: Message[][] = [];
 	const reply = ({ messages }: { messages: Message[] }) => {
 		requests.push(messages);
 		return fauxAssistantMessage("Compared");
 	};
-	const page = (pages: string) => fauxToolCall("pdf", { path, action: "render", pages, dpi: 72 }, { id: "p" + pages });
 	faux.setResponses([
 		fauxAssistantMessage([page("1"), page("2")], { stopReason: "toolUse" }),
 		({ messages }) => {
@@ -51,6 +52,7 @@ test("direct PDF images reach the active model across a steer, but never the rep
 	const results = saved.filter(m => m.role === "toolResult");
 	assert.equal(results.length, 3);
 	assert.ok(results.every(m => isPdfAccess(m.details) && m.content.every(block => block.type === "text")));
+	assert.ok(results.every(m => isPdfAccess(m.details) && m.details.coverage.visual.length === 1), "previously delivered images remain recorded");
 	assert.ok(needsContinuation(saved.slice(0, saved.indexOf(results[1]!) + 1)), "an interrupted direct read can resume");
 	const staleBriefs = new Map([[results[0]!.id, path]]);
 	await createIlmAgent(ctx, { engine, messages: saved, staleBriefs }).prompt("Next");
@@ -58,4 +60,61 @@ test("direct PDF images reach the active model across a steer, but never the rep
 	assert.match(JSON.stringify(replay[0]?.content), /edition changed/);
 	assert.match(JSON.stringify(replay[1]?.content), /images of this result omitted/);
 	assert.doesNotMatch(JSON.stringify(saved), /edition changed/);
+});
+
+test("own images, parallel PDF calls and last-minute steers share the provider limit", async () => {
+	const image = { type: "image", mimeType: "image/png", data: "AAAA" } as const;
+	for (const scenario of ["two pages", "parallel", "full", "late steer"]) {
+		const faux = createFauxCore({ models: [{ id: "vision", input: ["text", "image"], inputLimits: { images: { maxPerRequest: 2 } } }] });
+		const engine = { model: faux.getModel(), streamFn: faux.streamSimple };
+		let request: Message[] = [];
+		faux.setResponses([
+			fauxAssistantMessage(scenario === "parallel" ? [page("1"), page("2")] : [page("1-2")], { stopReason: "toolUse" }),
+			({ messages }) => { request = messages; return fauxAssistantMessage("Compared"); },
+		]);
+		const agent = createIlmAgent(ctx, { engine });
+		if (scenario === "late steer") agent.subscribe(event => {
+			if (event.type === "tool_execution_end") agent.steer({ role: "user", content: [image], timestamp: 2 });
+		});
+		await agent.prompt("Compare", scenario === "full" ? [image, image] : [image]);
+		const sent = request.flatMap(m => (m.role === "toolResult" || m.role === "user") && Array.isArray(m.content)
+			? m.content.filter(block => block.type === "image") : []);
+		assert.equal(sent.length, 2, scenario);
+		const saved = persistTurn(store, "fixture", 0, agent.state.messages.filter(m => m.role !== "system"), false);
+		const receipts = saved.flatMap(m => m.role === "toolResult" && isPdfAccess(m.details) ? [m.details.coverage] : []);
+		assert.equal(receipts.flatMap(c => c.visual).length, sent.filter(block => block.data !== image.data).length, scenario);
+		assert.deepEqual(receipts.flatMap(c => [...c.visual, ...c.deferred ?? []]).sort(), [1, 2], scenario);
+		assert.match(JSON.stringify(request), scenario === "full" ? /Retrying pdf cannot add/ : /deferred|omitted/, scenario);
+	}
+});
+
+test("duplicate reads reuse exact text and pixels; only completed large reads become stable page references", async () => {
+	const faux = createFauxCore({ models: [{ id: "vision", input: ["text", "image"] }] });
+	const engine = { model: faux.getModel(), streamFn: faux.streamSimple };
+	const call = page("1");
+	const body = "Original page text ".repeat(200);
+	const result = {
+		role: "toolResult" as const, toolName: "pdf", toolCallId: call.id, isError: false, timestamp: 2,
+		content: [{ type: "text" as const, text: body }, { type: "image" as const, data: "AAAA", mimeType: "image/png" }],
+		details: { path, edition: "stamp", action: "extract", pagesRead: [1], pagesConsulted: [1],
+			coverage: { total: 3, text: [1], visual: [1], partial: [], typst: [], noText: [2], missingVisual: [], deferred: [2] } },
+	};
+	const requests: Message[][] = [];
+	faux.setResponses([0, 1, 2].map(() => ({ messages }) => { requests.push(messages); return fauxAssistantMessage("Analysis"); }));
+	const agent = createIlmAgent(ctx, { engine, messages: [
+		{ role: "user", content: "Compare", timestamp: 1 },
+		fauxAssistantMessage([call, { ...call, id: "copy" }], { stopReason: "toolUse" }),
+		result, { ...result, toolCallId: "copy" },
+	] });
+	await agent.continue();
+	const live = requests[0]!.filter(m => m.role === "toolResult").flatMap(m => m.content);
+	assert.equal(live.filter(b => b.type === "image").length, 1);
+	assert.equal(live.filter(b => b.type === "text" && b.text === body).length, 1);
+	const saved = persistTurn(store, "fixture", 0, agent.state.messages.filter(m => m.role !== "system"), false);
+	await createIlmAgent(ctx, { engine, messages: saved }).prompt("Next");
+	await createIlmAgent(ctx, { engine, messages: saved.slice(0, -1) }).continue();
+	const prior = JSON.stringify(requests[1]!.filter(m => m.role === "toolResult").map(m => m.content));
+	assert.match(prior, /stamp.*pages 1.*no text: 2.*images deferred: 2/);
+	assert.doesNotMatch(prior, /Original page text/);
+	assert.match(JSON.stringify(requests[2]), /Original page text/, "resume keeps unfinished evidence");
 });

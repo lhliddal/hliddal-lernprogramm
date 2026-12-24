@@ -302,7 +302,7 @@ export interface PdfResult {
 	/** Pages supplied to the reader by method. Older jobs have no breakdown. */
 	coverage?: {
 		total: number; text: number[]; visual: number[]; typst: number[]; partial: number[]; missingVisual: number[];
-		cropped?: number[]; deferred?: number[];
+		cropped?: number[]; deferred?: number[]; noText?: number[];
 	};
 }
 
@@ -321,8 +321,20 @@ export function isPdfAccess(value: unknown): value is PdfAccess {
 		&& ["info", "search", "extract", "render"].includes(read.action ?? "")
 		&& Number.isInteger(coverage.total)
 		&& [read.pagesRead, read.pagesConsulted, coverage.text, coverage.visual, coverage.typst, coverage.partial,
-			coverage.missingVisual, coverage.cropped ?? [], coverage.deferred ?? []]
+			coverage.missingVisual, coverage.cropped ?? [], coverage.deferred ?? [], coverage.noText ?? []]
 			.every(list => Array.isArray(list) && list.every(Number.isInteger));
+}
+
+/** Compact page lists for both navigation and source receipts. */
+export function pdfPageRanges(numbers: readonly number[], dash = "–") {
+	const sorted = [...new Set(numbers)].sort((a, b) => a - b);
+	const ranges = [];
+	for (let i = 0; i < sorted.length; i++) {
+		const start = sorted[i]!;
+		while (sorted[i + 1] === sorted[i]! + 1) i++;
+		ranges.push(start === sorted[i] ? start : `${start}${dash}${sorted[i]}`);
+	}
+	return ranges.join(", ");
 }
 
 // ─── Sub-agent steer messages (THE ASYNC PROTOCOL §3–4) ─────────────────────

@@ -26,7 +26,7 @@ test("the prepared orientation uses the current edition and labels section ancho
 	await writeFile(file, bytes);
 	const plain = await prepareRegisteredPdf(source);
 	assert.equal(plain.digest, sha(bytes));
-	assert.equal(plain.kind, "PDF");
+	assert.equal(plain.kind, "Lesekopie");
 	assert.match(plain.orientation, /S\. 1 · 1\. Grundlagen/);
 	assert.match(plain.orientation, /S\. 2 · E = P t/);
 
@@ -39,7 +39,6 @@ test("the prepared orientation uses the current edition and labels section ancho
 		version: 1, pdf: sha(bytes), hashes: { [name]: sha(chapter) },
 		sections: [{ page: 1, number: "1", title: "Vorzeichen", tag: "<sec:sign>", file: name, keywords: ["Notation"] }],
 	}));
-	await mkdir(join(dir, "subject-copies"));
 	await writeFile(join(dir, "subject-copies", sha(bytes) + ".json"), JSON.stringify({
 		version: 2, pdf: sha(bytes), info: { page_count: 2, pages: [{ page: 1 }, { page: 2 }] },
 		pages: { 1: "Vorzeichen", 2: "Ausgabe der Energie" }, tables: [{ page: 2, name: "Energien", columns: ["P [W]", "E [J]"], rows: [] }],
@@ -58,7 +57,7 @@ test("the prepared orientation uses the current edition and labels section ancho
 	assert.equal(scanned.readable, false);
 	assert.equal(scanned.limitation, "kein lesbarer Text");
 	assert.equal(scanned.digest, sha(replacement));
-	assert.equal(scanned.kind, "PDF");
+	assert.equal(scanned.kind, "Lesekopie");
 	assert.match(scanned.orientation, /Keine eindeutige Notation/);
 	assert.doesNotMatch(scanned.orientation, /Vorzeichen|E \[J\]/);
 });

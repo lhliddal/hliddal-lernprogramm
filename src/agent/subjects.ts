@@ -114,16 +114,23 @@ export async function subjectContext(id: string | undefined, messages: readonly 
 		}
 		return pending;
 	}
+	// A long comparison may reference the same two originals dozens of times.
+	// Resolve permissions once per path and start the independent checks together.
+	const checks = new Map<string, Promise<string | null>>();
 	const last = new Map<string, string>();
+	const reads = [];
 	for (const message of messages) {
 		const pdf = pdfReadOf(message);
 		if (!pdf) continue;
 		last.set(pdf.path, message.id);
-		try {
-			const edition = await current(resolvePath(pdf.path));
-			if (edition && edition === pdf.edition) continue;
-		} catch { /* Missing permission invalidates this evidence too. */ }
-		staleBriefs.set(message.id, pdf.path);
+		reads.push({ id: message.id, pdf });
+		if (checks.has(pdf.path)) continue;
+		try { checks.set(pdf.path, current(resolvePath(pdf.path))); }
+		catch { checks.set(pdf.path, Promise.resolve(null)); }
+	}
+	for (const { id, pdf } of reads) {
+		const edition = await checks.get(pdf.path);
+		if (!edition || edition !== pdf.edition) staleBriefs.set(id, pdf.path);
 	}
 	if (!subject) return { refs, staleBriefs, prompt: id
 		? "Fachzuordnung nicht verfügbar. Weise bei Quellenfragen darauf hin. Keine alte ZSF stillschweigend verwenden." : "" };

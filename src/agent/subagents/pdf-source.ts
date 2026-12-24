@@ -1,22 +1,23 @@
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { documentToMarkdown } from "./pdf-markdown.ts";
+import { pageMarkdown } from "./pdf-markdown.ts";
 import type { SubjectSource } from "../../core/subjects.ts";
 import { digest, editionStamp, registeredSource } from "../subjects.ts";
-import { buildIndex, indexedSections, readCopy, tableExcerpt } from "./pdf-index.ts";
+import { buildIndex, indexedSections, pageGuide, pageHeadings, readCopy, tableExcerpt } from "./pdf-index.ts";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { PATHS } from "../../../config.ts";
 import { resolveSourcePath } from "../tools/fs-shared.ts";
-import { openPdfBytes, type PdfInfo, type PdfTextCache } from "./pdf-ops.ts";
+import { openPdfBytes, type PdfTextCache } from "./pdf-ops.ts";
 
 // Only explicitly registered course PDFs may have precomputed, local reading copies.
-interface Edition extends PdfTextCache { info?: PdfInfo }
-const recent = new Map<string, Edition>();
+const recent = new Map<string, PdfTextCache>();
 
-async function sourceCompanions(file: string, key: string, count: number, sourceKind?: SubjectSource["kind"], question = "", prepare = false) {
-	const index = sourceKind === "typst" || sourceKind === "pdf" ? await buildIndex(file, key, prepare) : undefined;
+async function sourceCompanions(file: string, key: string, count: number, sourceKind?: SubjectSource["kind"], doc?: PDFDocumentProxy, signal?: AbortSignal) {
+	const [index, copy] = await Promise.all([
+		sourceKind === "typst" || sourceKind === "pdf" ? buildIndex(file, key, count) : undefined,
+		sourceKind ? readCopy(key, count, doc, signal) : undefined,
+	]);
 	const kind = index ? "typst" : sourceKind;
-	const copy = sourceKind ? await readCopy(key, count, question, prepare) : undefined;
 	return { index, kind, copy };
 }
 
@@ -33,25 +34,17 @@ const relation = /[=≈≡≔∝]|\b(?:approx|equiv|prop)\b/u;
  * starts. Only text on a PDF page and the registered copy locate an excerpt
  * on that exact page. Never reconstruct split fractions or missing symbols. */
 async function sourceOrientation(doc: PDFDocumentProxy, file: string, { index, copy }: Awaited<ReturnType<typeof sourceCompanions>>) {
-	const sections = index?.sections.filter(s => s.page >= 1 && s.page <= doc.numPages) ?? [];
+	const sections = index?.sections ?? [];
 	const chapters = sections.filter(s => !s.number.includes("."));
 	const headings = new Set<string>();
 	for (const section of distributed(chapters.length ? chapters : sections, 18)) {
 		headings.add(`S. ${section.page} · ${section.number.slice(0, 16)} ${section.title.slice(0, 100)}`);
 	}
 	const chapterPages = [...new Set((chapters.length ? chapters : sections).map(s => s.page))];
-	if (!sections.length) {
-		const outline = await doc.getOutline().catch(() => null);
-		const roots = outline?.length === 1 && outline[0]!.items.length ? outline[0]!.items : outline ?? [];
-		for (const item of distributed(roots, 18)) {
-			try {
-				const dest = typeof item.dest === "string" ? await doc.getDestination(item.dest) : item.dest;
-				if (!dest?.length) continue;
-				const page = 1 + (typeof dest[0] === "number" ? dest[0] : await doc.getPageIndex(dest[0]));
-				if (page < 1 || page > doc.numPages) continue;
-				headings.add(`S. ${page} · ${item.title.slice(0, 100)}`);
-				chapterPages.push(page);
-			} catch { /* An unresolved bookmark contributes no page reference. */ }
+	if (!sections.length && copy) {
+		for (const { page, title } of distributed(copy.outline.length ? copy.outline : copy.headings, 18)) {
+			headings.add(`S. ${page} · ${title.slice(0, 100)}`);
+			chapterPages.push(page);
 		}
 	}
 	const pageNumbers = Array.from({ length: doc.numPages }, (_, i) => i + 1);
@@ -88,9 +81,8 @@ async function sourceOrientation(doc: PDFDocumentProxy, file: string, { index, c
 		}
 
 		let text = copy?.text.get(page);
-		if (!text) {
-			const [read] = await documentToMarkdown(doc, [page]).catch(() => []);
-			text = read?.kind === "text" ? read.markdown : "";
+		if (text === undefined) {
+			text = await doc.getPage(page).then(p => pageMarkdown(p)).catch(() => "");
 		}
 		const lines = text.split("\n").map(line => line.trim()).filter(Boolean);
 		const table = copy?.tables.find(t => t.page === page);
@@ -98,11 +90,10 @@ async function sourceOrientation(doc: PDFDocumentProxy, file: string, { index, c
 			if (!chapterPages.length && headings.size < 18) headings.add(`${exact} · ${table.name.slice(0, 100)}`);
 			add(definitions, table.columns.join(" | "), exact, 4);
 		}
-		if (!chapterPages.length) {
-			const titles = lines.filter(line => /^#{1,3} |^(?:Kapitel |Chapter )?\d+(?:\.\d+)*\.?\s+\p{L}/u.test(line));
-			for (const title of titles.slice(0, 3)) {
+		if (!copy && !chapterPages.length) {
+			for (const { title } of pageHeadings(new Map([[page, text]])).slice(0, 3)) {
 				if (headings.size >= 18) break;
-				headings.add(`${exact} · ${title.replace(/^#+ /, "").slice(0, 100)}`);
+				headings.add(`${exact} · ${title.slice(0, 100)}`);
 			}
 		}
 		const note = lines.flatMap(line => line.split(/(?<=[.!?]) (?=[A-ZÄÖÜ])/u))
@@ -139,7 +130,7 @@ export async function prepareRegisteredPdf(source: SubjectSource) {
 	const key = digest(bytes);
 	const { doc, task } = await openPdfBytes(new Uint8Array(bytes));
 	try {
-		const companions = await sourceCompanions(file, key, doc.numPages, source.kind, "", true);
+		const companions = await sourceCompanions(file, key, doc.numPages, source.kind, doc);
 		const overview = await sourceOrientation(doc, file, companions);
 		if (digest(await readFile(resolveSourcePath(source.path))) !== key) throw new Error("PDF changed during preparation.");
 		return {
@@ -149,23 +140,33 @@ export async function prepareRegisteredPdf(source: SubjectSource) {
 	} finally { await task.destroy(); }
 }
 
-export async function pdfSource(file: string, count: number, isolated: boolean, question = "", snapshotDigest?: string) {
+export async function pdfSource(file: string, count: number, isolated: boolean, question = "", snapshotDigest?: string, doc?: PDFDocumentProxy, signal?: AbortSignal) {
 	const key = snapshotDigest ?? digest(await readFile(file));
 	// Do not mutate a shared edition until the final content check succeeds.
 	const cached = isolated ? undefined : recent.get(key);
 	const registration = isolated ? undefined : await registeredSource(file);
 	// A newly linked PDF can use the same verified companion index as a
 	// source registered explicitly as Typst in an older profile.
-	const { index, kind, copy } = await sourceCompanions(file, key, count, registration?.kind, question);
+	const { index, kind, copy } = await sourceCompanions(file, key, count, registration?.kind, doc, signal);
 	// A decimal in a calculation is not a chapter request.
 	const requested = new Set([...question.matchAll(/(?:\b(?:Kapitel|Abschnitt|Kap\.|section|chapter)|§)\s*(\d+\.\d+)\b/gi)].map(m => m[1]));
 	const matched = index?.sections.filter(s => requested.has(s.number));
 	const sections = matched?.length ? matched : index?.sections;
-	const edition: Edition = { count, text: new Map(copy?.text ?? cached?.text), info: copy?.info ?? cached?.info };
+	const edition: PdfTextCache = { count, text: new Map(copy?.text ?? cached?.text) };
 	let manifest: Promise<Record<string, string> | null> | undefined;
 	return {
 		edition, stamp: editionStamp(key), kind, label: registration?.label,
-		directory: sections?.map(s => `p${s.page} ${s.number} ${s.title}`).join("\n") ?? copy?.directory,
+		headings: [
+			...index?.sections.map(s => ({ page: s.page, title: `${s.number} ${s.title}` })) ?? [],
+			...copy?.outline ?? [],
+			...copy?.headings ?? [],
+		],
+		get directory() {
+			if (sections?.length) return sections.map(s => `p${s.page} ${s.number} ${s.title}`).join("\n");
+			if (!copy) return;
+			const outline = copy.outline.map(b => `${"  ".repeat(Math.min(8, b.depth))}p${b.page} ${b.title}`);
+			return [...outline, pageGuide(copy.text, copy.tables, question)].join("\n");
+		},
 		// Filter only the model-facing view. Full pages stay available for search and follow-up reads.
 		forExtraction(keys?: string[]) {
 			if (!keys?.length || !copy?.tables.length) return edition;
@@ -175,9 +176,13 @@ export async function pdfSource(file: string, count: number, isolated: boolean, 
 		},
 		async remember() {
 			if (digest(await readFile(file)) !== key) throw new Error("PDF changed during reading. Please retry.");
-			if (copy || isolated || count > 500 || [...edition.text.values()].reduce((n, text) => n + text.length, 0) > 2_000_000) return;
+			if (copy || isolated || count > 500) return;
+			// A parallel read may have added other pages since this snapshot was opened.
+			const text = new Map(recent.get(key)?.text);
+			for (const [page, content] of edition.text) text.set(page, content);
+			if ([...text.values()].reduce((n, content) => n + content.length, 0) > 2_000_000) return;
 			recent.delete(key);
-			recent.set(key, edition);
+			recent.set(key, { count, text });
 			if (recent.size > 8) recent.delete(recent.keys().next().value!);
 		},
 		async sections(page: string, question: string, number?: number) {

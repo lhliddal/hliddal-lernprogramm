@@ -90,7 +90,7 @@ describe("chat server render (React development build)", () => {
 			];
 		};
 		const messages = [
-			...access("a", "info", {}, "v1"), ...access("b", "search", {}), ...access("c", "extract", { text: [4, 5] }),
+			...access("a", "info", {}, "v1"), ...access("b", "search", { noText: [6, 7] }), ...access("c", "extract", { text: [4, 5] }),
 			...access("d", "render", { missingVisual: [6, 8], deferred: [9, 10] }), ...access("e", "render", { visual: [6, 9] }),
 			...access("f", "render", { visual: [8], cropped: [8] }), prose("g", "Antwort"),
 		];
@@ -101,6 +101,7 @@ describe("chat server render (React development build)", () => {
 		assert.equal(evidence.querySelectorAll("li").length, 2);
 		assert.match(evidence.textContent!, /Dateistand bei letzter Prüfung verändert.*Bildabruf fehlgeschlagen für S. 8/);
 		assert.match(evidence.textContent!, /Stand v1.*Übersicht · 40 Seiten.*Stand v2.*Text S. 4–5.*Seitenbild S. 6, 9.*Ausschnitt S. 8.*Nur Suchtreffer S. 2.*Bild zurückgestellt S. 10/);
+		assert.match(evidence.textContent!, /Kein durchsuchbarer Text auf S. 6–7/);
 	});
 
 	it("keeps open awards distinct from zero and labels a subtotal until all points are assigned", () => {

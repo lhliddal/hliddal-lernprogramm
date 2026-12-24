@@ -2,7 +2,7 @@
 
 import { ArrowUpRightIcon, TriangleAlertIcon } from "lucide-react";
 import {
-	filePathLabel, isPdfAccess, isSubagentFailure, QUESTION_TOOLS, transcriptViewSource,
+	filePathLabel, isPdfAccess, isSubagentFailure, pdfPageRanges as pages, QUESTION_TOOLS, transcriptViewSource,
 	type LhViewMessage, type LhViewPart, type PdfAccess, type PdfResult, type SubagentArtifactData, type SubagentResultMeta, type VisualResult,
 } from "@/src/core";
 import { TranscriptChevron, TranscriptSummary } from "./transcript-entry";
@@ -23,17 +23,6 @@ interface Access {
 export function readReportId(part: LhViewPart) {
 	const source = transcriptViewSource(part);
 	if (source?.contentIndex !== undefined) return `read-${source.messageIndex}-${source.contentIndex}`;
-}
-
-function pages(numbers: readonly number[]) {
-	const sorted = [...new Set(numbers)].sort((a, b) => a - b);
-	const ranges = [];
-	for (let i = 0; i < sorted.length; i++) {
-		const start = sorted[i]!;
-		while (sorted[i + 1] === sorted[i]! + 1) i++;
-		ranges.push(start === sorted[i] ? start : `${start}–${sorted[i]}`);
-	}
-	return ranges.join(", ");
 }
 
 const STALE = "Dateistand bei letzter Prüfung verändert oder nicht überprüfbar";
@@ -162,6 +151,7 @@ function AccessRow({ access }: { access: Access }) {
 			</button>
 			: <span className="break-all" title={path}>{name}</span>}
 		{read.length > 0 && <span>PDF S. {pages(read)}</span>}
+		{!!pdf?.coverage?.noText?.length && <span>Kein durchsuchbarer Text auf S. {pages(pdf.coverage.noText)}</span>}
 		{!!pdf?.coverage?.partial.length && <span>Text gekürzt auf S. {pages(pdf.coverage.partial)}</span>}
 		{!!snippets?.length && <span>{pdf?.pagesRead ? "Nur Suchtreffer" : "Abgefragt"} S. {pages(snippets)}</span>}
 		{annotation && <span>{annotation.page ? `PDF S. ${annotation.page} · ${annotation.crop ? "Ausschnitt" : "Seitenbild"}` : "Bild"} annotiert</span>}
@@ -169,22 +159,24 @@ function AccessRow({ access }: { access: Access }) {
 	</li>;
 }
 
-function DirectPages({ reads }: { reads: PdfAccess[] }) {
+function DirectPages({ reads }: { reads: NonNullable<Access["direct"]> }) {
 	const coverage = reads.map(read => read.coverage);
 	const received = new Set(reads.flatMap(read => read.pagesRead));
 	const text = coverage.flatMap(c => c.text.filter(page => !c.partial.includes(page)));
 	const full = coverage.flatMap(c => c.visual.filter(page => !c.cropped?.includes(page)));
-	const attempted = new Set([...full, ...coverage.flatMap(c => c.missingVisual)]);
+	const deferred = reads.flatMap(read => read.coverage.deferred?.filter(page =>
+		!reads.some(other => read.region === other.region &&
+			(other.coverage.visual.includes(page) || other.coverage.missingVisual.includes(page)))) ?? []);
 	const hits = reads.flatMap(read => read.pagesConsulted).filter(page => !received.has(page));
 	return <>
 		<span>Stand {reads[0]!.edition}</span>
 		{reads.some(read => read.action === "info") && <span>Übersicht · {coverage[0]!.total} Seiten</span>}
-		{reads.some(read => read.action === "search" && !read.pagesConsulted.length) && <span>Suche ohne Treffer</span>}
+		{reads.some(read => read.action === "search" && !read.pagesConsulted.length && read.coverage.noText?.length !== read.coverage.total) && <span>Textsuche ohne Treffer</span>}
 		{([
 			["Text", text], ["Text gekürzt", coverage.flatMap(c => c.partial).filter(page => !text.includes(page))],
 			["Typst", coverage.flatMap(c => c.typst)], ["Seitenbild", full],
 			["Ausschnitt", coverage.flatMap(c => c.cropped ?? [])], ["Nur Suchtreffer", hits],
-			["Bild zurückgestellt", coverage.flatMap(c => c.deferred ?? []).filter(page => !attempted.has(page))],
+			["Bild zurückgestellt", deferred], ["Kein durchsuchbarer Text auf", coverage.flatMap(c => c.noText ?? [])],
 		] as const).map(([label, numbers]) => numbers.length > 0 && <span key={label}>{label} S. {pages(numbers)}</span>)}
 	</>;
 }
