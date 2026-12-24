@@ -381,6 +381,8 @@ export interface ChatSummary {
     createdAt: string;
     updatedAt: string;
     kind: ChatKind;
+    activeMode?: LearningMode;
+    learningIsolated?: boolean;
     messageCount: number;
     phase: Phase3;
     pendingQuestion: boolean;
@@ -389,7 +391,7 @@ export interface ChatSummary {
 }
 ```
 
-**Related types:** [ChatKind](contracts-chat.md#chatkind), [ChatSettings](contracts-chat.md#chatsettings), [Phase3](phases.md#phase3).
+**Related types:** [ChatKind](contracts-chat.md#chatkind), [ChatSettings](contracts-chat.md#chatsettings), [LearningMode](ilm-routing.md#learningmode), [Phase3](phases.md#phase3).
 
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
@@ -398,6 +400,8 @@ export interface ChatSummary {
 - [createdAt](#chatsummary-createdat)
 - [updatedAt](#chatsummary-updatedat)
 - [kind](#chatsummary-kind)
+- [activeMode](#chatsummary-activemode)
+- [learningIsolated](#chatsummary-learningisolated)
 - [messageCount](#chatsummary-messagecount)
 - [phase](#chatsummary-phase)
 - [pendingQuestion](#chatsummary-pendingquestion)
@@ -436,6 +440,20 @@ Normalized kind (absent record field reads as teach).
 kind: ChatKind;
 ```
 
+### ChatSummary activeMode
+
+The current flow in a hybrid session. Legacy sessions use kind.
+
+```ts
+activeMode?: LearningMode;
+```
+
+### ChatSummary learningIsolated
+
+```ts
+learningIsolated?: boolean;
+```
+
 ### ChatSummary messageCount
 
 ```ts
@@ -453,7 +471,7 @@ phase: Phase3;
 
 ### ChatSummary pendingQuestion
 
-An unanswered quiz/ask question is waiting for the learner.
+An unanswered question is waiting for the learner in the current flow.
 
 ```ts
 pendingQuestion: boolean;
@@ -461,7 +479,7 @@ pendingQuestion: boolean;
 
 ### ChatSummary pendingProblem
 
-A practice problem is posed but not concluded. False on teaching sessions.
+A practice problem is posed but not concluded in the current flow.
 
 ```ts
 pendingProblem: boolean;
@@ -604,23 +622,41 @@ Supporting declaration used by a public type. This is not an additional runtime 
 
 ```ts
 export interface HybridSettings {
+    subject?: string;
+    staleReportIds?: string[];
     ownership?: import("../ilm-routing.ts").OwnershipMap;
-    selection: "auto" | "ilm" | "teach" | "practice";
+    selection: ModeSelection;
     diagnosis: "active" | "situational";
     checks: "adaptive" | "off";
-    active?: "ilm" | "teach" | "practice";
+    active?: LearningMode;
 }
 ```
 
-**Related types:** [OwnershipMap](ilm-routing.md#ownershipmap).
+**Related types:** [LearningMode](ilm-routing.md#learningmode), [ModeSelection](ilm-routing.md#modeselection), [OwnershipMap](ilm-routing.md#ownershipmap).
 
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
+- [subject](#hybridsettings-subject)
+- [staleReportIds](#hybridsettings-stalereportids)
 - [ownership](#hybridsettings-ownership)
 - [selection](#hybridsettings-selection)
 - [diagnosis](#hybridsettings-diagnosis)
 - [checks](#hybridsettings-checks)
 - [active](#hybridsettings-active)
+
+### HybridSettings subject
+
+```ts
+subject?: string;
+```
+
+### HybridSettings staleReportIds
+
+PDF reports excluded at the last subject check. Keep the saved evidence intact.
+
+```ts
+staleReportIds?: string[];
+```
 
 ### HybridSettings ownership
 
@@ -631,7 +667,7 @@ ownership?: import("../ilm-routing.ts").OwnershipMap;
 ### HybridSettings selection
 
 ```ts
-selection: "auto" | "ilm" | "teach" | "practice";
+selection: ModeSelection;
 ```
 
 ### HybridSettings diagnosis
@@ -649,7 +685,7 @@ checks: "adaptive" | "off";
 ### HybridSettings active
 
 ```ts
-active?: "ilm" | "teach" | "practice";
+active?: LearningMode;
 ```
 
 ## ImageSnapshot

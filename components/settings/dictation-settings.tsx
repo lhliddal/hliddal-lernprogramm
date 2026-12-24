@@ -139,7 +139,7 @@ export function ParakeetDictationSettings() {
 		</SettingsRow>
 		{model?.state === "downloading" && <progress aria-label="Download des Sprachmodells" className="h-1 w-full" max={model.totalBytes} value={model.receivedBytes} />}
 		<SettingsRow label="Diktiersprache" hint="25 europäische Sprachen"><span className="text-xs text-muted-foreground">Automatisch</span></SettingsRow>
-		<p className="text-[11px] text-muted-foreground/70">Die Aufnahme wird auf dem Gerät verarbeitet, auf dem LearnHarness läuft. Es wird kein Cloud-Dienst verwendet.</p>
+		<p className="text-[11px] text-muted-foreground/70">Die Aufnahme wird auf dem Gerät verarbeitet, auf dem Hliddal Lernprogramm läuft. Es wird kein Cloud-Dienst verwendet.</p>
 		{(error || (model?.state === "missing" && model.error)) && <p role="alert" className="text-xs text-destructive">{error || (model?.state === "missing" && model.error)}</p>}
 	</>;
 }
@@ -250,7 +250,7 @@ export function CustomDictationSettings({ shown, expanded, onToggle, onFold }: {
 				</div>
 			</>}
 			<div className="flex justify-end"><button title="Änderungen verwerfen" type="button" className={actionClass} disabled={locked} onClick={cancel}>Abbrechen</button></div>
-			<p className="text-[11px] text-muted-foreground/70">Deine Aufnahme wird an diesen Server gesendet. «localhost» bezeichnet das Gerät, auf dem LearnHarness läuft.</p>
+			<p className="text-[11px] text-muted-foreground/70">Deine Aufnahme wird an diesen Server gesendet. «localhost» bezeichnet das Gerät, auf dem Hliddal Lernprogramm läuft.</p>
 			{error && <p role="alert" className="text-xs text-destructive">{error}</p>}
 		</div>}
 	</div>;

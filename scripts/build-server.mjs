@@ -41,24 +41,16 @@ if (exists(path.join(ROOT, "public"))) {
 	copyTree(path.join(ROOT, "public"), path.join(STANDALONE, "public"));
 }
 
-// 2) Safety: the repo's real data/ must NEVER ride along in the bundle.
-const leakedData = path.join(STANDALONE, "data");
-if (exists(leakedData)) {
-	console.error("[build-server] REFUSING: standalone contains a data/ directory — repo session data would ship in the app.");
-	console.error("             Check outputFileTracingExcludes in next.config.ts.");
-	process.exit(1);
-}
-
-// 2b) Safety: the repo's dev SECRETS must never ride along either — the
-// same trace sweep that catches data/ shipped the repo-root auth.json
-// (the DEV BYOK key store, 0600) byte-identical into the DMG (caught in
-// the 2026-10-08 payload audit; excluded in next.config.ts — this guard
-// makes a regression loud instead of silent).
-const subscriptionSecrets = fs.readdirSync(STANDALONE).filter((name) => /^(chatgpt|github-copilot|xai)-credentials\.json/.test(name));
-for (const secret of ["auth.json", ...subscriptionSecrets, ".env", ".env.local"]) {
-	if (exists(path.join(STANDALONE, secret))) {
-		console.error(`[build-server] REFUSING: standalone contains ${secret} — dev secrets would ship in the app.`);
-		console.error("             Check outputFileTracingExcludes in next.config.ts.");
+// A clean trace may contain only runtime roots. Include the build-only roots we
+// explicitly prune below, so secrets, profile backups and personal project files
+// outside that set stop both CI and a local package build before assembly.
+const allowedRoots = new Set([
+	".next", "server.js", "package.json", "node_modules", "public", "src",
+	"scripts", "core-plugins", "plugin-authoring", "plugins", "dist", "dist-local",
+]);
+for (const name of fs.readdirSync(STANDALONE)) {
+	if (!allowedRoots.has(name)) {
+		console.error(`[build-server] REFUSING: standalone contains unexpected repository entry: ${name}`);
 		process.exit(1);
 	}
 }
@@ -91,24 +83,16 @@ buildPluginAuthoring({ root: ROOT, standalone: true });
 // generic dist/** earlier broke pi-ai / pi-agent-core's runtime dist/.
 // Never touch ROOT/dist or ROOT/node_modules/electron (the running app
 // and the build runtime); native canvas/resvg packages stay untouched.
-for (const extra of ["plugins", "dist", path.join("node_modules", "electron")]) {
+// Next traces its optional optimizer even with images.unoptimized enabled.
+// The app does not import sharp. Keep its platform libraries out of installers.
+const imagePackages = path.join(STANDALONE, "node_modules", "@img");
+const sharpBinaries = exists(imagePackages) ? fs.readdirSync(imagePackages)
+	.filter(name => name.startsWith("sharp-")).map(name => path.join("node_modules", "@img", name)) : [];
+for (const extra of ["plugins", "dist", "dist-local", "node_modules/electron", "node_modules/sharp", ...sharpBinaries]) {
 	const target = path.join(STANDALONE, extra);
 	if (exists(target)) {
 		fs.rmSync(target, { recursive: true, force: true });
 		console.log(`[build-server] removed build-only payload: ${extra}`);
-	}
-}
-
-// A dynamic path can widen Turbopack's trace to the entire repository (#1206).
-// These repo-root entries are not runtime assets: application code is bundled
-// in .next, the desktop shell ships separately, and authoring docs have their
-// own curated directory. Fail instead of masking a trace regression by pruning.
-const curatedEntries = fs.readdirSync(STANDALONE).sort();
-console.log(`[build-server] curated payload roots (${curatedEntries.length}): ${curatedEntries.join(", ")}`);
-for (const extra of curatedEntries) {
-	if (["AGENTS.md", "app", "components", "docs", "electron", "tests"].includes(extra)) {
-		console.error(`[build-server] REFUSING: standalone contains unexpected repository entry: ${extra}`);
-		process.exit(1);
 	}
 }
 
@@ -144,6 +128,23 @@ for (const link of externalLinks(path.join(STANDALONE, ".next", "node_modules"))
 		console.error("             Installers that copy links as directories leave it unable to load its nested dependencies.");
 		console.error("             Make the package resolvable from the project root (e.g. a direct dependency).");
 		process.exit(1);
+	}
+}
+
+// Static copying can also introduce files under an otherwise legitimate root,
+// independently of Next's trace exclusions (e.g. public/ or a plugin asset).
+const privateFile = /^(?:\.env(?:\..*)?|auth\.json(?:\..*)?|.*-credentials\.json.*|subjects\.json(?:\..*)?)$|\.(?:p12|pfx|key|sqlite3?|pdf|typ|docx?|xlsx?)$/i;
+const packagedRoot = fs.realpathSync(STANDALONE);
+for (const entry of fs.readdirSync(packagedRoot, { recursive: true, withFileTypes: true })) {
+	const file = path.join(entry.parentPath, entry.name);
+	if (entry.isSymbolicLink()) {
+		const relative = path.relative(packagedRoot, fs.realpathSync(file));
+		if (relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) {
+			throw new Error(`[build-server] REFUSING: payload link leaves standalone: ${file}`);
+		}
+	}
+	if (!entry.isDirectory() && privateFile.test(entry.name)) {
+		throw new Error(`[build-server] REFUSING: credentials, profile or source document in payload: ${file}`);
 	}
 }
 

@@ -160,7 +160,7 @@ An extraction run changed phase (activity dock).
 
 ### ServerEvents "chats-changed"
 
-The session list changed (create, delete, title).
+The session list changed (create, delete, title, mode).
 
 ```ts
 "chats-changed": Record<string, never>;

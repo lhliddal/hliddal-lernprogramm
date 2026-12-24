@@ -118,14 +118,14 @@ describe("shared selection action registration", () => {
 		}, ["b", "a", "legacy"]);
 		try {
 			const entries = f.list();
-			assert.deepEqual(entries.map(entry => entry.name), ["Cite", "Ask", "cite", "read", "cite", "read"]);
+			assert.deepEqual(entries.map(entry => entry.name), ["Zitieren", "Fragen", "cite", "read", "cite", "read"]);
 			assert.equal(new Set(entries.map(entry => entry.key)).size, entries.length);
 			assert.ok(f.plugins().every(plugin => plugin.actions.length === 1 && plugin.placements.length === 1));
 			assert.deepEqual(f.plugins().at(-1)!.selectionActions, []);
 			const legacy = f.plugins().at(-1)!;
 			assert.deepEqual(selectionActionsFor(f.core, [legacy], f.manager, f.page), f.core);
 			f.manager.reconcile(f.records.map(record => record.id === "b" ? { ...record, enabled: false, status: "disabled" } : record));
-			assert.deepEqual(f.list().map(entry => entry.name), ["Cite", "Ask", "cite", "read"]);
+			assert.deepEqual(f.list().map(entry => entry.name), ["Zitieren", "Fragen", "cite", "read"]);
 			assert.equal(entries[2]!.invoke(f.capture), false, "stale disabled plugin cannot execute");
 		} finally { await f.close(); }
 	});
@@ -245,7 +245,7 @@ describe("shared selection action registration", () => {
 			assert.equal(publishes, 0, "no publication during predicate rendering");
 			await tick(); assert.equal(publishes, 3);
 			assert.match(f.plugins()[0]!.error!, /async: visible must return a boolean/);
-			assert.deepEqual(entries.filter(entry => entry.availability(f.capture)).map(entry => entry.name), ["Cite", "Ask", "okay"]);
+			assert.deepEqual(entries.filter(entry => entry.availability(f.capture)).map(entry => entry.name), ["Zitieren", "Fragen", "okay"]);
 			await tick(); assert.equal(publishes, 3); off();
 		} finally { await f.close(); }
 	});

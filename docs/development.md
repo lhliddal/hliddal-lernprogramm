@@ -30,7 +30,7 @@ npm run build          # stage core plugins, then Next production/standalone bui
 npm start              # serve the production build with Next
 ```
 
-`npm run desktop:dist` is the local **signed macOS** packaging path, not a portable unsigned shortcut. Prerequisites and Windows/Linux instructions are in [Desktop builds and releases](desktop-release.md).
+`npm run desktop:dist` creates a local Apple Silicon app with an ad hoc signature. For the isolated build, Windows packaging and manual updates, see [Desktop builds and releases](desktop-release.md).
 
 ### Other devices on your network
 

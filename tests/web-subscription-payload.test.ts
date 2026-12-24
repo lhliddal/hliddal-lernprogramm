@@ -20,7 +20,7 @@ for (const name of ["chatgpt-credentials.json", "github-copilot-credentials.json
 			writeFileSync(path.join(root, ".next", "standalone", "server.js"), "// fixture");
 			writeFileSync(path.join(root, ".next", "standalone", secret), "fixture-not-real-credentials", { mode: 0o600 });
 			const result = spawnSync(process.execPath, [path.join(root, "scripts", "build-server.mjs")], { encoding: "utf8", env: process.env });
-			assert.equal(result.status, 1); assert(result.stderr.includes(`REFUSING: standalone contains ${secret}`));
+			assert.equal(result.status, 1); assert(result.stderr.includes(`REFUSING: standalone contains unexpected repository entry: ${secret}`));
 		} finally { rmSync(root, { recursive: true, force: true }); }
 	});
 }

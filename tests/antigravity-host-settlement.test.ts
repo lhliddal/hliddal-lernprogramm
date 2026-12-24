@@ -762,8 +762,7 @@ test("warm, cold, and missing reference reads preserve the same canonical pendin
 test("a lost native reference does not change plugin availability or a canonical practice pose", async () => {
  const chat = newSession();
  const learning = createPluginLearningData({ directory: scratch, chatStore, graphStore, isBusy: () => false, isCompacting: () => false, readMetadata: () => null });
- const get = () => getChat(new Request(`http://localhost/api/chats/${chat.id}`), {params:Promise.resolve({id:chat.id})}).then(r=>r.json());
- const list = async () => (await (await listChats()).json()).chats.find((c: {id:string}) => c.id === chat.id);
+ const get = (id: string) => getChat(new Request(`http://localhost/api/chats/${id}`), {params:Promise.resolve({id})}).then(r=>r.json());
  const occurrence = { messageId: "plugin-pose", contentIndex: 0, toolCallId: "call", toolName: "custom_code" };
  const question: PluginQuestionSnapshot = {
    protocolVersion:2, requiresGrading:true, pluginId:"fixture", typeId:"code", label:"Code", variant:"teach", questionId:"question", contractVersion:1,
@@ -775,7 +774,7 @@ test("a lost native reference does not change plugin availability or a canonical
  chatStore.saveMessages(chat.id,[q]);
  const raw = chatStore.getChat(chat.id)!;
  assert(pendingPluginQuestionOf(raw.messages));
- const response = await get();
+ const response = await get(chat.id);
  const projected = response.messages;
  assert.equal(pendingPluginQuestionOf(projected)?.questionId,question.questionId);
  assert.deepEqual(response.pluginQuestionAvailability,{questionId:question.questionId,status:"unavailable"},"missing plugin not native authority is the reason to refuse answer");
@@ -790,19 +789,21 @@ test("a lost native reference does not change plugin availability or a canonical
  assert.match(await refused.text(),/Question unavailable/);
  assert.deepEqual(chatStore.getChat(chat.id),raw);
 
+ const practice = newSession("practice");
  const problem = nativeAssistant("problem-pose",fauxToolCall(PRACTICE_PROBLEM_TOOL,{statement:"Practice statement",mode:"composition",modelSolution:"SECRET-SOLUTION"},{id:"problem-call"}));
  const ack = {id:"ack",role:"toolResult",toolCallId:"problem-call",toolName:PRACTICE_PROBLEM_TOOL,content:[],details:null,isError:false,timestamp:0} as LhMessage;
- chatStore.saveMessages(chat.id,[problem,ack]);
- const rawProblem = chatStore.getChat(chat.id)!;
+ chatStore.saveMessages(practice.id,[problem,ack]);
+ const rawProblem = chatStore.getChat(practice.id)!;
  assert(activeProblemOf(rawProblem.messages));
- const projectedProblem = (await get()).messages;
+ const projectedProblem = (await get(practice.id)).messages;
  assert.equal(activeProblemOf(projectedProblem)?.toolCallId,"problem-call");
- assert.equal((await list()).pendingProblem,true);
- assert.equal(activeProblemOf((await learning.getSession(chat.id))!.messages)?.toolCallId,"problem-call");
- assert.equal((await learning.listSessions()).find(c=>c.id===chat.id)!.pendingProblem,true);
+ const sessions = (await (await listChats()).json()).chats;
+ assert.equal(sessions.find((c: {id:string}) => c.id === practice.id).pendingProblem,true);
+ assert.equal(activeProblemOf((await learning.getSession(practice.id))!.messages)?.toolCallId,"problem-call");
+ assert.equal((await learning.listSessions()).find(c=>c.id===practice.id)!.pendingProblem,true);
  assert.match(sideChatLessonDocument(projectedProblem),/OPEN problem/);
  assert.doesNotMatch(sideChatLessonDocument(projectedProblem),/SECRET-SOLUTION/);
- assert.deepEqual(chatStore.getChat(chat.id),rawProblem);
+ assert.deepEqual(chatStore.getChat(practice.id),rawProblem);
 });
 
 for (const dismissed of [false, true]) test(`practice continues fresh ${dismissed ? "after a silent dismissal" : "on the existing active problem"}`, { timeout: 20_000 }, async () => {

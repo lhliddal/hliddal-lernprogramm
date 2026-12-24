@@ -341,18 +341,18 @@ describe("settings parsing and UI", () => {
 	it("SSR makes OFF, empty ON, editable folders and fail-closed errors explicit", () => {
 		const render = (agent?: Parameters<typeof AgentSection>[0]["agent"], fileAccessError?: string) => renderToStaticMarkup(React.createElement(AgentSection, { agent, fileAccessError, models: undefined, graph: undefined, compaction: undefined, onSectionChange: () => true, onModelsChange: () => {}, onCompactionChange: () => true }));
 		const off = render();
-		assert.match(off, /Broad local source access/);
-		assert.match(off, /aria-checked="false"[^>]*aria-label="Restrict to listed folders"/);
+		assert.match(off, /Zugriff auf lokale Dateien ausserhalb geschützter Bereiche\./);
+		assert.match(off, /aria-checked="false"[^>]*aria-label="Auf freigegebene Ordner beschränken"/);
 		const empty = render({ fileAccess: { restricted: true, folders: [] } });
-		assert.match(empty, /Restricted: no folders allowed/);
-		assert.match(empty, /aria-checked="true"[^>]*aria-label="Restrict to listed folders"/);
+		assert.match(empty, /Kein Zugriff\. Füge einen Ordner hinzu, um ihn freizugeben\./);
+		assert.match(empty, /aria-checked="true"[^>]*aria-label="Auf freigegebene Ordner beschränken"/);
 		const populated = render({ fileAccess: { restricted: true, folders: [a] } });
-		assert.match(populated, />Only listed folders and subfolders\.<\/span>/);
-		assert.doesNotMatch(populated, /Protected locations remain blocked/);
-		assert.match(populated, /aria-checked="true"[^>]*aria-label="Restrict to listed folders"/);
+		assert.match(populated, />Nur aufgeführte Ordner und ihre Unterordner\.<\/span>/);
+		assert.doesNotMatch(populated, /Zugriff auf lokale Dateien ausserhalb geschützter Bereiche\./);
+		assert.match(populated, /aria-checked="true"[^>]*aria-label="Auf freigegebene Ordner beschränken"/);
 		assert.match(render({ fileAccess: { restricted: false, folders: [a] } }), /file-access-remove/);
 		const failed = render(undefined, "File-access configuration error: blocked");
 		assert.match(failed, /file-access-config-error/);
-		assert.match(failed, /aria-checked="true"[^>]*aria-label="Restrict to listed folders"/);
+		assert.match(failed, /aria-checked="true"[^>]*aria-label="Auf freigegebene Ordner beschränken"/);
 	});
 });

@@ -65,7 +65,7 @@ test("missing opt-in is off, persisted enable precedes version check, explicit r
 	assert.match(document.body.textContent ?? "", /kein Hintergrunddienst nötig/);
 	assert.match(document.body.textContent ?? "", /weder Kontingent noch erfolgreiche Anfragen/);
 	assert.match(document.body.textContent ?? "", /Antigravity verwaltet die Abrechnung/);
-	assert.match(document.body.textContent ?? "", /Bereits in der CLI erlaubte Aktionen können ohne erneute Zustimmung in LearnHarness ausgeführt werden/);
+	assert.match(document.body.textContent ?? "", /Bereits in der CLI erlaubte Aktionen können ohne erneute Zustimmung in Hliddal Lernprogramm ausgeführt werden/);
 	assert(document.querySelector("strong")?.textContent?.includes("Installiere die Antigravity CLI"));
 	assert.equal(document.querySelector("a")?.getAttribute("href"), "https://antigravity.google/docs/getting-started");
 	await act(async () => button()!.click());

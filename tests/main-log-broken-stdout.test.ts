@@ -88,7 +88,7 @@ it("keeps the healthy mirror and records unexpected stdout and unrelated uncaugh
 	Object.defineProperty(runtime, "stdout", { get() { stdoutReads++; return stdout; } });
 	const file: string[] = [], mirrored: string[] = [];
 	const requireMain = createRequire(mainFile);
-	const app = { setName() {}, getPath: () => "/fixture", requestSingleInstanceLock: () => false, quit() {} };
+	const app = { setName() {}, getPath: () => "/fixture", setPath() {}, requestSingleInstanceLock: () => false, quit() {} };
 	const context = {
 		require: (id: string) => id === "electron" ? { app } : id === "node:fs"
 			? { mkdirSync() {}, appendFileSync: (_: string, line: string) => file.push(line) }

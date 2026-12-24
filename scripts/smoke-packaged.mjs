@@ -9,9 +9,14 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const app = path.resolve(process.argv[2] ?? "dist-local/mac-arm64/Hliddal Lernprogramm.app");
 const capability = "a".repeat(64);
-const resources = path.join(app, "Contents/Resources");
+const mac = process.platform === "darwin";
+const resources = path.join(app, mac ? "Contents/Resources" : "resources");
+const executable = path.join(app, mac ? "Contents/MacOS/Hliddal Lernprogramm" : "Hliddal Lernprogramm.exe");
+for (const file of ["AGPL-3.0.txt", "NOTICE.md", "npm-NOTICES.txt", "LICENSES.chromium.html", "onnxruntime-third-party.txt"]) {
+  await fs.access(path.join(resources, "licenses", file));
+}
 const server = path.join(resources, "server/standalone");
-const root = await fs.mkdtemp(path.join(os.tmpdir(), "hliddal-mac-smoke-"));
+const root = await fs.mkdtemp(path.join(os.tmpdir(), "hliddal-smoke-"));
 let child;
 let output = "";
 try {
@@ -21,12 +26,14 @@ try {
   await new Promise(resolve => listener.close(resolve));
   const auth = path.join(root, "auth.json");
   await fs.writeFile(auth, "{}\n", { mode: 0o600 });
-  child = spawn(path.join(app, "Contents/MacOS/Hliddal Lernprogramm"), [
-    "--require", path.join(resources, "server-title-guard.cjs"), path.join(server, "server.js"),
+  child = spawn(executable, [
+    ...(mac ? ["--require", path.join(resources, "server-title-guard.cjs")] : []), path.join(server, "server.js"),
   ], {
     cwd: server,
     env: {
-      PATH: "/usr/bin:/bin", HOME: root, TMPDIR: root, ELECTRON_RUN_AS_NODE: "1",
+      PATH: mac ? "/usr/bin:/bin" : process.env.PATH,
+      ...(mac ? {} : { SystemRoot: process.env.SystemRoot, USERPROFILE: root, APPDATA: root, LOCALAPPDATA: root }),
+      HOME: root, TMPDIR: root, TEMP: root, TMP: root, ELECTRON_RUN_AS_NODE: "1",
       NODE_ENV: "production", HOSTNAME: "127.0.0.1", PORT: String(port),
       LH_DATA_DIR: path.join(root, "data"), LH_AUTH_FILE: auth,
       LH_DESKTOP_SERVER: "1", LH_DESKTOP_API_SECRET: capability,
@@ -46,22 +53,25 @@ try {
   }
   assert.ok(ready, "packaged server did not start");
   const subject = "local-test";
-  const testFile = path.join(root, "summary.typ");
-  await fs.writeFile(testFile, "= Zusammenfassung");
+  const sources = [
+    { label: "Zusammenfassung", kind: "pdf", path: path.join(root, "summary.pdf"), exam: "forbidden", editable: false },
+    { label: "Tabellenwerk", kind: "tables", path: path.join(root, "tables.pdf"), exam: "provided", editable: false },
+  ];
+  for (const source of sources) await fs.copyFile("tests/fixtures/sample-3page.pdf", source.path);
   const catalog = base + "/api/subjects/catalog";
   const initial = await (await fetch(catalog, { headers })).json();
   assert.deepEqual(initial.subjects, []);
   const put = (url, body) => fetch(url, { method: "PUT", headers, body: JSON.stringify(body) });
   const result = await put(catalog, { revision: initial.revision, subjects: [
-    { id: subject, semester: "Test", title: "Test", sources: [
-      { label: "Zusammenfassung", kind: "typst", path: testFile, exam: "forbidden", editable: false },
-    ] },
+    { id: subject, semester: "Test", title: "Test", sources },
   ] });
   assert.equal(result.status, 200);
-  assert.equal((await result.json()).availability[testFile], true);
+  const saved = await result.json();
+  for (const source of sources) assert.equal(saved.availability[source.path], true);
   const options = await fetch(base + "/api/subjects", { headers });
   assert.equal(options.status, 200);
-  assert.deepEqual((await options.json())[0].sources, [{ label: "Zusammenfassung", available: true, exam: "forbidden", editable: false }]);
+  assert.deepEqual((await options.json())[0].sources,
+    sources.map(({ label, exam, editable }) => ({ label, available: true, exam, editable })));
   assert.equal((await put(base + "/api/settings/agent", { referenceMode: "compact" })).status, 200);
   assert.equal((await put(base + "/api/settings/appearance", { collapseReferences: false })).status, 200);
   const { settings } = await (await fetch(base + "/api/settings", { headers })).json();

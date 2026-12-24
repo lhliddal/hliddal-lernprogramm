@@ -839,7 +839,7 @@ export class PluginFrontendManager {
 				method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, sha256: release.sha256 }),
 			}) as { restartRequired: boolean };
 			this.publish({ catalogOperation: { id, phase: "success", message: restartRequired
-				? `${name} wurde aktualisiert und ist deaktiviert. Starte LearnHarness vor dem Aktivieren neu.`
+				? `${name} wurde aktualisiert und ist deaktiviert. Starte Hliddal Lernprogramm vor dem Aktivieren neu.`
 				: `${name} wurde installiert und ist deaktiviert. Wenn du dem Plugin vertraust, kannst du es unter «Installierte Plugins» aktivieren.` } });
 			await this.reload(false);
 		} catch (error) {

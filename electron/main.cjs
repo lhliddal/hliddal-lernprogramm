@@ -49,7 +49,6 @@ const SIDEBAR_AUTOCLOSE = 928;
 
 const { productName: PRODUCT_NAME, hliddalLocalOnly: LOCAL_ONLY } = require("../package.json");
 
-// APP NAME → userData (owner, 2026-10-10): the Application Support dir is
 // Set the shell name explicitly. The local profile is selected before the
 // instance lock and before any shell data access.
 app.setName(PRODUCT_NAME);
@@ -671,7 +670,7 @@ function installMenu() {
 			submenu: [
 				{ role: "about" },
 				// Manual checks report their result in Settings → General.
-				{ label: "Nach Updates suchen…", enabled: !LOCAL_ONLY, click: () => checkForUpdatesFromMenu() },
+				...(!LOCAL_ONLY ? [{ label: "Nach Updates suchen…", click: () => checkForUpdatesFromMenu() }] : []),
 				{ type: "separator" },
 				{ role: "hide" },
 				{ role: "hideOthers" },

@@ -110,9 +110,9 @@ export function AntigravityInstallationStatus() {
 				<Button title="Antigravity-Verbindung erneut prüfen" type="button" size="xs" variant="outline" className="cursor-pointer disabled:cursor-not-allowed" disabled={busy} onClick={() => void refresh(true)} data-testid="antigravity-check-again">Erneut prüfen</Button>
 			</div>
 			{!busy && status?.catalogError && <p role="alert" className="text-xs text-error">{status.catalogError}</p>}
-			<p className="text-xs leading-relaxed text-muted-foreground"><strong className="font-medium">Installiere die Antigravity CLI (agy) im Terminal, melde dich an und wähle unter «Modelle» ein Modell.</strong> LearnHarness startet Antigravity bei Bedarf. Es ist kein Hintergrunddienst nötig.</p>
+			<p className="text-xs leading-relaxed text-muted-foreground"><strong className="font-medium">Installiere die Antigravity CLI (agy) im Terminal, melde dich an und wähle unter «Modelle» ein Modell.</strong> Hliddal Lernprogramm startet Antigravity bei Bedarf. Es ist kein Hintergrunddienst nötig.</p>
 			<p className="text-xs leading-relaxed text-muted-foreground">Die Prüfung ermittelt Version und Modelle ohne Modellanfrage. Sie garantiert weder Kontingent noch erfolgreiche Anfragen. Antigravity verwaltet die Abrechnung. Benötigt v{ANTIGRAVITY_MINIMUM_VERSION}+. <a href="https://antigravity.google/docs/getting-started" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">Einrichtung ↗</a></p>
-			<p className="text-xs leading-relaxed text-muted-foreground">Antigravity nutzt eigene Werkzeugrechte. Bereits in der CLI erlaubte Aktionen können ohne erneute Zustimmung in LearnHarness ausgeführt werden.</p>
+			<p className="text-xs leading-relaxed text-muted-foreground">Antigravity nutzt eigene Werkzeugrechte. Bereits in der CLI erlaubte Aktionen können ohne erneute Zustimmung in Hliddal Lernprogramm ausgeführt werden.</p>
 		</>}
 	</div>;
 }

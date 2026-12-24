@@ -25,7 +25,7 @@ export default function UpdateBanner() {
 			className="fixed right-4 bottom-4 z-50 flex items-center gap-3 rounded-lg border border-border bg-popover px-4 py-3 shadow-lg"
 		>
 			<div className="text-sm">
-				<span className="font-medium">LearnHarness {ready.version ?? "update"} ist bereit</span>
+				<span className="font-medium">Hliddal Lernprogramm {ready.version ?? "update"} ist bereit</span>
 				<span className="text-muted-foreground"> – starte die App neu, um das Update abzuschliessen.</span>
 			</div>
 			<button title="App neu starten, um das Update zu installieren"

@@ -51,10 +51,10 @@ export function PluginsSection({ onOpenSettings, origin = "community" }: { onOpe
 				{allowed && <details data-testid="plugin-install-help" className="group font-prose text-sm text-muted-foreground">
 					<summary title="Anleitung zur manuellen Installation ein- oder ausblenden" className="flex w-fit cursor-pointer list-none items-center gap-1 hover:text-foreground [&::-webkit-details-marker]:hidden"><ChevronRight aria-hidden="true" className="size-3 transition-transform group-open:rotate-90" /> Manuelle Installation</summary>
 					<ol className="mt-2 list-decimal space-y-2 pl-5">
-						<li>Öffne in der Desktop-App den Ordner neben «Installierte Plugins» oder suche <code>plugins/</code> im Datenordner von LearnHarness.</li>
+						<li>Öffne in der Desktop-App den Ordner neben «Installierte Plugins» oder suche <code>plugins/</code> im Datenordner von Hliddal Lernprogramm.</li>
 						<li>Kopiere oder klone das Plugin in einen Ordner mit seiner Plugin-ID als Namen. Ein fertiges Plugin enthält <code>dist/manifest.json</code>. Fehlt diese Datei, folge der Build-Anleitung des Projekts.</li>
 						<li>Aktualisiere die Liste der installierten Plugins. Aktiviere das Plugin nur, wenn du ihm vertraust.</li>
-						<li>Starte LearnHarness nach Codeänderungen neu. Behalte den Ordner <code>data/</code> beim Aktualisieren bei.</li>
+						<li>Starte Hliddal Lernprogramm nach Codeänderungen neu. Behalte den Ordner <code>data/</code> beim Aktualisieren bei.</li>
 					</ol>
 				</details>}
 			</div>

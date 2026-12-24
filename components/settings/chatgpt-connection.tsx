@@ -8,8 +8,8 @@ import { ThinSelect, Toggle } from "./controls";
 import { useChatGPTBridge } from "./subscription-client";
 import type { CloseOutcome } from "@/components/interaction-layers";
 
-export const CHATGPT_NOTICE = "LearnHarness speichert deine ChatGPT-Konto- und Zugangsdaten unverschlüsselt auf diesem Gerät. Bei der Nutzung sendet die App den relevanten Gesprächskontext, Lernmaterial und Werkzeugergebnisse direkt an OpenAI. Die Grenzen deines ChatGPT-Abos gelten. Zusätzliche Guthaben bewilligst und verwaltest du in ChatGPT.";
-export function chatGPTNotice(web = false): string { return web ? `${CHATGPT_NOTICE.replace("auf diesem Gerät", "auf dem Gerät, auf dem LearnHarness läuft")} Schliesse die ChatGPT-Anmeldung im Browser dieses Geräts ab.` : CHATGPT_NOTICE; }
+export const CHATGPT_NOTICE = "Hliddal Lernprogramm speichert deine ChatGPT-Konto- und Zugangsdaten unverschlüsselt auf diesem Gerät. Bei der Nutzung sendet die App den relevanten Gesprächskontext, Lernmaterial und Werkzeugergebnisse direkt an OpenAI. Die Grenzen deines ChatGPT-Abos gelten. Zusätzliche Guthaben bewilligst und verwaltest du in ChatGPT.";
+export function chatGPTNotice(web = false): string { return web ? `${CHATGPT_NOTICE.replace("auf diesem Gerät", "auf dem Gerät, auf dem Hliddal Lernprogramm läuft")} Schliesse die ChatGPT-Anmeldung im Browser dieses Geräts ab.` : CHATGPT_NOTICE; }
 export const CHATGPT_BACKGROUND_HINT = "Hintergrundaufgaben zählen zum Verbrauch deines ChatGPT-Abos.";
 const BACKGROUND_LABEL = "Hintergrundnutzung für alle ChatGPT-Konten erlauben";
 const REVOCATION_WARNING = "Das Konto wurde lokal getrennt. Der Widerruf beim Anbieter konnte nicht bestätigt werden.";
@@ -266,7 +266,7 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 			</> : dialog.kind === "manage" && dialog.confirm ? <div data-testid="chatgpt-disconnect-confirmation">
 				<p className="mt-3 text-sm font-semibold text-error">{CHATGPT_DISCONNECT_COPY.title}</p>
 				<p className="mt-3 text-xs text-foreground">{managed?.email || "ChatGPT-Konto"}</p>
-				<p className="mt-3 text-xs text-muted-foreground">{web ? CHATGPT_DISCONNECT_COPY.body.replace("von diesem Gerät", "vom Gerät, auf dem LearnHarness läuft") : CHATGPT_DISCONNECT_COPY.body}</p>
+				<p className="mt-3 text-xs text-muted-foreground">{web ? CHATGPT_DISCONNECT_COPY.body.replace("von diesem Gerät", "vom Gerät, auf dem Hliddal Lernprogramm läuft") : CHATGPT_DISCONNECT_COPY.body}</p>
 				{context.error && <p role="alert" className="mt-3 text-xs text-error">{context.error}</p>}
 				<div className="mt-4 flex items-center justify-end gap-2">
 					<Button title="Konto verbunden lassen" variant="ghost" size="sm" disabled={busy} onClick={close}>Abbrechen</Button>

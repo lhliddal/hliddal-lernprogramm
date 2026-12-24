@@ -109,7 +109,7 @@ export function ClaudeCodeInstallationStatus() {
 				<span role="status" className="text-xs text-muted-foreground">{busy ? "Wird geprüft…" : claudeCodeStatusLabel(status)}</span>
 				<Button title="Claude-Code-Verbindung erneut prüfen" type="button" size="xs" variant="outline" className="cursor-pointer disabled:cursor-not-allowed" disabled={busy} onClick={() => void refresh()} data-testid="claude-code-check-again">Erneut prüfen</Button>
 			</div>
-			<p className="text-xs leading-relaxed text-muted-foreground"><strong className="font-medium">Installiere Claude Code im Terminal, melde dich an und wähle unter «Modelle» ein Modell.</strong> LearnHarness startet Claude Code bei Bedarf. Es ist kein Hintergrunddienst nötig.</p>
+			<p className="text-xs leading-relaxed text-muted-foreground"><strong className="font-medium">Installiere Claude Code im Terminal, melde dich an und wähle unter «Modelle» ein Modell.</strong> Hliddal Lernprogramm startet Claude Code bei Bedarf. Es ist kein Hintergrunddienst nötig.</p>
 			<p className="text-xs leading-relaxed text-muted-foreground">Geprüft wird nur die Version. Anmeldung, Modellzugriff und Kontingent bleiben ungeprüft. Claude Code verwaltet die Abrechnung. Benötigt v{CLAUDE_CODE_MINIMUM_VERSION}+. <a href="https://code.claude.com/docs/en/setup" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">Einrichtung ↗</a></p>
 			<p className="text-xs leading-relaxed text-muted-foreground">Prüfe KI-Aussagen selbst. Sie können falsch, unvollständig, irreführend oder veraltet sein.</p>
 		</>}

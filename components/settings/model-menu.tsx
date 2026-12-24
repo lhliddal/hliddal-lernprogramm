@@ -114,7 +114,7 @@ export function ModelMenuList({
 				renderItem={(m) => <>
 					<span className="flex items-center justify-between gap-2">
 						<span className="truncate text-card-foreground">{m.name}</span>
-						<span className="shrink-0 tabular-nums text-muted-foreground" title={m.provider === CLAUDE_CODE_PROVIDER || m.provider === ANTIGRAVITY_PROVIDER ? "Die Abrechnung erfolgt gemäss deiner CLI-Konfiguration. LearnHarness schätzt diese Kosten nicht." : subscriptionLabel(`${m.provider}:${m.id}`) ? "Abo-Verbindung" : m.cost ? "USD pro Million Token für Eingabe und Ausgabe" : "Preis nicht verfügbar"}>
+						<span className="shrink-0 tabular-nums text-muted-foreground" title={m.provider === CLAUDE_CODE_PROVIDER || m.provider === ANTIGRAVITY_PROVIDER ? "Die Abrechnung erfolgt gemäss deiner CLI-Konfiguration. Hliddal Lernprogramm schätzt diese Kosten nicht." : subscriptionLabel(`${m.provider}:${m.id}`) ? "Abo-Verbindung" : m.cost ? "USD pro Million Token für Eingabe und Ausgabe" : "Preis nicht verfügbar"}>
 							{m.provider === CLAUDE_CODE_PROVIDER || m.provider === ANTIGRAVITY_PROVIDER ? "Abrechnung über CLI" : subscriptionLabel(`${m.provider}:${m.id}`) ?? priceLabel(m.cost)}
 						</span>
 					</span>

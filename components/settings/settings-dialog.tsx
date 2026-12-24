@@ -91,7 +91,7 @@ const sectionHints: Partial<Record<SectionId, string>> = {
 	appearance: "Farben, Schrift und Layout anpassen",
 	graph: "Darstellung des Wissensgraphen anpassen",
 	keyboard: "Tastenkombinationen ansehen und ändern",
-	general: "Allgemeine Einstellungen und Updates prüfen",
+	general: "Version, Quellcode und neue Versionen ansehen",
 	"core-plugins": "Mitgelieferte Erweiterungen ein- oder ausschalten",
 	plugins: "Erweiterungen aus der Community suchen und verwalten",
 };

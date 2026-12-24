@@ -95,8 +95,8 @@ async function serverLaunch(platform: string) {
 	const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter() });
 	const context = {
 		require: (id: string) => id === "electron" ? {
-			app: { setName() {}, requestSingleInstanceLock: () => false, quit() {}, getPath: () => "/fixture/user-data" },
-		} : id === "node:child_process" ? {
+			app: { setName() {}, setPath() {}, requestSingleInstanceLock: () => false, quit() {}, getPath: () => "/fixture/user-data" },
+		} : id === "node:fs" ? { mkdirSync() {} } : id === "node:child_process" ? {
 			spawn(binary: string, args: string[], options: typeof launch.options) {
 				launch = JSON.parse(JSON.stringify({ binary, args, options }));
 				return child;
@@ -140,7 +140,7 @@ describe("backend-only preload wiring and packaging", () => {
 		try {
 			for (const platform of ["mac", "win", "linux"]) {
 				const matchers = getFileMatchers(config, "extraResources", destination, {
-					defaultSrc: root, customBuildOptions: config[platform], macroExpander: (value: string) => value,
+					defaultSrc: root, customBuildOptions: config[platform] ?? {}, macroExpander: (value: string) => value,
 					globalOutDir: path.join(root, "dist"),
 				});
 				assert.ok(matchers.some((matcher: { to: string }) => matcher.to === path.join(destination, "server")), "shared standalone payload remains included");

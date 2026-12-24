@@ -70,12 +70,12 @@ test("web notices identify the server machine and same-machine ChatGPT sign-in; 
 	const { CHATGPT_NOTICE, chatGPTNotice } = await import("../components/settings/chatgpt-connection.tsx");
 	const { subscriptionNotice, subscriptionDisconnectCopy } = await import("../components/settings/subscription-connections.tsx");
 	assert.equal(chatGPTNotice(), CHATGPT_NOTICE); assert(CHATGPT_NOTICE.includes("auf diesem Gerät"));
-	assert(chatGPTNotice(true).includes("auf dem Gerät, auf dem LearnHarness läuft"));
+	assert(chatGPTNotice(true).includes("auf dem Gerät, auf dem Hliddal Lernprogramm läuft"));
 	assert(chatGPTNotice(true).endsWith("Schliesse die ChatGPT-Anmeldung im Browser dieses Geräts ab."));
 	for (const label of ["GitHub Copilot", "Grok"]) {
 		assert(subscriptionNotice(label).includes("liegen lokal")); assert(subscriptionDisconnectCopy(label).includes("von diesem Gerät"));
-		assert(subscriptionNotice(label, true).includes("auf dem Gerät, auf dem LearnHarness läuft"));
-		assert(subscriptionDisconnectCopy(label, true).includes("vom Gerät, auf dem LearnHarness läuft"));
+		assert(subscriptionNotice(label, true).includes("auf dem Gerät, auf dem Hliddal Lernprogramm läuft"));
+		assert(subscriptionDisconnectCopy(label, true).includes("vom Gerät, auf dem Hliddal Lernprogramm läuft"));
 	}
 });
 

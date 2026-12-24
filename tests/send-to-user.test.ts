@@ -110,7 +110,8 @@ describe("send_to_user model gate", () => {
 					assert.equal(output!.description, sendToUserTool.description);
 					assert.equal(typeof output!.prepareArguments, "function", "standard argument healing is wired");
 				}
-				const composed = composeInstructions(kind as keyof typeof factories);
+				const toolNames = new Set(agent.state.tools.map(tool => tool.name));
+				const composed = composeInstructions(kind as keyof typeof factories, undefined, false, toolNames);
 				assert.equal(agent.state.systemPrompt, guarded ? `${composed}\n\n---\n\n${SEND_TO_USER_DELIVERY_RULE}` : composed);
 			}
 		});

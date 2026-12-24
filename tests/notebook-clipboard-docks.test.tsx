@@ -241,7 +241,7 @@ test("follow-ups can be reordered, edited and steered without disturbing the pau
 	try {
 		await act(async () => f.root.render(<FollowUps queue={queue} busy blocked={false} failed={false}
 			send={async () => assert.fail("busy")} steer={async (input, accepted) => { sent.push(input.text); accepted(); return true; }} />));
-		await click("Nach unten");
+		await click("Nachricht in der Warteschlange nach hinten verschieben");
 		await click("Nachricht bearbeiten");
 		f.host.querySelector("textarea")!.value = "Correction";
 		await act(async () => f.host.querySelector("form")!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));

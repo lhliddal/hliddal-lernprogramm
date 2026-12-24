@@ -419,8 +419,8 @@ describe("controlled plugin UI", () => {
 	it("shared model/thinking triggers own their canonical chrome typography", () => {
 		const { document } = parseHTML(renderToStaticMarkup(<ModelPickerPill>Fixture model</ModelPickerPill>));
 		const trigger = document.querySelector("button")!;
-		for (const token of ["font-ui", "text-xs"]) assert.ok(trigger.classList.contains(token), token);
-		assert.equal(trigger.querySelector("span")!.className, "text-card-foreground", "label color stays native foreground");
+		for (const token of ["font-sans", "text-sm"]) assert.ok(trigger.classList.contains(token), token);
+		assert.equal(trigger.querySelector("span")!.className, "text-foreground/80");
 		assert.equal(trigger.querySelector("[aria-hidden]")!.className, "text-xs text-muted-foreground");
 	});
 

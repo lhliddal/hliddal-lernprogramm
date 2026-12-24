@@ -6,6 +6,7 @@
 
 - [LearningMode](#learningmode) — supporting declaration
 - [MessageOwnership](#messageownership) — supporting declaration
+- [ModeSelection](#modeselection) — supporting declaration
 - [OwnershipMap](#ownershipmap) — supporting declaration
 
 ## LearningMode
@@ -54,11 +55,21 @@ shareable?: boolean;
 
 ### MessageOwnership group
 
-Tool calls and their results must share this group.
+Link a correction outside Practice to the exact paused problem.
 
 ```ts
 group?: string;
 ```
+
+## ModeSelection
+
+Supporting declaration used by a public type. This is not an additional runtime API or SDK helper.
+
+```ts
+export type ModeSelection = "auto" | LearningMode;
+```
+
+**Related types:** [LearningMode](ilm-routing.md#learningmode).
 
 ## OwnershipMap
 

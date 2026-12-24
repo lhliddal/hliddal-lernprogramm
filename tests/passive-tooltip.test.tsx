@@ -261,7 +261,7 @@ it("explains the folder shortcut on the desktop paperclip without opening a choo
 		const trigger = element('[data-testid="attach-files"]');
 		await f.event(trigger, "pointermove");
 		await f.advance(TOOLTIP_DELAY_MS);
-		assert.match(element('[role="tooltip"]').textContent ?? "", /Dateien anhängen.*Umschalttaste.*Ordner/);
+		assert.match(element('[role="tooltip"]').textContent ?? "", /Dateien anhängen.*Shift \+ Klick für einen Ordner/);
 		assert.equal(trigger.hasAttribute("title"), false);
 		assert.equal(document.querySelector('[role="menu"]'), null);
 	} finally {

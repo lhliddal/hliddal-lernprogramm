@@ -270,7 +270,7 @@ describe("desktop standalone payload", () => {
 	});
 
 	it("still refuses leaked developer data or keys", () => {
-		for (const leaked of ["data/chat.json", "auth.json", ".env", ".env.local"]) {
+		for (const leaked of ["data/chat.json", "auth.json", ".env", ".env.local", "subjects.json.backup", "private-notes.pdf"]) {
 			withPayload(({ write, run }) => {
 				write(path.join(STANDALONE, leaked));
 				const result = run();
@@ -278,6 +278,15 @@ describe("desktop standalone payload", () => {
 				assert.match(String(result.stderr), /REFUSING/);
 			});
 		}
+	});
+
+	it("refuses a private document copied with public static assets", () => {
+		withPayload(({ write, run }) => {
+			write("public/notes/my-summary.pdf");
+			const result = run();
+			assert.equal(result.status, 1);
+			assert.match(String(result.stderr), /REFUSING: credentials, profile or source document/);
+		});
 	});
 
 	it("accepts external-module links to top-level packages", () => {

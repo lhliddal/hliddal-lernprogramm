@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { it } from "node:test";
@@ -22,11 +22,13 @@ it("find and grep keep globstar directory names on segment boundaries", async (t
 		await mkdir(path.join(root, folder), { recursive: true });
 		await writeFile(path.join(root, folder, "lesson.md"), "source marker\n");
 	}
+	const canonical = await realpath(root);
+	const expected = ["deep/notes/lesson.md", "notes/lesson.md"].map(file => path.join(canonical, file));
 	for (const pattern of ["**/notes/*.md", "notes/*.md", "/**/notes/*.md"]) {
 		const found = await findTool.execute!("find", { path: root, pattern });
-		assert.deepEqual(resultLines(found), ["deep/notes/lesson.md", "notes/lesson.md"], pattern);
+		assert.deepEqual(resultLines(found), expected, pattern);
 		const searched = await grepTool.execute!("grep", { path: root, pattern: "marker", glob: pattern });
-		assert.deepEqual(resultLines(searched), ["deep/notes/lesson.md:1: source marker", "notes/lesson.md:1: source marker"], pattern);
+		assert.deepEqual(resultLines(searched), expected.map(file => `${file}:1: source marker`), pattern);
 	}
 });
 
@@ -39,5 +41,6 @@ it("find permits zero or more whole directories inside a glob", async (t) => {
 		await writeFile(path.join(root, folder, "contest.ts"), "example\n");
 	}
 	const found = await findTool.execute!("find", { path: root, pattern: "src/**/test.ts" });
-	assert.deepEqual(resultLines(found), ["src/deep/more/test.ts", "src/deep/test.ts", "src/test.ts"]);
+	const canonical = await realpath(root);
+	assert.deepEqual(resultLines(found), ["src/deep/more/test.ts", "src/deep/test.ts", "src/test.ts"].map(file => path.join(canonical, file)));
 });

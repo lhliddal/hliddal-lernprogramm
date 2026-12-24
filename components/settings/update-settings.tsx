@@ -13,7 +13,7 @@ export type UpdateState = {
 };
 
 export const APP_VERSION = process.env.LH_VERSION ?? "";
-const HOMEPAGE = process.env.LH_HOMEPAGE ?? "";
+const REPOSITORY = process.env.LH_REPOSITORY ?? "";
 export const MANUAL_UPDATE_HINT = "Verfügbare Updates werden bei der Suche heruntergeladen und beim Beenden der App installiert.";
 export const AUTO_UPDATE_HINT = "Die App sucht beim Start und alle 24 Stunden nach Updates. Wenn du die Suche deaktivierst, werden laufende und bereits heruntergeladene Updates weiterhin installiert.";
 const UPDATE_ERROR = "Updates konnten nicht geprüft werden. Versuche es später erneut.";
@@ -61,12 +61,12 @@ export function UpdateSettings({
 	autoUpdate,
 	onAutoUpdateChange,
 	version = APP_VERSION,
-	homepage = HOMEPAGE,
+	repository = REPOSITORY,
 }: {
 	autoUpdate: boolean;
 	onAutoUpdateChange: (on: boolean) => void;
 	version?: string;
-	homepage?: string;
+	repository?: string;
 }) {
 	const { state, failed } = useUpdateState();
 	const [checkFailed, setCheckFailed] = useState(false);
@@ -75,7 +75,6 @@ export function UpdateSettings({
 	const busy = state?.status === "checking" || state?.status === "downloading";
 	const status = state?.status === "downloaded" ? updateStatusText(state)
 		: failed || checkFailed ? UPDATE_ERROR : updateStatusText(state);
-	const releaseNotes = version && homepage ? `${homepage}/releases/tag/v${version}` : null;
 	const check = () => {
 		setCheckFailed(false);
 		void window.lh?.checkForUpdates?.().catch(() => setCheckFailed(true));
@@ -90,7 +89,11 @@ export function UpdateSettings({
 					<>
 						{status && <span className="block" role="status" data-testid="update-status">{status}</span>}
 						{active && <span className="block">{MANUAL_UPDATE_HINT}</span>}
-						{releaseNotes && <a href={releaseNotes} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-foreground hover:underline" data-testid="release-notes">Versionshinweise</a>}
+						{!active && <span className="block">Neue Versionen installierst du manuell.</span>}
+						{repository && <span className="flex flex-wrap gap-x-3">
+							<a href={`${repository}/releases`} target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground" data-testid="release-notes">Versionshinweise</a>
+							<a href={repository} target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground">Quellcode (AGPL-3.0-only)</a>
+						</span>}
 					</>
 				}
 			>
