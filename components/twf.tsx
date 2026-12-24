@@ -48,7 +48,7 @@ export function TwfButton({ twf }: { twf: Twf }) {
 	const pinLabel = pinned ? "Fixierung lösen und TWF einmalig verwenden" : "TWF für diesen Chat fixieren";
 	const label = pinned ? "TWF für diesen Chat deaktivieren" : active ? "TWF für die nächste Nachricht deaktivieren" : "Meinen Lösungsweg prüfen, ohne den nächsten Schritt vorwegzunehmen";
 	return <div className={active ? "flex shrink-0 items-center rounded-lg bg-success/15 text-success" : "flex shrink-0 text-muted-foreground"}>
-		<Hint label={label}>
+		<Hint label={`Tipp wenn falsch: ${label}`}>
 			<button type="button" aria-label="TWF" aria-pressed={active} onClick={() => twf.select(active ? "off" : "once")}
 				className="flex h-8 items-center gap-1 rounded-lg px-2 font-sans text-sm font-medium hover:bg-foreground/5 hover:text-foreground">
 				{active && <Check size={14}/>}TWF
