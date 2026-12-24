@@ -106,7 +106,7 @@ function Features() {
 
 const topics = [
 	{ group: "Das Lernsystem", label: "Die Idee", heading: "Lerne, wie du geprüft wirst.", body: <>
-		<p className="text-xl leading-relaxed">Hliddal begleitet dich vom ersten Verständnis eines Konzepts bis zu dem Moment, in dem du eine Prüfungsaufgabe selbständig lösen kannst.</p>
+		<p className="text-xl leading-relaxed">Das Hliddal Lernprogramm begleitet dich vom ersten Verständnis eines Konzepts bis zu dem Moment, in dem du eine Prüfungsaufgabe selbständig lösen kannst.</p>
 		<p className="mt-4">Das KI-gestützte Lernprogramm verbindet die Lernpsychologie hinter LearnHarness mit den Anforderungen deines ETH-Studiums, deinen persönlichen Zusammenfassungen und deiner Art zu lernen.</p>
 		<Topic name="Verstehen, üben, anwenden">Vielleicht kannst du einer Herleitung problemlos folgen. Doch würdest du bei einer neuen Aufgabe selbst auf diesen Ansatz kommen? Genau diesen Übergang trainierst du mit Hliddal.</Topic>
 		<ul className="mt-3 list-disc space-y-1.5 pl-5">
