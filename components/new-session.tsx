@@ -118,7 +118,7 @@ export function DraftShell({
 	 *  NewSession, which owns the configured state and the SetupDialog. */
 	setupCta?: ReactNode;
 	twf?: Twf;
-	learningControls?: (picker: ReactNode) => ReactNode;
+	learningControls?: (picker: ReactNode, modeHost: HTMLDivElement | null) => ReactNode;
 	/** THE PICK BAR (owner round 10): the SAME pill the home screen
 	 *  carries above its composer — dashed "Pick nodes" when empty,
 	 *  count + Clear when picked. The draft screen has
@@ -139,6 +139,7 @@ export function DraftShell({
 	const frameRef = useRef<HTMLDivElement>(null);
 	const panelRef = useRef<HTMLElement>(null);
 	const surfaceTarget = usePageSurfaceBoundary({ active: pathname === "/chat/new", viewKey: `/chat/new:${mode === "practice" ? "practice" : "teach"}`, bodyRef, frameRef, panelRef, panelView: ["draft", mode === "practice" ? "practice" : "teaching"] });
+	const [modeHost, setModeHost] = useState<HTMLDivElement | null>(null);
 	const chromeStyle = useSurfaceChromeStyle(surfaceTarget);
 	// Voice dictation (STT wave, 2026-09-17): finals append at the end of the
 	// draft text (via the parent's onChange — the truth lives there); the
@@ -208,14 +209,12 @@ export function DraftShell({
 								/>
 							</ConversationContent>
 						</Conversation>
-						<div className="h-24 bg-gradient-to-t from-background via-background/85 to-transparent" />
-						<div className="bg-background pb-4">
+						<div className="lh-glass-dock py-2">
 							<div className={DOCK}>
 								<ComposerSetup setup={setupCta} />
-								{learningControls ? learningControls(picker) : picker}
 								{startError && <p role="alert" className="pointer-events-auto mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
 								<SessionStartStatus phase={startPhase} />
-								<div data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg">
+								<div data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card/75">
 									<Composer globalSubmit clipboard={clipboard} twf={twf} modelControl={<ModelControl />}
 										busy={false}
 										starting={busy}
@@ -234,7 +233,7 @@ export function DraftShell({
 										placeholder={mode === "practice" ? "Was möchtest du üben?" : "Stelle eine Frage oder beschreibe dein Lernziel"}
 									/>
 								</div>
-								<StatsBar modelInComposer
+								<StatsBar modelInComposer trailingSlot={learningControls ? learningControls(picker, modeHost) : picker}
 									dictationSlot={(dictation.active || dictation.error) && <DictationBar dictation={dictation} disabled={busy} />}
 									turns={[]}
 								/>
@@ -244,8 +243,9 @@ export function DraftShell({
 					<SurfaceRegion target={surfaceTarget}>{!isolated && overlay}</SurfaceRegion>
 				</div>
 			</div>
-			{/* Only the right-panel reveal button intercepts pointer input. */}
+			{/* Only the header controls intercept pointer input. */}
 			<header style={chromeStyle} className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 px-3 py-2">
+				<div ref={setModeHost} className="lh-no-drag ml-auto min-w-0" />
 				<RightPanelRevealButton target={surfaceTarget} floating />
 			</header>
 			</div>
@@ -343,9 +343,9 @@ export function NewSession({ initialConfigured, mode = "teach", isolated = false
 	return (
 		<ComposerSettings.Provider value={settings}>
 			<DraftShell twf={twf}
-				learningControls={picker => <><HybridControls value={hybrid} isolated={isolated} onChange={setHybrid}
+				learningControls={(picker, host) => <><HybridControls modeHost={host} value={hybrid} isolated={isolated} onChange={setHybrid}
 					onIsolate={() => window.location.assign("/chat/new?isolated=1")} disabled={busy}>{picker}</HybridControls>
-					<div className="pointer-events-auto"><settings.Status /></div>
+					<div className="pointer-events-auto empty:hidden"><settings.Status /></div>
 					{!drafts.ready && <p role="status" className="mb-1 px-2 text-xs text-muted-foreground">Entwurf wird geladen …</p>}
 					{drafts.error && <p role="alert" className="mb-2 text-sm text-destructive">{drafts.error}</p>}</>}
 				busy={busy}

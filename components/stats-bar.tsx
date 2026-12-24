@@ -52,6 +52,7 @@ export function StatsBar({
 	dictationSlot,
 	chatId,
 	leadingSlot,
+	trailingSlot,
 	onModelChange,
 	portalHostRef,
 }: {
@@ -80,6 +81,7 @@ export function StatsBar({
 	 *  composer's teach | practice switch rides here — before the session
 	 *  data (which renders nothing pre-chat on that surface). */
 	leadingSlot?: ReactNode;
+	trailingSlot?: ReactNode;
 }) {
 	const [open, setOpen] = useState(false);
 	const [selectedModel, setSelectedModel] = useState<string | undefined>();
@@ -140,7 +142,7 @@ export function StatsBar({
 	const cliBilled = turns.some((turn) => turn.model.startsWith(`${CLAUDE_CODE_PROVIDER}:`) || turn.model.startsWith(`${ANTIGRAVITY_PROVIDER}:`));
 	const costLabel = planCostLabel(pricedCount > 0 ? cost : null, cliBilled ? [...providers, "CLI"] : providers);
 
-	if (modelInComposer && !hasStats && !leadingSlot && !dictationSlot) return null;
+	if (modelInComposer && !hasStats && !leadingSlot && !trailingSlot && !dictationSlot) return null;
 	return (
 		<div className="lh-composer-fit">
 			{/* A per-instance length (only numbers, no model text) lets the
@@ -150,10 +152,10 @@ export function StatsBar({
 		<div
 			data-testid="stats-bar"
 			// pointer-events-auto: the sticky composer wrapper is pointer-events-none
-			// (so its transparent gradient area never blocks scrolling) — this row
+			// (so it never blocks scrolling) — this row
 			// must re-enable events or every control on it is dead (the model-
 			// control wave caught this live: buttons rendered, clicks never landed).
-			className="lh-composer-toolbar pointer-events-auto relative flex items-center justify-between gap-3 px-3 pt-2 text-xs text-muted-foreground"
+			className="lh-composer-toolbar pointer-events-auto relative flex items-center justify-between flex-wrap gap-x-3 gap-y-1 px-3 pt-1 text-xs text-muted-foreground"
 		>
 			{/* The summary button + its popover: the popover anchors to this
 			    wrapper, CENTERED over the button itself (owner, stats round 2)
@@ -254,10 +256,11 @@ export function StatsBar({
 			</div>
 			)}
 			{/* Stretch dictation against the picker pair, not the wrapped stats. */}
-			<div className="lh-composer-actions">
+			{(dictationSlot || !modelInComposer) && <div className="lh-composer-actions" style={trailingSlot ? { flexBasis: "auto" } : undefined}>
 				{dictationSlot && <div className="lh-composer-dictation">{dictationSlot}</div>}
 				{!modelInComposer && <ModelControl chatId={chatId} onModelChange={modelChanged} seed={seed} onFit={updateFit} />}
-			</div>
+			</div>}
+			{trailingSlot}
 		</div>
 		</div>
 		</div>

@@ -183,8 +183,8 @@ const DOCK = "lh-chat-dock mx-auto w-full max-w-[46rem] px-4";
 // mounted while the question owns the band so widening fades it back.
 const MARGIN_GAP = 16;
 const MARGIN_MIN_W = 220;
-// The dock overlay's gradient band (h-24) — part of the reserved tail.
-const GRADIENT_H = 96;
+// Leave a small gap after the last line above the glass dock.
+const DOCK_GAP = 12;
 // Fold thresholds (owner, scroll round 1, tuned round 3): pixel distance
 // from the bottom — position, not velocity. Leave the bottom → the box
 // folds (visual only); reach it again → it re-opens. 96 (was 64, owner
@@ -341,6 +341,7 @@ export function Chat({
 	// (core/view.ts projectView); sends are ONE explicit input event each
 	// ({chatId, input} — the stash indirection died with the SDK), and the
 	// turn stream is the VERBATIM AgentEvent passthrough the server emits.
+	const [modeHost, setModeHost] = useState<HTMLDivElement | null>(null);
 	const { hybrid, setHybrid, canonicalMessages, reconciliation, reconcile, pluginQuestionAvailability, pluginQuestionDraft, pluginProblemAvailability, pluginProblemDraft, dismissPluginQuestion, readRecord, readStats, messages, replayDemoIds, activeMarkdownPartId, nativeMessages, hasConfirmedConversation, contextTokens, send: post, continueIfOwed, steer, steerQueue, submitAnswer, dismissQuestion, dismissProblem, questionDraft, saveQuestionDraft, status, evaluating, error, stop, clearError, resumeStream, setReattachSettled } =
 		useChatSession({ chatId, initialMessages, initialError, initiallyInFlight, selectedModel, kind, initialHybrid });
 	const drafts = useChatDrafts(chatId);
@@ -1548,10 +1549,10 @@ export function Chat({
 	// The dock's reserved tail height (DockOverlay reports it; the spacer at
 	// the end of the transcript renders it). Lives here because the spacer is
 	// inside the scroller while the dock overlays OUTSIDE it — two parents.
-	// 208 ≈ gradient(96) + composer block(~112): the SSR/pre-hydration
+	// 156 ≈ gap(12) + composer block(~144): the SSR/pre-hydration
 	// guess so the static paint has a sane tail. The first layout effect
 	// replaces it with the measured truth before paint.
-	const [dockReserve, setDockReserve] = useState(208);
+	const [dockReserve, setDockReserve] = useState(156);
 	const [dockExitFloor, setDockExitFloor] = useState(0);
 	const transcriptColumnRef = useRef<HTMLDivElement>(null);
 	const reportDockReserve = useCallback((height: number, exitFloor?: number) => {
@@ -2340,6 +2341,7 @@ export function Chat({
 						</span>
 					)}
 					<PluginSessionTopBarActions readContext={actionContext} captureContext={captureActionContext} refreshRef={refreshPluginActions} />
+					{hybrid && <div ref={setModeHost} className="lh-no-drag min-w-0 max-w-[45%]" />}
 				</TopBar>
 
 				<SessionFind scopeRef={sessionFindScopeRef} scrollContextRef={scrollContextRef} />
@@ -2366,7 +2368,7 @@ export function Chat({
 				    height morph (typing, a question growing the band, the
 				    fold) and NEVER overlaps the composer. */}
 				<DockOverlay
-					learningControls={hybrid && <HybridControls value={hybrid} isolated={initialLearningIsolated}
+					learningControls={hybrid && <HybridControls modeHost={modeHost} value={hybrid} isolated={initialLearningIsolated}
 						disabled={busy || settings.saving || submissionRunner.occupied} onChange={saveHybrid} onIsolate={() => { window.location.assign("/chat/new?isolated=1"); }} />}
 					learningNavigation={hybrid ? {
 						composing: sideCompose,
@@ -2848,7 +2850,7 @@ export function DockOverlay({
 	chatId: string;
 	selectedModel?: string;
 	onModelChange: (model: string | undefined) => void;
-	/** Reports the dock's settled height (block + gradient), and on a
+	/** Reports the dock's settled height (block + gap), and on a
 	 *  shrinking exit from a docked question/problem, the current viewport's
 	 *  lower edge in transcript coordinates. */
 	onReserve: (height: number, exitFloor?: number) => void;
@@ -3094,7 +3096,7 @@ export function DockOverlay({
 		previousOwner.current = ownsDock;
 	}, [ownsDock]);
 	const offer = useCallback((blockH: number) => {
-		const next = blockH + GRADIENT_H;
+		const next = blockH + DOCK_GAP;
 		const prev = reserveRef.current;
 		if (next <= prev + 0.5 && pendingRef.current) return;
 		const scroll = measuringExit.current && next < prev ? scrollRef.current : null;
@@ -3278,7 +3280,7 @@ export function DockOverlay({
 		return () => el.removeEventListener("scroll", onScroll);
 	}, [scrollRef, scrollToBottom]);
 
-	// The settled block height (gradient excluded), offered to the spacer.
+	// The settled block height (gap excluded), offered to the spacer.
 	// Only ever called with NATURAL heights — never the animated mid-morph
 	// value (the iso effect's getAnimations guard wraps every call).
 	const measureBlock = () => {
@@ -3326,8 +3328,7 @@ export function DockOverlay({
 
 	return (
 		<div className="lh-chat-dock-overlay pointer-events-none absolute bottom-0" style={{ "--lh-dock-scrollbar-inset": `${sbInset}px` } as CSSProperties}>
-			<div className="h-24 bg-gradient-to-t from-background via-background/85 to-transparent" />
-			<div ref={blockRef} className="relative bg-background pb-5">
+			<div ref={blockRef} className="relative lh-glass-dock pt-2 pb-2">
 				<div ref={dockRef} data-dock-width={adaptedW ?? undefined} className={DOCK} style={adaptedW ? { maxWidth: adaptedW } : undefined}>
 					<div ref={viewportRef} data-dock-viewport="" className="pointer-events-auto">
 					<div ref={bodyRef}>
@@ -3367,8 +3368,7 @@ export function DockOverlay({
 							</>}
 						</div>
 					)}
-					{learningControls}
-					<div ref={shellRef} data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg">
+					<div ref={shellRef} data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card/75">
 						{preparationStatus}
 						{/* Include descendant margins (notably practice thinking's
 						    bottom margin) in the natural content measurement. */}
@@ -3439,9 +3439,10 @@ export function DockOverlay({
 					</div>
 					</div>
 					{/* The stats row: beneath the composer/question shell, not
-					    flush to the screen bottom — static height, outside the
+					    flush to the screen bottom — outside the
 					    morphing shell so it never joins a height animation. */}
 					<StatsBar
+						trailingSlot={learningControls}
 						modelInComposer={!ownsDock || learningNavigation?.composing}
 						composerModel={selectedModel}
 						portalHostRef={statsPortalHostRef}
@@ -3455,8 +3456,8 @@ export function DockOverlay({
 					/>
 					{/* The scroll-down disc (moved here from the Conversation,
 					    owner refinement round 2026-09-24): anchored to the BLOCK's
-					    top edge — above the composer shell AND the stats row, in
-					    the gradient's transparent band — so it never overlaps
+					    top edge — above the composer shell AND the stats row, over
+					    the transcript — so it never overlaps
 					    any dock element. Because the anchor is the block itself
 					    (not the scroller's bottom), it rides every height change
 					    LIVE: typing growth, a pending question expanding the

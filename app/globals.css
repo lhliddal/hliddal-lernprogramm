@@ -246,6 +246,15 @@ body {
 	overflow-wrap: anywhere;
 }
 
+.lh-glass-dock {
+	background: color-mix(in srgb, var(--background) 78%, transparent);
+	backdrop-filter: blur(20px) saturate(135%);
+	border-top: 1px solid color-mix(in srgb, var(--foreground) 7%, transparent);
+}
+@media (prefers-reduced-transparency: reduce) {
+	.lh-glass-dock { background: var(--background); backdrop-filter: none; }
+}
+
 .lh-chat-dock-overlay {
 	inset-inline: var(--lh-dock-scrollbar-inset, 0px);
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { createPortal } from "react-dom";
 import { BookOpen, ChevronDown } from "lucide-react";
 import { Hint } from "./ui/hint";
 import { AnchoredPopover } from "./anchored-popover";
@@ -53,7 +54,7 @@ function LearningMenu({ title, hint, label, children, closeOnChange }: { closeOn
 				className="inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-lg px-2 font-sans text-sm text-foreground/75 hover:bg-accent hover:text-foreground aria-expanded:bg-accent"
 				onClick={() => { if (open) restoreWritingFocus(anchorRef.current); setOpen(!open); }}><span className="truncate">{label}</span><ChevronDown size={13} className={open ? "rotate-180" : ""}/></button>
 		</Hint>
-		{open && <AnchoredPopover anchorRef={anchorRef} preferredSide="up" followAnchor
+		{open && <AnchoredPopover anchorRef={anchorRef} preferredSide={closeOnChange ? "down" : "up"} followAnchor
 			title={title} testid={title} onClose={reason => { if (reason === "escape") restoreWritingFocus(anchorRef.current); setOpen(false); return "closed"; }}
 			className="w-72 max-w-[90vw] overflow-auto rounded-xl border bg-popover p-3 text-xs text-popover-foreground shadow-lg">
 			<div className="grid gap-3 wrap-anywhere" onChange={closeOnChange ? () => {
@@ -102,7 +103,8 @@ export function SubjectPicker({ catalog, disabled, onChange }: {
 	</>;
 }
 
-export function HybridControls({ children, value, isolated = false, onChange, onIsolate, disabled = false }: {
+export function HybridControls({ modeHost, children, value, isolated = false, onChange, onIsolate, disabled = false }: {
+	modeHost?: HTMLElement | null;
 	children?: ReactNode;
 	value: HybridControlsValue;
 	isolated?: boolean;
@@ -122,34 +124,37 @@ export function HybridControls({ children, value, isolated = false, onChange, on
 		catch { setError("Einstellung konnte nicht gespeichert werden."); }
 		finally { setSaving(false); }
 	}
+	const mode = (
+		<div className="pointer-events-auto flex min-w-0 items-center text-xs">
+			<LearningMenu closeOnChange title="Lernoptionen" hint="Lernmodus, Vorwissensdiagnose und Verständnisfragen einstellen. Nach «Auto» steht der aktive Modus." label={`${isolated ? "Isoliert · " : ""}${value.selection === "auto" ? "Auto" : modeNames[value.selection]}${value.active && value.active !== value.selection ? " · " + modeNames[value.active] : ""}`}>
+				<label className="grid gap-1">Lernmodus
+					<select title="Bei unklaren Aufträgen kann «Automatisch» das gewählte Modell fragen. Das kostet zusätzliche Tokens. ILM hilft direkt, «Lernen» führt durch Lektionen und «Üben» stellt Aufgaben." className="rounded border bg-background p-1.5" disabled={disabled || saving} value={value.selection}
+						onChange={e => void change({ selection: e.target.value as HybridControlsValue["selection"] })}>
+						{Object.entries(modeNames).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+					</select>
+				</label>
+				<label className="grid gap-1">Vorwissensdiagnose
+					<select title="Aktiv fragt gezielt nach deinem Vorwissen. Situativ fragt nur bei Bedarf nach." className="rounded border bg-background p-1.5" disabled={disabled || saving} value={value.diagnosis}
+						onChange={e => void change({ diagnosis: e.target.value as HybridControlsValue["diagnosis"] })}>
+						<option value="active">Aktiv</option><option value="situational">Situativ</option>
+					</select>
+				</label>
+				<label className="grid gap-1">Verständnisprüfungen
+					<select title="Adaptiv prüft das Verständnis bei Bedarf. Aus deaktiviert zusätzliche Verständnisfragen." className="rounded border bg-background p-1.5" disabled={disabled || saving} value={value.checks}
+						onChange={e => void change({ checks: e.target.value as HybridControlsValue["checks"] })}>
+						<option value="adaptive">Adaptiv</option><option value="off">Aus</option>
+					</select>
+				</label>
+				<button title={isolated ? "Dieser Chat nutzt weder Fachquellen noch den Wissensgraphen" : "Neuen Chat ohne Fachquellen und Wissensgraphen starten"} type="button" className="text-left underline" disabled={isolated || disabled || saving} onClick={onIsolate}>
+					{isolated ? "Isolierte Sitzung" : "Neuen isolierten Chat öffnen"}
+				</button>
+			</LearningMenu>
+		</div>
+	);
 	return (
-		<div className="pointer-events-auto mb-1 flex flex-wrap items-center gap-x-2 px-1 text-xs">
-			{!isolated && <div className="flex min-w-0 flex-wrap grow basis-60 items-center gap-1"><SubjectPicker catalog={catalog} disabled={disabled || saving} onChange={subject => void change({ subject })} />{children}</div>}
-			<div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
-				<LearningMenu closeOnChange title="Lernoptionen" hint="Lernmodus, Vorwissensdiagnose und Verständnisfragen einstellen. Nach «Auto» steht der aktive Modus." label={`${isolated ? "Isoliert · " : ""}${value.selection === "auto" ? "Auto" : modeNames[value.selection]}${value.active && value.active !== value.selection ? " · " + modeNames[value.active] : ""}`}>
-					<label className="grid gap-1">Lernmodus
-						<select title="Bei unklaren Aufträgen kann «Automatisch» das gewählte Modell fragen. Das kostet zusätzliche Tokens. ILM hilft direkt, «Lernen» führt durch Lektionen und «Üben» stellt Aufgaben." className="rounded border bg-background p-1.5" disabled={disabled || saving} value={value.selection}
-							onChange={e => void change({ selection: e.target.value as HybridControlsValue["selection"] })}>
-							{Object.entries(modeNames).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-						</select>
-					</label>
-					<label className="grid gap-1">Vorwissensdiagnose
-						<select title="Aktiv fragt gezielt nach deinem Vorwissen. Situativ fragt nur bei Bedarf nach." className="rounded border bg-background p-1.5" disabled={disabled || saving} value={value.diagnosis}
-							onChange={e => void change({ diagnosis: e.target.value as HybridControlsValue["diagnosis"] })}>
-							<option value="active">Aktiv</option><option value="situational">Situativ</option>
-						</select>
-					</label>
-					<label className="grid gap-1">Verständnisprüfungen
-						<select title="Adaptiv prüft das Verständnis bei Bedarf. Aus deaktiviert zusätzliche Verständnisfragen." className="rounded border bg-background p-1.5" disabled={disabled || saving} value={value.checks}
-							onChange={e => void change({ checks: e.target.value as HybridControlsValue["checks"] })}>
-							<option value="adaptive">Adaptiv</option><option value="off">Aus</option>
-						</select>
-					</label>
-					<button title={isolated ? "Dieser Chat nutzt weder Fachquellen noch den Wissensgraphen" : "Neuen Chat ohne Fachquellen und Wissensgraphen starten"} type="button" className="text-left underline" disabled={isolated || disabled || saving} onClick={onIsolate}>
-						{isolated ? "Isolierte Sitzung" : "Neuen isolierten Chat öffnen"}
-					</button>
-				</LearningMenu>
-			</div>
+		<div className="pointer-events-auto ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end text-xs">
+			{!isolated && <div className="flex min-w-0 flex-wrap justify-end items-center gap-1"><SubjectPicker catalog={catalog} disabled={disabled || saving} onChange={subject => void change({ subject })} />{children}</div>}
+			{modeHost ? createPortal(mode, modeHost) : modeHost === undefined && mode}
 			{error && <p role="alert" className="text-destructive">{error}</p>}
 		</div>
 	);
