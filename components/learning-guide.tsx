@@ -43,8 +43,8 @@ const features = [
 	{
 		name: "TWF",
 		summary: "Deinen Lösungsweg prüfen und selbst weiterrechnen.",
-		description: <>Schick deinen bisherigen Versuch mit dem Kürzel <strong>TWF</strong>. Einen richtigen Zwischenschritt bestätigt die KI kurz. Bei einem Fehler erklärt sie, welche Regel du verletzt hast, und überlässt dir die Korrektur.<br/><br/>Steht die richtige Endformel schon fest, setzt die KI die Zahlen mit Einheiten ein. Ergänze «nicht ausrechnen», wenn du auch das selbst machen möchtest.</>,
-		example: "TWF – Stimmt mein Ansatz bis hierhin? Bitte nicht ausrechnen.",
+		description: <>Hänge ein Foto oder einen Screenshot deines aktuellen Lösungswegs an und aktiviere <strong>TWF</strong>. Mit der Stecknadel kannst du TWF für den ganzen Chat fixieren. Einen richtigen Zwischenschritt bestätigt die KI kurz. Bei einem Fehler erklärt sie, welche Regel du verletzt hast, und überlässt dir die Korrektur.<br/><br/>Steht die richtige Endformel schon fest, setzt die KI die Zahlen mit Einheiten ein. Ergänze «nicht ausrechnen», wenn du auch das selbst machen möchtest.</>,
+		example: "TWF",
 	},
 	{
 		name: "ZSF-Integration",
@@ -150,10 +150,12 @@ const topics = [
 		<Topic name="Üben · Selbst lösen">Du bearbeitest Aufgaben und erhältst Rückmeldung zu deinem Versuch. Zeige auch deine Zwischenschritte, damit die Hinweise dort ansetzen können, wo du hängen bleibst.</Topic>
 	</> },
 	{ label: "Chatbeispiele", heading: "So kannst du fragen", body: <>
-		<Topic name="Die Notation verstehen">«Die Musterlösung verwendet andere Symbole als meine Zusammenfassung. Ordne sie einander zu und zeig mir, wo ich die Definitionen auf meinem Blatt finde.»</Topic>
-		<Topic name="Eine Herleitung nachvollziehen">«Bring mir die Fourierreihe aus dieser Vorlesung bei. Ich kenne das Skalarprodukt, verstehe aber noch nicht, woher die Koeffizienten kommen.»</Topic>
-		<Topic name="Die Methodenwahl trainieren">«Gib mir zwei ähnliche Integrale, die unterschiedliche Lösungswege brauchen. Lass mich bei jedem zuerst die Methode wählen und meine Wahl begründen.»</Topic>
-		<Topic name="Den eigenen Weg prüfen">«Ist mein Ansatz bis zur markierten Zeile gültig? Falls ich etwas übersehen habe, gib mir nur einen Hinweis zur Voraussetzung.»</Topic>
+		<p>Wenn die Aufgabe schon im Chat liegt, kannst du direkt an der Stelle nachfragen, an der du hängen bleibst.</p>
+		<Topic name="Mit deiner Zusammenfassung im Fach">«Erklär mir 7.3.»</Topic>
+		<Topic name="Mit einem Screenshot der Aufgabe">«Welche Winkelgeschwindigkeit ist jetzt relativ zu welchem System? Bitte noch nicht lösen.»</Topic>
+		<Topic name="Nach der Erklärung zur Schwingungsgleichung">«Aber woher kommt die Gleichung? Wie komm ich von der Kräftebilanz darauf?»</Topic>
+		<Topic name="Mit einem Foto deines bisherigen Lösungswegs">«TWF»</Topic>
+		<Topic name="Mitten in der Erklärung zum Nyquist-Kriterium">«Was ist eigentlich L?»</Topic>
 	</> },
 	{ group: "Projekt", label: "Hintergrund", heading: "Was steckt hinter Hliddal?", body: <>
 		<p className="text-xl leading-relaxed">Wie lässt sich mit KI so lernen, dass du an der Prüfung ohne sie auskommst? Aus dieser Frage heraus verbindet Hliddal zwei Ideen.</p>
