@@ -255,12 +255,12 @@ body {
 .lh-glass-dock::before {
 	content: "";
 	position: absolute;
-	inset: -22px 0 0;
+	inset: -40px 0 0;
 	z-index: -1;
 	pointer-events: none;
 	background: color-mix(in srgb, var(--background) 56%, transparent);
 	backdrop-filter: blur(12px);
-	mask-image: linear-gradient(to bottom, transparent, rgb(0 0 0 / 12%) 6px, rgb(0 0 0 / 88%) 22px, black 28px);
+	mask-image: linear-gradient(to bottom, transparent, rgb(0 0 0 / 4%) 10px, rgb(0 0 0 / 20%) 20px, rgb(0 0 0 / 50%) 30px, rgb(0 0 0 / 80%) 40px, rgb(0 0 0 / 96%) 50px, black 60px);
 }
 @media (prefers-reduced-transparency: reduce) {
 	.lh-glass-dock::before { background: var(--background); backdrop-filter: none; }

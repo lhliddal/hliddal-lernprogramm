@@ -184,7 +184,7 @@ const DOCK = "lh-chat-dock mx-auto w-full max-w-[46rem] px-4";
 const MARGIN_GAP = 16;
 const MARGIN_MIN_W = 220;
 // Leave a small gap after the last line above the glass dock.
-const DOCK_GAP = 12;
+const DOCK_GAP = 24;
 // Fold thresholds (owner, scroll round 1, tuned round 3): pixel distance
 // from the bottom — position, not velocity. Leave the bottom → the box
 // folds (visual only); reach it again → it re-opens. 96 (was 64, owner
@@ -1549,10 +1549,10 @@ export function Chat({
 	// The dock's reserved tail height (DockOverlay reports it; the spacer at
 	// the end of the transcript renders it). Lives here because the spacer is
 	// inside the scroller while the dock overlays OUTSIDE it — two parents.
-	// 156 ≈ gap(12) + composer block(~144): the SSR/pre-hydration
+	// 168 ≈ gap(24) + composer block(~144): the SSR/pre-hydration
 	// guess so the static paint has a sane tail. The first layout effect
 	// replaces it with the measured truth before paint.
-	const [dockReserve, setDockReserve] = useState(156);
+	const [dockReserve, setDockReserve] = useState(168);
 	const [dockExitFloor, setDockExitFloor] = useState(0);
 	const transcriptColumnRef = useRef<HTMLDivElement>(null);
 	const reportDockReserve = useCallback((height: number, exitFloor?: number) => {
@@ -3368,7 +3368,7 @@ export function DockOverlay({
 							</>}
 						</div>
 					)}
-					<div ref={shellRef} data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card/55">
+					<div ref={shellRef} data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card">
 						{preparationStatus}
 						{/* Include descendant margins (notably practice thinking's
 						    bottom margin) in the natural content measurement. */}
