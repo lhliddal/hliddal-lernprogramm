@@ -46,22 +46,22 @@ try {
   }
   assert.ok(ready, "packaged server did not start");
   const subject = "local-test";
-  const testFile = path.join(root, "course.md");
-  await fs.writeFile(testFile, "Course outline");
+  const testFile = path.join(root, "summary.typ");
+  await fs.writeFile(testFile, "= Zusammenfassung");
   const catalog = base + "/api/subjects/catalog";
   const initial = await (await fetch(catalog, { headers })).json();
   assert.deepEqual(initial.subjects, []);
   const put = (url, body) => fetch(url, { method: "PUT", headers, body: JSON.stringify(body) });
   const result = await put(catalog, { revision: initial.revision, subjects: [
     { id: subject, semester: "Test", title: "Test", sources: [
-      { label: "Index", kind: "book", path: testFile, exam: "forbidden", editable: false },
+      { label: "Zusammenfassung", kind: "typst", path: testFile, exam: "forbidden", editable: false },
     ] },
   ] });
   assert.equal(result.status, 200);
   assert.equal((await result.json()).availability[testFile], true);
   const options = await fetch(base + "/api/subjects", { headers });
   assert.equal(options.status, 200);
-  assert.deepEqual((await options.json())[0].sources, [{ label: "Index", available: true, exam: "forbidden", editable: false }]);
+  assert.deepEqual((await options.json())[0].sources, [{ label: "Zusammenfassung", available: true, exam: "forbidden", editable: false }]);
   assert.equal((await put(base + "/api/settings/agent", { referenceMode: "compact" })).status, 200);
   assert.equal((await put(base + "/api/settings/appearance", { collapseReferences: false })).status, 200);
   const { settings } = await (await fetch(base + "/api/settings", { headers })).json();
