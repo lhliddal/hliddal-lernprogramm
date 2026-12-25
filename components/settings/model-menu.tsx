@@ -27,6 +27,7 @@ import { ANTIGRAVITY_PROVIDER, CLAUDE_CODE_PROVIDER, CUSTOM_PROVIDER, fuzzyScore
 import { formatTokens } from "@/components/usage-format";
 import { CATALOG_REFRESH_MESSAGES, refreshRemoteModelCatalog } from "@/components/model-catalog";
 import { SearchMenuList } from "./search-menu-list";
+import { selectableModels } from "./selectable-models";
 
 function priceLabel(cost: ModelCatalogEntry["cost"]): string {
 	if (!cost) return "Preis unbekannt";
@@ -45,7 +46,8 @@ export function ModelMenuList({
 	footer,
 	vision,
 }: {
-	/** The full catalog — undefined while it loads. */
+	/** The full catalog — undefined while it loads. The menu offers only
+	 *  the current choices from it (selectable-models.ts). */
 	models: ModelCatalogEntry[] | undefined;
 	/** Currently effective id (the row gets the quiet highlight). */
 	effectiveId: string | undefined;
@@ -80,15 +82,16 @@ export function ModelMenuList({
 	const visionItems = vision
 		? models?.filter((m) => m.input.includes("image") || m.provider === CUSTOM_PROVIDER.id)
 		: models;
+	const isSelected = (m: ModelCatalogEntry) => m.id === effectiveId && m.provider === (effectiveProvider ?? m.provider);
 	return (
 		<>
 			<SearchMenuList
-				items={visionItems}
+				items={visionItems && selectableModels(visionItems, isSelected)}
 				itemKey={(m) => `${m.provider}/${m.id}`}
 				searchTerms={(m) => [m.provider, m.id, m.name]}
 				compare={(a, b) => a.id.localeCompare(b.id)}
 				prioritize={vision ? (m) => m.input.includes("image") : undefined}
-				isSelected={(m) => m.id === effectiveId && m.provider === (effectiveProvider ?? m.provider)}
+				isSelected={isSelected}
 				onPick={onPick}
 				searchTestid="model-search"
 				listTestid="model-list"
