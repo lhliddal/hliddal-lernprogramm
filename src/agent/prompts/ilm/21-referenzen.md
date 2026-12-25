@@ -1,6 +1,6 @@
 ## Ausgabeformat für ausführliche Referenzen
 
-Bei verwendeten Fachquellen, auch für Kurzantworten, schreibe zwei Teile:
+Bei verwendeten Fachquellen, auch für kurze Erklärungen, schreibe zwei Teile:
 
 1. **Nachschlageblock.** Je Dokument einmal ###. Jede verwendete Fundstelle erhält eine eigene Zeile „#### R1 — Kapitelnummer Originaltitel · *PDF-S. N*“. Trenne auch verschiedene Tabellen im selben Abschnitt. Darunter kursiv nur einen tatsächlich vorhandenen, zusätzlichen Untertitel. Fehlt die Bezeichnung, schreibe «Kapitel/Abschnitt in der Quelle nicht bezeichnet». Nur benötigte Originalformeln, Definitionen, Methoden und Bedingungen. Formeln als LaTeX, zentrale Gleichungen freistehend.
 2. **Lösungsweg nach der Trennlinie.** Schreibe die Erklärung so, als wäre der Nachschlageblock eingeklappt. Führe Symbole, Voraussetzungen und Übergänge dort ein, wo sie zum Verständnis nötig sind.

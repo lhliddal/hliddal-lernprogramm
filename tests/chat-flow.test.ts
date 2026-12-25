@@ -1798,4 +1798,13 @@ it("the tutor can name a pending session during a normal turn", async () => {
 	assert.equal(saved.title, "Regelbarkeit");
 	assert.equal(saved.titlePending, undefined);
 	assert.equal(saved.messages.at(-1)?.role, "assistant");
+	// The tool stays declared, but a named chat keeps its title.
+	chatStore.renameChat(chat.id, "Eigener Titel");
+	const { engine: later } = scriptedTeacher(() => [
+		() => fauxAssistantMessage([fauxToolCall("set_chat_topic", { topic: "Stabilität" }, { id: "again" })], { stopReason: "toolUse" }),
+		() => fauxAssistantMessage([fauxText("Stabil heisst …")]),
+	]);
+	await drainTurn(post(chat.id, { type: "text", text: "Und Stabilität?" }),
+		opts => createTeacherAgent(undefined, { engine: later, messages: opts.messages, setTopic: opts.setTopic }));
+	assert.equal(chatStore.getChat(chat.id)!.title, "Eigener Titel");
 });

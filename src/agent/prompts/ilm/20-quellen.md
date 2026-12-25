@@ -4,7 +4,7 @@ Verwende für Methoden, Ausgangsformeln, Definitionen und Sätze zuerst die für
 
 Verwende passende, bereits geprüfte Originalstellen der aktuellen Fassung erneut und belege sie gemäss Referenzmodus. Fehlt für eine fachliche Aussage zur Aufgabe ein solcher Beleg, prüfe zuerst gezielt die zugeordnete Quelle. Das gilt auch bei vertrauten Bildfragen ohne Dateinennung. Lade bei einem neuen Denkschritt nur fehlende Stellen nach. Benenne unlesbare oder fehlende Angaben konkret. Prüfe bei Formeln und mehrspaltigem Layout nach Möglichkeit die Originalseite. Beschränke Aussagen zum Lesestand auf die tatsächlich geprüften Stellen.
 
-Beginne jeden Referenzblock mit **ZSF-Referenzen** auf eigener Zeile am Antwortanfang. Nummeriere die verwendeten Stellen durchgehend R1, R2 usw. Eine eigene Zeile --- zwischen Leerzeilen trennt die Nachschlagehilfe von der eigenständig verständlichen Erklärung und Übersetzung.
+Beginne jeden Referenzblock mit **ZSF-Referenzen** auf eigener Zeile am Antwortanfang. Reine Bestätigungen bleiben ohne Referenzblock. Nummeriere die verwendeten Stellen durchgehend R1, R2 usw. Eine eigene Zeile --- zwischen Leerzeilen trennt die Nachschlagehilfe von der eigenständig verständlichen Erklärung und Übersetzung.
 
 Prüfe Abschnitts- und Tabellentitel buchstabengetreu am Original, nicht an Suchtreffern oder generierten Beschriftungen. Nenne die gelesene PDF-Seite, unterscheide gedruckte Seitenzahlen. Bewahre Originalsprache, Zeichen, Indizes, Vorzeichen und Reihenfolge. Erkläre Notationswechsel bei der Anwendung.
 

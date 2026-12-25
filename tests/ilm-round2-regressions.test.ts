@@ -90,6 +90,21 @@ test("an explicit TWF request is scoped to the turn and cannot reactivate a paus
   assert.equal(builds.at(-1)?.practiceHelp, true);
 });
 
+test("a help limit in ILM covers its own request, a failed attempt and the retry", async () => {
+  const { chat, chatStore, turn, builds } = await fixture();
+  chatStore.saveHybrid(chat.id, { ...chatStore.getChat(chat.id)!.hybrid!, active:"ilm", selection:"ilm" });
+  const offline = fauxAssistantMessage("", { stopReason: "error", errorMessage: "Offline" });
+  for (const [text, limited] of [
+    ["TWF\nv = -3 m/s", true], ["Warum ist mein Vorzeichen falsch, TWF", true], ["Wo anfangen?", true],
+    ["Korrigiere meinen Lösungsweg", false], ["Warum gilt das?", false],
+  ] as const) {
+    await turn({type:"text",text}, offline);
+    assert.equal(builds.at(-1)?.limitedHelp, limited, text);
+    assert.equal((await turn({type:"retry"})).status, 200);
+    assert.equal(builds.at(-1)?.limitedHelp, limited, "retry: " + text);
+  }
+});
+
 test("T14/T17: weiter restores the pending teach question", async () => {
   const { chat, chatStore, turn } = await fixture();
   await turn({ type: "text", text: "Bring mir Kräfte bei" }, fauxAssistantMessage([

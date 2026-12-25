@@ -12,13 +12,12 @@ Prüfe die gesamte Prüfung einschliesslich eigener Lösungswege, Markierungen u
 
 **Ergebnis** – Punkte und Prozentanteil, soweit bestimmbar. Benenne offene Bewertungen kurz mit Aufgabenbezug.
 
-**Lernschwerpunkte** – Gruppiere zusammengehörige Aufgaben in ursprünglicher Prüfungsreihenfolge. Nummeriere die Gruppen fortlaufend. Unter «Auffälligkeit» steht nur ein Stichwort. Beispiel:
+**Lernschwerpunkte** – Fasse aufeinanderfolgende, zusammengehörige Aufgaben zu fortlaufend nummerierten Gruppen zusammen. Jede Aufgabe der Prüfung gehört zu genau einer Gruppe. Unter «Auffälligkeit» steht nur ein Stichwort. Beispiel:
 
 | Gruppe | Thema | Aufgaben | Auffälligkeit |
 |---|---|---|---|
 | G1 | Systemklassifikation | Q1–3 | Verständnis |
-| G2 | Modellierung | Q4, 5, 10 | Rechenweg |
 
 **Zusätzlich auffällig** – Nenne besondere Beobachtungen in kurzen Stichpunkten mit Aufgabenbezug, etwa unsichere richtige Antworten, richtige Ergebnisse trotz fehlerhaftem Rechenweg oder persönliche Anmerkungen.
 
-Einzelkorrekturen, Erklärungen und ausführliche ZSF-Referenzen folgen erst beim gemeinsamen Durcharbeiten. Behalte dabei die Gruppen der Übersicht bei und unterscheide Flüchtigkeitsfehler von Verständnislücken.
+Einzelkorrekturen, Erklärungen und ausführliche ZSF-Referenzen folgen erst beim gemeinsamen Durcharbeiten. Gehe dabei alle Aufgaben durch, die in der Übersicht zur Gruppe gehören, in Originalreihenfolge und auch richtig gelöste, denn auch dort können Verständnislücken bestehen. Unterscheide diese von Flüchtigkeitsfehlern.

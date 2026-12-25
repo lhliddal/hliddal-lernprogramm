@@ -1,5 +1,5 @@
 import { bindSourcePaths, type SourceRefs } from "./tools/source-refs.ts";
-import { composeIlmInstructions, composeIlmSourceInstructions, composePracticeHelpGuidance, referenceReminder } from "./ilm/instructions.ts";
+import { composeIlmInstructions, composeIlmSourceInstructions, composePracticeHelpGuidance, referenceReminder, CHAT_TOPIC_REMINDER, LIMITED_HELP_REMINDER } from "./ilm/instructions.ts";
 import { composeProbeGuidance, composeTeachGuidance, LEARNER_PRESENTATION_GUIDANCE, type TeachGuidanceOptions } from "./ilm-teach-settings.ts";
 import { withDialogue, type Dialogue } from "./claude-code/dialogue.ts";
 import { createAppAgent } from "./app-agent.ts";
@@ -75,7 +75,7 @@ export type AgentKind = "prober" | "teacher" | "practice";
  * New builtin names must join this catalog; actual turn tools are reserved too. */
 export const CONVERSATION_TOOL_NAMES = Object.freeze([
 	...QUESTION_TOOLS, ...TOGGLEABLE_TOOLS, QUERY_SESSIONS_TOOL, GREP_SESSIONS_TOOL, "probe_done", "read", "ls", "find", "grep",
-	"plan_init", "plan_position", "list_sessions", "list_propositions", "problem", "conclude", sendToUserTool.name, SUM_POINTS_TOOL,
+	"plan_init", "plan_position", "list_sessions", "list_propositions", "problem", "conclude", sendToUserTool.name, SUM_POINTS_TOOL, "set_chat_topic",
 ] as const);
 
 /** Tool guidance and its overrides follow the registered capabilities. Bare
@@ -99,9 +99,15 @@ export interface AgentBuildOptions {
 	/** Personal hybrid strategy settings, applied only to new hybrid sessions. */
 	teachGuidance?: TeachGuidanceOptions;
 	practiceHelp?: boolean;
+	/** This ILM request asked for a hint, an entry point or a bounded check. */
+	limitedHelp?: boolean;
 	personalSources?: boolean;
 	subjectContext?: string;
+	/** Declared on every main turn so the tool list stays stable. The store
+	 * ignores it once the chat has its name. */
 	setTopic?: (topic: string) => void;
+	/** Ask for the name with this request, outside the system prompt. */
+	topicPending?: boolean;
 	/** Model-only navigation aid for the first question. Never part of history. */
 	orientation?: string;
 	sourceRefs?: SourceRefs;
@@ -323,7 +329,7 @@ function topicTool(save: (topic: string) => void): AgentTool<typeof topicInput> 
 	return {
 		name: "set_chat_topic",
 		label: "Chat benennen",
-		description: "Speichert einmalig das fachliche Thema des Chats.",
+		description: "Speichert einmalig das fachliche Thema des Chats. Nur auf Aufforderung im aktuellen Auftrag.",
 		parameters: topicInput,
 		async execute(_id, { topic }) {
 			save(topic);
@@ -381,7 +387,6 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 	const basePrompt = composeInstructions(opts.ilm ? "ilm" : kind, opts.promptSwitches, !!memory,
 		new Set(builtinTools.map(tool => tool.name)), opts.referenceMode);
 	const prompt = [basePrompt];
-	if (opts.setTopic) prompt.push("Sobald das Lernthema aus der Anfrage oder den Aufgabenbildern klar ist, rufe vor der Antwort einmal set_chat_topic auf. Bei unklarem Thema warte auf weitere Angaben. Nur das konkrete Thema in wenigen Worten, etwa «Regelbarkeit linearer Systeme». Ohne Fachkürzel, Semester, Prüfungsjahr, Kapitel-, Serien- oder Aufgabennummer. Keine Dateinamen oder persönlichen Daten. Erwähne die Benennung nicht.");
 	if (opts.teachGuidance && !opts.ilm) {
 		if (kind === "prober") prompt.push(composeProbeGuidance(opts.teachGuidance));
 		if (kind === "teacher") prompt.push(composeTeachGuidance(opts.teachGuidance));
@@ -400,7 +405,11 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 		? pluginProblemTools(contributions?.problemTypes ?? [], opts.chatId, practice.gate, practice.graphNodes) : [];
 	// Never replace the builtin prompt or tools, or mutate an already-running Agent.
 	if (contributions) prompt.push(...contributions.instructions);
-	const reminder = [opts.orientation, (opts.ilm || opts.personalSources) && referenceReminder(opts.referenceMode)].filter(Boolean).join("\n\n");
+	const reminder = [
+		opts.orientation,
+		opts.topicPending && CHAT_TOPIC_REMINDER,
+		opts.limitedHelp ? LIMITED_HELP_REMINDER : (opts.ilm || opts.personalSources) && referenceReminder(opts.referenceMode),
+	].filter(Boolean).join("\n\n");
 	const systemPrompt = prompt.join("\n\n---\n\n");
 	// Debug recorder (owner, 2026-10-04): raw provider events when
 	// LH_PROVIDER_EVENTS=1 and the caller handed a chatId; undefined is

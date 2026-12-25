@@ -63,21 +63,31 @@ export function learningRequest(text: string): LearningRequest {
   if (resumesCard.test(value)) return { resume: "card" };
   if (/^(?:bitte )?(?:weiter|fortsetzen|fortfahren)[.!]?$/.test(value)) return { resume: "auto" };
   if (/^(?:bitte )?(?:die )?nächste gruppe[.!]?$/.test(value)) return { mode: "ilm" };
-  const prose = value
+  // Line breaks separate a TWF or a printed «Hinweis» from the task text.
+  const lines = text.split("\n").map(learnerProse).filter(Boolean).join("\n").toLocaleLowerCase("de-CH")
     .replace(/«[^»]*»|„[^“]*“|“[^”]*”|"[^"]*"|`[^`]*`/g, " ")
     .trim();
+  const prose = lines.replace(/\s+/g, " ");
   if (/^(?:bitte\s+)?(?:wo\s+(?:anfangen|soll\s+ich\s+anfangen|fange\s+ich\s+an)|wie\s+fange\s+ich\s+an)\s*[?!.]?$/.test(value)) return { help: "entry" };
-  if (/^(?:bitte\s+)?(?:warum|wieso|weshalb|was\s+(?:bedeutet|ist|sind)|wie\s+(?:funktioniert|funktionieren|löse|loese|geht|berechnet)|kannst\s+du\s+erklären)\b/.test(value) ||
-      /^(?:stimmt\s+das\s+so|ist\s+das\s+richtig)\s*,?\s*(?:dass|wenn|weil|bei|für|bei\s+der)\b/.test(value)) return { mode: "ilm" };
-  const twfQuestion = /^(?:ich (?:habe?|verstehe?) |kannst du mir ).*\btwf\b (?:nicht(?: verstanden)?|erklären)[?.!]*$/.test(prose);
+  // A separate TWF or tip request at the end limits the question before it.
+  // Inside the sentence it is the topic, as in «Was bedeutet TWF?».
+  const closing = /[,;.!?\n(]\s*(?:bitte\s+)?(?:nur\s+)?(?:ein(?:en)?\s+)?(?:kleine[nr]?\s+)?(?:twf|tipp|hinweis)(?:\s+bitte)?[\s?!.)]*$/.test(lines);
+  if (!closing && (/^(?:bitte\s+)?(?:warum|wieso|weshalb|was\s+(?:bedeutet|ist|sind)|wie\s+(?:funktioniert|funktionieren|löse|loese|geht|berechnet)|kannst\s+du\s+erklären)\b/.test(value) ||
+      /^(?:stimmt\s+das\s+so|ist\s+das\s+richtig)\s*,?\s*(?:dass|wenn|weil|bei|für|bei\s+der)\b/.test(value))) return { mode: "ilm" };
+  const twfQuestion = /^(?:(?:ich (?:habe?|verstehe?) |kannst du mir ).*\btwf\b (?:nicht(?: verstanden)?|erklären)|(?:bitte )?erkl(?:är|aer)e? (?:mir )?twf)[?.!]*$/.test(prose);
   if (twfQuestion) return { mode: "ilm" };
-  const twf = /\btwf\b/.test(prose) && !/\b(?:kein(?:en)?|ohne|nicht|kein\s+auftrag\s+für)\s+twf\b/.test(prose);
+  // «TWF war gut» looks back. A line break after TWF starts the learner's text.
+  const twf = /\btwf\b/.test(lines) && !/\b(?:kein(?:en)?|ohne|nicht|kein\s+auftrag\s+für|danke\s+für(?:s|\s+das))\s+twf\b|\btwf (?:war|hat) (?!das\b|mein)/.test(lines);
   const check = /^(?:bitte\s+)?(?:stimmt das so|ist das richtig|pr(?:ü|ue)fe meinen (?:weg|versuch))\s*(?:[?!.;,]|$)/.test(prose) ||
-    /\b(?:stimmt das so|ist das richtig)\s*[?!.]*$/.test(prose);
+    /\bstimmt das so\s*[?!.]*$/.test(prose) ||
+    // A task may ask this about someone else's claim.
+    (/\bist das richtig\s*[?!.]*$/.test(prose) && !/\bbehauptet\b/.test(prose));
+  // Printed tasks label their own hints: «Hinweis: …», «Hinweis zu b) …», a
+  // heading line or «Hinweis beachten». Nobody asks for one in that sentence.
+  const printedHint = /(?<!\b(?:mir|ich|du|es|nur)\b[^.;:!?\n]*)\b(?:tipp|hinweis)(?:(?:\s+\d+|\s+zu[^.,;:!?\n]*)?\s*[:–]|(?<=(?:^|\n)\w+)(?:\n|\.\s)|(?<!\bein(?:en)?\s+(?:kleinen?\s+)?\w+)\s+zu[rm]?\s+\w+\)\s+(?!bitte|und|oder)|\s+(?:auf|finde[nt]|(?:bitte\s+)?beachten)\b)/g;
   const hint = /^(?:bitte\s+)?nicht\s+(?:lösen|loesen)\b/.test(prose) ||
-    /(?:^|[,;.!]\s*|\b(?:nur|einen|ein|einen\s+kleinen)\s+)(?:tipp|hinweis)\b/.test(prose) ||
-    /^(?:bitte\s+)?(?:gib|hast)\s+(?:mir|du)\s+(?:bitte\s+)?(?:nur\s+)?(?:ein(?:en)?\s+)?(?:tipp|hinweis)\b/.test(prose);
-  if (twf || check || hint) return { help: "hint" };
+    /(?:^|[,;.!?\n]\s*|\b(?:nur|ein(?:en)?|mir|du)\s+)(?:kleine[nr]?\s+)?(?:tipp|hinweis)\b/.test(lines.replace(printedHint, " "));
+  if (closing || twf || check || hint) return { help: "hint" };
   if (/^(?:bitte\s+)?(?:korrigiere|beurteile|bewerte)\s+(?:jetzt\s+)?(?:(?:meinen|meine|den|die)\s+(?:ganzen?\s+)?(?:lösungsweg|loesungsweg|versuch|prüfung|pruefung|aufgabe|lösung|loesung)|bis\s+\S+)/.test(prose)) return { help: "correct", mode: "ilm" };
   // Removing an attachment must never authorise revealing a paused exercise.
   const original = text.trim().toLocaleLowerCase("de-CH");
@@ -101,22 +111,21 @@ export function learnerText(message: LhMessage & { role: "user" }): string {
     message.content.filter(part => part.type === "text").map(part => part.text).join(" ");
 }
 
-/** Retry and background results continue the current attempt. Only the
- * learner's last submission on this card can set its help limit. */
-export function practiceHelpOf(messages: readonly LhMessage[], ownership: OwnershipMap, poseId: string): boolean {
+/** Retry and background results continue the current request. Only the
+ * learner's last submission in this flow, or on this Practice card, can set
+ * its help limit. */
+export function latestHelpOf(messages: readonly LhMessage[], ownership: OwnershipMap, owner: LearningMode, poseId?: string): LearningRequest["help"] {
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i]!;
     if (message.id === poseId) break;
-    if (ownership[message.id]?.owner !== "practice") continue;
+    if (ownership[message.id]?.owner !== owner) continue;
     let text: string | undefined;
     if (message.role === "user") text = learnerText(message);
     else if (message.role === "custom" && message.customType === "practice-thinking")
       text = (message.details as { text?: string } | undefined)?.text;
     else continue;
-    const { help } = learningRequest(text ?? "");
-    return !!help && help !== "reveal";
+    return learningRequest(text ?? "").help;
   }
-  return false;
 }
 
 /** Read the most recent continuation from the saved turn owners. Explicit

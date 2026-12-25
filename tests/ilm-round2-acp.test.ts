@@ -87,14 +87,17 @@ test("T01/T14: default hybrid created via API accepts first and subsequent nativ
  const {id} = await created.json();
  chatStore.saveSettings(id,{model:{provider:"antigravity",id:"fixture-model"},thinkingLevel:"off"});
  try {
-  for (const text of ["Hallo", "Warum gilt das?"]) {
+  for (const text of ["Hallo", "Warum gilt das, TWF"]) {
    const response = await handleChatInput(id,{type:"text",text});
    assert.equal(response.status,200,await response.text());
    const handle = runningTurn(id);
    assert(handle);
    assert.match(await new Response(handle.subscribe()).text(),/Synthetic native answer/);
   }
-  assert.equal(readFileSync(log,"utf8").trim().split("\n").length,2);
+  const prompts = readFileSync(log,"utf8").trim().split("\n");
+  assert.equal(prompts.length,2);
+  const {LIMITED_HELP_REMINDER} = await import("../src/agent/ilm/instructions.ts");
+  assert.deepEqual(prompts.map(prompt => prompt.includes(LIMITED_HELP_REMINDER)),[false,true]);
  } finally { await closeLiveAcpSession(id); }
 });
 

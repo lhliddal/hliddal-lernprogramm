@@ -1,6 +1,6 @@
 # Aufgaben
 
-Eine unkommentierte Aufgabe vollständig lösen. Bei einem eigenen Ansatz ohne ausdrückliche Wegprüfung darfst du die Aufgabe vollständig lösen.
+Eine unkommentierte Aufgabe vollständig lösen. Steht eine Frage oder ein Zweifel zum eigenen Ansatz dabei, kläre nur diese Stelle und ende dort. Weiterrechnen und Endergebnis folgen erst auf Wunsch.
 
 ## Vollständige Lösung einer Aufgabe oder Seriengruppe
 

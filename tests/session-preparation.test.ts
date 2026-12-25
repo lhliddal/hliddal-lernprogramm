@@ -19,7 +19,7 @@ test("empty subject start prepares the first ILM question with the same model se
 	const { POST: chat } = await import("../app/api/chat/route.ts");
 	const { initializePlugins, runningTurn, stores } = await import("../src/server/index.ts");
 	const { piModels } = await import("../src/agent/models.ts");
-	const { composeIlmInstructions } = await import("../src/agent/ilm/instructions.ts");
+	const { composeIlmInstructions, LIMITED_HELP_REMINDER, referenceReminder } = await import("../src/agent/ilm/instructions.ts");
 	const path = join(root, "summary.pdf");
 	await writeFile(path, tinyPdf([{ runs: [
 		{ text: "1. Mechanik", x: 30, y: 700, size: 18 },
@@ -102,6 +102,26 @@ test("empty subject start prepares the first ILM question with the same model se
 	assert.ok(turn.durationMs <= Math.ceil(first.end - first.start));
 	const cacheRead = turn.steps[0]?.cacheReadTokens ?? 0;
 	assert.ok(cacheRead > 0, "Pi should recognize the shared prefix in its simulated cache");
+
+	// Naming the chat must not change the cached prefix. The request to name it
+	// and the help limit accompany only the turns they belong to.
+	assert.match(actual.body, /set_chat_topic/);
+	stores.chatStore.renameChat(chatId, "Beschleunigung", "agent");
+	faux.setResponses([answer]);
+	const second = await chat(post("chat", { chatId, input: { type: "text", text: "Warum ist mein Vorzeichen falsch, TWF" } }));
+	assert.equal(second.status, 200, await second.text());
+	const secondTurn = runningTurn(chatId);
+	if (secondTurn) await new Response(secondTurn.subscribe()).text();
+	const named = calls.pop();
+	assert.ok(named);
+	assert.ok(named.system === actual.system, "naming the chat must keep the system prompt");
+	assert.ok(named.tools === actual.tools, "naming the chat must keep the tool declarations");
+	assert.doesNotMatch(named.body, /set_chat_topic/);
+	const cue = (text: string) => JSON.stringify(text).slice(1, -1);
+	assert.ok(actual.body.includes(cue(referenceReminder())) && !actual.body.includes(cue(LIMITED_HELP_REMINDER)));
+	assert.ok(named.body.includes(cue(LIMITED_HELP_REMINDER)) && !named.body.includes(cue(referenceReminder())));
+	assert.ok(!JSON.stringify(stores.chatStore.getChat(chatId)!.messages).includes(cue(LIMITED_HELP_REMINDER)));
+	faux.setResponses([answer]);
 
 	const ordinary = await create(post("chats", { title: question, hybrid }));
 	assert.equal(ordinary.status, 200);

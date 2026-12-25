@@ -2,7 +2,7 @@ import { newMessageId, newUserMessage, activeProblemCallOf, practiceConclusionPa
 import { activeLearningMode } from "../core/hybrid-settings.ts";
 import { contextMeter } from "../core/context-metrics.ts";
 import { inferLearningMode } from "../agent/learning-intent.ts";
-import { continuationFlow, resolveMode, projectFlowMessages, learningRequest, learnerText, pendingActions, practiceHelpOf, practiceCanAdvance, type LearningMode, type OwnershipMap } from "../core/ilm-routing.ts";
+import { continuationFlow, resolveMode, projectFlowMessages, learningRequest, learnerText, pendingActions, latestHelpOf, practiceCanAdvance, type LearningMode, type OwnershipMap } from "../core/ilm-routing.ts";
 import type { Usage } from "@earendil-works/pi-ai";
 import {
 	createPracticeAgent,
@@ -892,9 +892,12 @@ export async function handleChatInput(
 		writeOptions.hybrid = { ...hybrid, active: mode, ownership };
 	}
 	const agentMessages = hybrid && mode ? projectFlowMessages(fullAgentMessages, ownership, mode, legacyMode) : fullAgentMessages;
-	const practiceHelp = mode === "practice" && !!openPractice && (automaticTurn || input.type === "retry"
-		? practiceHelpOf(record.messages, ownership, openPractice.occurrence.messageId)
-		: bounded || help === "correct");
+	// Retry and background results continue the learner's latest request.
+	const turnHelp = mode && (automaticTurn || input.type === "retry")
+		? latestHelpOf(record.messages, ownership, mode, mode === "practice" ? openPractice?.occurrence.messageId : undefined)
+		: help;
+	const practiceHelp = mode === "practice" && !!openPractice && !!turnHelp && turnHelp !== "reveal";
+	const limitedHelp = mode === "ilm" && (turnHelp === "hint" || turnHelp === "entry");
 	const stagedAutomatic = isSubscriptionProvider(conversation.provider) && input.type === "steers";
 	let persistBaseCount = stagedAutomatic ? fullAgentMessages.length : agentMessages.length;
 	try {
@@ -1066,14 +1069,16 @@ export async function handleChatInput(
 		personalSources: !!hybrid,
 		referenceMode: effective.agent.referenceMode,
 		subjectContext: subject.prompt,
-		setTopic: record.titlePending ? (topic: string) => {
+		setTopic: (topic: string) => {
 			const title = titleFromPrompt(topic, subjectLabel(subject.subjectTitle));
 			if (title) stores.chatStore.renameChat(chatId, title, "agent");
-		} : undefined,
+		},
+		topicPending: record.titlePending,
 		orientation,
 		sourceRefs: subject.refs,
 		staleBriefs: subject.staleBriefs,
 		practiceHelp,
+		limitedHelp,
 		revealedSolution: revealProblem && typeof revealProblem.input === "object" && revealProblem.input !== null
 			? (revealProblem.input as { modelSolution?: string }).modelSolution : undefined,
 		isolated: !!record.learningIsolated,
