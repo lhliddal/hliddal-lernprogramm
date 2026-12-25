@@ -47,7 +47,8 @@ jobs:
           interpreter=python3
           if [[ "$RUNNER_OS" == Windows ]]; then interpreter=python; fi
           version=$("$interpreter" scripts/desktop-release.py version)
-          npm pkg set "version=$version"
+          # The marker enables update notices. Local builds stay silent.
+          npm pkg set "version=$version" hliddalRelease=github
       - name: Native renderers
         run: npx electron --import tsx --test tests/pdf-native-render.test.ts tests/pdf-ops.test.ts tests/svg-native-render.test.ts tests/browser-service.test.ts
         env:

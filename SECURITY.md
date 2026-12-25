@@ -10,4 +10,4 @@ Betrifft das Problem das ursprüngliche LearnHarness oder dessen Community-Plugi
 
 Die App speichert Daten und Zugangsdaten lokal. Modelle, Werkzeuge, Plugins und externe Dienste können auf Inhalte zugreifen. Beschränke Dateizugriffe, prüfe die Anbieterbedingungen und installiere nur vertrauenswürdige Plugins. Sie können Programme mit deinen Benutzerrechten ausführen.
 
-Aktualisierungen installierst du manuell über die [Veröffentlichungen des Lernprogramms](https://github.com/lhliddal/hliddal-lernprogramm/releases). Prüfe vor dem Installieren Quelle und Version. Die [Bauanleitung](docs/desktop-release.md) dokumentiert die Signaturen und den Testablauf.
+Die App meldet neue Versionen. Aktualisierungen installierst du manuell über die [Veröffentlichungen des Lernprogramms](https://github.com/lhliddal/hliddal-lernprogramm/releases). Prüfe vor dem Installieren Quelle und Version. Die [Bauanleitung](docs/desktop-release.md) dokumentiert die Signaturen und den Testablauf.

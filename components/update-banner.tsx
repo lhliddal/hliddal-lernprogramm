@@ -9,6 +9,9 @@
  *
  * Dismissing hides this version for the mounted window only; the update
  * still installs on quit (autoInstallOnAppQuit) or via Settings.
+ *
+ * Published local-only builds install manually. They get a download link,
+ * and dismissing pauses automatic notices in the shell for a week.
  */
 
 import { useState } from "react";
@@ -18,30 +21,45 @@ import { useUpdateState } from "@/components/settings/update-settings.tsx";
 export default function UpdateBanner() {
 	const { state: ready } = useUpdateState();
 	const [dismissedVersion, setDismissedVersion] = useState<string | null>();
-	if (ready?.status !== "downloaded" || ready.version === dismissedVersion) return null;
+	if ((ready?.status !== "downloaded" && ready?.status !== "available") || ready.version === dismissedVersion) return null;
+	const manual = ready.status === "available";
+	const dismiss = () => {
+		setDismissedVersion(ready.version);
+		if (manual) window.lh?.snoozeUpdate?.();
+	};
 	return (
 		<div
 			data-testid="update-banner"
-			className="fixed right-4 bottom-4 z-50 flex items-center gap-3 rounded-lg border border-border bg-popover px-4 py-3 shadow-lg"
+			// The bottom corner belongs to the composer and its send button.
+			className={`fixed right-4 z-50 flex items-center gap-3 rounded-lg border border-border bg-popover px-4 py-3 shadow-lg ${manual ? "top-14 max-w-sm flex-wrap justify-end" : "bottom-4"}`}
 		>
 			<div className="text-sm">
-				<span className="font-medium">Hliddal Lernprogramm {ready.version ?? "update"} ist bereit</span>
-				<span className="text-muted-foreground"> – starte die App neu, um das Update abzuschliessen.</span>
+				<span className="font-medium">Hliddal Lernprogramm {ready.version ?? "update"} ist {manual ? "verfügbar" : "bereit"}</span>
+				<span className="text-muted-foreground">{manual
+					? " – herunterladen, App schliessen und installieren."
+					: " – starte die App neu, um das Update abzuschliessen."}</span>
 			</div>
-			<button title="App neu starten, um das Update zu installieren"
+			{manual ? <a title="Installationsdatei im Browser herunterladen"
+				href={ready.url}
+				target="_blank"
+				rel="noopener noreferrer"
+				className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium transition-colors hover:bg-accent/80"
+			>
+				Herunterladen
+			</a> : <button title="App neu starten, um das Update zu installieren"
 				type="button"
 				onClick={() => window.lh?.installUpdate?.()}
 				className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium transition-colors hover:bg-accent/80"
 			>
 				Neu starten
-			</button>
-			<button title="Benachrichtigung ausblenden"
+			</button>}
+			<button title={manual ? "Eine Woche lang nicht mehr melden" : "Benachrichtigung ausblenden"}
 				type="button"
-				aria-label="Update-Hinweis schliessen"
-				onClick={() => setDismissedVersion(ready.version)}
+				aria-label={manual ? undefined : "Update-Hinweis schliessen"}
+				onClick={dismiss}
 				className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 			>
-				<XIcon className="size-4" aria-hidden="true" />
+				{manual ? <span className="text-sm">Später</span> : <XIcon className="size-4" aria-hidden="true" />}
 			</button>
 		</div>
 	);

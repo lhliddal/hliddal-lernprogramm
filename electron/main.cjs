@@ -47,7 +47,10 @@ const path = require("node:path");
 // renderer owns the number; this is the IPC widen target).
 const SIDEBAR_AUTOCLOSE = 928;
 
-const { productName: PRODUCT_NAME, hliddalLocalOnly: LOCAL_ONLY } = require("../package.json");
+const { productName: PRODUCT_NAME, hliddalLocalOnly: LOCAL_ONLY, hliddalRelease, repository } = require("../package.json");
+// Only the release workflow sets this marker. A local build keeps the base
+// version and would otherwise be offered an older published installer.
+const RELEASE_NOTICES = LOCAL_ONLY && hliddalRelease === "github";
 
 // Set the shell name explicitly. The local profile is selected before the
 // instance lock and before any shell data access.
@@ -500,15 +503,16 @@ const ZOOM_LADDER = [0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
  * and before-quit alone would race the swap. */
 const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 let autoUpdater = null; // electron-updater's, packaged builds only
+let releaseUpdates = null; // notice-only check of published local-only builds
 // Observational only: this snapshot NEVER gates a check, download or install.
 // The revision lets late subscribers reject an older in-flight IPC snapshot.
-let updateState = { status: "idle", version: null, revision: 0 };
+let updateState = { status: "idle", version: null, revision: 0, manual: RELEASE_NOTICES };
 
-function reportUpdateStatus(status, version = null) {
+function reportUpdateStatus(status, version = null, url = undefined) {
 	try {
-		// A later check/error must not hide an update already staged for quit.
-		if (updateState.status === "downloaded" && status !== "downloaded") return;
-		updateState = { status, version: typeof version === "string" ? version : null, revision: updateState.revision + 1 };
+		// A later check/error must not hide an update already found or staged for quit.
+		if (["downloaded", "available"].includes(updateState.status) && status !== updateState.status) return;
+		updateState = { ...updateState, status, version: typeof version === "string" ? version : null, url, revision: updateState.revision + 1 };
 		for (const win of BrowserWindow.getAllWindows()) {
 			try {
 				win.webContents.send("lh:update-status", updateState);
@@ -534,9 +538,13 @@ function automaticUpdatesEnabled() {
 }
 
 function checkForUpdates({ manual = false } = {}) {
-	if (LOCAL_ONLY || !autoUpdater) return;
+	if (LOCAL_ONLY ? !releaseUpdates : !autoUpdater) return;
 	if (!manual && !automaticUpdatesEnabled()) {
 		log("auto-update: automatic check skipped (turned off in Settings)");
+		return;
+	}
+	if (releaseUpdates) {
+		void checkForRelease(manual);
 		return;
 	}
 	// Do not gate on display state: a stale spinner/error must never disable
@@ -554,6 +562,19 @@ function checkForUpdates({ manual = false } = {}) {
 		});
 }
 
+async function checkForRelease(manual) {
+	if (!manual && releaseUpdates.snoozed()) return;
+	reportUpdateStatus("checking");
+	try {
+		const found = await releaseUpdates.find();
+		if (found) reportUpdateStatus("available", found.version, found.url);
+		else reportUpdateStatus("up-to-date");
+	} catch (err) {
+		log(`release check failed: ${err?.message ?? err}`);
+		reportUpdateStatus("error");
+	}
+}
+
 function installUpdateNow() {
 	if (LOCAL_ONLY || !autoUpdater) return;
 	// Kill the server BEFORE the quit-and-install (see block comment).
@@ -567,7 +588,12 @@ function installUpdateNow() {
 
 function setupAutoUpdater() {
 	if (LOCAL_ONLY) {
-		reportUpdateStatus("disabled");
+		if (RELEASE_NOTICES && app.isPackaged) {
+			const { createReleaseUpdates } = require("./release-updates.cjs");
+			releaseUpdates = createReleaseUpdates({
+				repository: repository.url, version: app.getVersion(), platform: process.platform, profile: app.getPath("userData"),
+			});
+		} else reportUpdateStatus("disabled");
 		return;
 	}
 	if (!app.isPackaged) {
@@ -670,7 +696,7 @@ function installMenu() {
 			submenu: [
 				{ role: "about" },
 				// Manual checks report their result in Settings → General.
-				...(!LOCAL_ONLY ? [{ label: "Nach Updates suchen…", click: () => checkForUpdatesFromMenu() }] : []),
+				...(!LOCAL_ONLY || RELEASE_NOTICES ? [{ label: "Nach Updates suchen…", click: () => checkForUpdatesFromMenu() }] : []),
 				{ type: "separator" },
 				{ role: "hide" },
 				{ role: "hideOthers" },
@@ -847,6 +873,14 @@ async function main() {
 		}
 		installUpdateNow();
 	});
+	ipcMain.on("lh:update-snooze", (event) => {
+		if (!trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender)) || !trustedSender(event, new URL(url).origin, BrowserWindow)) return;
+		try {
+			releaseUpdates?.snooze();
+		} catch (err) {
+			log(`update notice could not be paused: ${err?.message ?? err}`);
+		}
+	});
 	ipcMain.handle("lh:update:get", (event) => {
 		if (!trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender)) || !trustedSender(event, new URL(url).origin, BrowserWindow)) throw new Error("Untrusted desktop request.");
 		return updateState;
@@ -893,7 +927,7 @@ async function main() {
 	log(`window open: ${url}`);
 	// Startup + 24h checks stay main-owned and read the current preference.
 	// No renderer subscription is required; late loads retrieve the snapshot.
-	if (autoUpdater) {
+	if (autoUpdater || releaseUpdates) {
 		checkForUpdates();
 		setInterval(() => checkForUpdates(), UPDATE_CHECK_INTERVAL_MS);
 	}

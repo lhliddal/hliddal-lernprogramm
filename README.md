@@ -11,7 +11,7 @@ Sobald beide Installer einer Version bereitstehen, verlinkt die Archivkarte auf 
 - **macOS mit Apple Silicon** — Öffne `Hliddal-Lernprogramm-macOS-arm64.dmg` und ziehe die App in «Programme». Sie ist ad hoc signiert und von Apple nicht notarisiert. macOS kann den Start blockieren.
 - **Windows x64** — Starte `Hliddal-Lernprogramm-Windows-x64.exe`. Der Installer ist unsigniert. Windows kann einen unbekannten Herausgeber melden oder die Ausführung blockieren.
 
-Installiere neue Versionen manuell. Schliesse dazu die App und ersetze die bisherige Installation. Dein Lernprofil liegt separat. Die Versionsnummer findest du unter «Einstellungen → Allgemein».
+Die App meldet neue Versionen und verlinkt die passende Installationsdatei. Schliesse nach dem Download die App und ersetze die bisherige Installation. Dein Lernprofil liegt separat. «Später» pausiert den Hinweis für eine Woche. Unter «Einstellungen → Allgemein» findest du die Versionsnummer, kannst selbst suchen und die Hinweise abschalten. Version 0.9.9 und ältere enthalten diesen Hinweis noch nicht.
 
 ## Die erste Aufgabe
 
@@ -26,6 +26,7 @@ Neue Profile sind leer. Es gibt keine mitgelieferten Fächer, keinen Dokumentkat
 
 - Chats, Lernstand, Einstellungen und verknüpfte Pfade liegen unter `~/Library/Application Support/Hliddal Lernprogramm/` auf dem Mac oder `%APPDATA%\Hliddal Lernprogramm\` unter Windows. Originale müssen am verknüpften Ort verfügbar bleiben. Im Profil können Kopien, extrahierte Inhalte und unverschlüsselte Zugangsdaten liegen. Halte es und seine Backups privat.
 - Externe Modelle erhalten den benötigten Kontext. Dazu können Dateipfade, Texte, Seitenbilder, frühere Nachrichten und Werkzeugergebnisse gehören. Auch Websuche, Diktat und zusätzliche Plugins können Daten an andere Dienste senden. Beschränke Dateizugriffe und verwende nur Unterlagen, die du mit den jeweiligen Diensten teilen darfst.
+- Für den Update-Hinweis fragt die App beim Start und alle 24 Stunden bei GitHub nach der neusten Version. Dabei werden keine Inhalte aus deinem Profil übertragen.
 - Kontrolliere Rechenwege und Fundstellen am Original. Der Wissensgraph verbindet behandelte Konzepte. Er belegt keine Prüfungsreife.
 
 ## Entwicklung

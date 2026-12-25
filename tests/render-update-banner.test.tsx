@@ -80,4 +80,31 @@ describe("update banner (Wave C)", () => {
 		root.unmount();
 		host.remove();
 	});
+
+	it("offers the installer of a manual version and pauses notices with Später", async () => {
+		let pushed: ((s: UpdateState) => void) | null = null;
+		let snoozed = 0;
+		(window as { lh?: unknown }).lh = {
+			onUpdateStatus: (cb: (s: UpdateState) => void) => { pushed = cb; return () => {}; },
+			installUpdate: () => assert.fail("manual builds never install themselves"),
+			snoozeUpdate: () => { snoozed += 1; },
+		};
+		const host = document.createElement("div");
+		document.body.appendChild(host);
+		const root = ReactDOMClient.createRoot(host);
+		flushSync(() => root.render(<UpdateBanner />));
+		await new Promise((r) => setTimeout(r, 0));
+		const url = "https://github.com/example/app/releases/download/v0.9.20/app.dmg";
+		flushSync(() => pushed?.({ status: "available", version: "0.9.20", revision: 1, manual: true, url }));
+		assert.match(host.textContent!, /0\.9\.20 ist verfügbar/);
+		assert.equal(host.querySelector("a")!.getAttribute("href"), url);
+		assert.doesNotMatch(host.textContent!, /Neu starten/);
+		const later = host.querySelector<HTMLButtonElement>("button")!;
+		assert.equal(later.textContent, "Später");
+		flushSync(() => later.click());
+		assert.equal(snoozed, 1);
+		assert.equal(host.innerHTML, "");
+		root.unmount();
+		host.remove();
+	});
 });

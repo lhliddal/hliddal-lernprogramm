@@ -14,7 +14,8 @@ const mainFile = fileURLToPath(new URL("../electron/main.cjs", import.meta.url))
 const mainSource = readFileSync(mainFile, "utf8");
 const mainRequire = createRequire(mainFile);
 
-function fixture({ packaged = true, updaterMissing = false, platform = "darwin", home = "/fixture/home", localOnly = false, dev = true } = {}) {
+function fixture({ packaged = true, updaterMissing = false, platform = "darwin", home = "/fixture/home", localOnly = false, dev = true, release = false } = {}) {
+	const releaseCheck = { found: null as object | null, failure: null as Error | null, calls: 0, snoozed: false, options: null as Record<string, unknown> | null };
 	let settings: string | Error = JSON.stringify({ version: 1, general: { autoUpdate: true } });
 	const settingsReads: string[] = [];
 	const order: string[] = [];
@@ -76,6 +77,7 @@ function fixture({ packaged = true, updaterMissing = false, platform = "darwin",
 	const app = Object.assign(new EventEmitter(), {
 		isPackaged: packaged,
 		name: "LearnHarness",
+		getVersion: () => "0.9.9",
 		setName: (name: string) => { profileEvents.push(`name:${name}`); },
 		getPath: (name: string) => name === "home" ? home : name === "appData" ? "/fixture/Application Support" : userData,
 		setPath: (key: string, value: string) => {
@@ -98,7 +100,14 @@ function fixture({ packaged = true, updaterMissing = false, platform = "darwin",
 			required.push(id);
 			if (id === "electron") return electron;
 			// Exercise the upstream updater separately from the local-only fork.
-			if (id === "../package.json") return { ...mainRequire(id), hliddalLocalOnly: localOnly };
+			if (id === "../package.json") return { ...mainRequire(id), hliddalLocalOnly: localOnly, hliddalRelease: release ? "github" : undefined };
+			if (id === "./release-updates.cjs") return { createReleaseUpdates: (options: Record<string, unknown>) => {
+				releaseCheck.options = options;
+				return {
+					find: async () => { releaseCheck.calls++; if (releaseCheck.failure) throw releaseCheck.failure; return releaseCheck.found; },
+					snoozed: () => releaseCheck.snoozed, snooze: () => { releaseCheck.snoozed = true; },
+				};
+			} };
 			if (localOnly && !dev && id === "./chatgpt.cjs") return { createChatGPT: () => ({}), fileStore: () => ({}) };
 			if (localOnly && !dev && id === "./subscriptions.cjs") return { createSubscriptions: () => ({ ready: Promise.resolve() }), loadSubscriptionSDK() {} };
 			// The actual dev readiness helper is tested separately; keep this
@@ -126,7 +135,7 @@ function fixture({ packaged = true, updaterMissing = false, platform = "darwin",
 	runInContext(mainSource, context, { filename: mainFile });
 	const run = (code: string) => runInContext(code, context);
 	return {
-		run, updater, windows, intervals, handles, listeners, settingsReads, order, app, required, profileEvents,
+		run, updater, windows, intervals, handles, listeners, settingsReads, order, app, required, profileEvents, releaseCheck,
 		setSettings: (value: unknown) => { settings = JSON.stringify(value); },
 		setSettingsFailure: (value: string | Error) => { settings = value; },
 		setEnumerationFailure: (value: boolean) => { enumerationFails = value; },
@@ -168,6 +177,47 @@ describe("local learning app isolation", () => {
 		assert.equal(f.intervals.length, 0);
 		assert.ok(!f.required.includes("electron-updater"));
 		assert.ok(!f.required.includes("./startup-messages.cjs"));
+	});
+});
+
+describe("update notice of published local-only builds", () => {
+	const settle = () => new Promise(resolve => setImmediate(resolve));
+	const found = { version: "0.9.20", url: "https://github.com/example/app/releases/download/v0.9.20/app.dmg" };
+
+	it("announces a newer version at startup without ever loading the updater", async () => {
+		const f = fixture({ localOnly: true, release: true }); f.releaseCheck.found = found;
+		await f.run("main()"); await settle();
+		assert.equal(f.releaseCheck.calls, 1);
+		assert.equal(f.intervals.length, 1);
+		assert.deepEqual({ ...f.state(), revision: 0 }, { status: "available", ...found, manual: true, revision: 0 });
+		assert.deepEqual(f.windows[0]!.webContents.messages.filter(m => m.channel === "lh:update-status").at(-1)!.value, f.state());
+		assert.equal(f.releaseCheck.options!.repository, "https://github.com/lhliddal/hliddal-lernprogramm");
+		f.run("installUpdateNow()"); assert.deepEqual(f.order, []);
+		assert.ok(!f.required.includes("electron-updater"));
+		f.releaseCheck.failure = new Error("offline"); f.intervals[0]!.callback(); await settle();
+		assert.equal(f.state().status, "available", "a later failure keeps the known version");
+	});
+
+	it("the preference and the weekly pause stop automatic checks only", async () => {
+		const f = fixture({ localOnly: true, release: true }); f.setSettings({ general: { autoUpdate: false } });
+		await f.run("main()"); await settle(); assert.equal(f.releaseCheck.calls, 0);
+		f.setSettings({ general: { autoUpdate: true } });
+		const sender = f.windows[0]!.webContents, event = { sender, senderFrame: sender.mainFrame };
+		f.listeners.get("lh:update-snooze")!({ sender: {}, senderFrame: sender.mainFrame });
+		assert.equal(f.releaseCheck.snoozed, false, "an untrusted sender cannot pause notices");
+		f.listeners.get("lh:update-snooze")!(event); assert.equal(f.releaseCheck.snoozed, true);
+		f.intervals[0]!.callback(); await settle(); assert.equal(f.releaseCheck.calls, 0);
+		f.menuCheck(); await settle(); assert.equal(f.releaseCheck.calls, 1);
+		assert.equal(f.state().status, "up-to-date");
+	});
+
+	it("an offline check stays generic; an unpackaged build never checks", async () => {
+		const f = fixture({ localOnly: true, release: true }); f.releaseCheck.failure = new Error("private detail");
+		await f.run("main()"); await settle();
+		assert.equal(f.state().status, "error"); assert.ok(!JSON.stringify(f.state()).includes("private"));
+		const dev = fixture({ localOnly: true, release: true, packaged: false });
+		await dev.run("main()"); await dev.check(true);
+		assert.equal(dev.releaseCheck.calls, 0); assert.equal(dev.state().status, "disabled");
 	});
 });
 

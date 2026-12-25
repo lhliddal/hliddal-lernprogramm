@@ -16,6 +16,8 @@ Die stabilen Downloadpfade im Repository lauten `releases/latest/download/Hlidda
 
 Das Mac-Paket ist ad hoc signiert und enthält keine Apple-Notarisierung. macOS kann beim ersten Öffnen eine Bestätigung in den Systemeinstellungen verlangen. Der Windows-Installer ist unsigniert. Windows kann den Herausgeber als unbekannt anzeigen. Der Workflow benötigt den automatisch bereitgestellten GitHub-Token. Die Rechner auf GitHub benötigen aktivierte Actions und Schreibzugriff auf Releases für den Publikationsjob.
 
+Der Workflow setzt neben der Version die Markierung `hliddalRelease`. Nur damit [prüft die App](../electron/release-updates.cjs) beim Start und alle 24 Stunden, wohin `releases/latest` weiterleitet, und verlinkt bei einer neueren Version den Installer. Die Weiterleitung unterliegt nicht dem Stundenlimit der GitHub-API, das sich alle Geräte hinter derselben Adresse teilen. Weil jeder Push eine Version veröffentlicht, pausiert «Später» alle Hinweise für eine Woche. Lokale Builds behalten die Paketbasis und zeigen keine Hinweise.
+
 Neue Versionen werden über die jeweilige Installationsdatei installiert. Das Profil mit den Fächern, verknüpften Unterlagen und Sitzungen bleibt separat.
 
 ## Lokal prüfen

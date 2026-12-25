@@ -11,7 +11,7 @@ import { InteractionLayersProvider } from "../components/interaction-layers.tsx"
 import { installModalDom } from "./modal-dom.ts";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
-import { UpdateSettings, updateStatusText, MANUAL_UPDATE_HINT, AUTO_UPDATE_HINT, type UpdateState } from "../components/settings/update-settings.tsx";
+import { UpdateSettings, updateStatusText, MANUAL_UPDATE_HINT, AUTO_UPDATE_HINT, INSTALL_HINT, NOTICE_HINT, type UpdateState } from "../components/settings/update-settings.tsx";
 import UpdateBanner from "../components/update-banner.tsx";
 import { SettingsDialogBody, SettingsDialogProvider } from "../components/settings/settings-dialog.tsx";
 import nextConfig from "../next.config.ts";
@@ -123,6 +123,17 @@ describe("General update rows", () => {
 		assert.equal(q(host, "update-status"), null); assert.equal(b.calls.check, 0);
 		await click(q(host, "toggle-automatische-updates")); assert.deepEqual(seen, [false]);
 		await click(q(host, "update-check")); assert.equal(b.calls.check, 1);
+	});
+
+	it("published manual builds link the installer and never promise an automatic installation", async () => {
+		const b = bridge(state({ manual: true })); const host = await mount(<UpdateSettings {...props} />);
+		assert.ok(q(host, "update-check")); assert.ok(host.textContent!.includes(INSTALL_HINT)); assert.ok(host.textContent!.includes(NOTICE_HINT));
+		assert.ok(!host.textContent!.includes(MANUAL_UPDATE_HINT)); assert.ok(!host.textContent!.includes(AUTO_UPDATE_HINT));
+		const url = "https://github.com/example/app/releases/download/v0.9.20/app.dmg";
+		await b.push(state({ status: "available", version: "0.9.20", revision: 1, manual: true, url }));
+		assert.equal(q(host, "update-status")!.textContent, "Version 0.9.20 ist verfügbar.");
+		assert.equal(q(host, "update-download")!.getAttribute("href"), url);
+		assert.equal(q(host, "update-check"), null); assert.equal(q(host, "update-restart"), null);
 	});
 
 	it("manual check remains available while automatic checks are OFF", async () => {
