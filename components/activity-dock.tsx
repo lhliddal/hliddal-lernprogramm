@@ -7,6 +7,7 @@ import type { CallUsage, JobKind, JobRecord } from "@/src/core";
 import { isModelsRefusal, isProviderKeyRefusal, subscriptionLabel, subscriptionLabels } from "@/src/core";
 import { formatTokens, planCostLabel } from "@/components/usage-format";
 import { useServerEvent, useServerResync } from "@/components/server-events";
+import { Hint } from "@/components/ui/hint";
 
 /**
  * THE BACKGROUND-AGENTS SECTION (owner, sidebar round — the successor of
@@ -380,7 +381,9 @@ export function ActivitySection({ feed: feedProp }: { feed?: ActivityFeed }) {
 	return (
 		<section aria-label="Hintergrundaufgaben" data-testid="activity-section" className="mx-2 shrink-0">
 			<div className={cn("mx-2.5 flex flex-wrap items-baseline gap-x-2 py-1 text-xs text-muted-foreground", hasActivity && "border-t border-border/60 pt-2")}>
-				<span>Hintergrundaufgaben</span>
+				<Hint label="Hier siehst du laufende Aufgaben wie Recherchen, Grafikerstellung und Wissensextraktion." side="right">
+					<span tabIndex={0} className="rounded-sm focus-visible:ring-1 focus-visible:ring-ring">Hintergrundaufgaben</span>
+				</Hint>
 				{hasActivity && (
 					<span className="ml-auto tabular-nums" data-testid="activity-total-cost" title="Geschätzte Gesamtkosten">
 						{planCostLabel(totalCost, subscriptionLabels(blobs.map((blob) => blob.model)))}
