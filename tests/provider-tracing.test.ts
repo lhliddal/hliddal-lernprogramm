@@ -32,6 +32,10 @@ describe("standalone JavaScript tracing exclusions and native workaround policy"
 				assert.equal(picomatch("data/**/*", { contains: true, dot: true, windows })(file("node_modules/gcp-metadata/build/src/index.js")), true, "old pattern must reproduce the bug");
 			}
 		});
+		it(`excludes the bundled Claude CLI while keeping the SDK (${windows ? "Windows" : "POSIX"})`, () => {
+			assert.equal(ignored(file("node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude")), true);
+			assert.equal(ignored(file("node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs")), false);
+		});
 	}
 	it("uses the installed Next JavaScript early-ignore function on the host platform", () => {
 		const root = process.cwd();
@@ -39,8 +43,8 @@ describe("standalone JavaScript tracing exclusions and native workaround policy"
 		assert.equal(ignore(`${root}/data/private.json`), true);
 		assert.equal(ignore(`${root}/node_modules/gcp-metadata/build/src/index.js`), false);
 	});
-	it("preserves all secret exclusions exactly", () => {
-		assert.deepEqual(patterns, ["**/data/**/*", "auth.json", "chatgpt-credentials.json*", "github-copilot-credentials.json*", "xai-credentials.json*", ".env*"]);
+	it("limits exclusions to learner data, secrets and the bundled Claude CLI", () => {
+		assert.deepEqual(patterns, ["**/data/**/*", "auth.json", "chatgpt-credentials.json*", "github-copilot-credentials.json*", "xai-credentials.json*", ".env*", "node_modules/@anthropic-ai/claude-agent-sdk-*/**/*"]);
 	});
 	it("retains exactly the narrow native-Turbopack closure workaround and existing runtime includes", () => {
 		assert.deepEqual(nextConfig.outputFileTracingIncludes!["*"], [
