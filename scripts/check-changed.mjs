@@ -50,7 +50,7 @@ function strings(file, text, ts) {
  * @param {string[]} changed changed files, deleted ones included
  * @param {(file: string) => string} read
  */
-export function selectTests(files, changed, read) {
+export function selectTests(files, changed, read, { nearest = false } = {}) {
 	const ts = require("typescript");
 	const all = new Set([...files, ...changed]);
 	const tests = new Set(files.filter(file => TEST.test(file)).sort());
@@ -86,10 +86,32 @@ export function selectTests(files, changed, read) {
 		if (!CODE.test(file)) continue;
 		for (const literal of strings(file, read(file), ts)) for (const target of targets(file, literal)) add(users, target, file);
 	}
-	// A Set visits entries added during the loop: a breadth-first search.
-	const reached = new Set(changed);
-	for (const file of reached) for (const user of users.get(file) ?? []) reached.add(user);
-	const near = [...reached].filter(file => tests.has(file));
+	// Search by distance. In focus mode each source gets its own nearest
+	// layer, so a direct test of one change cannot hide another change.
+	function related(start) {
+		const seen = new Set(start);
+		let layer = [...seen];
+		const found = [];
+		while (layer.length) {
+			found.push(...layer.filter(file => tests.has(file)));
+			if (nearest && found.length) break;
+			const next = [];
+			for (const file of layer) for (const user of users.get(file) ?? []) {
+				if (seen.has(user)) continue;
+				seen.add(user);
+				next.push(user);
+			}
+			layer = next;
+		}
+		return found;
+	}
+	if (nearest) {
+		const selected = changed.map(file => related([file]));
+		const missing = changed.filter((_, i) => !selected[i].length);
+		if (missing.length) throw Error(`Keine Tests für ${missing.join(", ")} gefunden. Testdateien direkt angeben.`);
+		return [...new Set(selected.flat())];
+	}
+	const near = related(changed);
 	return changed.some(file => GLOBAL.test(file)) ? [...new Set([...near, ...tests])] : near;
 }
 
@@ -148,8 +170,8 @@ async function runTests(tests, deadline, concurrency) {
 	const worker = async () => {
 		for (let file; Date.now() < deadline && (file = waiting.shift());) {
 			const output = [];
-			// Its own process group, so that servers started by a test stop with it.
-			const child = spawn(process.execPath, ["--import", "tsx", file], { env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+			// Timed runs need a process group to stop nested servers at the deadline.
+			const child = spawn(process.execPath, ["--import", "tsx", file], { env, stdio: ["ignore", "pipe", "pipe"], detached: Number.isFinite(deadline) });
 			child.stdout.on("data", chunk => output.push(chunk));
 			child.stderr.on("data", chunk => output.push(chunk));
 			let stopped = false;
@@ -168,7 +190,7 @@ async function runTests(tests, deadline, concurrency) {
 	const left = [...unfinished, ...waiting];
 	console.log(`check: ${failed.length ? "ROT" : left.length ? "Teilprüfung" : "ok "} tests (${((Date.now() - started) / 1000).toFixed(1)} s), ${tests.length - left.length} von ${tests.length} betroffenen Testdateien`);
 	if (left.length) console.log(`check: ${left.length} weitere Testdateien offen${unfinished.length ? `. Abgebrochen: ${unfinished.join(", ")}` : ""}`);
-	return { name: "tests", completed: tests.length > left.length, ok: !failed.length, output: failed.map(({ file, output }) => `${file}\n${output}`).join("\n") };
+	return { name: "tests", complete: !left.length, ok: !failed.length, output: failed.map(({ file, output }) => `${file}\n${output}`).join("\n") };
 }
 
 async function main(argv) {
@@ -176,7 +198,7 @@ async function main(argv) {
 	const deadline = !focus && argv.includes("--all") ? Infinity : Date.now() + BUDGET_MS;
 	process.chdir(git("rev-parse", "--show-toplevel").trim());
 	const value = flag => argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : undefined;
-	const changed = focus ? argv.slice(1).map(file => path.normalize(file))
+	const changed = focus ? argv.slice(1).map(file => path.relative(process.cwd(), file).split(path.sep).join("/"))
 		: argv.includes("--files") ? argv.slice(argv.indexOf("--files") + 1).filter(arg => !arg.startsWith("--"))
 		: argv.includes("--pre-push") ? pushedChanges(fs.readFileSync(0, "utf8").split("\n"))
 			: localChanges(value("--base"));
@@ -187,14 +209,14 @@ async function main(argv) {
 	// Explicit test files need neither a dependency graph nor a time cutoff.
 	const direct = focus && changed.every(file => TEST.test(file));
 	const files = direct ? [] : repositoryFiles();
-	const tests = direct ? [...new Set(changed)] : selectTests(files, changed, file => fs.readFileSync(file, "utf8"));
+	const tests = direct ? [...new Set(changed)] : selectTests(files, changed, file => fs.readFileSync(file, "utf8"), { nearest: focus });
 	if (argv.includes("--list")) return console.log(tests.join("\n"));
 
-	if (focus && !tests.length) throw Error("Keine passenden Tests gefunden. Testdateien direkt angeben.");
+	if (focus && !direct) console.log("check: Auswahl", tests.join(", "));
 	const result = await runTests(tests, direct ? Infinity : deadline, focus ? 1 : 2);
 	if (focus) {
 		if (!result.ok) console.error(result.output);
-		if (!result.ok || !result.completed) process.exitCode = 1;
+		if (!result.ok || !result.complete) process.exitCode = 1;
 		return;
 	}
 

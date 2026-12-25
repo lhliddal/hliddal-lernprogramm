@@ -156,7 +156,7 @@ Run checks proportionate to the change. Offline gates prove exercised contracts,
 
 ### Local tests
 
-Run `npm run test:focus -- tests/selectable-models.test.ts` with the test files relevant to the change. Explicit test files run one at a time to completion, without scanning the repository. If unsure which tests apply, pass source paths instead, e.g. `npm run test:focus -- components/settings/selectable-models.ts`. This uses the selection and 20-second budget below with one worker. A partial result reports outstanding files. Run any critical omissions by explicit test path. No matching tests or no completed files yields a nonzero exit code.
+Run `npm run test:focus -- tests/selectable-models.test.ts` with the test files relevant to the change. Explicit test files run one at a time to completion, without scanning the repository. If unsure which tests apply, pass source paths instead, e.g. `npm run test:focus -- components/settings/selectable-models.ts`. For each source this stops at the first dependency distance with tests, combines those results and runs them with one worker within 20 seconds including selection. The wider pre-push selection below still follows all indirect dependencies. A partial result reports outstanding files. Run any critical omissions by explicit test path. An empty selection, an incomplete run or a test failure returns a nonzero exit code.
 
 Use existing files relative to the project root. Both modes isolate temporary data and skip lint, typecheck and Python. Run those separately when relevant. Avoid concurrent local runs and sharding. Reserve `npm test` for explicit full runs or changes with a concrete risk across the application.
 
