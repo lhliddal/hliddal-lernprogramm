@@ -219,7 +219,7 @@ describe("activity dock pure layer", () => {
 describe("activity section render", () => {
 	it("renders the ALWAYS-PRESENT header when idle — empty means empty, nothing hides", () => {
 		const html = renderToStaticMarkup(<ActivitySection feed={{ jobs: [], extractions: [] }} />);
-		assert.match(html, /data-testid="activity-section"/);
+		assert.match(html, /data-testid="activity-section"[^>]*class="[^"]*\bborder-t\b/, "the divider stays visible above the idle section");
 		assert.match(html, /Hintergrundaufgaben/);
 		assert.doesNotMatch(html, /activity-blob-(job|extraction)/, "no rows while idle");
 		assert.doesNotMatch(html, /activity-total-cost/, "the cost span is population, not decoration");

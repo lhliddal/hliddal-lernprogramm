@@ -2,7 +2,6 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { BotIcon, FileTextIcon, PenToolIcon, PlayIcon, SearchIcon, SquareIcon, WaypointsIcon } from "lucide-react";
-import { cn } from "@/lib/utils";
 import type { CallUsage, JobKind, JobRecord } from "@/src/core";
 import { isModelsRefusal, isProviderKeyRefusal, subscriptionLabel, subscriptionLabels } from "@/src/core";
 import { formatTokens, planCostLabel } from "@/components/usage-format";
@@ -379,8 +378,8 @@ export function ActivitySection({ feed: feedProp }: { feed?: ActivityFeed }) {
 	}, []);
 
 	return (
-		<section aria-label="Hintergrundaufgaben" data-testid="activity-section" className="mx-2 shrink-0">
-			<div className={cn("mx-2.5 flex flex-wrap items-baseline gap-x-2 py-1 text-xs text-muted-foreground", hasActivity && "border-t border-border/60 pt-2")}>
+		<section aria-label="Hintergrundaufgaben" data-testid="activity-section" className="shrink-0 border-t border-border px-2">
+			<div className="mx-2.5 flex flex-wrap items-baseline gap-x-2 pb-1 pt-2 text-xs text-muted-foreground">
 				<Hint label="Hier siehst du laufende Aufgaben wie Recherchen, Grafikerstellung und Wissensextraktion." side="right">
 					<span tabIndex={0} className="rounded-sm focus-visible:ring-1 focus-visible:ring-ring">Hintergrundaufgaben</span>
 				</Hint>
