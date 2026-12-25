@@ -1,5 +1,5 @@
 import type { ModelCatalogEntry } from "@/src/core";
-import { CUSTOM_PROVIDER } from "@/src/core";
+import { CLAUDE_CODE_MODEL_ALIASES, CLAUDE_CODE_PROVIDER, CUSTOM_PROVIDER } from "@/src/core";
 
 export const COPILOT_PROVIDER = "github-copilot-subscription";
 const COPILOT_AUTO = "auto";
@@ -17,12 +17,15 @@ function modelLine(id: string): { line: string; version: number | undefined } {
 }
 
 /** What the model menus list before a search: Copilot only as Auto, every other provider
- *  only with the newest version of each model line. The catalog itself stays
+ *  only with the newest version of each model line. Claude Code's family
+ *  aliases already name their current version, so older IDs stay in search.
+ *  The catalog itself stays
  *  complete, so existing sessions keep their model and the menu search
  *  still finds everything left out here. The selected model and
  *  models of a custom endpoint always stay visible. */
 export function selectableModels(models: ModelCatalogEntry[], isSelected: (model: ModelCatalogEntry) => boolean): ModelCatalogEntry[] {
 	const copilotAuto = models.some((m) => m.provider === COPILOT_PROVIDER && m.id === COPILOT_AUTO);
+	const claudeAliases = CLAUDE_CODE_MODEL_ALIASES.filter(({ id }) => models.some(m => m.provider === CLAUDE_CODE_PROVIDER && m.id === id));
 	const newest = new Map<string, { id: string; version: number }>();
 	const keyOf = (m: ModelCatalogEntry, line: string) => `${m.provider}/${line}`;
 	for (const m of models) {
@@ -35,6 +38,7 @@ export function selectableModels(models: ModelCatalogEntry[], isSelected: (model
 	return models.filter((m) => {
 		if (m.provider === CUSTOM_PROVIDER.id || isSelected(m)) return true;
 		if (copilotAuto && m.provider === COPILOT_PROVIDER) return m.id === COPILOT_AUTO;
+		if (m.provider === CLAUDE_CODE_PROVIDER && claudeAliases.some(({ id }) => m.id.startsWith(`claude-${id}-`))) return false;
 		const { line, version } = modelLine(m.id);
 		return version === undefined || newest.get(keyOf(m, line))?.id === m.id;
 	});

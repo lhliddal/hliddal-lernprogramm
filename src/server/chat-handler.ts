@@ -78,7 +78,7 @@ import { readPluginQuestionMessageAnnotation, samePluginQuestionOccurrence, type
 import { composeInstructions } from "../agent/teacher-agent.ts";
 import { awaitCompaction, ensureCompacted, kickCompaction, effectiveThresholdTokens, projectedContextTokens, compactionInFlight } from "./compaction.ts";
 import { COMPACTION_RESERVE_TOKENS, compactionModel, estimateImageTokens } from "../core/compaction.ts";
-import { catalogContextLimits, refreshConnectionCatalog } from "./model-catalog.ts";
+import { catalogContextLimits, refreshCliConnectionCatalog, refreshConnectionCatalog } from "./model-catalog.ts";
 import { emit } from "../core/events.ts";
 import { asAgentMessages, type LhMessage } from "../core/native-messages.ts";
 import { QUERY_SESSIONS_TOOL, QUESTION_TOOLS } from "../core/pending.ts";
@@ -182,8 +182,7 @@ const jobRunner = createJobRunner({
 	// undefined and the runner refuses the spawn honestly.
 	engineFor: (role) =>
 		resolveEngine(role),
-	prepareEngine: (role) => resolveStageProvider(role) === ANTIGRAVITY_PROVIDER
-		? refreshConnectionCatalog(ANTIGRAVITY_PROVIDER) : undefined,
+	prepareEngine: (role) => refreshCliConnectionCatalog(resolveStageProvider(role)),
 	// Key-presence gate (provider-key interlude, 2026-09-25): the runner
 	// reads the resolved engine's provider and asks THIS check (the agent
 	// layer may not read the key store); a missing key refuses the spawn
@@ -209,14 +208,14 @@ export const extraction = createExtractionPipeline({
 		if (providers.some((provider) => !provider)) return undefined;
 		const chatGPT = providers.includes("chatgpt");
 		const native = providers.find((provider) => provider !== "chatgpt" && isSubscriptionProvider(provider));
-		const antigravity = providers.includes(ANTIGRAVITY_PROVIDER);
-		if (!chatGPT && !native && !antigravity) return undefined;
+		const cli = [...new Set(providers)].flatMap(provider => refreshCliConnectionCatalog(provider) ?? []);
+		if (!chatGPT && !native && !cli.length) return undefined;
 		// Native subscription IDs share one snapshot transport. Refresh only
 		// the selected transports; AGY has its own on-demand local discovery.
 		return Promise.all([
 			...(chatGPT ? [refreshConnectionCatalog("chatgpt")] : []),
 			...(native ? [refreshConnectionCatalog(native)] : []),
-			...(antigravity ? [refreshConnectionCatalog(ANTIGRAVITY_PROVIDER)] : []),
+			...cli,
 		]).then(() => undefined);
 	},
 	// BYOK (owner, 2026-09-22): the extraction stages resolve the chain —
@@ -481,7 +480,7 @@ export async function handleChatInput(
 	// persist (nothing durable changes); wake-pipeline turns ride the same
 	// path. The affected tier is strong — the conversation chain's own tier
 	// (a chat.model override still resolves through it).
-	if (isSubscriptionProvider(conversation.provider) || conversation.provider === ANTIGRAVITY_PROVIDER) await refreshConnectionCatalog(conversation.provider);
+	await refreshConnectionCatalog(conversation.provider);
 	const refreshed = stores.chatStore.getChat(chatId);
 	if (!refreshed) return Response.json({ error: "Unknown chat" }, { status: 404 });
 	const poseError = nativePoseAdmission(refreshed);

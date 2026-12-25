@@ -31,6 +31,7 @@ export async function refreshConnectionCatalog(provider?: string, { notifyCatalo
 		// The subscription bridge still trusts only the bundled OpenAI catalog.
 		!provider || provider === "chatgpt" ? refreshChatGPTModels(getBuiltinModels("openai").filter((m): m is Model<"openai-responses"> => m.api === "openai-responses"), notifyCatalogReaders) : Promise.resolve(),
 		!provider || nativeSubscriptionId(provider) ? refreshSubscriptionModels() : Promise.resolve(),
+		!provider || provider === CLAUDE_CODE_PROVIDER ? refreshClaudeCodeCatalog() : Promise.resolve(),
 		// AGY discovery can cold-start slowly. Only an explicit native admission
 		// or its dedicated status route waits for it, never the shared picker.
 		provider === ANTIGRAVITY_PROVIDER ? refreshAntigravityCatalog() : Promise.resolve(),
@@ -57,7 +58,7 @@ import type {
 import type { ModelCatalogHttpResponse } from "../core/contracts/model-catalog-http.ts";
 import type { EffectiveModelSpec, EffectiveSlot } from "../core/settings-resolution.ts";
 import { AUTH_PROVIDER_KEYS, CUSTOM_PROVIDER } from "../core/auth-keys.ts";
-import { claudeCodeAvailable } from "./claude-code-config.ts";
+import { claudeCodeAvailable, refreshClaudeCodeCatalog } from "./claude-code-config.ts";
 import { CLAUDE_CODE_PROVIDER } from "../agent/claude-code/constants.ts";
 import { antigravityAvailable, antigravityCatalogError, antigravityDiscoveryNeeded, refreshAntigravityCatalog } from "./antigravity-config.ts";
 import { antigravityModel, antigravityModels } from "../agent/antigravity/catalog.ts";
@@ -70,6 +71,10 @@ import {
 	type ModelSlotName,
 	type ModelsSettings,
 } from "../core/settings.ts";
+
+export function refreshCliConnectionCatalog(provider: string | undefined) {
+	if (provider === CLAUDE_CODE_PROVIDER || provider === ANTIGRAVITY_PROVIDER) return refreshConnectionCatalog(provider);
+}
 
 /** First-paint picker display only. Do not fetch a connection catalog or use
  * this snapshot as permission to send; the client still reads the record. */

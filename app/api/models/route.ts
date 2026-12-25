@@ -1,4 +1,4 @@
-import { modelCatalogHttp, refreshConnectionCatalog, refreshModelCatalog } from "@/src/server";
+import { modelCatalogHttp, refreshClaudeCodeCatalog, refreshConnectionCatalog, refreshModelCatalog } from "@/src/server";
 import type { ModelCatalogHttpRefreshResponse } from "@/src/core";
 
 const headers = { "Cache-Control": "no-store" };
@@ -19,7 +19,11 @@ export async function GET() {
 /** Only this explicit action may contact pi.dev. The API Proxy guards it. */
 export async function POST() {
 	let outcome;
-	try { outcome = await refreshModelCatalog(); }
+	try {
+		const [remote, claude] = await Promise.all([refreshModelCatalog(), refreshClaudeCodeCatalog(true)]);
+		if (claude === "failed" && remote === "no-providers") throw new Error("Claude Code catalog refresh failed");
+		outcome = remote === "no-providers" && claude === "unchanged" ? claude : claude === "updated" ? claude : remote;
+	}
 	catch { return Response.json({ error: "Model catalog refresh failed" }, { status: 502, headers }); }
 	return Response.json({ outcome, catalog: modelCatalogHttp() } satisfies ModelCatalogHttpRefreshResponse, { headers });
 }

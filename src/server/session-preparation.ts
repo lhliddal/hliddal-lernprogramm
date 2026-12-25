@@ -4,7 +4,6 @@ import { piEngineForSpec, type PiEngine } from "../agent/models.ts";
 import { streamSideAnswer } from "../agent/side-chat.ts";
 import { digest, editionStamp, subjectContext } from "../agent/subjects.ts";
 import { prepareRegisteredPdf } from "../agent/subagents/pdf-source.ts";
-import { isSubscriptionProvider } from "../agent/subscription-connections.ts";
 import { usageWasAdmitted } from "../agent/subscription-request-cycle.ts";
 import { createIlmAgent } from "../agent/teacher-agent.ts";
 import { resolveSourcePath } from "../agent/tools/fs-shared.ts";
@@ -119,7 +118,7 @@ export async function prepareSession(chatId: string, subjectId: string | undefin
 		if (!record || record.learningIsolated || record.hybrid?.subject !== subjectId) return "Fachauswahl geändert. Keine KI-Vorbereitung.";
 		const spec = resolveConversationSpec(record.settings, settings.models.strong);
 		if (!spec) return "Kein Modell eingerichtet.";
-		if (isSubscriptionProvider(spec.provider) || spec.provider === ANTIGRAVITY_PROVIDER) await refreshConnectionCatalog(spec.provider);
+		await refreshConnectionCatalog(spec.provider);
 		if (!providerKeyPresent(spec.provider)) return "Modellverbindung fehlt.";
 		signal.throwIfAborted();
 		// Foreground, one request, no provider substitution or automatic retry.

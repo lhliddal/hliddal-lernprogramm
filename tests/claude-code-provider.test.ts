@@ -10,7 +10,9 @@ import test from "node:test";
 import { clampThinkingLevel, createAssistantMessageEventStream, createModels, getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 
 import { CLAUDE_CODE_PROVIDER } from "../src/agent/claude-code/constants.ts";
-import { createClaudeCodeProvider } from "../src/agent/claude-code/provider.ts";
+import { claudeCodeModelFromOffer, createClaudeCodeProvider, setClaudeCodeModels } from "../src/agent/claude-code/provider.ts";
+import { toModelDto } from "../src/server/model-catalog.ts";
+import { selectableModels } from "../components/settings/selectable-models.ts";
 
 function createCollection() {
 	const collection = createModels();
@@ -54,4 +56,20 @@ test("auth resolves as configured without any key", async () => {
 	const collection = createCollection();
 	assert.ok(await collection.checkAuth(CLAUDE_CODE_PROVIDER));
 	assert.equal((await collection.getAvailable(CLAUDE_CODE_PROVIDER)).length, 4);
+});
+
+test("discovery updates existing collections, uses the alias identity and keeps older versions searchable", (t) => {
+	const collection = createCollection();
+	t.after(() => setClaudeCodeModels([]));
+	const current = claudeCodeModelFromOffer("opus", "Opus 5.6", ["low", "medium", "high"]);
+	const older = claudeCodeModelFromOffer("claude-opus-5-5", "Opus 5.5");
+	assert.equal(setClaudeCodeModels([current, older]), true);
+	assert.equal(setClaudeCodeModels([current, older]), false);
+	assert.equal(collection.getModel(CLAUDE_CODE_PROVIDER, "opus")?.name, "Opus 5.6");
+	assert.equal(collection.getModel(CLAUDE_CODE_PROVIDER, "claude-opus-5-5")?.name, "Opus 5.5");
+	assert.equal(collection.getModel(CLAUDE_CODE_PROVIDER, "claude-opus-5-6"), undefined, "resolved alias IDs are not synthesized as choices");
+	assert.deepEqual(getSupportedThinkingLevels(current), ["low", "medium", "high"]);
+	const catalog = collection.getModels(CLAUDE_CODE_PROVIDER).map(toModelDto);
+	assert.deepEqual(selectableModels(catalog, () => false).map(m => m.id), ["opus"]);
+	assert.deepEqual(selectableModels(catalog, m => m.id === older.id).map(m => m.id), ["opus", "claude-opus-5-5"]);
 });
