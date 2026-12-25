@@ -234,7 +234,7 @@ try {
 			const event = new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }); zone.dispatchEvent(event); return event.defaultPrevented;
 		});
 		assert.equal(prevented, true);
-		await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent.includes("desktop app"));
+		await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent.includes("Desktop-App"));
 		await fill(page, "read "); await page.keyboard.type(token + " now");
 		await expectValue(page, `read ${token} now`);
 		assert.equal(await page.$$eval('[data-file-path-input] [role="img"]', elements => elements.length), 1);
@@ -324,7 +324,7 @@ try {
 	assert.equal(await page.$eval('[data-testid="user-message"] [role="img"]', chip => chip.textContent), "transcript notes.pdf");
 	checks.push("Seeded sent learner message renders a filename chip with full-path title; raw record retains quoted full path");
 	await blur(page); await syntheticDrop(page, ["/synthetic/reading.pdf"]);
-	await expectValue(page, "`/synthetic/reading.pdf`", reading);
+	await expectValue(page, "`/synthetic/reading.pdf`\n", reading);
 	assert.equal(await read(page, question), "");
 	checks.push("Unrevealed teaching check: unfocused drop lands in reading-thinking via dictation registry");
 	await page.locator('[data-testid="teach-check-reveal"]').click();
@@ -334,7 +334,7 @@ try {
 	await expectValue(page, "A `/synthetic/focused-reading.pdf` B", reading);
 	assert.equal(await read(page, question), "", "focused reading field overrides opened question default");
 	await blur(page); await syntheticDrop(page, ["/synthetic/question.pdf"]);
-	await expectValue(page, "`/synthetic/question.pdf`", question);
+	await expectValue(page, "`/synthetic/question.pdf`\n", question);
 	checks.push("Opened teaching check: current reading focus wins; otherwise default routes to question-thinking");
 	if (await foldDock(page, '[data-testid="question-dock-bar"]')) {
 		await blur(page); await syntheticDrop(page, ["/synthetic/collapsed-question.pdf"]);
@@ -346,11 +346,11 @@ try {
 	}
 	await open(page, "/chat/path_probe"); await page.waitForSelector(question, { visible: true });
 	await blur(page); await syntheticDrop(page, ["/synthetic/probe.pdf"]);
-	await expectValue(page, "`/synthetic/probe.pdf`", question);
+	await expectValue(page, "`/synthetic/probe.pdf`\n", question);
 	checks.push("Probe-phase pending question default routes to question-thinking");
 	await open(page, "/chat/path_practice"); await page.waitForSelector(practice, { visible: true });
 	await blur(page); await syntheticDrop(page, ["/synthetic/practice.pdf"]);
-	await expectValue(page, "`/synthetic/practice.pdf`", practice);
+	await expectValue(page, "`/synthetic/practice.pdf`\n", practice);
 	checks.push("Expanded practice thinking is the unfocused drop default");
 	if (await foldDock(page, '[data-testid="practice-dock-bar"]')) {
 		await blur(page); await syntheticDrop(page, ["/synthetic/collapsed-practice.pdf"]);

@@ -18,7 +18,7 @@ export const INSERT_FILE_PATHS_EVENT = "lh:insert-file-paths";
 export const INSERT_CITATION_EVENT = "lh:insert-citation";
 /** detail: { start, end, previous, source, spaceBefore?, spaceAfter? } —
  *  replace a citation link (new comment), or remove it when source is null
- *  (with the spaces its insertion added, for a cancelled fresh cite). */
+ *  (with the space or line break its insertion added, for a cancelled fresh cite). */
 export const UPDATE_CITATION_EVENT = "lh:update-citation";
 export type CitationInsertedRange = { start: number; end: number; spaceBefore: boolean; spaceAfter: boolean };
 export type InsertCitationDetail = { link: string; onInserted?: (range: CitationInsertedRange) => void };
@@ -172,7 +172,7 @@ export const PathInput = React.forwardRef<HTMLDivElement, PathInputProps>(functi
 			remember();
 			// Global drop may have moved focus: saved selection is still authoritative.
 			let next: PathEditSnapshot;
-			try { next = insertFilePaths(current, saved, paths); }
+			try { next = insertFilePaths(current, saved, paths, callbacks.current.singleLine); }
 			catch { return; } // Invalid event payloads never mutate learner text.
 			change(next);
 			root.focus();
@@ -181,7 +181,7 @@ export const PathInput = React.forwardRef<HTMLDivElement, PathInputProps>(functi
 		function cite(detail: InsertCitationDetail) {
 			if (composing.current) { pendingCitations.push(detail); return; }
 			remember();
-			const next = insertCitation(current, saved, detail.link);
+			const next = insertCitation(current, saved, detail.link, callbacks.current.singleLine);
 			change(next);
 			root.focus();
 			restorePathSelection(root, saved);
@@ -201,7 +201,7 @@ export const PathInput = React.forwardRef<HTMLDivElement, PathInputProps>(functi
 			const source = typeof detail.source === "string" ? detail.source : "";
 			if (detail.source === null) {
 				if (detail.spaceBefore && current[start - 1] === " ") start -= 1;
-				if (detail.spaceAfter && current[end] === " ") end += 1;
+				if (detail.spaceAfter && /[ \n]/.test(current[end] ?? "")) end += 1;
 			}
 			const value = current.slice(0, start) + source + current.slice(end);
 			const caret = start + source.length + (detail.source === null ? 0 : 1);

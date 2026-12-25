@@ -309,19 +309,47 @@ export function replacePathSelection(value: string, selection: TextSelection, te
 	return { value: value.slice(0, start) + text + value.slice(end), selection: { anchor: start + text.length, focus: start + text.length } };
 }
 
-export function insertFilePaths(value: string, selection: TextSelection, paths: string[]) {
+/** Chips at the start of a message share their own first line, so the text
+ *  begins at the left edge below them. Null: ordinary inline insertion. */
+function insertLeadingChips(value: string, start: number, end: number, chips: string) {
+	const lead = value.slice(0, start);
+	if (parseComposerTokens(lead).some((part) => part.kind === "text" && part.text.trim())) return null;
+	let rest = value.slice(end);
+	// Before an existing chip the new one simply joins that line.
+	const next = parseComposerTokens(rest).find((part) => part.kind !== "text" || part.text.trim());
+	if (next && next.kind !== "text" && !rest.slice(0, next.start).includes("\n")) return null;
+	const base = lead.trimEnd();
+	let hadBreak = lead.slice(base.length).includes("\n");
+	if (!hadBreak && /^[ \n]/.test(rest)) {
+		hadBreak = rest[0] === "\n";
+		rest = rest.slice(1);
+	}
+	const before = base + (base ? " " : "") + chips;
+	const caret = before.length + 1;
+	return {
+		value: `${before}\n${rest}`, selection: { anchor: caret, focus: caret },
+		inserted: { start: before.length - chips.length, end: before.length, spaceBefore: !!base, spaceAfter: !hadBreak },
+	};
+}
+
+export function insertFilePaths(value: string, selection: TextSelection, paths: string[], singleLine = false) {
 	const { start, end } = atomicPathRange(value, selection);
 	const text = paths.map(quoteFilePath).join(" ");
 	if (!text) return { value, selection };
+	const leading = singleLine ? null : insertLeadingChips(value, start, end, text);
+	if (leading) return { value: leading.value, selection: leading.selection };
 	const before = start > 0 && !/\s/.test(value[start - 1]!) ? " " : "";
 	const after = end < value.length && !/\s/.test(value[end]!) ? " " : "";
 	return replacePathSelection(value, selection, before + text + after);
 }
 
-/** Insert a citation link at the saved range: a separating space before it
- *  when needed, and one space after it that replaces an existing one. */
-export function insertCitation(value: string, selection: TextSelection, link: string) {
+/** Insert a citation link at the saved range: on the leading chip line, or
+ *  inline with a separating space before it when needed, and one space after
+ *  it that replaces an existing one. */
+export function insertCitation(value: string, selection: TextSelection, link: string, singleLine = false) {
 	const { start, end: rangeEnd } = atomicPathRange(value, selection);
+	const leading = singleLine ? null : insertLeadingChips(value, start, rangeEnd, link);
+	if (leading) return leading;
 	const spaceBefore = start > 0 && !/\s/.test(value[start - 1]!);
 	const swallow = value[rangeEnd] === " ";
 	const end = swallow ? rangeEnd + 1 : rangeEnd;

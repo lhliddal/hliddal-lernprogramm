@@ -236,7 +236,7 @@ export function Composer({
 			}}
 		>
 			{images && <LearnerImageStrip clipboard={images} />}
-			<div className={modelControl ? "@container flex flex-col gap-2" : "flex items-end gap-1.5"}>
+			<div className={modelControl ? "@container flex flex-col" : "flex items-end gap-1.5"}>
 				<PathInput
 					ref={editorRef}
 					value={value}
@@ -267,7 +267,7 @@ export function Composer({
 					}}
 					placeholder={placeholder}
 					autoFocus={autoFocus}
-					className="field-sizing-content lh-input max-h-48 min-h-10 min-w-0 flex-1 resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
+					className={cn("field-sizing-content lh-input max-h-48 min-w-0 flex-1 resize-none bg-transparent px-2.5 pt-2 outline-none placeholder:text-muted-foreground", modelControl ? "min-h-9 pb-1" : "min-h-10 pb-2")}
 				/>
 				<div className="flex max-w-full flex-wrap items-center gap-1">
 					<AttachFilesButton editorRef={editorRef} />

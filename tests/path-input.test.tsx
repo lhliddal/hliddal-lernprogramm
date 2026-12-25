@@ -931,6 +931,45 @@ test("citation insertion adds a separating space before and one after, swallowin
 	assert.deepEqual(atEnd.inserted, { start: 3, end: 3 + link.length, spaceBefore: false, spaceAfter: true });
 });
 
+test("chips at the start share their own line above the text; inline and single-line insertion stay inline", () => {
+	const link = citationLink("q");
+	const caret = (offset: number) => ({ anchor: offset, focus: offset });
+	const first = insertCitation("", caret(0), link);
+	assert.equal(first.value, `${link}\n`);
+	assert.equal(first.selection.anchor, first.value.length);
+	assert.deepEqual(first.inserted, { start: 0, end: link.length, spaceBefore: false, spaceAfter: true });
+	const second = insertFilePaths(first.value, first.selection, ["/a.pdf"]);
+	assert.equal(second.value, `${link} \`/a.pdf\`\n`);
+	assert.equal(second.selection.anchor, second.value.length);
+	const third = insertCitation("`/a.pdf`\ntext", caret(9), link);
+	assert.equal(third.value, `\`/a.pdf\` ${link}\ntext`);
+	assert.deepEqual(third.inserted, { start: 9, end: 9 + link.length, spaceBefore: true, spaceAfter: false });
+	assert.equal(insertCitation("`/a.pdf`\ntext", caret(8), link).value, third.value);
+	assert.equal(insertCitation("`/a.pdf`\ntext", caret(0), link).value, `${link} \`/a.pdf\`\ntext`);
+	assert.equal(insertFilePaths("text", caret(0), ["/a.pdf"]).value, "`/a.pdf`\ntext");
+	assert.equal(insertFilePaths("text", { anchor: 0, focus: 4 }, ["/a.pdf"]).value, "`/a.pdf`\n");
+	assert.equal(insertCitation("why ", caret(4), link).value, `why ${link} `);
+	assert.equal(insertCitation("", caret(0), link, true).value, `${link} `);
+	assert.equal(insertFilePaths("", caret(0), ["/a.pdf"], true).value, "`/a.pdf`");
+});
+
+test("cancelling a fresh leading cite removes its line break but keeps the chip line", async () => {
+	const f = await fixture("");
+	const link = citationLink("q");
+	let inserted: { start: number; end: number; spaceBefore: boolean; spaceAfter: boolean } | undefined;
+	const cite = () => f.event(INSERT_CITATION_EVENT, { detail: { link, onInserted: (range: typeof inserted) => { inserted = range; } } });
+	const cancel = () => f.event(UPDATE_CITATION_EVENT, { detail: { ...inserted, previous: link, source: null } });
+	await cite();
+	assert.equal(f.value, `${link}\n`);
+	await cancel();
+	assert.equal(f.value, "");
+	await f.event(INSERT_FILE_PATHS_EVENT, { detail: ["/a.pdf"] });
+	await cite();
+	assert.equal(f.value, `\`/a.pdf\` ${link}\n`);
+	await cancel();
+	assert.equal(f.value, "`/a.pdf`\n");
+});
+
 test("citation events insert, re-comment and remove the chip through the owned history", async () => {
 	const f = await fixture("ab");
 	f.select(2);
