@@ -4,9 +4,11 @@ import { useMemo, useSyncExternalStore } from "react";
 import { isSubmissionImageMimeType, randomHex } from "@/src/core";
 import type { DraftPatch, DraftSnapshot, SavedDraft } from "@/lib/chat-draft-format";
 import { ClipboardImageDraft } from "./clipboard-images";
+import { MAX_IMPORT_BODY_BYTES } from "@/lib/notes-import-limits";
 import { encodeClipboardImages, restoreSubmittedText } from "./plugin-submission-adapters";
 
 const readError = "Gespeicherte Entwürfe konnten nicht geladen werden. Deine Änderungen bleiben in diesem Fenster.";
+const damaged = "Ein gespeicherter Entwurf ist beschädigt und lässt sich nicht laden. Neue Eingaben in diesem Feld ersetzen ihn.";
 const writeError = "Entwürfe konnten nicht gespeichert werden. Lass dieses Fenster geöffnet und prüfe deine Eingaben.";
 const conflict = "Dieser Entwurf wurde in einem anderen Fenster geändert. Sichere deine Eingabe, bevor du neu lädst.";
 
@@ -89,44 +91,71 @@ export class ChatDraft {
 		return { revision: randomHex(16), payload, media: [...refs] };
 	}
 
-	restore(saved: SavedDraft, media: DraftSnapshot["media"]) {
-		const bytes = (token: string) => {
-			const data = media[token];
-			if (!data || !saved.media.includes(token)) throw new Error(readError);
-			return data;
-		};
+	/** Returns the names of images whose bytes are gone and of new ones that no
+	 * longer fit beside the stored ones; everything else is restored. `late`
+	 * follows a failed read: the learner has not seen the stored draft yet, so
+	 * it joins newer input instead of yielding to it. */
+	restore(saved: SavedDraft, media: DraftSnapshot["media"], late = false) {
+		const missing: string[] = [], rejected: string[] = [];
+		const gone = Symbol();
+		const bytes = (token: string) => saved.media.includes(token) ? media[token] : undefined;
 		const restored = JSON.parse(saved.payload, (_key, value) => {
+			if (Array.isArray(value)) return value.filter(entry => entry !== gone);
 			if (Array.isArray(value?.$draftSet)) return new Set(value.$draftSet);
 			if (value?.type === "image" && value.$draftImage) {
 				const { $draftImage, ...image } = value;
 				image.data = bytes($draftImage);
+				if (!image.data) { missing.push("ein eingereihtes Bild"); return gone; }
 				tokens.set(image, $draftImage);
 				return image;
 			}
 			return value;
 		});
-		if (typeof restored?.text !== "string" || !Array.isArray(restored.images)) throw new Error(readError);
+		if (typeof restored?.text !== "string" || !Array.isArray(restored.images)) throw new Error(damaged);
 		// Local changes made while the read was pending win channel by channel.
-		if (!this.edited.has("images")) {
-			const files = restored.images.map(({ token, name, type }: { token: string; name: string; type: string }) => {
-				const binary = atob(bytes(token));
+		if (late || !this.edited.has("images")) {
+			const files = restored.images.flatMap(({ token, name, type }: { token: string; name: string; type: string }) => {
+				const data = bytes(token);
+				if (!data) { missing.push(name); return []; }
+				const binary = atob(data);
 				const buffer = new Uint8Array(binary.length);
 				for (let i = 0; i < binary.length; i++) buffer[i] = binary.charCodeAt(i);
 				const file = new File([buffer], name, { type });
 				tokens.set(file, token);
-				return file;
+				return [file];
 			});
+			// Stored images come first, as if they had been read before the newer paste.
+			const newer = this.images.images;
+			this.images.images = [];
 			this.images.add(files, true);
-			if (this.images.notice) throw new Error(readError);
+			let size = 0;
+			this.images.images = [...this.images.images, ...newer].filter(({ file }) => {
+				const fits = size + 4 * Math.ceil(file.size / 3) < MAX_IMPORT_BODY_BYTES;
+				if (fits) size += 4 * Math.ceil(file.size / 3);
+				else rejected.push(file.name);
+				return fits;
+			});
 		}
 		if (!this.edited.has("text")) this.text = restored.text;
+		else if (late && restored.text !== this.text) this.text = restoreSubmittedText(restored.text, this.text);
 		if (!this.edited.has("data")) this.metadata = restored.data;
+		else if (late && restored.data?.constructor === Object && (this.metadata as object | undefined)?.constructor === Object) {
+			// Newer choices win one by one; empty ones say nothing about stored work.
+			const chosen = Object.entries(this.metadata as object).filter(([, value]) => value?.length !== 0 && value?.size !== 0);
+			this.metadata = { ...restored.data, ...Object.fromEntries(chosen) };
+		}
+		return { missing, rejected };
 	}
 }
 
 export class ChatDrafts {
 	ready = false;
 	error?: string;
+	/** The last read failed: stored work is unknown, so nothing may be written. */
+	unread = false;
+	/** A retry succeeded after the editors had already opened without it. */
+	recovered = false;
+	private damage?: string;
 	private fields = new Map<string, ChatDraft>();
 	private saved = new Map<string, SavedDraft>();
 	private dirty = new Set<ChatDraft>();
@@ -181,7 +210,10 @@ export class ChatDrafts {
 		this.revision++;
 		for (const listener of this.listeners) listener();
 	}
-	load() { return this.loading ??= this.read(); }
+	// A failed read is forgotten, so the next save, send or subscription retries.
+	load() {
+		return this.loading ??= this.read().then(() => { if (this.unread) this.loading = undefined; });
+	}
 	private async read() {
 		try {
 			if (!this.request) return;
@@ -189,12 +221,32 @@ export class ChatDrafts {
 			if (!response.ok) throw new Error(readError);
 			const snapshot: DraftSnapshot = await response.json();
 			this.saved = new Map(snapshot.fields);
-			for (const [key, record] of this.saved) this.field(key).restore(record, snapshot.media);
-		} catch { this.error = readError; }
-		finally {
+			const late = this.unread;
+			const missing: string[] = [], rejected: string[] = [];
+			let broken = false;
+			for (const [key, record] of this.saved) {
+				try {
+					const lost = this.field(key).restore(record, snapshot.media, late);
+					missing.push(...lost.missing);
+					rejected.push(...lost.rejected);
+				} catch { broken = true; }
+			}
+			const notices = missing.length ? [`Gespeichertes Bild fehlt: ${missing.join(", ")}. Füge es bei Bedarf neu ein.`] : [];
+			if (rejected.length) notices.push(`Bilder zusammen zu gross, nicht übernommen: ${rejected.join(", ")}. Entferne ein Bild und füge es neu ein.`);
+			if (broken) notices.push(damaged);
+			this.damage = notices.join(" ") || undefined;
+			this.error = this.damage;
+			this.unread = false;
+			if (late) this.recovered = true;
+		} catch {
+			this.unread = true;
+			this.error = readError;
+			this.lastWrite = Date.now(); // Throttles retries while typing, like writes.
+		} finally {
 			this.ready = true;
 			this.notify(true);
 		}
+		if (this.recovered && this.dirty.size) void this.flush();
 	}
 
 	// Serialize writes per scope. Mutations from the same task (enqueue and
@@ -206,7 +258,7 @@ export class ChatDrafts {
 			try {
 				await this.load();
 				if (!this.request) return true;
-				if (this.error === readError || this.error === conflict) return false;
+				if (this.unread || this.error === conflict) return false;
 				while (this.dirty.size) {
 					const batch = this.dirty;
 					this.dirty = new Set();
@@ -218,7 +270,7 @@ export class ChatDrafts {
 						return false;
 					}
 				}
-				if (this.error) { this.error = undefined; this.notify(true); }
+				if (this.error !== this.damage) { this.error = this.damage; this.notify(true); }
 				return true;
 			} finally { this.writing = undefined; }
 		});
@@ -232,7 +284,7 @@ export class ChatDrafts {
 			if (previous?.payload !== next?.payload) patch.changes.push({ key: field.key, expected: previous?.revision, next });
 		}
 		if (!patch.changes.length) return;
-		const stored = new Set([...this.saved.values()].flatMap(field => field.media));
+		const stored = new Set([...this.saved.values()].flatMap(field => field?.media ?? []));
 		for (const [token, source] of media) if (!stored.has(token)) {
 			patch.media[token] = typeof source === "string" ? source : (await encodeClipboardImages([source], new AbortController().signal))[0]!.data;
 		}

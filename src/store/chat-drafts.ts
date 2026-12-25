@@ -26,11 +26,11 @@ function readFields(file: string) {
 	const document = JSON.parse(fs.readFileSync(file, "utf8"));
 	if (document.version !== 1 || !Array.isArray(document.fields)) throw new Error("Unknown draft format");
 	const fields = new Map<string, SavedDraft>(document.fields);
-	for (const [key, draft] of fields) if (typeof key !== "string" || !valid(draft)) throw new Error("Invalid draft");
+	// A single defective record stays byte for byte; the reader skips only it.
 	return fields;
 }
 function referenced(fields: Map<string, SavedDraft>) {
-	return new Set([...fields.values()].flatMap(field => field.media));
+	return new Set([...fields.values()].flatMap(field => Array.isArray(field?.media) ? field.media.filter(validId) : []));
 }
 
 export function readChatDrafts(id: string): DraftSnapshot | undefined {
@@ -40,7 +40,8 @@ export function readChatDrafts(id: string): DraftSnapshot | undefined {
 	const media: Record<string, string> = {};
 	for (const token of referenced(fields)) {
 		const file = path.join(dir, token);
-		if (!fs.lstatSync(file).isFile()) throw new Error("Missing draft image");
+		// Only a truly absent image is omitted; other I/O errors fail the read so it can be retried.
+		if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) continue;
 		media[token] = fs.readFileSync(file, "utf8");
 	}
 	return { fields: [...fields], media };

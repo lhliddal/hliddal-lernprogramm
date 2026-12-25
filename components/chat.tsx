@@ -779,7 +779,7 @@ export function Chat({
 				? previous
 				: { questionId: pendingQuestionId, value, revision: previous.revision + 1 },
 		);
-	}, [pendingQuestionId, questionDraft, pluginQuestionDraft, questionField, drafts.ready]);
+	}, [pendingQuestionId, questionDraft, pluginQuestionDraft, questionField, drafts.ready, drafts.recovered]);
 
 	// The phase at every message (one linear fold): the transcript draws a
 	// color-coded dotted divider at each boundary; the header chip reads the
@@ -1057,6 +1057,10 @@ export function Chat({
 		}, options.captureImages);
 	};
 
+	// A late draft read must reach the editor before typing can replace it.
+	useEffect(() => {
+		if (drafts.recovered && composerDraft.text !== textRef.current) applyText(composerDraft.text);
+	}, [drafts.recovered, composerDraft, applyText]);
 	const sentInitial = useRef(false);
 	useEffect(() => {
 		if (sentInitial.current || !surfaceTarget || !drafts.ready) return;
@@ -2388,7 +2392,7 @@ export function Chat({
 					pending={pending}
 					onPrepareBuiltin={prepareBuiltin}
 					answerImageDraft={questionField?.images}
-					draftsReady={drafts.ready}
+					draftsReady={drafts.ready && !drafts.unread}
 					practiceDraft={practiceDraft}
 					onBuiltinPendingInput={question => { const target = builtinTarget(question); return !!target && !!pluginManager?.hasPendingSubmissionInput(target); }}
 					onPrepareThinking={prepareThinking}

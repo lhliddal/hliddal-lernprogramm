@@ -34,12 +34,13 @@ export class FollowUpQueue {
 	private load = () => {
 		if (this.loaded) return;
 		if (!this.drafts.ready) { void this.drafts.load().then(this.load); return; }
+		if (this.drafts.unread) return; // Saving now could replace an unread queue.
 		this.loaded = true;
 		const inputs = this.drafts.field(this.key).data<{ inputs: FollowUpInput[] }>()?.inputs;
 		const pending = this.state.entries;
 		if (inputs?.length && Array.isArray(inputs)) {
 			const restored = inputs.map(input => ({ id: ++this.nextId, input }));
-			this.state = { entries: [...restored, ...pending], paused: true, reason: "Wiederhergestellt. Prüfe vor dem Fortsetzen, was bereits im Chat steht." };
+			this.state = { ...this.state, entries: [...restored, ...pending], paused: true, reason: "Wiederhergestellt. Prüfe vor dem Fortsetzen, was bereits im Chat steht." };
 			for (const listener of this.listeners) listener();
 		}
 		if (pending.length) this.save();
@@ -50,8 +51,10 @@ export class FollowUpQueue {
 	}
 	subscribe = (listener: () => void) => {
 		this.listeners.add(listener);
+		// Subscribing retries a failed read; a later recovery loads the queue too.
+		const stop = this.drafts.subscribe(this.load);
 		this.load();
-		return () => { this.listeners.delete(listener); };
+		return () => { this.listeners.delete(listener); stop(); };
 	};
 	snapshot = () => this.state;
 	private update(change: Partial<typeof this.state>) {
@@ -62,6 +65,7 @@ export class FollowUpQueue {
 	}
 	add(input: FollowUpInput) {
 		this.load();
+		if (this.drafts.unread) void this.drafts.load().then(this.load);
 		this.update({ entries: [...this.state.entries, { id: ++this.nextId, input }] });
 	}
 	pause = (reason = "Antwort gestoppt.") => {
@@ -88,19 +92,31 @@ export class FollowUpQueue {
 		const wasPaused = this.state.paused;
 		const mounted = this.listeners.size > 0;
 		this.update({ sending: entry.id });
+		// Only a started POST can have an unknown outcome.
+		let posted = false;
+		let unsent = "Klicke auf «Fortsetzen», um es erneut zu versuchen.";
 		try {
 			// Compare-and-swap before posting. Two windows restoring the same
 			// queue cannot both deliver an entry, even if one has a stale view.
-			if (!this.loaded) { await this.drafts.load(); this.load(); return; }
+			if (!this.loaded) {
+				await this.drafts.load();
+				this.load();
+				// Never send in the delivery that first reads the stored queue.
+				unsent = this.loaded ? "Die Entwürfe sind jetzt geladen. Prüfe die Warteschlange vor dem Fortsetzen." : `${this.drafts.error} ${unsent}`;
+				return;
+			}
 			this.save(randomHex(16));
-			if (!await this.drafts.flush()) return;
+			if (!await this.drafts.flush()) { unsent = `${this.drafts.error} ${unsent}`; return; }
 			if ((mounted && !this.listeners.size) || (!wasPaused && this.state.paused)) return;
+			posted = true;
 			await post(entry.input, () => {
 				this.update({ entries: this.state.entries.filter(e => e !== entry), sending: undefined });
 			});
 		} finally {
 			// A refused POST still belongs to the queue. Never replay it in a loop.
-			if (this.state.sending === entry.id) this.update({ sending: undefined, paused: true, reason: "Versand nicht bestätigt. Prüfe den Chat vor dem Fortsetzen." });
+			if (this.state.sending === entry.id) this.update({ sending: undefined, paused: true, reason: posted
+				? "Versand nicht bestätigt. Prüfe den Chat vor dem Fortsetzen."
+				: `Nicht gesendet. ${unsent}` });
 		}
 	}
 }
