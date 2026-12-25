@@ -127,7 +127,8 @@ node --import tsx scripts/learning-usage.ts --mac --compare CHAT_A:1 CHAT_B:1
 ## Checks
 
 ```sh
-npm test               # node:test via tsx; injected engines, fixtures, fake transports
+npm run test:focus -- tests/check-changed.test.ts  # replace with relevant test files
+npm test               # full Node suite, two files at a time
 npm run typecheck      # tsc --noEmit
 npm run lint           # ESLint, including import restrictions
 npm run build          # Next production build
@@ -153,12 +154,18 @@ Additional runtime gates have prerequisites:
 
 Run checks proportionate to the change. Offline gates prove exercised contracts, not live entitlements or model-authored lesson quality.
 
+### Local tests
+
+Run `npm run test:focus -- tests/selectable-models.test.ts` with the test files relevant to the change. Explicit test files run one at a time to completion, without scanning the repository. If unsure which tests apply, pass source paths instead, e.g. `npm run test:focus -- components/settings/selectable-models.ts`. This uses the selection and 20-second budget below with one worker. A partial result reports outstanding files. Run any critical omissions by explicit test path. No matching tests or no completed files yields a nonzero exit code.
+
+Use existing files relative to the project root. Both modes isolate temporary data and skip lint, typecheck and Python. Run those separately when relevant. Avoid concurrent local runs and sharding. Reserve `npm test` for explicit full runs or changes with a concrete risk across the application.
+
 ### Pre-push check
 
-`npm run check` runs lint, typecheck, the Python tests and the affected Node tests nearest to your changes (since the upstream, uncommitted and new files included), all in parallel. CI runs the full suite on pull requests and on `main`, not on other branch pushes. Enable it as a `pre-push` hook once per checkout:
+`npm run check` runs affected Node tests nearest to your changes (since the upstream, uncommitted and new files included) with at most two workers, followed by lint, typecheck and the Python suites in sequence. CI runs the full suite on pull requests and on `main`, not on other branch pushes. Enable it as a `pre-push` hook once per checkout:
 
 ```sh
 git config core.hooksPath .githooks
 ```
 
-A test is affected when it reaches a changed file through imports or through strings naming a file or directory, directly or via other files; `package.json`, the lockfile and `tsconfig*.json` affect everything. They run nearest first (changed tests, then direct users, then indirect ones) until 20 seconds have passed; the output names what was stopped and counts what is left to CI. `npm run check -- --all` runs all affected tests without a limit, which for central modules is most of the suite. The tests get a throwaway data and temp folder, so stopped ones leave nothing behind. Paths assembled entirely at runtime are not seen. The hook checks the working tree, so uncommitted edits count even though they are not pushed. `npm run check -- --list` prints the selection, `--files <path>...` simulates changes and `--base <ref>` compares with another ref. Skip the hook once with `git push --no-verify`.
+A test is affected when it reaches a changed file through imports or through strings naming a file or directory, directly or via other files; `package.json`, the lockfile and `tsconfig*.json` affect everything. They run nearest first (changed tests, then direct users, then indirect ones) until 20 seconds have passed including selection time; the output names what was stopped and counts what is left to CI. `npm run check -- --all` runs all affected tests without a limit, which for central modules is most of the suite. The tests get a throwaway data and temp folder, so stopped ones leave nothing behind. Paths assembled entirely at runtime are not seen. The hook checks the working tree, so uncommitted edits count even though they are not pushed. `npm run check -- --list` prints the selection, `--files <path>...` simulates changes and `--base <ref>` compares with another ref. Skip the hook once with `git push --no-verify`.
