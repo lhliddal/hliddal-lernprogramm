@@ -7,14 +7,14 @@ import { CitationChip } from "./citation-chip";
 import { actionForBinding, eventBinding, kbdEventForAction } from "@/src/core";
 import { cn } from "../lib/utils";
 import {
-	adjacentPathRange, atomicPathRange, clampPathSelection, insertCitation, insertFilePaths, locateToken,
+	adjacentPathRange, atomicPathRange, clampPathSelection, insertCitation, insertFilePaths, locateToken, markChipLine,
 	normalizePathEdit, normalizePathInputValue, pathInputStaticRange, PathInputHistory, readNativePathInputChips, readPathInput, readPathSelection, renderPathInput,
 	replacePathSelection, restorePathSelection,
 	type ChipHost, type PathEditSnapshot, type TextSelection,
 } from "./path-input-dom";
 
 export const INSERT_FILE_PATHS_EVENT = "lh:insert-file-paths";
-/** detail: { link, onInserted?(range) } — insert a citation link at the saved caret. */
+/** detail: { link, onInserted?(range) } — add a citation link to the line above the text. */
 export const INSERT_CITATION_EVENT = "lh:insert-citation";
 /** detail: { start, end, previous, source, spaceBefore?, spaceAfter? } —
  *  replace a citation link (new comment), or remove it when source is null
@@ -150,6 +150,7 @@ export const PathInput = React.forwardRef<HTMLDivElement, PathInputProps>(functi
 					currentChips = nativeChips;
 					setChips(currentChips);
 				}
+				markChipLine(currentChips, current);
 				saved = next.selection;
 				const empty = current.length === 0 ? "true" : "false";
 				if (root.dataset.empty !== empty) root.dataset.empty = empty;
@@ -181,7 +182,7 @@ export const PathInput = React.forwardRef<HTMLDivElement, PathInputProps>(functi
 		function cite(detail: InsertCitationDetail) {
 			if (composing.current) { pendingCitations.push(detail); return; }
 			remember();
-			const next = insertCitation(current, saved, detail.link, callbacks.current.singleLine);
+			const next = insertCitation(current, saved, detail.link);
 			change(next);
 			root.focus();
 			restorePathSelection(root, saved);
@@ -204,8 +205,10 @@ export const PathInput = React.forwardRef<HTMLDivElement, PathInputProps>(functi
 				if (detail.spaceAfter && /[ \n]/.test(current[end] ?? "")) end += 1;
 			}
 			const value = current.slice(0, start) + source + current.slice(end);
-			const caret = start + source.length + (detail.source === null ? 0 : 1);
-			change({ value, selection: { anchor: Math.min(caret, value.length), focus: Math.min(caret, value.length) } });
+			// The chip sits apart from the caret: keep the caret in the text.
+			remember();
+			const move = (offset: number) => offset >= end ? offset + value.length - current.length : Math.min(offset, start);
+			change({ value, selection: { anchor: move(saved.anchor), focus: move(saved.focus) } });
 		}
 		function insertEvent(event: Event) {
 			if (!callbacks.current.fileInsertion) return;
@@ -354,11 +357,11 @@ export const PathInput = React.forwardRef<HTMLDivElement, PathInputProps>(functi
 				if (next === current) return;
 				remember();
 				const previous = snapshot();
-				// joinDictation trims trailing whitespace and inserts a space before the tail.
+				// joinDictation trims trailing whitespace and inserts a space or line break before the tail.
 				// Only updates with that shape get the deferred caret; an arbitrary
 				// prefix update keeps its existing selection and undo behavior.
 				const trimmed = current.trimEnd();
-				const dictationAppend = !!next && (!current || (next.startsWith(`${trimmed} `) && next.length > trimmed.length + 1));
+				const dictationAppend = !!next && (!current || (next.startsWith(trimmed) && /[ \n]/.test(next[trimmed.length] ?? "") && next.length > trimmed.length + 1));
 				if (dictationAppend || (next && next.startsWith(current))) history.push(previous);
 				else history.reset();
 				const focused = document.activeElement === root;

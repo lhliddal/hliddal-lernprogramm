@@ -623,6 +623,14 @@ blockquote[data-streamdown="blockquote"] { padding-left: var(--lh-md-quote-inset
 	line-height: 1.25;
 }
 
+/* The chip line above a draft sits slightly apart from its text. */
+[data-file-path-chip-line] {
+	display: inline-block;
+	max-width: 100%;
+	padding-bottom: 6px;
+	vertical-align: middle;
+}
+
 /* Thin dark native scrollbar (app-wide): dark thumb, transparent track. */
 * {
 	scrollbar-width: thin;

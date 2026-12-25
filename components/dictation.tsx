@@ -84,7 +84,10 @@ export function finishDictation(): Promise<void> {
 	return dictationFinisher ? dictationFinisher() : Promise.resolve();
 }
 export function joinDictation(current: string, final: string): string {
-	return current ? current.replace(/\s+$/, "") + " " + final : final;
+	if (!current) return final;
+	const text = current.trimEnd();
+	// A line break before the caret (e.g. below attached chips) stays.
+	return text + (current.slice(text.length).includes("\n") ? "\n" : " ") + final;
 }
 export function usePluginQuestionDictationTarget(append: (text: string) => void | Promise<void>, claimed: boolean) {
 	useEffect(() => {

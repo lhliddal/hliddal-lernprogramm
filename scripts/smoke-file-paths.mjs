@@ -270,7 +270,7 @@ try {
 		assert.equal(await page.$('[data-file-path-input] img'), null);
 		await fill(page, "readthis"); await caret(page, 4);
 		assert.equal(await syntheticDrop(page, ["/synthetic/one.pdf", "~/two`final.pdf"]), true);
-		await expectValue(page, "read `/synthetic/one.pdf` ``~/two`final.pdf`` this");
+		await expectValue(page, "`/synthetic/one.pdf` ``~/two`final.pdf``\nreadthis");
 		assert.equal(posts.length, 0, "typing/paste/drop must never submit");
 		await fill(page, "one visible line"); await caret(page, "one visible line".length);
 		const beforeNewline = await page.$eval(inputSelector, element => element.getBoundingClientRect().height);
@@ -291,7 +291,7 @@ try {
 		assert.equal(posts.length, 0, "Shift+Enter is a newline, never submit");
 		await fill(page, "composer fallback"); await blur(page);
 		await syntheticDrop(page, ["/synthetic/default.pdf"]);
-		await expectValue(page, "composer fallback `/synthetic/default.pdf`");
+		await expectValue(page, "`/synthetic/default.pdf`\ncomposer fallback");
 		// Small viewport: wrapped multiline content stays scrollable inside its editor.
 		await page.setViewport({ width: 900, height: 520 });
 		await fill(page, (`${token} a long synthetic line wrapping at narrow widths.\n`).repeat(24));
@@ -331,17 +331,17 @@ try {
 	await page.waitForSelector(question, { visible: true });
 	await fill(page, "AB", reading); await caret(page, 1, reading);
 	await syntheticDrop(page, ["/synthetic/focused-reading.pdf"]);
-	await expectValue(page, "A `/synthetic/focused-reading.pdf` B", reading);
+	await expectValue(page, "`/synthetic/focused-reading.pdf`\nAB", reading);
 	assert.equal(await read(page, question), "", "focused reading field overrides opened question default");
 	await blur(page); await syntheticDrop(page, ["/synthetic/question.pdf"]);
 	await expectValue(page, "`/synthetic/question.pdf`\n", question);
 	checks.push("Opened teaching check: current reading focus wins; otherwise default routes to question-thinking");
 	if (await foldDock(page, '[data-testid="question-dock-bar"]')) {
 		await blur(page); await syntheticDrop(page, ["/synthetic/collapsed-question.pdf"]);
-		await expectValue(page, "`/synthetic/question.pdf` `/synthetic/collapsed-question.pdf`", question);
+		await expectValue(page, "`/synthetic/question.pdf`\n`/synthetic/collapsed-question.pdf`", question);
 		await page.locator('[data-testid="question-dock-bar"]').click();
 		await page.waitForSelector(question, { visible: true });
-		assert.equal(await read(page, question), "`/synthetic/question.pdf` `/synthetic/collapsed-question.pdf`");
+		assert.equal(await read(page, question), "`/synthetic/question.pdf`\n`/synthetic/collapsed-question.pdf`");
 		checks.push("Collapsed revealed teaching dock keeps question-thinking claim/state through expansion");
 	}
 	await open(page, "/chat/path_probe"); await page.waitForSelector(question, { visible: true });
@@ -359,7 +359,7 @@ try {
 		assert.equal(await page.$('[role="status"]'), null, "successful attachment has no confirmation bubble");
 		await page.locator('[data-testid="practice-dock-bar"]').click();
 		await page.waitForSelector(practice, { visible: true });
-		await expectValue(page, "`/synthetic/practice.pdf` `/synthetic/collapsed-practice.pdf`", practice);
+		await expectValue(page, "`/synthetic/practice.pdf`\n`/synthetic/collapsed-practice.pdf`", practice);
 		checks.push("Collapsed practice thinking keeps its claim/state through expansion without submission");
 	}
 	assert.equal(posts.length, 1, "all claim/drop cases stage text only");
@@ -402,7 +402,7 @@ try {
 		document.querySelector('[data-testid="file-path-drop-zone"]').dispatchEvent(event); return event.defaultPrevented;
 	}), true);
 	const expectedQuoted = "``" + fixturePath + "``";
-	await expectValue(desktopPage, `read ${expectedQuoted} this`);
+	await expectValue(desktopPage, `${expectedQuoted}\nreadthis`);
 	assert.equal(await desktopPage.$eval('[data-file-path-input] [role="img"]', chip => chip.title), fixturePath);
 	assert.equal(posts.length, beforeDesktopDrop, "actual OS-backed desktop drop must stage only");
 	assert.equal(await desktopPage.$('[role="status"]'), null, "successful desktop attachment has no confirmation bubble");

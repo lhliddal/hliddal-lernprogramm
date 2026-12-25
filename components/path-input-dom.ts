@@ -8,6 +8,8 @@ export type ChipToken = Exclude<ComposerToken, { kind: "text" }>;
 export type ChipHost = { host: HTMLElement; token: ChipToken };
 /** Presentation-only line box for the caret after a final model newline. */
 export const PATH_CARET_ATTRIBUTE = "data-file-path-caret";
+/** Marks chips on the line above the text, which carries extra spacing. */
+export const PATH_CHIP_LINE_ATTRIBUTE = "data-file-path-chip-line";
 export type TextSelection = { anchor: number; focus: number };
 export type DOMPoint = { node: Node; offset: number };
 type Segment = { text: string; start: DOMPoint; end: DOMPoint; node?: Text; token?: Element };
@@ -258,6 +260,11 @@ function patchPathInput(root: HTMLElement, layout: LayoutPart[], value: string):
 	return chips;
 }
 
+export function markChipLine(chips: ChipHost[], value: string): void {
+	const end = leadingChipsEnd(value);
+	for (const { host, token } of chips) host.toggleAttribute(PATH_CHIP_LINE_ATTRIBUTE, value[end] === "\n" && token.end <= end);
+}
+
 /** Returns portal hosts. React owns only their visual contents, never the editable tree. */
 export function renderPathInput(root: HTMLElement, value: string): ChipHost[] {
 	const document = root.ownerDocument;
@@ -283,6 +290,7 @@ export function renderPathInput(root: HTMLElement, value: string): ChipHost[] {
 		root.replaceChildren(fragment);
 	}
 	root.dataset.empty = value.length === 0 ? "true" : "false";
+	markChipLine(chips, value);
 	return chips;
 }
 
@@ -309,53 +317,50 @@ export function replacePathSelection(value: string, selection: TextSelection, te
 	return { value: value.slice(0, start) + text + value.slice(end), selection: { anchor: start + text.length, focus: start + text.length } };
 }
 
-/** Chips at the start of a message share their own first line, so the text
- *  begins at the left edge below them. Null: ordinary inline insertion. */
-function insertLeadingChips(value: string, start: number, end: number, chips: string) {
-	const lead = value.slice(0, start);
-	if (parseComposerTokens(lead).some((part) => part.kind === "text" && part.text.trim())) return null;
-	let rest = value.slice(end);
-	// Before an existing chip the new one simply joins that line.
-	const next = parseComposerTokens(rest).find((part) => part.kind !== "text" || part.text.trim());
-	if (next && next.kind !== "text" && !rest.slice(0, next.start).includes("\n")) return null;
-	const base = lead.trimEnd();
-	let hadBreak = lead.slice(base.length).includes("\n");
-	if (!hadBreak && /^[ \n]/.test(rest)) {
-		hadBreak = rest[0] === "\n";
-		rest = rest.slice(1);
+/** Source end of the chips that open the first line; 0 without any. */
+function leadingChipsEnd(value: string): number {
+	let end = 0;
+	for (const part of parseComposerTokens(value)) {
+		if (part.kind !== "text") end = part.end;
+		else if (part.text.trim() || part.text.includes("\n")) break;
 	}
-	const before = base + (base ? " " : "") + chips;
-	const caret = before.length + 1;
+	return end;
+}
+
+/** Inserted chips always join the line above the text, wherever the caret is.
+ *  The text, its selection and the caret stay where the learner left them. */
+function insertChipLine(value: string, selection: TextSelection, chips: string) {
+	const lineEnd = leadingChipsEnd(value);
+	const hadBreak = value[lineEnd] === "\n";
+	// Text beside existing chips moves below them; its separating space goes.
+	const textStart = lineEnd + (hadBreak || (lineEnd > 0 && value[lineEnd] === " ") ? 1 : 0);
+	const line = value.slice(0, lineEnd) + (lineEnd ? " " : "") + chips;
+	const move = (offset: number) => line.length + 1 + Math.max(0, offset - textStart);
 	return {
-		value: `${before}\n${rest}`, selection: { anchor: caret, focus: caret },
-		inserted: { start: before.length - chips.length, end: before.length, spaceBefore: !!base, spaceAfter: !hadBreak },
+		value: `${line}\n${value.slice(textStart)}`,
+		selection: { anchor: move(selection.anchor), focus: move(selection.focus) },
+		// A cancelled first chip takes its line break along; a later one leaves the line.
+		inserted: { start: line.length - chips.length, end: line.length, spaceBefore: lineEnd > 0, spaceAfter: lineEnd === 0 && !hadBreak },
 	};
 }
 
+/** Single-line fields have no line above, so their chips stay inline. */
 export function insertFilePaths(value: string, selection: TextSelection, paths: string[], singleLine = false) {
-	const { start, end } = atomicPathRange(value, selection);
 	const text = paths.map(quoteFilePath).join(" ");
 	if (!text) return { value, selection };
-	const leading = singleLine ? null : insertLeadingChips(value, start, end, text);
-	if (leading) return { value: leading.value, selection: leading.selection };
+	if (!singleLine) {
+		const next = insertChipLine(value, selection, text);
+		return { value: next.value, selection: next.selection };
+	}
+	const { start, end } = atomicPathRange(value, selection);
 	const before = start > 0 && !/\s/.test(value[start - 1]!) ? " " : "";
 	const after = end < value.length && !/\s/.test(value[end]!) ? " " : "";
 	return replacePathSelection(value, selection, before + text + after);
 }
 
-/** Insert a citation link at the saved range: on the leading chip line, or
- *  inline with a separating space before it when needed, and one space after
- *  it that replaces an existing one. */
-export function insertCitation(value: string, selection: TextSelection, link: string, singleLine = false) {
-	const { start, end: rangeEnd } = atomicPathRange(value, selection);
-	const leading = singleLine ? null : insertLeadingChips(value, start, rangeEnd, link);
-	if (leading) return leading;
-	const spaceBefore = start > 0 && !/\s/.test(value[start - 1]!);
-	const swallow = value[rangeEnd] === " ";
-	const end = swallow ? rangeEnd + 1 : rangeEnd;
-	const next = replacePathSelection(value, { anchor: start, focus: end }, `${spaceBefore ? " " : ""}${link} `);
-	const linkStart = start + (spaceBefore ? 1 : 0);
-	return { ...next, inserted: { start: linkStart, end: linkStart + link.length, spaceBefore, spaceAfter: !swallow } };
+/** Citations are only offered in the multi-line composer. */
+export function insertCitation(value: string, selection: TextSelection, link: string) {
+	return insertChipLine(value, selection, link);
 }
 
 /** Where a citation link sits now: its recorded offsets when they still hold

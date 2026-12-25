@@ -154,7 +154,7 @@ describe("composer attach button", () => {
 		assert.ok(html.includes('type="file"') && !html.includes("accept="), "any file type");
 	});
 
-	it("desktop: one click opens Files directly and keeps multi-file any-type chips at the caret", async () => {
+	it("desktop: one click opens Files directly and puts multi-file any-type chips on the line above the text", async () => {
 		const f = await fixture();
 		assert.equal(f.button.getAttribute("aria-disabled"), "false");
 		f.caret(4);
@@ -164,16 +164,16 @@ describe("composer attach button", () => {
 		assert.equal(f.pickerClicks, 1);
 		const paths = ["/course/week 3.pdf", "/photos/board.jpg"];
 		await f.pick([f.file("week 3.pdf", paths[0]), f.file("board.jpg", paths[1]), f.file("virtual.pdf")]);
-		assert.equal(f.value, `read ${paths.map(quoteFilePath).join(" ")} this`);
+		assert.equal(f.value, `${paths.map(quoteFilePath).join(" ")}\nreadthis`);
 		assert.equal(f.byteReads, 0, "paths only — file contents are never read");
 	});
 
-	it("Folder inserts exactly one directory path (including empty folders) at the saved caret, without file selection or submits", async () => {
+	it("Folder inserts exactly one directory path (including empty folders) above the text, without file selection or submits", async () => {
 		const f = await fixture();
 		f.caret(4);
 		f.setFolderResult("/course/empty folder");
 		await f.shiftClick();
-		assert.equal(f.value, "read `/course/empty folder/` this");
+		assert.equal(f.value, "`/course/empty folder/`\nreadthis");
 		assert.ok(f.doc.querySelector(".lucide-folder"));
 		assert.equal(f.folderCalls, 1);
 		assert.equal(f.pickerClicks, 0);

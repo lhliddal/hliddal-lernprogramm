@@ -5,10 +5,11 @@ import { parseHTML } from "linkedom";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PathInput, INSERT_CITATION_EVENT, INSERT_FILE_PATHS_EVENT, UPDATE_CITATION_EVENT } from "../components/path-input.tsx";
 import {
-	PATH_CARET_ATTRIBUTE, PATH_SOURCE_ATTRIBUTE, PathInputHistory, adjacentPathRange, atomicPathRange,
+	PATH_CARET_ATTRIBUTE, PATH_CHIP_LINE_ATTRIBUTE, PATH_SOURCE_ATTRIBUTE, PathInputHistory, adjacentPathRange, atomicPathRange,
 	insertCitation, insertFilePaths, normalizePathEdit, normalizePathInputValue, pathInputOffset, pathInputPoint, pathInputStaticRange, readPathInput,
 	readNativePathInputChips, readPathSelection, renderPathInput, replacePathSelection, restorePathSelection,
 } from "../components/path-input-dom.ts";
+import { joinDictation } from "../components/dictation.tsx";
 import { quoteFilePath } from "../src/core/file-paths.ts";
 import { serializeCitation } from "../src/core/citations.ts";
 
@@ -97,12 +98,14 @@ test("range replacement/deletion is atomic and leaves neighboring whitespace unt
 	assert.equal(adjacentPathRange(value, { anchor: 1, focus: 1 }, "forward"), null);
 });
 
-test("file insertion uses full quoted sources at saved ranges with separating spaces", () => {
+test("files join the line above the text with full quoted sources and keep the caret in the text", () => {
 	const next = insertFilePaths("readthis", { anchor: 4, focus: 4 }, ["/a b.pdf", "C:\\a\\x.txt"]);
-	assert.equal(next.value, "read `/a b.pdf` `C:\\a\\x.txt` this");
+	assert.equal(next.value, "`/a b.pdf` `C:\\a\\x.txt`\nreadthis");
 	assert.equal(next.selection.anchor, next.value.length - 4);
-	assert.equal(insertFilePaths("a\n", { anchor: 2, focus: 2 }, ["~/x"]).value, "a\n`~/x`");
+	assert.equal(insertFilePaths("a\n", { anchor: 2, focus: 2 }, ["~/x"]).value, "`~/x`\na\n");
 	assert.throws(() => insertFilePaths("", { anchor: 0, focus: 0 }, ["relative.txt"]), TypeError);
+	const single = insertFilePaths("readthis", { anchor: 4, focus: 4 }, ["/a.pdf"], true);
+	assert.equal(single.value, "read `/a.pdf` this", "a single-line field has no line above");
 });
 
 test("owned history restores values and directional selections; a new edit discards redo", () => {
@@ -382,12 +385,13 @@ test("native typing, token insertion/deletion and undo/redo share one history", 
 	f.select(1);
 	await f.nativeText("ab");
 	await f.event(INSERT_FILE_PATHS_EVENT, { detail: ["/notes.pdf"] });
-	assert.equal(f.value, "ab `/notes.pdf`");
+	assert.equal(f.value, "`/notes.pdf`\nab");
 	assert.match(f.root.textContent!, /notes.pdf/);
+	f.select(12);
 	await f.event("keydown", { key: "Backspace" });
-	assert.equal(f.value, "ab ");
+	assert.equal(f.value, "\nab");
 	await f.event("keydown", { key: "z", metaKey: true });
-	assert.equal(f.value, "ab `/notes.pdf`");
+	assert.equal(f.value, "`/notes.pdf`\nab");
 	await f.event("keydown", { key: "z", metaKey: true });
 	assert.equal(f.value, "ab");
 	await f.event("keydown", { key: "z", metaKey: true });
@@ -583,14 +587,14 @@ test("external dictation append/reset and drop at an unfocused saved selection",
 	f.select(3);
 	f.doc.getElementById("elsewhere")!.focus();
 	await f.event(INSERT_FILE_PATHS_EVENT, { detail: ["/notes one.pdf"] });
-	assert.equal(f.value, "one `/notes one.pdf` two");
+	assert.equal(f.value, "`/notes one.pdf`\none two");
 	assert.equal(f.doc.activeElement, f.root);
 	assert.equal(f.keys, 0, "staging must not submit");
 	f.select(f.value.length);
 	await f.external(`${f.value}\nspoken words`);
 	assert.equal(readPathInput(f.root), f.value);
 	await f.event("keydown", { key: "z", ctrlKey: true });
-	assert.equal(f.value, "one `/notes one.pdf` two");
+	assert.equal(f.value, "`/notes one.pdf`\none two");
 	await f.external("");
 	assert.equal(readPathInput(f.root), "");
 	await f.event("keydown", { key: "z", ctrlKey: true });
@@ -920,18 +924,7 @@ test("tutor citations render as atomic chips that keep their full link source", 
 	assert.deepEqual(adjacentPathRange(value, { anchor: 4 + link.length, focus: 4 + link.length }, "backward"), { anchor: 4, focus: 4 + link.length });
 });
 
-test("citation insertion adds a separating space before and one after, swallowing an existing one", () => {
-	const link = citationLink("q");
-	const next = insertCitation("ab cd", { anchor: 2, focus: 2 }, link);
-	assert.equal(next.value, `ab ${link} cd`);
-	assert.deepEqual(next.inserted, { start: 3, end: 3 + link.length, spaceBefore: true, spaceAfter: false });
-	assert.equal(next.selection.anchor, 3 + link.length + 1);
-	const atEnd = insertCitation("ab ", { anchor: 3, focus: 3 }, link);
-	assert.equal(atEnd.value, `ab ${link} `);
-	assert.deepEqual(atEnd.inserted, { start: 3, end: 3 + link.length, spaceBefore: false, spaceAfter: true });
-});
-
-test("chips at the start share their own line above the text; inline and single-line insertion stay inline", () => {
+test("chips always share the line above the text, wherever the caret is", () => {
 	const link = citationLink("q");
 	const caret = (offset: number) => ({ anchor: offset, focus: offset });
 	const first = insertCitation("", caret(0), link);
@@ -941,16 +934,32 @@ test("chips at the start share their own line above the text; inline and single-
 	const second = insertFilePaths(first.value, first.selection, ["/a.pdf"]);
 	assert.equal(second.value, `${link} \`/a.pdf\`\n`);
 	assert.equal(second.selection.anchor, second.value.length);
-	const third = insertCitation("`/a.pdf`\ntext", caret(9), link);
-	assert.equal(third.value, `\`/a.pdf\` ${link}\ntext`);
-	assert.deepEqual(third.inserted, { start: 9, end: 9 + link.length, spaceBefore: true, spaceAfter: false });
-	assert.equal(insertCitation("`/a.pdf`\ntext", caret(8), link).value, third.value);
-	assert.equal(insertCitation("`/a.pdf`\ntext", caret(0), link).value, `${link} \`/a.pdf\`\ntext`);
-	assert.equal(insertFilePaths("text", caret(0), ["/a.pdf"]).value, "`/a.pdf`\ntext");
-	assert.equal(insertFilePaths("text", { anchor: 0, focus: 4 }, ["/a.pdf"]).value, "`/a.pdf`\n");
-	assert.equal(insertCitation("why ", caret(4), link).value, `why ${link} `);
-	assert.equal(insertCitation("", caret(0), link, true).value, `${link} `);
-	assert.equal(insertFilePaths("", caret(0), ["/a.pdf"], true).value, "`/a.pdf`");
+	for (const offset of [0, 8, 9, 13]) {
+		const next = insertCitation("`/a.pdf`\ntext", caret(offset), link);
+		assert.equal(next.value, `\`/a.pdf\` ${link}\ntext`);
+		assert.deepEqual(next.inserted, { start: 9, end: 9 + link.length, spaceBefore: true, spaceAfter: false });
+		assert.equal(next.selection.anchor, next.value.length - (offset === 13 ? 0 : 4));
+	}
+	// A draft with text beside its chip moves that text below.
+	assert.equal(insertCitation("`/a.pdf` text", caret(13), link).value, `\`/a.pdf\` ${link}\ntext`);
+	const selected = insertCitation("why this", { anchor: 4, focus: 8 }, link);
+	assert.equal(selected.value, `${link}\nwhy this`, "selected draft text is never replaced");
+	assert.equal(selected.value.slice(selected.selection.anchor, selected.selection.focus), "this");
+});
+
+test("only chips on the line above the text carry its spacing", () => {
+	const root = editor();
+	const link = citationLink("q");
+	const marks = () => [...root.querySelectorAll(`[${PATH_SOURCE_ATTRIBUTE}]`)].map(host => host.hasAttribute(PATH_CHIP_LINE_ATTRIBUTE));
+	renderPathInput(root, `${link} \`/a.pdf\`\nsee \`/b.pdf\``);
+	assert.deepEqual(marks(), [true, true, false]);
+	renderPathInput(root, `${link} \`/a.pdf\` see \`/b.pdf\``);
+	assert.deepEqual(marks(), [false, false, false]);
+});
+
+test("dictation below the chip line stays below it", () => {
+	assert.equal(joinDictation("`/a.pdf`\n", "gesprochen"), "`/a.pdf`\ngesprochen");
+	assert.equal(joinDictation("Text ", "gesprochen"), "Text gesprochen");
 });
 
 test("cancelling a fresh leading cite removes its line break but keeps the chip line", async () => {
@@ -970,21 +979,24 @@ test("cancelling a fresh leading cite removes its line break but keeps the chip 
 	assert.equal(f.value, "`/a.pdf`\n");
 });
 
-test("citation events insert, re-comment and remove the chip through the owned history", async () => {
+test("citation events insert, re-comment and remove the chip through the owned history, keeping the caret", async () => {
 	const f = await fixture("ab");
-	f.select(2);
+	f.select(1);
 	const link = citationLink("q");
 	let inserted: { start: number; end: number; spaceBefore: boolean; spaceAfter: boolean } | undefined;
+	const caretFromEnd = () => f.value.length - readPathSelection(f.root)!.focus;
 	await f.event(INSERT_CITATION_EVENT, { detail: { link, onInserted: (range: typeof inserted) => { inserted = range; } } });
-	assert.equal(f.value, `ab ${link} `);
-	assert.deepEqual(inserted, { start: 3, end: 3 + link.length, spaceBefore: true, spaceAfter: true });
+	assert.equal(f.value, `${link}\nab`);
+	assert.equal(caretFromEnd(), 1);
 	const commented = citationLink("q", "why");
-	await f.event(UPDATE_CITATION_EVENT, { detail: { start: 3, end: 3 + link.length, previous: link, source: commented } });
-	assert.equal(f.value, `ab ${commented} `);
-	await f.event(UPDATE_CITATION_EVENT, { detail: { start: 3, end: 3 + commented.length, previous: commented, source: null, spaceBefore: true, spaceAfter: true } });
+	await f.event(UPDATE_CITATION_EVENT, { detail: { ...inserted, previous: link, source: commented } });
+	assert.equal(f.value, `${commented}\nab`);
+	assert.equal(caretFromEnd(), 1);
+	await f.event(UPDATE_CITATION_EVENT, { detail: { ...inserted, previous: commented, source: null } });
 	assert.equal(f.value, "ab");
+	assert.equal(caretFromEnd(), 1);
 	await f.event("keydown", { key: "z", metaKey: true });
-	assert.equal(f.value, `ab ${commented} `);
+	assert.equal(f.value, `${commented}\nab`);
 });
 
 test("a citation update whose source moved or vanished never edits other text", async () => {

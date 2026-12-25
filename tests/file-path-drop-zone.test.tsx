@@ -116,14 +116,14 @@ async function fixture({ desktop = true, claimed = true, onContentRoot }: {
 	};
 }
 
-test("desktop drop inserts quoted paths at the focused editor caret instead of the dictation claimant", async () => {
+test("desktop drop inserts quoted paths in the focused editor instead of the dictation claimant", async () => {
 	const f = await fixture();
 	f.focusEditor(4);
 	const paths = ["/actual/course notes.pdf", "C:\\course\\chapter`one.pdf", "\\\\host\\share\\図.png"];
 	const files = paths.map((path, index) => f.file(`display-name-${index}.pdf`, path));
 	const dropped = await f.event("drop", f.transfer(files));
 	assert.equal(dropped.defaultPrevented, true);
-	assert.equal(f.value, `read ${paths.map(quoteFilePath).join(" ")} this`);
+	assert.equal(f.value, `${paths.map(quoteFilePath).join(" ")}\nreadthis`);
 	assert.equal(readPathInput(f.editor), f.value);
 	assert.equal(f.doc.activeElement, f.editor);
 	assert.deepEqual(f.appends, [], "focused editor wins over the registered question field");
@@ -194,7 +194,7 @@ test("an empty folder attaches once with durable directory syntax, without enume
 	const transfer = f.transfer([folder], [0]);
 	transfer.items[0]!.webkitGetAsEntry = () => ({ isDirectory: true, isFile: false, createReader() { throw new Error("Must not traverse entries"); } });
 	await f.event("drop", transfer);
-	assert.equal(f.value, "read `/course/empty folder/` this");
+	assert.equal(f.value, "`/course/empty folder/`\nreadthis");
 	assert.deepEqual(f.resolved, [folder]);
 	assert.equal(f.editor.querySelectorAll("[data-file-path-source]").length, 1);
 	f.assertPathOnly();
