@@ -92,6 +92,34 @@ it("offers the whole directory and stable search continuations beyond an attachm
 	assert.deepEqual(pdf.evidence().pagesRead, []);
 });
 
+it("selects pages through spelling variants, explains a miss and reports ignored pages", async t => {
+	const dir = mkdtempSync(join(tmpdir(), "local-pdf-"));
+	const path = join(dir, "variants.pdf");
+	writeFileSync(path, tinyPdf([
+		{ runs: [{ text: "Coulomb force", x: 30, y: 685 }] },
+		{ runs: [{ text: "Lorentz-Kraft on a conductor", x: 30, y: 685 }] },
+	]));
+	const pdf = await openLocalPdf(path, undefined, { isolated: true });
+	t.after(() => pdf.close());
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const found = await pdf.execute("search", { query: "Lorentzkraft" });
+	assert.match(found.text, /Spelling-variant matches only.*"Lorentzkraft"/);
+	assert.match(found.text, />>> Lorentz-Kraft on a conductor/);
+	assert.doesNotMatch(found.text, /does not prove absence/);
+	const extract = await pdf.execute("extract", { query: "Lorentzkraft", images: false });
+	assert.match(extract.text, /--- Page 2 ---/);
+	assert.doesNotMatch(extract.text, /--- Page 1 ---/);
+	const literal = await pdf.execute("search", { query: "force" });
+	assert.doesNotMatch(literal.text, /Spelling-variant|does not prove/);
+	for (const action of ["search", "extract"]) {
+		const miss = await pdf.execute(action, { query: "Hall effect" });
+		assert.match(miss.text, /does not prove absence/);
+	}
+	const partly = await pdf.execute("extract", { pages: "1,40", images: false });
+	assert.match(partly.text, /Ignored in pages: 40 \(outside 1-2\)\./);
+	await assert.rejects(pdf.execute("render", { pages: "40" }), /PDF has 2 pages\. Ignored in pages: 40/);
+});
+
 it("reports text gaps and leaves scans visually accessible even without a prepared profile", async () => {
 	const path = join(import.meta.dirname, "fixtures", "scanned-ccitt.pdf");
 	const tool = createLocalPdfTool(undefined, true);

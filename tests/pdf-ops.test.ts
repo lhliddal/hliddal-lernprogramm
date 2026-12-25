@@ -35,6 +35,40 @@ describe("pdf-ops — the pdfjs text layer", () => {
 		assert.equal((await pdfSearch("", "f(x)", { literal: true }, cache)).hits.length, 0);
 	});
 
+	it("reads math alphabets as plain letters and keeps distinct symbols distinct", async () => {
+		const cache = { count: 1, text: new Map([[1, "𝐷𝑢𝑥𝑥\n\n𝑢(𝑥, 0) = ℎ(𝑥)\n\n𝑥 ∈ ℝ, x² und 𝒙"]]) };
+		const find = async (query: string) => (await pdfSearch("", query, { literal: true, contextLines: 0 }, cache)).hits;
+		assert.deepEqual((await find("uxx")).map(h => [h.line, h.tolerant]), [[1, undefined]]);
+		assert.deepEqual((await find("h(x)")).map(h => h.line), [3]);
+		assert.deepEqual((await find("u(x,0)")).map(h => [h.line, h.tolerant]), [[3, ["u(x,0)"]]]);
+		assert.deepEqual((await find("u_{xx}")).map(h => [h.line, h.tolerant]), [[1, ["u_{xx}"]]]);
+		assert.deepEqual(await find("x2"), []);
+		assert.equal((await find("ℝ")).length, 1);
+		assert.equal((await pdfSearch("", "uxx", {}, cache)).hits.length, 1);
+	});
+
+	it("tries spelling variants only for terms without a literal hit and marks them", async () => {
+		const cache = { count: 2, text: new Map([
+			[1, "Fourier-Reihen und Lorentz-Kraft\n\nThévenin, Padé, Zero-order hold\n\nWärmeleitung, Maßstab"],
+			[2, "Fourierintegral"],
+		]) };
+		const variants = ["Fourierreihe", "Lorentzkraft", "Thevenin", "Pade", "zero order hold", "Waermeleitung", "Massstab"];
+		const { hits } = await pdfSearch("", [...variants, "Fourierintegral"], { literal: true, contextLines: 0 }, cache);
+		assert.deepEqual(hits.flatMap(h => h.tolerant ?? []).sort(), [...variants].sort());
+		assert.deepEqual(hits.at(-1), { page: 2, line: 1, endLine: 1, terms: ["Fourierintegral"], context: ">>> Fourierintegral" });
+		assert.match(hits[0]!.context, /Fourier-Reihen/);
+		assert.equal((await pdfSearch("", variants, { literal: true, exact: true }, cache)).hits.length, 0);
+		assert.equal((await pdfSearch("", variants, {}, cache)).hits.length, 0);
+	});
+
+	it("does not invent words or formulas from variant spellings", async () => {
+		const cache = { count: 1, text: new Map([[1, [
+			"in der Aufgabe: an ODE, not every state", "Bär und schön", "Table 10 5", "The expansion of 𝑄Bertrand and 𝑒𝑔ext", "the heat", "𝑇100%", "𝑎 nicht",
+		].join("\n\n")]]) };
+		const { hits } = await pdfSearch("", ["Inder", "Anode", "Note", "Bar", "schon", "105", "a_n", "e^x", "e^At", "T_1"], { literal: true }, cache);
+		assert.deepEqual(hits, []);
+	});
+
 	it("detects layout-sensitive equations and preserves the printed spelling on a literal lookup", async t => {
 		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pdf-formula-"));
 		t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -177,5 +211,15 @@ describe("pdf-ops — the pdfjs text layer", () => {
 		assert.deepEqual(parsePageSpec("1,3,7", 3), [1, 3]);
 		assert.deepEqual(parsePageSpec("3", 3), [3]);
 		assert.deepEqual(parsePageSpec(" 2 , 1 ", 3), [1, 2]);
+	});
+
+	it("parsePageSpec accepts dash variants and reports what selects no page", async () => {
+		for (const dash of ["-", "‐", "‑", "–", "—", "−"]) assert.deepEqual(parsePageSpec(`1 ${dash} 3`, 5), [1, 2, 3]);
+		const ignored: string[] = [];
+		assert.deepEqual(parsePageSpec("3,40,4-9,0,S. 2,5-4", 5, ignored), [3, 4, 5]);
+		assert.deepEqual(ignored, [
+			"40 (outside 1-5)", "6-9 (outside 1-5)", "0 (outside 1-5)", '"S. 2" (not a page or range)', '"5-4" (not a page or range)',
+		]);
+		assert.match(await pdfExtract(FIXTURE, "1,40"), /--- Page 1 ---[\s\S]*\[Ignored in page spec: 40 \(outside 1-3\)\]$/);
 	});
 });

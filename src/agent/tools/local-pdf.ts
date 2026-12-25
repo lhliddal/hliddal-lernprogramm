@@ -276,9 +276,12 @@ export async function openLocalPdf(path: string, model: PdfModel | undefined, op
 		if (gaps.length) lines.push("No searchable text on pages " + pdfPageRanges(gaps, "-") + ". Use render by page for visual inspection.");
 	}
 
-	function scope(spec?: string) {
-		const selected = parsePageSpec(spec?.trim() || "all", total);
-		if (!selected.length) throw new Error("No matching pages. PDF has " + total + " pages.");
+	function scope(lines: string[], spec?: string) {
+		const ignored: string[] = [];
+		const selected = parsePageSpec(spec?.trim() || "all", total, ignored);
+		const note = ignored.length ? "Ignored in pages: " + ignored.join(", ") + "." : "";
+		if (!selected.length) throw new Error(["No matching pages. PDF has " + total + " pages.", note].join(" ").trim());
+		if (note) lines.push(note);
 		return selected;
 	}
 
@@ -289,7 +292,7 @@ export async function openLocalPdf(path: string, model: PdfModel | undefined, op
 		if (!terms.length) throw new Error(snippets ? "search requires a query" : "Specify pages or a query.");
 		if (args.exact && args.literal === false) throw new Error("exact requires literal search.");
 		opts.onActivity?.("pdf_search: " + terms.join(" / "));
-		const pages = scope(args.pages);
+		const pages = scope(lines, args.pages);
 		const headings = await source.navigation();
 		const { hits, titles } = await pdfSearch(path, terms, {
 			// A font-size guess cannot choose a page for a visual lookup. Its
@@ -300,6 +303,10 @@ export async function openLocalPdf(path: string, model: PdfModel | undefined, op
 		reportTextGaps(pages, lines);
 		if (titles.length) lines.push("Matching section starts (navigation only): " + pdfPageRanges(titles.map(h => h.page), "-"));
 		const locations = [...titles, ...hits];
+		const variants = new Set(locations.flatMap(h => h.tolerant ?? []));
+		if (variants.size) lines.push("Spelling-variant matches only (not found as written) for " + [...variants].map(term => JSON.stringify(term)).join(", ") + ". Check the printed lines.");
+		if (terms.some(term => !locations.some(h => h.terms.includes(term))) && pages.some(n => cache.text.get(n)?.trim()))
+			lines.push("A text search miss does not prove absence. Try another spelling, the info overview or render the page.");
 		if (stats) stats.matchPages = new Set(locations.map(h => h.page)).size;
 		const selected = new Set<number>();
 		const ambiguous = new Set<number>();
@@ -365,7 +372,7 @@ export async function openLocalPdf(path: string, model: PdfModel | undefined, op
 		switch (action) {
 			case "info": {
 				opts.onActivity?.("pdf_info: triaging");
-				const requested = scope(args.pages);
+				const requested = scope(lines, args.pages);
 				const sample = !args.pages && !source.indexed && total > 100;
 				const selected = sample ? [...distributed(requested, 10)] : requested;
 				const values = await pageTextsFor(path, selected, cache);
@@ -390,7 +397,7 @@ export async function openLocalPdf(path: string, model: PdfModel | undefined, op
 			case "extract": {
 				const spec = args.pages?.trim() || await locate(args, false, lines);
 				if (!spec) break;
-				const selected = scope(spec);
+				const selected = scope(lines, spec);
 				if (stats) stats.selected = selected.length;
 				if (action === "render") {
 					if (args.crop && selected.length !== 1) throw new Error("crop requires one page");

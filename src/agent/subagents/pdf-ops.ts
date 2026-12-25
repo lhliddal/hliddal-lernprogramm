@@ -197,23 +197,25 @@ export async function pdfInfo(filePath: string): Promise<PdfInfo> {
 	}
 }
 
-/** Parse 'all' | '1-5' | '1,3,7' | '3' into a sorted 1-indexed page list. */
-export function parsePageSpec(spec: string, total: number): number[] {
+/** Parse 'all' | '1-5' | '1,3,7' | '3' into a sorted 1-indexed page list.
+ * `ignored` collects what selected no page, so callers can report it. */
+export function parsePageSpec(spec: string, total: number, ignored: string[] = []): number[] {
 	const trimmed = spec.trim().toLowerCase();
 	if (trimmed === "all") return Array.from({ length: total }, (_, i) => i + 1);
 	const pages = new Set<number>();
 	for (const part of spec.split(",")) {
 		const p = part.trim();
 		if (!p) continue;
-		if (p.includes("-")) {
-			const [startRaw, endRaw] = p.split("-", 2) as [string, string];
-			const start = Math.max(1, parseInt(startRaw, 10));
-			const end = Math.min(total, parseInt(endRaw, 10));
-			for (let pg = start; pg <= end; pg++) pages.add(pg);
-		} else {
-			const pg = parseInt(p, 10);
-			if (pg >= 1 && pg <= total) pages.add(pg);
+		const range = /^(\d+)(?:\s*[-‐‑‒–—―−]\s*(\d+))?$/.exec(p);
+		const first = Number(range?.[1]), last = Number(range?.[2] ?? range?.[1]);
+		if (!range || first > last) {
+			ignored.push(`"${p}" (not a page or range)`);
+			continue;
 		}
+		const outside = (from: number, to: number) => ignored.push(`${from === to ? from : `${from}-${to}`} (outside 1-${total})`);
+		if (first < 1) outside(first, Math.min(last, 0));
+		if (last > total) outside(Math.max(first, total + 1), last);
+		for (let pg = Math.max(1, first); pg <= Math.min(total, last); pg++) pages.add(pg);
 	}
 	return [...pages].sort((a, b) => a - b);
 }
@@ -271,7 +273,8 @@ export async function convertPdf(data: Uint8Array, maxPages: number, options?: {
 
 /** pdf_extract: Markdown of the requested pages, `--- Page N ---` headed. */
 export async function pdfExtract(filePath: string, pageSpec: string): Promise<string> {
-	return (await pdfExtractWithPages(filePath, pageSpec)).text;
+	const { text, ignored } = await pdfExtractWithPages(filePath, pageSpec);
+	return ignored.length ? `${text}\n\n[Ignored in page spec: ${ignored.join(", ")}]` : text;
 }
 
 /** Session-independent cached Markdown. Only parse pages missing from this edition. */
@@ -300,10 +303,11 @@ export interface PdfTextCache {
 }
 
 export async function pdfExtractWithPages(filePath: string, pageSpec: string, limit = Infinity, cache?: PdfTextCache, representation?: (page: number) => Promise<"text" | "image" | "stop">) {
-	const pages = parsePageSpec(pageSpec, cache?.count ?? await pdfProbe(filePath));
+	const ignored: string[] = [];
+	const pages = parsePageSpec(pageSpec, cache?.count ?? await pdfProbe(filePath), ignored);
 	const pagesRead: number[] = [];
 	const pagesShown: number[] = []; // Includes image-only pages whose heading fit the budget.
-	if (!pages.length) return { text: "No pages selected — page spec matched nothing.", pagesRead, pagesShown };
+	if (!pages.length) return { text: "No pages selected — page spec matched nothing.", pagesRead, pagesShown, ignored };
 	let text = "";
 	let partial: number | undefined;
 	// Avoid parsing an entire textbook when only the first few pages will fit.
@@ -312,7 +316,7 @@ export async function pdfExtractWithPages(filePath: string, pageSpec: string, li
 		const values = await pageTextsFor(filePath, batch, cache);
 		for (const n of batch) {
 			const mode = await representation?.(n);
-			if (mode === "stop") return { text, pagesRead, pagesShown, partial };
+			if (mode === "stop") return { text, pagesRead, pagesShown, partial, ignored };
 			if (mode === "image") {
 				pagesShown.push(n);
 				continue;
@@ -329,11 +333,11 @@ export async function pdfExtractWithPages(filePath: string, pageSpec: string, li
 			if (markdown.length > available || !available) {
 				if (visible.trim()) partial = n;
 				text += `\n\n[Output truncated at ${limit} chars — narrow the page spec and extract in smaller batches.]`;
-				return { text, pagesRead, pagesShown, partial };
+				return { text, pagesRead, pagesShown, partial, ignored };
 			}
 		}
 	}
-	return { text, pagesRead, pagesShown };
+	return { text, pagesRead, pagesShown, ignored };
 }
 
 export interface PdfSearchHit {
@@ -343,6 +347,8 @@ export interface PdfSearchHit {
 	terms: string[];
 	/** Original lines, even when the match crosses a discretionary line break. */
 	context: string;
+	/** The terms found only in a variant spelling. */
+	tolerant?: string[];
 }
 
 interface SearchOptions {
@@ -353,13 +359,58 @@ interface SearchOptions {
 	headings?: readonly { page: number; title: string }[];
 }
 
+const mathLetters = /[\u{1d400}-\u{1d7ff}ℎ]/gu;
+
+/** Typst prints variables as mathematical alphabets (𝑢𝑥𝑥, italic h is ℎ).
+ * Only these are letters in another style: ℝ or ℒ stay distinct symbols. */
+function foldMath(s: string) {
+	return s.replace(mathLetters, c => c.normalize("NFKC"));
+}
+
+function foldTypography(s: string) {
+	return foldMath(s.normalize("NFC")).replace(/[ﬀ-ﬆ]/gu, c => c.normalize("NFKC"))
+		.replace(/[’‘]/g, "'").replace(/(?<=\p{L}{2})'(?=\p{L})/gu, "")
+		.replace(/[‐‑–]/g, "-").replace(/\u00ad/g, "")
+		.replace(/\s+/g, " ").trim();
+}
+
 /** Fold typography only for navigation. NFKC on all of the text would turn
  * superscripts and unit symbols into different mathematical expressions. */
 export function literalKey(s: string) {
-	return s.normalize("NFC").replace(/[ﬀ-ﬆ]/gu, c => c.normalize("NFKC"))
-		.replace(/[’‘]/g, "'").replace(/(?<=\p{L}{2})'(?=\p{L})/gu, "")
-		.replace(/[‐‑–]/g, "-").replace(/\u00ad/g, "")
-		.replace(/\s+/g, " ").trim().toLowerCase();
+	return foldTypography(s).toLowerCase();
+}
+
+/** Spelling variants for terms without a literal hit. Umlauts become ae/oe/ue,
+ * never a/o/u, which would turn one word into another. Dots and bars above
+ * variables stay, only accents of names and loan words are dropped. */
+function looseForm(s: string) {
+	return foldTypography(s).normalize("NFD")
+		.replace(/([aou])\u0308/gi, "$1e").replace(/ß/g, "ss")
+		.replace(/(?<=[aceinou])[\u0300-\u0303\u0327]|(?<=[ei])\u0308/gi, "")
+		.normalize("NFC");
+}
+
+function literalPattern(term: string) {
+	const key = literalKey(term);
+	return key ? new RegExp(escapeRegex(key), "gu") : undefined;
+}
+
+function escapeRegex(s: string) {
+	return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** One pattern for the variant spellings of a term. Words may be hyphenated,
+ * or written apart where the term separates them. Punctuation and brackets may
+ * be spaced. A formula such as e^At keeps its case. */
+function variantPattern(term: string) {
+	const formula = /[_^]/.test(term);
+	const parts = looseForm(formula ? term.replace(/[_^{}]/g, "") : term).split(/[\s-]+/).filter(Boolean);
+	if (parts.join("").length < 2) return;
+	const glue = (pair: string) => /^\p{L}{2}$/u.test(pair) ? "-?" : /^\p{N}{2}$/u.test(pair) ? "" : "\\s*";
+	const source = parts.map(part => Array.from(part).map((c, i, chars) => (i ? glue(chars[i - 1] + c) : "") + escapeRegex(c)).join(""))
+		.join("[\\s-]*");
+	// T_1 is not T_100.
+	return formula ? new RegExp(source + (/\p{N}$/u.test(source) ? "(?!\\p{N})" : ""), "u") : new RegExp(source, "giu");
 }
 
 function wholeTerm(text: string, start: number, end: number) {
@@ -370,17 +421,24 @@ function wholeTerm(text: string, start: number, end: number) {
 	return !(/\d\.$/.test(before) && /^\d/.test(text[start]!)) && !(/\d$/.test(text[end - 1]!) && /^\.\d/.test(after));
 }
 
-function searchMatcher(queries: string[], { literal, exact }: SearchOptions) {
+type LineHits = Map<number, { end: number; terms: Set<string> }>;
+
+function searchMatcher(queries: string[], { literal, exact }: SearchOptions, loose = false) {
 	const terms = queries.map(term => {
 		try {
-			return { term, key: literalKey(term), regex: literal ? undefined : new RegExp(term, "i") };
+			return {
+				term,
+				formula: loose && /[_^]/.test(term),
+				pattern: loose ? variantPattern(term) : literalPattern(term),
+				regex: literal ? undefined : new RegExp(term, "i"),
+			};
 		} catch (err) {
 			throw new Error("Invalid regex: " + (err as Error).message);
 		}
 	});
 
-	return (lines: string[]) => {
-		const hits = new Map<number, { end: number; terms: Set<string> }>();
+	// A second matcher may add its hits to those of the first.
+	return (lines: string[], hits: LineHits = new Map()) => {
 		const mark = (start: number, end: number, term: string) => {
 			const hit = hits.get(start) ?? { end, terms: new Set<string>() };
 			hit.terms.add(term);
@@ -389,12 +447,12 @@ function searchMatcher(queries: string[], { literal, exact }: SearchOptions) {
 		};
 		if (!literal) {
 			for (const [i, line] of lines.entries()) {
-				for (const { term, regex } of terms) if (regex!.test(line)) mark(i, i, term);
+				for (const { term, regex } of terms) if (regex!.test(line) || regex!.test(foldMath(line))) mark(i, i, term);
 			}
 			return hits;
 		}
 
-		const rows = lines.map(literalKey);
+		const rows = lines.map(loose ? looseForm : literalKey);
 		// Track only nonempty line starts. A printed end-of-line hyphen may
 		// either be discretionary or part of a compound. Try both readings.
 		function scan(removeHyphens: boolean) {
@@ -409,20 +467,28 @@ function searchMatcher(queries: string[], { literal, exact }: SearchOptions) {
 				starts.push({ offset: text.length, line: i });
 				text += row;
 			}
-			for (const { term, key } of terms) {
-				if (!key) continue;
+			for (const { term, formula, pattern } of terms) {
+				if (formula || !pattern) continue;
 				let row = 0;
-				for (let i = text.indexOf(key); i !== -1; i = text.indexOf(key, i + key.length)) {
-					if (exact && !wholeTerm(text, i, i + key.length)) continue;
-					while (row + 1 < starts.length && starts[row + 1]!.offset <= i) row++;
+				for (const { 0: match, index } of text.matchAll(pattern)) {
+					if (exact && !wholeTerm(text, index, index + match.length)) continue;
+					while (row + 1 < starts.length && starts[row + 1]!.offset <= index) row++;
 					let last = row;
-					while (last + 1 < starts.length && starts[last + 1]!.offset < i + key.length) last++;
+					while (last + 1 < starts.length && starts[last + 1]!.offset < index + match.length) last++;
 					mark(starts[row]!.line, starts[last]!.line, term);
 				}
 			}
 			return hyphenated;
 		}
 		if (scan(false)) scan(true);
+		// A formula variant must start at a variable set as math: a_n is not "an".
+		for (const { term, formula, pattern } of terms) {
+			if (!formula || !pattern) continue;
+			for (const [i, line] of lines.entries()) {
+				if (!pattern.test(rows[i]!)) continue;
+				if ([...line.matchAll(mathLetters)].some(({ index }) => looseForm(line.slice(index)).search(pattern) === 0)) mark(i, i, term);
+			}
+		}
 		return hits;
 	};
 }
@@ -435,26 +501,43 @@ export async function pdfSearch(
 	opts: SearchOptions = {},
 	cache?: PdfTextCache,
 ) {
-	const find = searchMatcher(Array.isArray(query) ? query : [query], opts);
+	const queries = Array.isArray(query) ? query : [query];
+	const find = searchMatcher(queries, opts);
 	const context = opts.contextLines ?? 3;
-	const hits: PdfSearchHit[] = [];
 	const requested = opts.pages ?? (cache && parsePageSpec("all", cache.count));
 	const pageTexts = await pageTextsFor(filePath, requested, cache);
 	const pages = requested ?? [...pageTexts.keys()].sort((a, b) => a - b);
 	const scope = new Set(pages);
-	const titles = (opts.headings ?? []).flatMap(({ page, title }) => {
-		if (!scope.has(page)) return [];
-		const hit = find([title]).get(0);
-		return hit ? [{ page, title, terms: [...hit.terms] }] : [];
-	});
-	for (const page of pages) {
+	const headings = (opts.headings ?? []).filter(h => scope.has(h.page));
+	const titleHits = headings.map(({ title }) => find([title]));
+	const pageHits = pages.map(page => {
 		cache?.signal?.throwIfAborted();
+		return find(pageTexts.get(page)!.split("\n"));
+	});
+	const found = new Set([...titleHits, ...pageHits].flatMap(map => [...map.values()].flatMap(hit => [...hit.terms])));
+	// Variant spellings only for terms that found nothing as written.
+	const missing = opts.literal && !opts.exact ? queries.filter(term => !found.has(term)) : [];
+	if (missing.length) {
+		const retry = searchMatcher(missing, opts, true);
+		headings.forEach(({ title }, i) => retry([title], titleHits[i]));
+		pages.forEach((page, i) => retry(pageTexts.get(page)!.split("\n"), pageHits[i]));
+	}
+	const matched = (terms: Set<string>) => {
+		const tolerant = missing.filter(term => terms.has(term));
+		return { terms: [...terms], ...(tolerant.length ? { tolerant } : {}) };
+	};
+	const titles = headings.flatMap(({ page, title }, i) => {
+		const hit = titleHits[i]!.get(0);
+		return hit ? [{ page, title, ...matched(hit.terms) }] : [];
+	});
+	const hits: PdfSearchHit[] = [];
+	for (const [index, page] of pages.entries()) {
 		const lines = pageTexts.get(page)!.split("\n");
-		for (const [first, { end, terms }] of [...find(lines)].sort(([a], [b]) => a - b)) {
+		for (const [first, { end, terms }] of [...pageHits[index]!].sort(([a], [b]) => a - b)) {
 			const start = Math.max(0, first - context);
 			const excerpt = lines.slice(start, end + context + 1)
 				.map((line, i) => (start + i >= first && start + i <= end ? ">>> " : "   ") + line).join("\n");
-			hits.push({ page, line: first + 1, endLine: end + 1, terms: [...terms], context: excerpt });
+			hits.push({ page, line: first + 1, endLine: end + 1, context: excerpt, ...matched(terms) });
 		}
 	}
 	return { hits, titles, pageTexts };
