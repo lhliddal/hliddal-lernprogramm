@@ -1157,6 +1157,35 @@ blockquote[data-streamdown="blockquote"] { padding-left: var(--lh-md-quote-inset
 	}
 }
 
+/* Keep the sidebar geometry and its content transitions on the same state change. */
+.lh-sidebar-fade[data-visible="false"] {
+	opacity: 0;
+	visibility: hidden;
+	pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+	[data-sidebar-motion] {
+		--lh-sidebar-duration: 260ms;
+		--lh-sidebar-easing: cubic-bezier(0.22, 1, 0.36, 1);
+		--lh-sidebar-fade: opacity 150ms ease-out, visibility 150ms;
+	}
+	[data-sidebar-motion] .lh-sidebar {
+		transition: width var(--lh-sidebar-duration) var(--lh-sidebar-easing);
+	}
+	[data-sidebar-motion] .lh-sidebar-brand {
+		transition: height var(--lh-sidebar-duration) var(--lh-sidebar-easing);
+	}
+	[data-sidebar-motion] .lh-sidebar-footer {
+		transition: padding-bottom var(--lh-sidebar-duration) var(--lh-sidebar-easing);
+	}
+	[data-sidebar-motion] .lh-sidebar-fade {
+		transition: var(--lh-sidebar-fade);
+	}
+	[data-sidebar-motion] .lh-sidebar-content {
+		transition: min-height var(--lh-sidebar-duration) var(--lh-sidebar-easing), var(--lh-sidebar-fade);
+	}
+}
+
 /* ─────────────────────────────────────────────────────────────────────────
    Electron merged chrome (owner, 2026-09-17). The system title bar is
    hidden (macOS hiddenInset; Windows/Linux hidden + native controls

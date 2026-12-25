@@ -121,7 +121,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	// mismatch); the stored value is applied after mount.
 	const [open, setOpen] = useState(false);
 	const [autoCollapsed, setAutoCollapsed] = useState(false);
-	const [mounted, setMounted] = useState(false);
+	const [motionReady, setMotionReady] = useState(false);
 
 	useEffect(() => {
 		// Electron shell detection (merged chrome, 2026-09-17): keys the
@@ -147,8 +147,15 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 		const stored = localStorage.getItem(STORAGE_KEY);
 		// Default: open (first run introduces the sidebar).
 		setOpen(stored === null ? true : stored === "1");
-		setMounted(true);
 		return () => off?.();
+	}, []);
+
+	// Let the saved preference and viewport width paint before enabling transitions.
+	useEffect(() => {
+		let frame = window.requestAnimationFrame?.(() => {
+			frame = window.requestAnimationFrame(() => setMotionReady(true));
+		});
+		return () => { if (frame !== undefined) window.cancelAnimationFrame(frame); };
 	}, []);
 
 	// Only crossing the threshold changes automatic suppression. A manual
@@ -186,8 +193,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 
 	return (
 		<SidebarContext.Provider value={{ open: expanded, requestedOpen: open, toggle }}>
-			{/* transitions gated on mount: no slide-in flash on page load */}
-			<div className={cn("flex h-dvh", expanded ? "[--lh-sidebar-width:18rem]" : "[--lh-sidebar-width:3.25rem]", mounted && "motion-safe:[&_.sidebar-motion]:transition-[width]")}>{children}</div>
+			<div data-sidebar-motion={motionReady || undefined} className={cn("flex h-dvh", expanded ? "[--lh-sidebar-width:18rem]" : "[--lh-sidebar-width:3.25rem]")}>{children}</div>
 		</SidebarContext.Provider>
 	);
 }
@@ -787,11 +793,11 @@ function SessionsSidebar() {
 	});
 
 	const toggleLabel = open ? "Seitenleiste schliessen" : "Seitenleiste öffnen";
-	const graphLink = (
+	const graphLink = (compact: boolean) => (
 		<Hint label="Zusammenhänge im Wissensgraphen erkunden" action="jump-graph" side="right">
-			<Link href="/" aria-label="Wissensgraph" aria-current={pathname === "/" ? "page" : undefined}
-				className={cn("flex h-9 w-fit items-center whitespace-nowrap rounded-lg text-sm font-medium hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", open ? "px-2" : "px-1")}>
-				{open ? "Wissensgraph" : (
+			<Link href="/" aria-label="Wissensgraph" aria-current={pathname === "/" ? "page" : undefined} inert={compact === open} data-visible={compact !== open}
+				className={cn("lh-sidebar-fade flex h-9 w-fit items-center whitespace-nowrap rounded-lg text-sm font-medium hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", compact ? "px-1" : "px-2")}>
+				{!compact ? "Wissensgraph" : (
 					// eslint-disable-next-line @next/next/no-img-element -- Local asset is pre-sized.
 					<img src="/branding/mark.png" alt="" width={28} height={28} className="size-7 max-w-none shrink-0" />
 				)}
@@ -801,10 +807,15 @@ function SessionsSidebar() {
 	return (
 		<aside
 			aria-label="Lernen"
-			className="sidebar-motion flex w-[var(--lh-sidebar-width)] shrink-0 flex-col overflow-x-hidden overflow-y-auto border-r bg-background motion-safe:duration-200"
+			className="lh-sidebar flex w-[var(--lh-sidebar-width)] shrink-0 flex-col overflow-x-hidden overflow-y-auto border-r bg-background"
 		>
 			<div className="lh-sidebar-band lh-drag shrink-0 px-2 pb-2 pt-3">
-				{open ? <BrandWordmark className="ml-2.5 block w-fit" /> : graphLink}
+				<div className={cn("lh-sidebar-brand relative", open ? "h-[53px]" : "h-9")}>
+					<div className="lh-sidebar-fade absolute top-0 left-2.5 w-max" data-visible={open} aria-hidden={!open || undefined}>
+						<BrandWordmark className="block" />
+					</div>
+					<div className="absolute inset-y-0 left-0 flex items-center">{graphLink(true)}</div>
+				</div>
 			</div>
 			<div className="mx-2 mb-1 flex shrink-0 items-center">
 				<Hint label={toggleLabel} action="toggle-sidebar" side="right">
@@ -813,35 +824,35 @@ function SessionsSidebar() {
 						{open ? <PanelLeftCloseIcon /> : <PanelLeftOpenIcon />}
 					</Button>
 				</Hint>
-				{open && graphLink}
+				{graphLink(false)}
 			</div>
 
 			<PluginSidebarActions collapsed={!open}>
 				<Hint label="Geführte Lektion starten oder eine Frage stellen" action="new-session" side="right">
 					<button type="button" data-testid="new-session" aria-label="Neue Lernsitzung" onClick={newSession} className={sidebarAction}>
 						<PlusIcon className="size-4 shrink-0" />
-						{open && <span className="truncate">Lernen</span>}
+						<span className="lh-sidebar-fade shrink-0" data-visible={open}>Lernen</span>
 					</button>
 				</Hint>
 				<Hint label="Übungssitzung mit Aufgaben und Rückmeldungen starten" side="right">
 					<button type="button" data-testid="new-session-practice" aria-label="Neue Übungssitzung"
 						onClick={() => router.push("/chat/new?mode=practice")} className={sidebarAction}>
 						<DumbbellIcon className="size-4 shrink-0" />
-						{open && <span className="truncate">Üben</span>}
+						<span className="lh-sidebar-fade shrink-0" data-visible={open}>Üben</span>
 					</button>
 				</Hint>
 			</PluginSidebarActions>
 
-			{!open && (
+			<div className="relative z-10 shrink-0">
 				<Hint label="Im aktuellen Filter nach Sitzungen suchen" action="sessions-search" side="right">
-					<Button type="button" variant="ghost" size="icon" aria-label="Sitzungen suchen" onClick={focusSearch}
-						className="ml-2 rounded-lg text-muted-foreground">
+					<Button type="button" variant="ghost" size="icon" aria-label="Sitzungen suchen" onClick={focusSearch} inert={open} data-visible={!open}
+						className="lh-sidebar-fade absolute top-0 left-2 rounded-lg text-muted-foreground">
 						<SearchIcon />
 					</Button>
 				</Hint>
-			)}
+			</div>
 			{/* Preserve search, scroll position and activity state without focusable offscreen rows. */}
-			<div id="sidebar-sessions" hidden={!open} className="flex min-h-40 w-72 flex-1 flex-col pr-px">
+			<div id="sidebar-sessions" inert={!open} data-visible={open} className={cn("lh-sidebar-content lh-sidebar-fade flex w-72 flex-1 flex-col overflow-hidden pr-px", open ? "min-h-40" : "min-h-9")}>
 				<div className="mx-2 mb-2 flex shrink-0 items-center gap-2">
 					<Hint label="Im aktuellen Filter nach Sitzungen suchen" action="sessions-search" side="bottom">
 					<span className="relative flex-1">
@@ -980,15 +991,15 @@ function SessionsSidebar() {
 				<ActivitySection />
 			</div>
 
-			<div className={cn("mt-auto flex shrink-0 justify-between gap-1 px-2 pb-3 pt-1", !open && "flex-col")}>
+			<div className={cn("lh-sidebar-footer relative mt-auto shrink-0 px-2 pt-1", open ? "pb-3" : "pb-[3.25rem]")}>
 				<Hint label="Modelle, Tastenkombinationen und Darstellung einrichten" action="open-settings" side="right">
 					<button type="button" aria-label="Einstellungen" onClick={() => openSettings()} data-testid="settings-entry"
 						className={sidebarAction}>
 						<SettingsIcon className="size-4 shrink-0" />
-						{open && "Einstellungen"}
+						<span className="lh-sidebar-fade" data-visible={open}>Einstellungen</span>
 					</button>
 				</Hint>
-				<LearningGuideButton openSettings={openSettings} />
+				<div className="absolute right-2 bottom-3"><LearningGuideButton openSettings={openSettings} /></div>
 			</div>
 
 				{/* The context menu (wave 6 + the extraction-UX redesign): the
