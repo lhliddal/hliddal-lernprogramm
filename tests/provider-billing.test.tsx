@@ -43,7 +43,7 @@ test("graph stage/recent aggregates retain distinct subscription providers witho
 test("model menu distinguishes subscription connection and shows provider label rather than API prices", () => {
 	const native = piModels().getModels("xai")[0]!;
 	const html = renderToStaticMarkup(<ModelMenuList models={[toModelDto({ ...native, provider: "xai-subscription" })]} effectiveId={undefined} onPick={() => {}} />);
-	assert(html.includes("Grok (Abo)")); assert(html.includes(">Grok</span>")); assert(!html.includes("USD pro Million")); assert(!html.includes("$0"));
+	assert(html.includes(">Grok (Abo)</div>")); assert(!html.includes("USD pro Million")); assert(!html.includes("$0"));
 });
 
 const summaryFor = (input: CostSummaryInput) => graphCostSummary(input, callCost);
@@ -124,7 +124,7 @@ test("model-catalog API and menus never advertise the CLI adapter's placeholder 
 	const models = CLAUDE_CODE_MODELS.map(toModelDto);
 	assert(models.every((model) => model.cost === null));
 	const html = renderToStaticMarkup(<ModelMenuList models={models} effectiveId={undefined} onPick={() => {}} />);
-	assert.equal((html.match(/>Abrechnung über CLI<\/span>/g) ?? []).length, 4);
+	assert.equal((html.match(/>Claude Code \(CLI\)<\/div>/g) ?? []).length, 1);
 	assert.match(html, /schätzt diese Kosten nicht/);
 	assert(!html.includes("$0")); assert(!html.includes("USD pro Million")); assert(!html.includes("(subscription)"));
 });

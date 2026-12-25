@@ -21,18 +21,36 @@ import { THINKING_LABEL } from "@/components/thinking-default";
  */
 
 import { useEffect, useRef, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { Check, RefreshCw } from "lucide-react";
 import type { ModelCatalogEntry } from "@/src/core";
-import { ANTIGRAVITY_PROVIDER, CLAUDE_CODE_PROVIDER, CUSTOM_PROVIDER, fuzzyScore, subscriptionLabel } from "@/src/core";
+import { ANTIGRAVITY_PROVIDER, AUTH_PROVIDER_KEYS, CLAUDE_CODE_PROVIDER, CUSTOM_PROVIDER, fuzzyScore, subscriptionLabel } from "@/src/core";
 import { formatTokens } from "@/components/usage-format";
 import { CATALOG_REFRESH_MESSAGES, refreshRemoteModelCatalog } from "@/components/model-catalog";
 import { SearchMenuList } from "./search-menu-list";
-import { selectableModels } from "./selectable-models";
+import { COPILOT_PROVIDER, selectableModels } from "./selectable-models";
 
 function priceLabel(cost: ModelCatalogEntry["cost"]): string {
 	if (!cost) return "Preis unbekannt";
 	const fmt = (n: number) => `$${n < 1 ? n.toFixed(2).replace(/0$/, "") : n.toFixed(2)}`;
 	return `${fmt(cost.input)}/${fmt(cost.output)}`;
+}
+
+const providerNames = new Map<string, string>(AUTH_PROVIDER_KEYS.map(({ id, label }) => [id, label]));
+const modelOrder = new Intl.Collator("de-CH", { numeric: true, sensitivity: "base" });
+const cliBillingHint = "Die Abrechnung erfolgt gemäss deiner CLI-Konfiguration. Hliddal Lernprogramm schätzt diese Kosten nicht.";
+
+function cliProviderName(provider: string) {
+	if (provider === CLAUDE_CODE_PROVIDER) return "Claude Code";
+	if (provider === ANTIGRAVITY_PROVIDER) return "Antigravity";
+}
+
+function modelProviderLabel(model: ModelCatalogEntry) {
+	const subscription = subscriptionLabel(`${model.provider}:${model.id}`);
+	if (subscription) return `${subscription} (Abo)`;
+	const cli = cliProviderName(model.provider);
+	if (cli) return `${cli} (CLI)`;
+	if (model.provider === CUSTOM_PROVIDER.id) return CUSTOM_PROVIDER.label;
+	return providerNames.get(model.provider) ?? model.provider;
 }
 
 /** The model dropdown body — fuzzy search + ranked list. `models ===
@@ -62,7 +80,7 @@ export function ModelMenuList({
 	footer?: string;
 	/** Vision slot: only image-capable models are selectable — plus every
 	 *  custom-endpoint model, whose capability the endpoint may not report.
-	 *  Image-capable ones float to the top. */
+	 *  Reported image support ranks first within each provider group. */
 	vision?: boolean;
 }) {
 	// No-match escape hatch (#1041): use the same explicit POST as Agent
@@ -77,29 +95,38 @@ export function ModelMenuList({
 		catch { setRefreshState("failed"); }
 	}
 	// Vision slot: built-ins must report image input; custom-endpoint models
-	// stay selectable (the endpoint may not report a modality). Image-capable
-	// ones float to the top of the list.
+	// stay selectable (the endpoint may not report a modality).
 	const visionItems = vision
 		? models?.filter((m) => m.input.includes("image") || m.provider === CUSTOM_PROVIDER.id)
 		: models;
 	const isSelected = (m: ModelCatalogEntry) => m.id === effectiveId && m.provider === (effectiveProvider ?? m.provider);
 	const current = new Set(selectableModels(visionItems ?? [], isSelected));
+	const selectedProvider = effectiveProvider ?? visionItems?.find(isSelected)?.provider;
+	const providerRank = (provider: string) => provider === selectedProvider ? 0 : provider === COPILOT_PROVIDER ? 1 : 2;
 	return (
 		<>
 			<SearchMenuList
 				items={visionItems}
 				itemKey={(m) => `${m.provider}/${m.id}`}
-				searchTerms={(m) => [m.provider, m.id, m.name]}
+				searchTerms={(m) => [m.provider, m.id, m.name, modelProviderLabel(m)]}
 				shownUnsearched={(m) => current.has(m)}
-				compare={(a, b) => a.id.localeCompare(b.id)}
+				groupLabel={modelProviderLabel}
+				compare={(a, b, searching) => searching ? a.id.localeCompare(b.id) :
+					providerRank(a.provider) - providerRank(b.provider) ||
+					modelOrder.compare(modelProviderLabel(a), modelProviderLabel(b)) ||
+					a.provider.localeCompare(b.provider) ||
+					Number(isSelected(b)) - Number(isSelected(a)) ||
+					(vision ? Number(b.input.includes("image")) - Number(a.input.includes("image")) : 0) ||
+					modelOrder.compare(a.name, b.name) || modelOrder.compare(a.id, b.id)}
 				// A search lists current models before older ones, so Enter never picks an old version by accident.
-				prioritize={(m) => current.has(m) && (!vision || m.input.includes("image"))}
+				prioritize={(m, searching) => searching && current.has(m) && (!vision || m.input.includes("image"))}
 				isSelected={isSelected}
 				onPick={onPick}
 				searchTestid="model-search"
 				listTestid="model-list"
 				optionTestid={(m) => `model-option-${m.id.replace(/[^a-z0-9-]/gi, "_")}`}
 				placeholder="Modelle suchen…"
+				ariaLabel="Modelle suchen"
 				loading="Modelle werden geladen…"
 				empty="Keine passenden Modelle."
 				emptyAction={(buttonRef, focusSearch) => <div className="mt-2 flex flex-col items-center gap-1">
@@ -117,18 +144,28 @@ export function ModelMenuList({
 					</button>
 					{refreshState && <span role="status" className={`text-xs ${refreshState === "failed" ? "text-destructive" : ""}`}>{CATALOG_REFRESH_MESSAGES[refreshState]}</span>}
 				</div>}
-				renderItem={(m) => <>
-					<span className="flex items-center justify-between gap-2">
-						<span className="truncate text-card-foreground">{m.name}</span>
-						<span className="shrink-0 tabular-nums text-muted-foreground" title={m.provider === CLAUDE_CODE_PROVIDER || m.provider === ANTIGRAVITY_PROVIDER ? "Die Abrechnung erfolgt gemäss deiner CLI-Konfiguration. Hliddal Lernprogramm schätzt diese Kosten nicht." : subscriptionLabel(`${m.provider}:${m.id}`) ? "Abo-Verbindung" : m.cost ? "USD pro Million Token für Eingabe und Ausgabe" : "Preis nicht verfügbar"}>
-							{m.provider === CLAUDE_CODE_PROVIDER || m.provider === ANTIGRAVITY_PROVIDER ? "Abrechnung über CLI" : subscriptionLabel(`${m.provider}:${m.id}`) ?? priceLabel(m.cost)}
+				renderItem={(m, searching) => {
+					const provider = modelProviderLabel(m);
+					const cli = cliProviderName(m.provider);
+					const api = !cli && !subscriptionLabel(`${m.provider}:${m.id}`);
+					const selected = isSelected(m);
+					const identity = `${m.name} · ${m.provider}/${m.id}`;
+					return <span className="flex w-full items-center gap-2">
+						<span className="grid min-w-0 flex-1">
+							<span className="truncate text-sm text-card-foreground" title={cli ? `${identity}\n${cliBillingHint}` : identity}>{m.name}</span>
+							<span className={searching ? "truncate text-xs text-muted-foreground" : "sr-only"}>
+								{provider}{searching && m.name !== m.id && ` · ${m.id}`}
+							</span>
 						</span>
-					</span>
-					<span className="flex items-center justify-between gap-2 text-muted-foreground">
-						<span className="truncate">{subscriptionLabel(`${m.provider}:${m.id}`) ? `${subscriptionLabel(`${m.provider}:${m.id}`)} (Abo)` : m.provider} · {m.id}</span>
-						<span className="shrink-0 tabular-nums">{m.contextWindow === null ? "—" : formatTokens(m.contextWindow)}</span>
-					</span>
-				</>}
+						<span className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-muted-foreground">
+							{api && <span title={m.cost ? "USD pro Million Token für Eingabe und Ausgabe" : "Preis nicht verfügbar"}>{priceLabel(m.cost)}</span>}
+							{m.contextWindow !== null && <span title="Kontextfenster">{formatTokens(m.contextWindow)}</span>}
+							<span className="grid size-3.5 place-items-center">
+								{selected && <><Check aria-hidden="true" className="size-3.5 text-card-foreground" /><span className="sr-only">Ausgewählt</span></>}
+							</span>
+						</span>
+					</span>;
+				}}
 			/>
 			{footer && (
 				<div className="mt-1 border-t px-2 pt-1.5 text-xs text-muted-foreground">{footer}</div>

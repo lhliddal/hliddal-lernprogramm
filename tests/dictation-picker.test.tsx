@@ -376,21 +376,22 @@ test("the shared model menu preserves ranking, provider identity, keyboard clamp
 		cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
 		input: ["text"], reasoning: false, supportedLevels: [],
 	});
-	const models = [model("beta", "p1"), model("alpha", "p1"), model("alpha", "p2")];
+	const models = [model("beta-10b", "p1"), model("alpha", "p1"), model("alpha", "p2"), model("beta-2b", "p1")];
 	const picked: ModelCatalogEntry[] = [];
 	await f.render(<ModelMenuList models={models} effectiveId="alpha" effectiveProvider="p2" onPick={(m) => picked.push(m)} footer="Model footer" />);
 	const modelInput = document.querySelector<HTMLInputElement>('[data-testid="model-search"]')!;
 	const options = () => [...document.querySelectorAll<HTMLButtonElement>('[data-testid="model-list"] button')];
 	assert.equal(document.activeElement, modelInput);
-	assert.match(options()[0]!.textContent!, /p1 · alpha/);
-	assert.match(options()[1]!.textContent!, /p2 · alpha/);
-	assert.ok(!options()[0]!.className.includes("bg-muted/60"));
-	assert.ok(options()[1]!.className.includes("bg-muted/60"));
+	assert.deepEqual(options().map((option) => option.title), ["p2/alpha auswählen", "p1/alpha auswählen", "p1/beta-2b auswählen", "p1/beta-10b auswählen"]);
+	assert.deepEqual([...document.querySelectorAll('[data-testid="model-list"] li > div')].map((heading) => heading.textContent), ["p2", "p1"]);
+	assert.match(options()[0]!.textContent!, /Ausgewählt/);
+	assert.ok(options()[0]!.className.includes("bg-muted/60"));
+	assert.ok(!options()[1]!.className.includes("bg-muted/60"));
 	assert.match(options()[0]!.textContent!, /\$1\.00\/\$2\.00/);
 	assert.match(options()[0]!.textContent!, /32k/);
 	assert.match(document.body.textContent!, /Model footer/);
 	await key(modelInput, "Enter");
-	assert.equal(picked[0], models[1], "Enter without walking selects the first ranked result");
+	assert.equal(picked[0], models[2], "Enter without walking keeps the current selection");
 	await key(modelInput, "ArrowUp");
 	await key(modelInput, "Enter");
 	assert.equal(picked[1], models[0], "ArrowUp enters at the last result");
@@ -400,6 +401,7 @@ test("the shared model menu preserves ranking, provider identity, keyboard clamp
 	assert.equal(picked[2], models[0], "ArrowDown clamps at the last result");
 	await search("p2", modelInput);
 	assert.equal(options().length, 1);
+	assert.equal(document.querySelector('[data-testid="model-list"] li > div'), null, "search results stay ungrouped");
 	await key(modelInput, "Enter");
 	assert.equal(picked[3], models[2], "search resets the walked index and includes provider identity");
 	await search("no-model-matches", modelInput);

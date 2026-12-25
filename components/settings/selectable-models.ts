@@ -1,7 +1,7 @@
 import type { ModelCatalogEntry } from "@/src/core";
 import { CUSTOM_PROVIDER } from "@/src/core";
 
-const COPILOT_PROVIDER = "github-copilot-subscription";
+export const COPILOT_PROVIDER = "github-copilot-subscription";
 const COPILOT_AUTO = "auto";
 
 /** Splits «gpt-5.6-luna» into the line «gpt-luna» and version 5.6. Sizes

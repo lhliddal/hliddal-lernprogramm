@@ -7,7 +7,7 @@ import { fuzzyScore } from "@/src/core";
  * Models and dictation languages supply only their catalog and row content.
  * The caller owns the shared MenuShell and dismissal behavior. */
 export function SearchMenuList<T>({
-	items, itemKey, searchTerms, shownUnsearched, compare, prioritize, isSelected, onPick, renderItem,
+	items, itemKey, searchTerms, shownUnsearched, compare, prioritize, groupLabel, isSelected, onPick, renderItem,
 	searchTestid, listTestid, optionTestid, placeholder, ariaLabel, loading, empty, emptyAction,
 	disabled = false,
 }: {
@@ -17,14 +17,16 @@ export function SearchMenuList<T>({
 	/** Shortens the list until something is typed; a search always covers
 	 *  every item. */
 	shownUnsearched?: (item: T) => boolean;
-	compare?: (a: T, b: T) => number;
+	compare?: (a: T, b: T, searching: boolean) => number;
 	/** Optional grouping key: items it answers true for sort ahead of the
 	 *  rest, fuzzy rank still deciding within each group (a stable partition,
 	 *  never a filter — nothing is hidden). */
-	prioritize?: (item: T) => boolean;
+	prioritize?: (item: T, searching: boolean) => boolean;
+	/** Label consecutive items that share a group in the unsearched list. */
+	groupLabel?: (item: T) => string;
 	isSelected: (item: T) => boolean;
 	onPick: (item: T) => void;
-	renderItem: (item: T) => ReactNode;
+	renderItem: (item: T, searching: boolean) => ReactNode;
 	searchTestid: string;
 	listTestid: string;
 	optionTestid: (item: T) => string;
@@ -50,15 +52,16 @@ export function SearchMenuList<T>({
 		listRef.current?.querySelector(`[data-idx="${menuIdx}"]`)?.scrollIntoView({ block: "nearest" });
 	}, [menuIdx]);
 
+	const searching = query.trim() !== "";
 	const results = (items ?? [])
-		.filter((item) => query.trim() !== "" || !shownUnsearched || shownUnsearched(item))
+		.filter((item) => searching || !shownUnsearched || shownUnsearched(item))
 		.map((item) => ({ item, score: fuzzyScore(query, ...searchTerms(item)) }))
 		.filter((result) => result.score !== null)
 		.sort(
 			(a, b) =>
-				(prioritize ? Number(prioritize(b.item)) - Number(prioritize(a.item)) : 0) ||
+				(prioritize ? Number(prioritize(b.item, searching)) - Number(prioritize(a.item, searching)) : 0) ||
 				b.score! - a.score! ||
-				(compare?.(a.item, b.item) ?? 0),
+				(compare?.(a.item, b.item, searching) ?? 0),
 		)
 		.map(({ item }) => item);
 
@@ -99,7 +102,12 @@ export function SearchMenuList<T>({
 		{!items && loading && <div className="px-2 py-3 text-center text-muted-foreground">{loading}</div>}
 		{items && results.length === 0 && <div className="px-2 py-3 text-center text-muted-foreground">{empty}{!disabled && emptyAction?.(emptyActionRef, focusSearch)}</div>}
 		<ul ref={listRef} data-testid={listTestid} className="flex max-h-72 flex-col overflow-y-auto px-1">
-			{results.map((item, i) => <li key={itemKey(item)}>
+		{results.map((item, i) => {
+			const label = searching ? undefined : groupLabel?.(item);
+			return <li key={itemKey(item)}>
+				{label && (i === 0 || label !== groupLabel?.(results[i - 1]!)) && (
+					<div aria-hidden="true" className={`px-2 pb-1 pt-1.5 text-xs text-muted-foreground ${i > 0 ? "mt-1 border-t border-border/60" : ""}`}>{label}</div>
+				)}
 				<button title={`${itemKey(item)} auswählen`}
 					type="button"
 					data-testid={optionTestid(item)}
@@ -109,8 +117,9 @@ export function SearchMenuList<T>({
 					className={`flex w-full flex-col gap-0.5 rounded-lg px-2 py-1.5 text-left outline-none transition-colors hover:bg-muted ${
 						i === menuIdx ? "bg-accent/40 ring-1 ring-inset ring-border" : ""
 					}${isSelected(item) && i !== menuIdx ? " bg-muted/60" : ""}`}
-				>{renderItem(item)}</button>
-			</li>)}
+				>{renderItem(item, searching)}</button>
+			</li>;
+		})}
 		</ul>
 	</>;
 }
