@@ -7,8 +7,9 @@ export type SessionStartPhase = "opening" | "local" | "subject";
 
 export function SessionStartStatus({ phase }: { phase?: SessionStartPhase }) {
 	if (!phase || phase === "opening") return null;
-	return <div data-testid="session-start-progress" className="flex justify-center text-muted-foreground">
-		<BrailleSpinner label="Sitzung wird vorbereitet" />
+	const label = phase === "subject" ? "Fach wird vorbereitet" : "Chat wird vorbereitet";
+	return <div data-testid="session-start-progress" className="mb-2 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+		<BrailleSpinner label={label} /><span aria-hidden="true">{label} …</span>
 	</div>;
 }
 

@@ -97,14 +97,15 @@ describe("startDraftSession — the create-on-send contract", () => {
 });
 
 describe("DraftShell — the sessionless surface", () => {
-	it("shows only a spinner during preparation", () => {
+	it("names what is being prepared beside the spinner", () => {
 		const handlers = { busy: false, onChange() {}, onSend() {} };
 		const empty = renderToStaticMarkup(<DraftShell {...handlers} text="" />);
 		assert.doesNotMatch(empty, /session-start-hint|session-start-progress/);
 		const question = renderToStaticMarkup(<DraftShell {...handlers} text="Warum gilt das?" />);
 		assert.doesNotMatch(question, /session-start-hint/);
 		const progress = renderToStaticMarkup(<DraftShell {...handlers} busy text="" startPhase="subject" />);
-		assert.match(progress, /session-start-progress/);
+		assert.match(progress, /session-start-progress.*Fach wird vorbereitet …/);
+		assert.match(renderToStaticMarkup(<DraftShell {...handlers} busy text="" startPhase="local" />), /session-start-progress.*Chat wird vorbereitet …/);
 		assert.doesNotMatch(progress, /session-start-hint/);
 	});
 	it("storage failure leaves the full draft editable beside the approved error", () => {
