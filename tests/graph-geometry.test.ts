@@ -1,3 +1,63 @@
+import assert from "node:assert/strict";
+import { it, describe } from "node:test";
+import { GraphCanvasRenderer } from "../components/graph-canvas.ts";
+import { DEFAULT_PHYSICS_TUNING } from "../src/core/render-settings.ts";
+import { MIN_CLUSTER_SIZE } from "../src/core/clusters.ts";
+import { clusterHue } from "../components/cluster-geometry.ts";
+import { FIT_ZOOM_MAX, ZOOM_MAX, fitGraphView, fitZoomFor, zoomedGraphView } from "../components/pan-zoom.ts";
+
+/** Physics tuning on the live renderer: applying the saved tuning on load
+ *  must not re-anneal (and re-save) the layout; a real change still does. */
+
+// The class is DOM-bound; drive the one method on a stub instance.
+function stub() {
+	const calls = { builds: 0, alphas: [] as number[] };
+	const r = Object.create(GraphCanvasRenderer.prototype) as Record<string, unknown>;
+	Object.assign(r, {
+		physicsTuning: DEFAULT_PHYSICS_TUNING,
+		simActive: false,
+		markDirty() {},
+		buildSim(this: Record<string, unknown>) {
+			calls.builds++;
+			this.sim = { alpha(v: number) { calls.alphas.push(v); return this; } };
+		},
+	});
+	return { r: r as unknown as { setPhysicsTuning: GraphCanvasRenderer["setPhysicsTuning"]; simActive: boolean }, calls };
+}
+const saved = { ...DEFAULT_PHYSICS_TUNING, depthMode: "vertical" as const, chargeStrength: -240 };
+
+it("re-applying the tuning the renderer already has does nothing", () => {
+	const { r, calls } = stub();
+	r.setPhysicsTuning({ ...DEFAULT_PHYSICS_TUNING });
+	assert.equal(calls.builds, 0);
+	assert.equal(r.simActive, false);
+});
+
+it("the saved tuning applied on load rebuilds the sim without re-annealing", () => {
+	const { r, calls } = stub();
+	r.setPhysicsTuning(saved, false);
+	assert.equal(calls.builds, 1);
+	assert.deepEqual(calls.alphas, []);
+	assert.equal(r.simActive, false);
+});
+
+it("a real tuning change re-anneals", () => {
+	const { r, calls } = stub();
+	r.setPhysicsTuning(saved);
+	assert.deepEqual(calls.alphas, [1]);
+	assert.equal(r.simActive, true);
+});
+
+it("shows clusters from three nodes and assigns stable, varied hues", () => {
+	assert.equal(MIN_CLUSTER_SIZE, 3);
+	const hues = Array.from({ length: 40 }, (_, i) => clusterHue(`cluster-${i}`));
+	assert.ok(new Set(hues).size > 20);
+	hues.forEach((hue, i) => {
+		assert.equal(clusterHue(`cluster-${i}`), hue);
+		assert.ok(hue >= 0 && hue < 360);
+	});
+});
+
 /**
  * Pure tests for the shared pan/zoom viewport math (components/pan-zoom.ts),
  * harvested from the plan popup so the mermaid focus overlay runs the same
@@ -6,10 +66,6 @@
  * function coverage — no DOM, no rendering (the overlays' live pointer
  * wiring is exercised in the browser; these tests pin the math it runs).
  */
-
-import assert from "node:assert/strict";
-import { describe, it } from "node:test";
-import { FIT_ZOOM_MAX, ZOOM_MAX, fitGraphView, fitZoomFor, zoomedGraphView } from "../components/pan-zoom.ts";
 
 describe("fitZoomFor", () => {
 	it("binds on the axis that runs out of room (wide box → width)", () => {

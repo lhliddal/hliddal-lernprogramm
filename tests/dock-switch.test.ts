@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, describe, it } from "node:test";
 import { parseHTML } from "linkedom";
+import { dockStateKey } from "../components/dock-state-key.ts";
 
 // Synthetic geometry seam (linkedom has no layout): each box gets a fixed
 // rect; a scroller's content moves up by its scrollTop. Proves WHICH
@@ -178,4 +179,39 @@ test("holdAcrossSwitch: applies at once and every frame until the scrollers sett
 	while (frames.length) frames.shift()!();
 	assert.equal(applied, 1, "a keystroke ends the hold: never fights typing or scrolling");
 	dom.document.body.replaceChildren();
+});
+
+/**
+ * The dock shell's variant key — the WAAPI height-morph trigger. Pinned
+ * after the practice-fold fix (owner, 2026-10-06): the expanded term
+ * belongs to every docked variant, so a practice dock's fold/unfold
+ * morphs exactly like a teaching question's. Before the fix the key
+ * read `pending ? expanded : "-"` — pending is null in practice, the
+ * key never changed on the fold, and the practice dock's height jumped
+ * instantly between form and bar while teaching morphed.
+ */
+
+describe("dockStateKey (the height-morph trigger)", () => {
+	it("a docked variant carries its fold state — practice included", () => {
+		assert.equal(dockStateKey("practice:call_p1", true, true), "practice:call_p1:true");
+		assert.equal(dockStateKey("practice:call_p1", true, false), "practice:call_p1:false");
+		assert.equal(dockStateKey("question:call_q1", true, true), "question:call_q1:true");
+		assert.equal(dockStateKey("question:call_q1", true, false), "question:call_q1:false");
+	});
+
+	it("the fold toggling the key is what animates: same variant + same fold = same key (typing growth never morphs)", () => {
+		assert.equal(
+			dockStateKey("practice:call_p1", true, true),
+			dockStateKey("practice:call_p1", true, true),
+		);
+		assert.notEqual(
+			dockStateKey("practice:call_p1", true, true),
+			dockStateKey("practice:call_p1", true, false),
+		);
+	});
+
+	it("an undocked band (the composer) has no fold term", () => {
+		assert.equal(dockStateKey("chat", false, true), "chat:-");
+		assert.equal(dockStateKey("chat", false, false), "chat:-");
+	});
 });

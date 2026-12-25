@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PluginFrontendManager } from "../components/plugin-manager.ts";
-import { PluginSubmissionRunner } from "../components/plugin-submission-runner.ts";
+import { PluginSubmissionRunner, SubmissionModelEpoch } from "../components/plugin-submission-runner.ts";
 import type { PluginFrontendContext, PluginInfo, PluginSubmissionTarget, PluginSurfaceTarget } from "../src/core/index.ts";
 
 const target: PluginSubmissionTarget = { type: "text", sessionId: "chat", sessionKind: "teaching", channels: ["content"], surfaceTarget: {} as PluginSurfaceTarget };
@@ -53,4 +53,16 @@ test("an attempt captures registrations once; new hooks join only the next attem
 	const next = runner.begin(target, manager.captureSubmissionInterceptors(), () => true)!;
 	await next.prepare({ type: "text", content: { text: "two", images: [] } }, []); assert.equal(called, 101);
 	manager.reconcile([info("zulu")]); assert.equal(next.signal.aborted, true); assert.equal(runner.occupied, false); manager.dispose();
+});
+
+test("known session model change during finalization refuses before capture/hooks/POST, while first read and catalog refresh do not", async () => {
+	const epoch = new SubmissionModelEpoch(), runner = new PluginSubmissionRunner();
+	const initial = epoch.capture(); epoch.observe(undefined); epoch.observe("provider:first"); assert.equal(epoch.isCurrent(initial), true);
+	epoch.observe(undefined); epoch.observe("provider:first"); assert.equal(epoch.isCurrent(initial), true);
+	let finish!: () => void, hooks = 0;
+	const final = new Promise<void>(resolve => { finish = resolve; }); const revision = epoch.capture();
+	const attempt = runner.begin(target, [{ pluginId: "fixture", pluginName: "Fixture", signal: new AbortController().signal, isCurrent: () => true, report() {}, interceptor: { id: "hook", intercept() { hooks++; } } }], () => epoch.isCurrent(revision))!;
+	const pending = attempt.finalize(async () => { await final; return { type: "text" as const, content: { text: "retained", images: [] } }; });
+	epoch.observe("provider:replacement"); finish(); await assert.rejects(pending, { name: "AbortError" });
+	assert.equal(hooks, 0); assert.equal(runner.occupied, false);
 });

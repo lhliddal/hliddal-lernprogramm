@@ -1,3 +1,12 @@
+import React from "react";
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { SessionRow, timeAgo, RenameRow } from "../components/sidebar.tsx";
+import type { ChatListItem } from "../src/core/index.ts";
+import { DeleteSessionBody, DeleteSessionDialog, TRACES_COPY } from "../components/delete-session-dialog.tsx";
+import { NewFolderRow, SidebarFolderRow, SidebarFolderRule, sidebarFolderBox, sidebarRail, sidebarRowBox, sidebarRuleInset } from "../components/sidebar-folders.tsx";
+
 /**
  * Session-row render tests — the picker's status language (owner,
  * minimal-color round): ONE indicator, the braille spinner, present ONLY
@@ -8,14 +17,8 @@
  * <SessionRow> pins every visible state. Same tsx classic-JSX shim as
  * render-cards.test.tsx.
  */
-import React from "react";
-(globalThis as Record<string, unknown>).React = React;
 
-import assert from "node:assert/strict";
-import { describe, it } from "node:test";
-import { renderToStaticMarkup } from "react-dom/server";
-import { SessionRow, timeAgo } from "../components/sidebar.tsx";
-import type { ChatListItem } from "../src/core/index.ts";
+(globalThis as Record<string, unknown>).React = React;
 
 function item(overrides: Partial<ChatListItem>): ChatListItem {
 	return {
@@ -190,4 +193,173 @@ describe("SessionRow practice badge (practice sessions, 2026-10-04)", () => {
 		assert.match(html, /In Arbeit…/);
 		assert.doesNotMatch(html, /Aufgabe offen/);
 	});
+});
+
+/**
+ * Wave 6 chunk A — the deletion + context-menu seams on the sidebar:
+ * SessionRow's right-click seam (always carries the row testid now), the
+ * inline RenameRow (same geometry, select-all entry), and the two-option
+ * delete dialog's plain-language copy (the locked design: both options
+ * name their reach, the graph-touching one says so).
+ */
+
+const chat: ChatListItem = {
+	id: "c1",
+	title: "Wave mechanics",
+	updatedAt: new Date().toISOString(),
+	busy: false,
+} as unknown as ChatListItem;
+
+describe("SessionRow — the right-click seam", () => {
+	it("rows carry the session-row testid (context menu anchors to it)", () => {
+		const html = renderToStaticMarkup(<SessionRow chat={chat} active={false} onOpen={() => {}} />);
+		assert.ok(html.includes('data-testid="session-row"'));
+	});
+});
+
+describe("RenameRow — the inline rename surface", () => {
+	it("renders the draft input with the current title, keeping the meta line", () => {
+		const html = renderToStaticMarkup(
+			<RenameRow chat={chat} onCommit={() => {}} onCancel={() => {}} />,
+		);
+		assert.ok(html.includes('data-testid="session-rename-input"'));
+		// controlled draft starts from the current title
+		assert.ok(html.includes(`value="${chat.title}"`));
+		// the meta line rides along (row never changes height mid-edit)
+		assert.ok(html.includes("session-rename-row"));
+		// (owner, polish round) NOTHING MOVES: no status spacer, no input
+		// border/padding — the draft text sits at the idle row's title x,
+		// and the input is the ONLY shift-proof editing cue (underline).
+		assert.ok(!html.includes("w-3.5 shrink-0"), "no always-on spacer (idle rows have none)");
+		const input = html.split('data-testid="session-rename-input"')[1]?.split("/>")[0] ?? "";
+		assert.ok(input.includes("px-0"), "input carries no left padding");
+		assert.ok(input.includes("border-b"), "the underline is the editing cue");
+		assert.ok(!input.includes("bg-background"), "no filled field box — text stays put");
+	});
+});
+
+describe("DeleteSessionDialog — the node-dialog shape (owner flow rework 2026-09-24; portals no-op in SSR; pin the pure body)", () => {
+	it("closed (chat=null) renders nothing", () => {
+		const html = renderToStaticMarkup(
+			<DeleteSessionDialog chat={null} onClose={() => {}} onDeleted={() => {}} />,
+		);
+		assert.equal(html, "");
+	});
+
+	it("red mono title 'Delete session?' (abort-turn look), the session name below in mono at normal size, no code-block chrome", () => {
+		const html = renderToStaticMarkup(
+			<DeleteSessionBody
+				chat={{ id: "c1", title: "Orbital mechanics" }}
+				traces={false}
+				busy={false}
+				failure={null}
+				onTraces={() => {}}
+				onClose={() => {}}
+				onRun={() => {}}
+			/>,
+		);
+		assert.match(html, /Sitzung löschen\?/);
+		const title = html.match(/<h2[^>]*>/)?.[0] ?? "";
+		assert.match(title, /text-sm font-semibold text-destructive/); // red, abort-turn look (owner, 2026-10-13)
+		assert.ok(!title.includes("font-title"), "no serif display title");
+		// the name: mono, normal text-sm size (owner, 2026-10-13), NO bg-muted code-block chrome
+		const name = html.match(/data-testid="session-name-code"[^>]*>/)?.[0] ?? "";
+		assert.match(name, /font-mono text-sm/);
+		assert.ok(!name.includes("bg-muted"), "no code-block chrome");
+		assert.match(html, /data-testid="session-name-code"[^>]*>Orbital mechanics</);
+	});
+
+	it("one unchecked-by-default checkbox for the graph traces — the graph-touching consequence says so", () => {
+		const html = renderToStaticMarkup(
+			<DeleteSessionBody
+				chat={{ id: "c1", title: "Orbital mechanics" }}
+				traces={false}
+				busy={false}
+				failure={null}
+				onTraces={() => {}}
+				onClose={() => {}}
+				onRun={() => {}}
+			/>,
+		);
+		// unchecked by default (preserve-graph) — React SSR omits the
+		// attribute when false, so pin its ABSENCE on the rendered input
+		assert.ok(!/"checked"/.test(html), "unchecked by default");
+		// plain-language consequences on the checkbox body
+		assert.ok(html.includes(TRACES_COPY.title));
+		assert.ok(html.includes("dieser Sitzung werden entfernt"));
+		assert.ok(html.includes("bleiben erhalten"));
+		// the old two-button design is gone
+		assert.ok(!html.includes("delete-option-preserve"));
+		assert.ok(!html.includes("delete-option-nodes"));
+	});
+
+	it("bottom row matches the node dialog: quiet Cancel + destructive-red Delete", () => {
+		const html = renderToStaticMarkup(
+			<DeleteSessionBody
+				chat={{ id: "c1", title: "Orbital mechanics" }}
+				traces={true}
+				busy={true}
+				failure={null}
+				onTraces={() => {}}
+				onClose={() => {}}
+				onRun={() => {}}
+			/>,
+		);
+		assert.match(html, /data-testid="delete-cancel"[^>]*>Abbrechen</);
+		const del = html.match(/data-testid="delete-confirm"[^>]*>/)?.[0] ?? "";
+		assert.match(del, /border-destructive\/50/);
+		assert.match(html, /data-testid="delete-confirm"[^>]*>Wird gelöscht…</); // busy label on Delete
+		// the checkbox survives a busy render (disabled, not unmounted)
+		assert.match(html, /data-testid="delete-traces-checkbox"[^>]*disabled=""/);
+	});
+});
+
+const folder = { id: "f1", name: "Physics", parentId: null, createdAt: "2026-10-01T00:00:00.000Z" };
+const row = (depth: number, open: boolean, compact = false) => renderToStaticMarkup(
+	<SidebarFolderRow folder={folder} depth={depth} open={open} compact={compact} dropActive={false} renaming={false} draggable
+		onToggle={() => {}} onContextMenu={() => {}} onRename={async () => {}} onRenameDone={() => {}} />,
+);
+
+it("nested rows still start at the parent's rail without a rule on the folder heading itself", () => {
+	assert.equal(sidebarRail(0), 15);
+	assert.deepEqual([sidebarRuleInset(0), sidebarRuleInset(1), sidebarRuleInset(2)], [0, 15, 33]);
+	assert.deepEqual(sidebarRowBox(2), { marginLeft: 33, paddingLeft: 15 });
+	assert.deepEqual(sidebarFolderBox(0), { marginLeft: 0, paddingLeft: 8 }, "the chevron glyph lines up with session titles at 12px");
+	const html = row(1, false);
+	assert.match(html, /data-testid="sidebar-folder-row-f1"[^>]*style="margin-left:15px"/);
+	assert.match(html, /data-testid="sidebar-folder-f1"[^>]*style="padding-left:11px"/);
+	assert.doesNotMatch(html + row(1, true), /data-sidebar-folder-rule|border-bottom/);
+});
+
+it("folder names use the reading font by default and the same compact styling as sessions when enabled", () => {
+	assert.match(row(0, false), /font-prose[^>]*>Physics/);
+	const compact = row(0, false, true);
+	assert.match(compact, /\bh-8\b/);
+	const button = compact.match(/<button\b[^>]*>/)?.[0] ?? "";
+	assert.match(button, /hover:bg-accent/);
+	assert.doesNotMatch(button, /transition-colors|duration-\d/);
+	assert.match(compact, /\bfont-ui\b[^>]*>Physics/);
+});
+
+it("folder boundaries use top and bottom rules aligned to the parent rail", () => {
+	assert.match(renderToStaticMarkup(<SidebarFolderRule depth={0} edge="top" />), /data-sidebar-folder-rule="top"[^>]*\btop-0[^>]*style="left:0"/);
+	assert.match(renderToStaticMarkup(<SidebarFolderRule depth={2} edge="bottom" />), /data-sidebar-folder-rule="bottom"[^>]*\bbottom-0[^>]*style="left:33px"/);
+	assert.match(renderToStaticMarkup(<NewFolderRow depth={1} onCreate={async () => {}} onDone={() => {}} />), /style="margin-left:15px;padding-left:11px"/);
+});
+
+it("the folder Delete reuses the session dialog's surface with plural wording", async () => {
+	const { DeleteSessionBody, folderDeleteCopy } = await import("../components/delete-session-dialog.tsx");
+	const copy = folderDeleteCopy({ sessions: 3, subfolders: 1, notes: 2, parentName: null });
+	const html = renderToStaticMarkup(<DeleteSessionBody chat={{ id: "f1", title: "Physics" }} copy={copy} traces={false} busy={false}
+		failure={null} onTraces={() => {}} onClose={() => {}} onRun={() => {}} />);
+	assert.match(html, /data-testid="delete-folder-dialog"/);
+	assert.match(html, /Ordner löschen\?/);
+	assert.match(html, />Physics</);
+	assert.match(html, /3 Sitzungen und 1 Unterordner/);
+	assert.match(html, /2 importierte Notizdateien werden auf die oberste Ebene verschoben\./);
+	assert.match(html, /Auch Einträge im Wissensgraphen entfernen/);
+	assert.match(html, /data-testid="delete-traces-checkbox"/);
+	const one = folderDeleteCopy({ sessions: 1, subfolders: 0, notes: 1, parentName: "Top" });
+	assert.match(one.body, /1 Sitzung/);
+	assert.match(one.body, /1 importierte Notizdatei wird nach «Top» verschoben\./);
 });

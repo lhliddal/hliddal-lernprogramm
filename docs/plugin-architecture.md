@@ -453,7 +453,7 @@ node scripts/build-plugin-types.mjs dist/plugin-sdk
 node scripts/build-plugin-api-reference.mjs dist/plugin-sdk docs/plugin-api
 ```
 
-`tests/plugin-api-reference.test.ts` independently inventories SDK exports and checks
+`tests/plugin-types.test.ts` independently inventories SDK exports and checks
 the committed reference against fresh generation, including overloads, nested methods
 and referenced local supporting types. Context methods are callable host capabilities;
 the type-only SDK does not expose the host's implementation helpers at runtime.

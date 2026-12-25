@@ -1,3 +1,16 @@
+import React from "react";
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Composer, enterAction } from "../components/composer.tsx";
+import { renderWithInteractionLayers as renderWithLayers } from "./interaction-layer-render.tsx";
+import { parseHTML } from "linkedom";
+import { ComposerSetup, NodePickerControl } from "../components/composer-actions.tsx";
+import { ZeroKeysPill } from "../components/setup-cta.tsx";
+import { HybridControls, HYBRID_DEFAULTS } from "../components/hybrid-controls.tsx";
+import { DraftShell } from "../components/new-session.tsx";
+import { ReadingThinkingField } from "../components/reading-thinking.tsx";
+
 /**
  * Composer render tests — the chat input row (content only; the persistent
  * rounded shell lives in the chat view's overlay so it can morph into the
@@ -5,13 +18,8 @@
  *
  * Same tsx classic-JSX shim as render-cards.test.tsx.
  */
-import React from "react";
-(globalThis as Record<string, unknown>).React = React;
 
-import assert from "node:assert/strict";
-import { describe, it } from "node:test";
-import { renderToStaticMarkup } from "react-dom/server";
-import { Composer, enterAction } from "../components/composer.tsx";
+(globalThis as Record<string, unknown>).React = React;
 
 function render(
 	opts: { busy?: boolean; canSend?: boolean; placeholder?: string; nextProblem?: boolean } = {},
@@ -108,5 +116,79 @@ describe("enterAction", () => {
 	it("busy outranks the pause — steering and Stop keep their lanes", () => {
 		assert.equal(enterAction({ busy: true, canSend: false, nextProblem: true }), "none");
 		assert.equal(enterAction({ busy: true, canSend: true, nextProblem: true }), "send");
+	});
+});
+
+const modelSetup = <button data-testid="setup-cta">Modelle einrichten</button>;
+const keySetup = <ZeroKeysPill inline onOpen={() => {}} />;
+function documentFor(node: React.ReactNode) {
+	return parseHTML(`<html><body>${renderWithLayers(node)}</body></html>`).document;
+}
+
+describe("composer action row", () => {
+	it("renders nothing when setup is complete", () => {
+		assert.equal(renderWithLayers(<ComposerSetup setup={false} />), "");
+	});
+
+	for (const [label, setup] of [["provider key", keySetup], ["models", modelSetup]] as const) {
+		it(`${label}: setup-only stays centered`, () => {
+			const document = documentFor(<ComposerSetup setup={setup} />);
+			const row = document.querySelector('[data-testid="composer-actions"]')!;
+			assert.ok(row.classList.contains("justify-center"));
+			assert.equal(row.children.length, 1);
+			assert.equal(row.firstElementChild!.tagName, "BUTTON", "setup must not reserve a nested full-width row");
+		});
+
+		it(`${label}: nodes sit beside the subject, separate from setup`, () => {
+			const document = documentFor(<DraftShell busy={false} text="" onChange={() => {}} onSend={() => {}} mode="practice" setupCta={setup}
+				learningControls={picker => <HybridControls value={HYBRID_DEFAULTS} onChange={() => {}} onIsolate={() => {}}>{picker}</HybridControls>} />);
+			const chip = document.querySelector('[data-testid="practice-props-chip"]')!;
+			assert.equal(chip.textContent, "Knoten wählen");
+			assert.equal(chip.closest('[data-testid="composer-actions"]'), null);
+			assert.ok(chip.parentElement!.parentElement!.querySelector('select[aria-label="Fach"]'));
+			assert.equal(document.querySelector('[data-testid="practice-props-clear"]'), null);
+		});
+	}
+
+	it("singular and plural node counts keep Clear in the same wrapping group", () => {
+		for (const count of [1, 2]) {
+			const document = documentFor(<NodePickerControl count={count} />);
+			const chip = document.querySelector('[data-testid="practice-props-chip"]')!;
+			const clear = document.querySelector('[data-testid="practice-props-clear"]')!;
+			assert.equal(chip.textContent, `${count} Knoten ausgewählt`);
+			assert.equal(chip.parentElement, clear.parentElement);
+			assert.ok(!chip.parentElement!.classList.contains("flex-wrap"), "count and Clear never wrap apart");
+		}
+	});
+
+	it("existing chat callers retain the standalone provider-key pill wrapper", () => {
+		const document = documentFor(<ZeroKeysPill onOpen={() => {}} />);
+		const wrapper = document.body.firstElementChild!;
+		assert.equal(wrapper.tagName, "DIV");
+		assert.ok(wrapper.classList.contains("justify-center"));
+		assert.ok(wrapper.classList.contains("mb-2"));
+	});
+
+	it("the practice shell preserves a selected node in teaching mode", () => {
+		const document = documentFor(<DraftShell busy={false} text="" onChange={() => {}} onSend={() => {}} mode="teach" picks={[{id:"n_1",name:"Parity",statement:"Odd + odd = even."}]} />);
+		assert.equal(document.querySelector('[data-testid="practice-props-chip"]')!.textContent, "1 Knoten ausgewählt");
+		assert.ok(document.querySelector('[data-testid="practice-props-clear"]'));
+	});
+});
+
+describe("the reading-thinking field (owner round, 2026-10-07)", () => {
+	it("carries vertical padding — the 1px-scrollbar absorption", () => {
+		const html = renderToStaticMarkup(
+			<ReadingThinkingField value="" revision={0} onChange={() => {}} claim={false} />,
+		);
+		// The fix (empirically diagnosed): Source Sans 3's font box (22px at
+		// 16px) exceeds lh-input's 20px line box by 1px; Chromium counts that
+		// in scrollHeight and a zero-padding field-sizing textarea becomes a
+		// permanent 1px scroll (a bar shown empty AND at every expansion below
+		// max-h). py-0.5 absorbs it — the composer/dock fields get the same
+		// absorption implicitly from py-2. Line-height stays 1.25 (caret law).
+		assert.ok(html.includes("py-0.5"), "the vertical padding is on the textarea");
+		// The cap survives: growth past max-h-40 still scrolls honestly.
+		assert.ok(html.includes("max-h-40"), "the 160px growth cap stays");
 	});
 });
