@@ -12,6 +12,7 @@ import { ActivitySection } from "@/components/activity-dock";
 import { CoverageMenuBlock } from "@/components/extraction-coverage";
 import { LearningGuideButton } from "@/components/learning-guide";
 import { BrailleSpinner } from "@/components/braille-spinner";
+import { BrandWordmark } from "@/components/brand-wordmark";
 import { KeyboardShortcuts } from "@/components/keyboard-shortcuts";
 import { SettingsDialogProvider, useSettingsDialog } from "@/components/settings/settings-dialog.tsx";
 import { Hint } from "@/components/ui/hint";
@@ -786,29 +787,33 @@ function SessionsSidebar() {
 	});
 
 	const toggleLabel = open ? "Seitenleiste schliessen" : "Seitenleiste öffnen";
+	const graphLink = (
+		<Hint label="Zusammenhänge im Wissensgraphen erkunden" action="jump-graph" side="right">
+			<Link href="/" aria-label="Wissensgraph" aria-current={pathname === "/" ? "page" : undefined}
+				className={cn("flex h-9 w-fit items-center whitespace-nowrap rounded-lg text-sm font-medium hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", open ? "px-2" : "px-1")}>
+				{open ? "Wissensgraph" : (
+					// eslint-disable-next-line @next/next/no-img-element -- Local asset is pre-sized.
+					<img src="/branding/mark.png" alt="" width={28} height={28} className="size-7 max-w-none shrink-0" />
+				)}
+			</Link>
+		</Hint>
+	);
 	return (
 		<aside
 			aria-label="Lernen"
 			className="sidebar-motion flex w-[var(--lh-sidebar-width)] shrink-0 flex-col overflow-x-hidden overflow-y-auto border-r bg-background motion-safe:duration-200"
 		>
 			<div className="lh-sidebar-band lh-drag shrink-0 px-2 pb-2 pt-3">
-				<Hint label="Zusammenhänge im Wissensgraphen erkunden" action="jump-graph" side="right">
-					<Link href="/" aria-label="Home" aria-description="Wissensgraph" aria-current={pathname === "/" ? "page" : undefined}
-						className="flex h-9 w-fit items-center gap-2 whitespace-nowrap rounded-lg px-1 text-sm font-medium hover:bg-accent">
-						{/* eslint-disable-next-line @next/next/no-img-element -- Local asset is pre-sized. */}
-						<img src="/branding/mark.png" alt="" width={28} height={28} className="size-7 max-w-none shrink-0" />
-						{open && <span className="pr-2">Wissensgraph</span>}
-					</Link>
-				</Hint>
+				{open ? <BrandWordmark className="ml-2.5 block w-fit" /> : graphLink}
 			</div>
-			<div className="mx-2 mb-1 flex shrink-0 items-center gap-2.5">
+			<div className="mx-2 mb-1 flex shrink-0 items-center">
 				<Hint label={toggleLabel} action="toggle-sidebar" side="right">
 					<Button type="button" variant="ghost" size="icon" aria-label={toggleLabel} aria-expanded={open}
 						aria-controls="sidebar-sessions" onClick={toggle} className="rounded-lg text-muted-foreground">
 						{open ? <PanelLeftCloseIcon /> : <PanelLeftOpenIcon />}
 					</Button>
 				</Hint>
-				{open && <span className="text-xs uppercase tracking-widest text-muted-foreground/80">Sitzungen</span>}
+				{open && graphLink}
 			</div>
 
 			<PluginSidebarActions collapsed={!open}>
