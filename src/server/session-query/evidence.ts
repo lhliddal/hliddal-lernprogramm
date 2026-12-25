@@ -94,8 +94,3 @@ export function grepSavedSessions(input: SessionGrepInput, signal?: AbortSignal)
 }
 
 export const savedSessionMemory: SessionMemory = { query: querySavedSessions, grep: grepSavedSessions };
-
-/** An isolated turn must not receive the shared session memory tools at all. */
-export function createScopedSessionMemory(isolated: boolean): SessionMemory | undefined {
-	return isolated ? undefined : savedSessionMemory;
-}

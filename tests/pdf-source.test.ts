@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { it } from "node:test";
 import { tinyPdf } from "./helpers/tiny-pdf.ts";
 
-it("reuses text by edition, checks chapter hashes and honours isolation", async t => {
+it("reuses text by edition, honours isolation and checks chapter hashes", async t => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "pdf-source-")));
 	const previous = process.env.LH_DATA_DIR;
 	process.env.LH_DATA_DIR = root;
@@ -21,26 +21,15 @@ it("reuses text by edition, checks chapter hashes and honours isolation", async 
 	const file = join(root, "lecture.pdf");
 	const pdf = tinyPdf([{ runs: [{ text: "2.4. Matrix exponential", x: 30, y: 700, size: 12 }] }]);
 	writeFileSync(file, pdf);
-	mkdirSync(join(root, "chapters"));
-	mkdirSync(join(root, "zsf-links"));
-	const chapter = "chapters/02_response.typ";
-	const typ = "== Matrix exponential <sec:exp>\n$e^(A t)$\n== Other\nUnrelated";
-	writeFileSync(join(root, chapter), typ);
-	writeFileSync(join(root, "zsf-links", hash(pdf) + ".json"), JSON.stringify({ [chapter]: hash(typ) }));
 	const first = await pdfSource(file, 1, false);
 	await pdfSearch(file, "Matrix", {}, first.edition);
 	await first.remember();
 	const second = await pdfSource(file, 1, false);
 	const page = second.edition.text.get(1)!;
 	assert.match(page, /Matrix exponential/);
-	const expected = "== Matrix exponential <sec:exp>\n$e^(A t)$";
-	assert.deepEqual((await second.sections([1])).map(s => s.text), [expected]);
 	const isolated = await pdfSource(file, 1, true);
 	assert.equal(isolated.edition.text.size, 0);
 	isolated.edition.text.set(1, page);
-	assert.deepEqual(await isolated.sections([1]), []);
-	writeFileSync(join(root, chapter), typ + " changed");
-	assert.deepEqual(await second.sections([1]), []);
 	const { subjectContext } = await import("../src/agent/subjects.ts");
 	const { buildSubagentSteer } = await import("../src/core/contracts/jobs.ts");
 	writeFileSync(join(root, "subjects.json"), JSON.stringify([{
@@ -83,11 +72,15 @@ it("reuses text by edition, checks chapter hashes and honours isolation", async 
 	// A normally linked PDF discovers a valid Typst companion without asking
 	// the learner to choose a technical source type in Settings.
 	writeFileSync(file, pdf);
-	writeFileSync(join(root, chapter), typ + "\n");
+	const chapter = "chapters/02_response.typ";
+	const expected = "== Matrix exponential <sec:exp>\n$e^(A t)$";
+	const typ = expected + "\n== Other\nUnrelated\n";
+	mkdirSync(join(root, "chapters"));
+	writeFileSync(join(root, chapter), typ);
 	mkdirSync(join(root, "build"));
 	const companion = join(root, "build", "lecture.pdf.index.json");
 	const index = {
-		version: 1, pdf: hash(pdf), hashes: { [chapter]: hash(typ + "\n") },
+		version: 1, pdf: hash(pdf), hashes: { [chapter]: hash(typ) },
 		sections: [{ number: "2.4", tag: "<sec:exp>", title: "Matrix exponential", page: 1, keywords: [], file: chapter }],
 	};
 	writeFileSync(companion, JSON.stringify(index));

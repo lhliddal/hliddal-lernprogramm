@@ -8,8 +8,3 @@ export function isLearningIsolated(record: { learningIsolated?: boolean }): bool
 export function canShareLearning(record: { learningIsolated?: boolean } | null | undefined): boolean {
 	return !!record && !isLearningIsolated(record);
 }
-
-/** Use at each admission and commit boundary. Missing records fail closed. */
-export function learningShareAllowed(chatId: string, getChat: (id: string) => { learningIsolated?: boolean } | null): boolean {
-	return canShareLearning(getChat(chatId));
-}
