@@ -156,6 +156,7 @@ export interface ChatRecord {
     learningIsolated?: boolean;
     id: string;
     title: string;
+    titlePending?: true;
     createdAt: string;
     updatedAt: string;
     messages: LhMessage[];
@@ -178,6 +179,7 @@ export interface ChatRecord {
 - [learningIsolated](#chatrecord-learningisolated)
 - [id](#chatrecord-id)
 - [title](#chatrecord-title)
+- [titlePending](#chatrecord-titlepending)
 - [createdAt](#chatrecord-createdat)
 - [updatedAt](#chatrecord-updatedat)
 - [messages](#chatrecord-messages)
@@ -214,6 +216,14 @@ id: string;
 
 ```ts
 title: string;
+```
+
+### ChatRecord titlePending
+
+Only new, unrenamed chats may receive a topic from the tutor.
+
+```ts
+titlePending?: true;
 ```
 
 ### ChatRecord createdAt
@@ -994,24 +1004,44 @@ Accounting is captured when the turn persists; cost is estimated from the
 recorded calls and model catalog at read time.
 
 ```ts
-export interface TurnUsage {
+export type TurnUsage = {
+    contextMetrics?: import("../context-metrics.ts").ContextMetrics;
     id: string;
-    messageId: string;
     at: string;
     model: string;
     steps: CallUsage[];
-}
+    durationMs?: number;
+    firstTextMs?: number;
+} & ({
+    kind?: "conversation";
+    messageId: string;
+} | {
+    kind: "preparation";
+    messageId?: never;
+});
 ```
 
-**Related types:** [CallUsage](contracts-chat.md#callusage).
+**Related types:** [CallUsage](contracts-chat.md#callusage), [ContextMetrics](context-metrics.md#contextmetrics).
 
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
+- [contextMetrics](#turnusage-contextmetrics)
 - [id](#turnusage-id)
-- [messageId](#turnusage-messageid)
 - [at](#turnusage-at)
 - [model](#turnusage-model)
 - [steps](#turnusage-steps)
+- [durationMs](#turnusage-durationms)
+- [firstTextMs](#turnusage-firsttextms)
+- [kind](#turnusage-kind) — 2 signatures/variants
+- [messageId](#turnusage-messageid) — 2 signatures/variants
+
+### TurnUsage contextMetrics
+
+Local context selection, separate from provider-reported usage.
+
+```ts
+contextMetrics?: import("../context-metrics.ts").ContextMetrics;
+```
 
 ### TurnUsage id
 
@@ -1020,15 +1050,6 @@ idempotency key. Distinct from the transcript association in messageId.
 
 ```ts
 id: string;
-```
-
-### TurnUsage messageId
-
-The assistant message the turn produced — provenance, keys this
-entry to the transcript (the block this turn "belongs" to).
-
-```ts
-messageId: string;
 ```
 
 ### TurnUsage at
@@ -1052,4 +1073,42 @@ One entry per agent step (model call) in this turn.
 
 ```ts
 steps: CallUsage[];
+```
+
+### TurnUsage durationMs
+
+Milliseconds from chat input handling through transcript persistence.
+Absent for older records and work outside the main chat handler.
+
+```ts
+durationMs?: number;
+```
+
+### TurnUsage firstTextMs
+
+First public prose available on the server stream, relative to the
+same start. Excludes reasoning and tool progress. Not client paint.
+
+```ts
+firstTextMs?: number;
+```
+
+### TurnUsage kind
+
+```ts
+kind?: "conversation";
+```
+
+```ts
+kind: "preparation";
+```
+
+### TurnUsage messageId
+
+```ts
+messageId: string;
+```
+
+```ts
+messageId?: never;
 ```

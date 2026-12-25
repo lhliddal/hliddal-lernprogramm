@@ -132,11 +132,11 @@ describe("POST /api/chats — request bodies", () => {
 		assert.equal(chatStore.listChats().length, before);
 	});
 
-	it("an unparseable body still creates an untitled session", async () => {
+	it("an unparseable body still creates a session with the default title", async () => {
 		const res = await postRaw("{");
 		assert.equal(res.status, 200);
 		const { id } = (await res.json()) as { id: string };
-		assert.equal(chatStore.getChat(id)?.title, "Untitled session");
+		assert.equal(chatStore.getChat(id)?.title, "Neue Sitzung");
 	});
 });
 

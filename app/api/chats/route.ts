@@ -1,5 +1,4 @@
-import { subjectLabel } from "@/src/core/subjects";
-import { chainsForSelection, formatChainLine } from "@/src/core";
+import { chainsForSelection, formatChainLine, subjectLabel } from "@/src/core";
 import { newGraphContextMessage, type GraphContextPick } from "@/src/core";
 import { compactionInFlight, prepareSession, isTurnRunning, listChats, readSettingsRecord, stores, subjects, titleFromPrompt } from "@/src/server";
 import type { ChatListItem } from "@/src/core";

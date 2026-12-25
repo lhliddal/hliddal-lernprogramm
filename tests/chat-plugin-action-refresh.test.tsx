@@ -10,6 +10,8 @@ import { mountPluginChrome } from "./helpers/plugin-chrome.tsx";
 
 // Exercise Chat -> DockOverlay -> QuestionDock, not a test-authored notification bridge.
 for (const thinking of [false, true]) for (const overflow of [false, true]) test(`production Chat isolates ${thinking ? "thinking" : "answer"} edits with fresh ${overflow ? "overflow" : "inline"} and shortcut actions`, async () => {
+  // Unsent answers survive leaving a chat, so every case needs its own chat.
+  const chatId = `${thinking ? "thinking" : "answer"}-${overflow ? "overflow" : "inline"}`;
   let ownerRenders = 0, controller!: InteractionLayersController;
   // Count the actual component function without replacing its hooks or children.
   const TrackedChat = new Proxy(Chat, { apply(target, self, args) { ownerRenders++; return Reflect.apply(target, self, args); } });
@@ -22,7 +24,7 @@ for (const thinking of [false, true]) for (const overflow of [false, true]) test
   }];
   function Session() {
     controller = useInteractionLayers();
-    return <><KeyboardShortcuts /><TrackedChat chatId="one" title="Synthetic lesson" initialMessages={messages} /></>;
+    return <><KeyboardShortcuts /><TrackedChat chatId={chatId} title="Synthetic lesson" initialMessages={messages} /></>;
   }
   const savedObserver = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
   // Fixed geometry: draft edits must not simulate legitimate dock-height updates.
@@ -39,13 +41,13 @@ for (const thinking of [false, true]) for (const overflow of [false, true]) test
       } });
       ctx.placeAction({ id: "draft", actionId: "draft", location: "top-bar", sessions: ["teaching"] });
     } }, <Session />, {
-      strictMode: true, pathname: "/chat/one", prepareDom(dom) {
+      strictMode: true, pathname: `/chat/${chatId}`, prepareDom(dom) {
         const prototype = dom.window.HTMLElement.prototype;
         const saved = [
           [dom.window, "location"], [dom.window, "localStorage"], [prototype, "getAnimations"], [prototype, "offsetWidth"],
         ].map(([object, key]) => ({ object: object as object, key: key as string, descriptor: Object.getOwnPropertyDescriptor(object, key as string) }));
         const values = new Map<string, string>();
-        Object.defineProperty(dom.window, "location", { configurable: true, value: new URL("http://fixture/chat/one") });
+        Object.defineProperty(dom.window, "location", { configurable: true, value: new URL(`http://fixture/chat/${chatId}`) });
         Object.defineProperty(dom.window, "localStorage", { configurable: true, value: { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value), removeItem: (key: string) => values.delete(key) } });
         Object.defineProperty(prototype, "getAnimations", { configurable: true, value: () => [] });
         Object.defineProperty(prototype, "offsetWidth", { configurable: true, get() { return this.clientWidth; } });
@@ -54,9 +56,9 @@ for (const thinking of [false, true]) for (const overflow of [false, true]) test
         const url = String(input);
         if (url === "/api/models") return Response.json({ providers: [], models: [], slots: {} });
         if (url === "/api/settings") return Response.json({});
-        if (url === "/api/chats/one") return Response.json({ id: "one", messages });
-        if (url === "/api/chats/one/side-chats") return Response.json({ threads: [] });
-        if (url === "/api/jobs?chatId=one") return Response.json({ jobs: [], turnInFlight: false });
+        if (url === `/api/chats/${chatId}`) return Response.json({ id: chatId, messages });
+        if (url === `/api/chats/${chatId}/side-chats`) return Response.json({ threads: [] });
+        if (url === `/api/jobs?chatId=${chatId}`) return Response.json({ jobs: [], turnInFlight: false });
         assert.fail(`Unexpected fixture request: ${url}`);
       },
     });
@@ -85,10 +87,10 @@ for (const thinking of [false, true]) for (const overflow of [false, true]) test
     await mounted.render(null);
     assert.equal(mounted.owner.manager.shortcutPageContext(), undefined, "departed Chat must release its shortcut reader");
     await mounted.render(<Session />);
-    assert.equal(editor().textContent, "", "re-entry must not retain the departed form's draft");
+    assert.equal(editor().textContent, "shortcut draft", "re-entry must restore the unsent answer");
     const context = mounted.owner.manager.shortcutPageContext();
     assert.equal(context?.surface, "session");
-    if (context?.surface === "session") { assert.equal(context.view.input.type, "answer"); if (context.view.input.type === "answer") assert.equal(thinking ? context.view.input.draft.thinking : context.view.input.draft.text, ""); }
+    if (context?.surface === "session") { assert.equal(context.view.input.type, "answer"); if (context.view.input.type === "answer") assert.equal(thinking ? context.view.input.draft.thinking : context.view.input.draft.text, "shortcut draft"); }
   } finally {
     await fixture?.close();
     if (savedObserver) Object.defineProperty(globalThis, "ResizeObserver", savedObserver); else Reflect.deleteProperty(globalThis, "ResizeObserver");

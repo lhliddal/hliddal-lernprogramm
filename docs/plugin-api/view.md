@@ -73,6 +73,7 @@ export interface LhViewPart extends Record<string, unknown> {
     text?: string;
     state?: string;
     toolCallId?: string;
+    resultId?: string;
     sourceMessageId?: string;
     sourceContentIndex?: number;
     pluginQuestion?: Exclude<PluginQuestionAnnotationRead, {
@@ -97,6 +98,7 @@ export interface LhViewPart extends Record<string, unknown> {
 - [text](#lhviewpart-text)
 - [state](#lhviewpart-state)
 - [toolCallId](#lhviewpart-toolcallid)
+- [resultId](#lhviewpart-resultid)
 - [sourceMessageId](#lhviewpart-sourcemessageid)
 - [sourceContentIndex](#lhviewpart-sourcecontentindex)
 - [pluginQuestion](#lhviewpart-pluginquestion)
@@ -136,6 +138,14 @@ state?: string;
 
 ```ts
 toolCallId?: string;
+```
+
+### LhViewPart resultId
+
+Saved PDF result occurrence used by the source edition check.
+
+```ts
+resultId?: string;
 ```
 
 ### LhViewPart sourceMessageId

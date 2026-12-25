@@ -51,7 +51,6 @@
  * DOM-free so the file imports cleanly under Node.
  */
 
-import { subjectLabel } from "../src/core/subjects.ts";
 import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from "d3-zoom";
 import type { Simulation, SimulationLinkDatum } from "d3-force";
@@ -65,6 +64,7 @@ import {
 	DEFAULT_REGION_TUNING,
 	sanitizePhysicsTuning,
 	sanitizeRegionTuning,
+	subjectLabel,
 	type PhysicsTuning,
 	type RegionTuning,
 	INCREMENTAL_GRAVITY,

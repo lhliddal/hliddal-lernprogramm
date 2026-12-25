@@ -10,12 +10,12 @@ import type { NativeQuestionViewState, ViewReaderRef } from "../components/sessi
 const dom = parseHTML("<html><body></body></html>");
 Object.assign(globalThis, { window: dom.window, document: dom.document, HTMLElement: dom.window.HTMLElement, Node: dom.window.Node, IS_REACT_ACT_ENVIRONMENT: true });
 
-for (const toolName of ["quiz", "ask_user_question"] as const) test(`view reads actual ${toolName} order, descriptions and drafts without saving or submitting`, async () => {
+for (const toolName of ["quiz", "ask_user_question"] as const) test(`view reads actual ${toolName} order, descriptions and drafts; only edits save and nothing submits`, async () => {
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   let changes = 0; const reader: ViewReaderRef<NativeQuestionViewState> = { current: null, changed() { changes++; } };
   const input = { question: "Question", details: "Visible **context**", options: [{ label: "Alpha", value: "a", description: "**Detail A**" }, { label: "Beta", value: "b", description: "Detail B" }, { label: "Gamma", value: "c" }], correctAnswer: "a", explanation: "PRIVATE" };
-  const fail = () => assert.fail("A view read must not save or submit");
-  const render = async (expanded: boolean) => { await act(async () => root.render(<QuestionDock toolName={toolName} toolCallId="display-order" input={input} viewReader={reader} expanded={expanded} onExpand={() => {}} onSubmit={fail} onSaveDraft={fail} dictationClaim={false} />)); };
+  let saves = 0; const fail = () => assert.fail("A view read must not submit");
+  const render = async (expanded: boolean) => { await act(async () => root.render(<QuestionDock toolName={toolName} toolCallId="display-order" input={input} viewReader={reader} expanded={expanded} onExpand={() => {}} onSubmit={fail} onSaveDraft={() => { saves++; }} dictationClaim={false} />)); };
   try {
     await render(true); assert.ok(reader.current);
     const first = reader.current!();
@@ -24,15 +24,18 @@ for (const toolName of ["quiz", "ask_user_question"] as const) test(`view reads 
     assert.deepEqual(radios.map(button => button.lastElementChild?.textContent), first.question.options.map(option => option.label + (toolName === "ask_user_question" && option.description ? option.description.replaceAll("*", "") : "")));
     assert.equal(first.question.context, input.details);
     if (toolName === "ask_user_question") assert.equal(first.question.options[0]!.description, "**Detail A**");
+    assert.equal(saves, 0, "mounting and reading must not save a pristine draft");
     await act(async () => {
       host.querySelector<HTMLButtonElement>('[role="radio"]')!.click();
       const editor = host.querySelector<HTMLElement>('[data-testid="thinking-field"] [data-file-path-input]')!;
       editor.textContent = "  untrimmed thinking\n"; editor.dispatchEvent(new window.Event("input", { bubbles: true }));
     });
+    const edited = saves; assert.ok(edited > 0, "edits are saved while the card is open");
     const current = reader.current!(); assert.deepEqual(current.draft.values, [current.question.options[0]!.value]);
     assert.equal(current.draft.thinking, "  untrimmed thinking\n");
     if (toolName === "quiz") assert.equal(current.draft.confidence, 50);
     await render(false); assert.equal(reader.current!().draft.thinking, "  untrimmed thinking\n");
+    assert.equal(saves, edited, "reads and collapsing must not save again");
     assert.ok(changes > 1 && changes < 20, "Owner changes invalidate disabled predicates without a render loop");
   } finally { await act(async () => root.unmount()); host.remove(); }
   assert.equal(reader.current, null);

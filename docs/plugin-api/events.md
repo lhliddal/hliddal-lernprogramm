@@ -49,7 +49,10 @@ export interface ServerEvents {
         chatId?: string;
     };
     "activity-changed": Record<string, never>;
-    "chats-changed": Record<string, never>;
+    "chats-changed": {
+        id?: string;
+        title?: string;
+    };
     "sources-changed": Record<string, never>;
     "subscriptions-changed": Record<string, never>;
     "record-changed": {
@@ -83,6 +86,8 @@ export interface ServerEvents {
 - ["jobs-changed".chatId](#serverevents-jobs-changedchatid)
 - ["activity-changed"](#serverevents-activity-changed)
 - ["chats-changed"](#serverevents-chats-changed)
+- ["chats-changed".id](#serverevents-chats-changedid)
+- ["chats-changed".title](#serverevents-chats-changedtitle)
 - ["sources-changed"](#serverevents-sources-changed)
 - ["subscriptions-changed"](#serverevents-subscriptions-changed)
 - ["record-changed"](#serverevents-record-changed)
@@ -163,7 +168,22 @@ An extraction run changed phase (activity dock).
 The session list changed (create, delete, title, mode).
 
 ```ts
-"chats-changed": Record<string, never>;
+"chats-changed": {
+    id?: string;
+    title?: string;
+};
+```
+
+### ServerEvents "chats-changed".id
+
+```ts
+id?: string;
+```
+
+### ServerEvents "chats-changed".title
+
+```ts
+title?: string;
 ```
 
 ### ServerEvents "sources-changed"

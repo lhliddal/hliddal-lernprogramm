@@ -25,6 +25,7 @@ hull geometry is derived from their positions at render time.
 
 ```ts
 export interface Cluster {
+    subjectTitle?: string;
     id: string;
     label: string | null;
     members: string[];
@@ -33,9 +34,18 @@ export interface Cluster {
 
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
+- [subjectTitle](#cluster-subjecttitle)
 - [id](#cluster-id)
 - [label](#cluster-label)
 - [members](#cluster-members)
+
+### Cluster subjectTitle
+
+Full subject name of the originating chat, when available.
+
+```ts
+subjectTitle?: string;
+```
 
 ### Cluster id
 
