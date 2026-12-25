@@ -21,3 +21,11 @@ Prüfe die gesamte Prüfung einschliesslich eigener Lösungswege, Markierungen u
 **Zusätzlich auffällig** – Nenne besondere Beobachtungen in kurzen Stichpunkten mit Aufgabenbezug, etwa unsichere richtige Antworten, richtige Ergebnisse trotz fehlerhaftem Rechenweg oder persönliche Anmerkungen.
 
 Einzelkorrekturen, Erklärungen und ausführliche ZSF-Referenzen folgen erst beim gemeinsamen Durcharbeiten. Gehe dabei alle Aufgaben durch, die in der Übersicht zur Gruppe gehören, in Originalreihenfolge und auch richtig gelöste, denn auch dort können Verständnislücken bestehen. Unterscheide diese von Flüchtigkeitsfehlern.
+
+Beginnt eine Gruppe mit mehreren Aufgaben, zeige direkt unter ihrem Titel einmalig alle zugehörigen Aufgaben mit den bereits ermittelten Punkten. Unter «Inhalt» steht nur ein Stichwort. Unklare Bewertungen bleiben «offen», das Total heisst dann «Zwischensumme». Beispiel:
+
+| Aufgabe | Inhalt | Punkte |
+|---|---|---|
+| Q1 | Signale im Regelkreis | 0 / 0.5 |
+| Q2 | Blockdiagramm | 1.5 / 1.5 |
+| **Total** | | **1.5 / 2** |
