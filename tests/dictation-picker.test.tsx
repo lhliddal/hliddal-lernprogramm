@@ -346,6 +346,29 @@ test("Groq model selection uses the same menu, and capture or an outside click d
 	assert.equal(f.state.record.dictation?.engine, "groq");
 });
 
+test("the model menu lists only current models, while its search finds older ones after them", async () => {
+	const f = await fixture();
+	const model = (id: string, provider: string): ModelCatalogEntry => ({
+		id, provider, name: id, contextWindow: null, maxTokens: null, cost: null,
+		input: ["text"], reasoning: false, supportedLevels: [],
+	});
+	const copilot = "github-copilot-subscription";
+	const models = [model("gpt-5.6-luna", "chatgpt"), model("gpt-6-luna", "chatgpt"), model("auto", copilot), model("claude-haiku-4.5", copilot)];
+	const picked: ModelCatalogEntry[] = [];
+	await f.render(<ModelMenuList models={models} effectiveId={undefined} onPick={(m) => picked.push(m)} />);
+	const input = document.querySelector<HTMLInputElement>('[data-testid="model-search"]')!;
+	const ids = () => [...document.querySelectorAll('[data-testid="model-list"] button')].map((b) => b.getAttribute("data-testid"));
+	assert.deepEqual(ids(), ["model-option-auto", "model-option-gpt-6-luna"]);
+	await search("luna", input);
+	assert.deepEqual(ids(), ["model-option-gpt-6-luna", "model-option-gpt-5_6-luna"]);
+	await key(input, "Enter");
+	assert.equal(picked[0], models[1], "Enter picks the current version");
+	await search("haiku", input);
+	assert.deepEqual(ids(), ["model-option-claude-haiku-4_5"]);
+	await search(" ", input);
+	assert.deepEqual(ids(), ["model-option-auto", "model-option-gpt-6-luna"], "clearing the search restores the short list");
+});
+
 test("the shared model menu preserves ranking, provider identity, keyboard clamping, and row content", async () => {
 	const f = await fixture();
 	const model = (id: string, provider: string): ModelCatalogEntry => ({

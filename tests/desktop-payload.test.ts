@@ -30,7 +30,7 @@ function withPayload(test: (fixture: {
 	root: string;
 	write: (relative: string, content?: string) => void;
 	run: () => ReturnType<typeof spawnSync>;
-}) => void) {
+}) => void, { authoring = false } = {}) {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), "lh-payload-test-"));
 	const write = (relative: string, content = "fixture") => {
 		const target = path.join(root, relative);
@@ -38,11 +38,10 @@ function withPayload(test: (fixture: {
 		fs.writeFileSync(target, content);
 	};
 	try {
-		seedAuthoringReferenceFixture(root);
 		write(path.join("scripts", "build-server.mjs"), source);
-		write("scripts/build-plugin-authoring.mjs", fs.readFileSync(new URL("../scripts/build-plugin-authoring.mjs", import.meta.url), "utf8"));
-		write("scripts/install-plugin-local.mjs", fs.readFileSync(new URL("../scripts/install-plugin-local.mjs", import.meta.url), "utf8"));
-		write("package.json", JSON.stringify({ version: "0.4.1" }));
+		write(path.join("public", "plugin-loader.js"), "export {};\n");
+		for (const file of ["asset.txt", "fonts/cmunbx.ttf", "siwc/chatgpt-logo-white.svg", "worklets/pcm-capture.js"]) write(path.join("public", file));
+		write("package.json", JSON.stringify({ type: "module", version: "0.4.1" }));
 		write("LICENSE", "AGPL-3.0-only fixture");
 		write("core-plugins.json", fs.readFileSync(new URL("../core-plugins.json", import.meta.url), "utf8"));
 		write("scripts/build-core-plugins.mjs", fs.readFileSync(new URL("../scripts/build-core-plugins.mjs", import.meta.url), "utf8"));
@@ -55,22 +54,6 @@ function withPayload(test: (fixture: {
 			write(`core-plugins/${id}/LICENSE`, "bundled-license");
 		}
 		write(path.join("scripts", "plugin-loader.cjs"), "exports.load = () => {};\n");
-		// Declaration generation is tested separately. This fixture tests payload
-		// curation, not the TypeScript compiler or the full application sources.
-		write(path.join("scripts", "build-plugin-types.mjs"), `import fs from 'node:fs'; import path from 'node:path'; fs.mkdirSync(process.argv[2], {recursive:true}); fs.writeFileSync(path.join(process.argv[2], 'index.d.ts'), 'export interface Example {}'); fs.writeFileSync(path.join(process.argv[2], 'package.json'), JSON.stringify({version:'1.0.0'}));`);
-		write(path.join("public", "plugin-loader.js"), "export {};\n");
-		for (const file of AUTHORING_DOCS) {
-			write(path.join("docs", file), fs.readFileSync(new URL(`../docs/${file}`, import.meta.url), "utf8"));
-		}
-		for (const id of ["hello-plugin", "managed-agent", "teaching-extension"]) {
-			write(`examples/plugins/${id}/README.md`, fs.readFileSync(new URL(`../examples/plugins/${id}/README.md`, import.meta.url), "utf8"));
-			write(`examples/plugins/${id}/dist/manifest.json`, JSON.stringify({ apiVersion: 1, id, name: id, version: "1.0.0", minAppVersion: "0.3.7", main: "main.js" }));
-			write(`examples/plugins/${id}/dist/main.js`, "export function activate() {};");
-		}
-		for (const file of ["SKILL.md", "README.md"]) write(`skills/learnharness-plugins/${file}`, fs.readFileSync(new URL(`../skills/learnharness-plugins/${file}`, import.meta.url), "utf8"));
-		write(path.join(STANDALONE, "server.js"));
-		write(path.join(".next", "static", "runtime.js"));
-		for (const file of ["asset.txt", "fonts/cmunbx.ttf", "siwc/chatgpt-logo-white.svg", "worklets/pcm-capture.js"]) write(path.join("public", file));
 		write(path.join(STANDALONE, PROMPT));
 		// These assets are discovered from source at build time, rather than a
 		// hard-coded list of which fragments or provider files exist today.
@@ -116,6 +99,29 @@ function withPayload(test: (fixture: {
 			"streaming-asr.js", "types.js", "vad.js",
 		]) write(path.join(STANDALONE, "node_modules/sherpa-onnx-node", file));
 		for (const file of ["package.json", "sherpa-onnx.node", ...SHERPA_LIBS]) write(path.join(STANDALONE, "node_modules", SHERPA_PLATFORM, file));
+		write(path.join(STANDALONE, "server.js"));
+		write(path.join(".next", "static", "runtime.js"));
+		// Only the packaging tests need to copy six projects and rebuild the archive.
+		if (authoring) {
+			seedAuthoringReferenceFixture(root);
+			write("scripts/build-plugin-authoring.mjs", fs.readFileSync(new URL("../scripts/build-plugin-authoring.mjs", import.meta.url), "utf8"));
+			write("scripts/install-plugin-local.mjs", fs.readFileSync(new URL("../scripts/install-plugin-local.mjs", import.meta.url), "utf8"));
+			// Declaration generation is tested separately. This fixture tests payload
+			// curation, not the TypeScript compiler or the full application sources.
+			write(path.join("scripts", "build-plugin-types.mjs"), `import fs from 'node:fs'; import path from 'node:path'; fs.mkdirSync(process.argv[2], {recursive:true}); fs.writeFileSync(path.join(process.argv[2], 'index.d.ts'), 'export interface Example {}'); fs.writeFileSync(path.join(process.argv[2], 'package.json'), JSON.stringify({version:'1.0.0'}));`);
+			for (const file of AUTHORING_DOCS) {
+				write(path.join("docs", file), fs.readFileSync(new URL(`../docs/${file}`, import.meta.url), "utf8"));
+			}
+			for (const id of ["hello-plugin", "managed-agent", "teaching-extension"]) {
+				write(`examples/plugins/${id}/README.md`, fs.readFileSync(new URL(`../examples/plugins/${id}/README.md`, import.meta.url), "utf8"));
+				write(`examples/plugins/${id}/dist/manifest.json`, JSON.stringify({ apiVersion: 1, id, name: id, version: "1.0.0", minAppVersion: "0.3.7", main: "main.js" }));
+				write(`examples/plugins/${id}/dist/main.js`, "export function activate() {};");
+			}
+			for (const file of ["SKILL.md", "README.md"]) write(`skills/learnharness-plugins/${file}`, fs.readFileSync(new URL(`../skills/learnharness-plugins/${file}`, import.meta.url), "utf8"));
+		} else {
+			write("scripts/build-plugin-authoring.mjs", "export function buildPluginAuthoring() {}");
+			write("public/plugin-authoring/learnharness-plugins.zip");
+		}
 		test({ root, write, run: () => spawnSync(process.execPath, [path.join(root, "scripts", "build-server.mjs")], {
 			cwd: root, encoding: "utf8", timeout: 10_000,
 		}) });
@@ -213,7 +219,7 @@ describe("desktop standalone payload", () => {
 			for (const asset of ["scripts/plugin-loader.cjs", "public/plugin-loader.js", "plugin-authoring/docs/plugin-authoring.md", "plugin-authoring/docs/plugin-question-contract.md", "plugin-authoring/docs/plugin-session-extension-contract.md", "plugin-authoring/docs/plugin-tree-contract.md", "plugin-authoring/types/index.d.ts", "plugin-authoring/examples/plugins/hello-plugin/dist/manifest.json", "plugin-authoring/examples/plugins/hello-plugin/dist/main.js", "plugin-authoring/SKILL.md", "plugin-authoring/README.md", "plugin-authoring/bundle.json", "plugin-authoring/tools/install-plugin-local.mjs", "plugin-authoring/docs/plugin-api/README.md", "plugin-authoring/plugins/flashcards/src/backend.cjs", "plugin-authoring/plugins/ui-showcase/src/gallery.ts", "public/plugin-authoring/learnharness-plugins.zip"]) {
 				assert.ok(fs.existsSync(path.join(root, STANDALONE, asset)), asset);
 			}
-		});
+		}, { authoring: true });
 	});
 
 	it("ships complete authoring docs with self-contained relative links and heading anchors", () => {
@@ -247,7 +253,7 @@ describe("desktop standalone payload", () => {
 					if (fragment) assert.ok(headings(fs.readFileSync(target, "utf8")).includes(decodeURIComponent(fragment)), `${file}: missing heading: ${href}`);
 				}
 			}
-		});
+		}, { authoring: true });
 	});
 
 	it("refuses a repository-wide trace rather than shipping development files", () => {
@@ -266,7 +272,7 @@ describe("desktop standalone payload", () => {
 				assert.equal(result.status, 0, String(result.stderr));
 				assert.match(String(result.stdout), /server payload ready/);
 			}
-		});
+		}, { authoring: true });
 	});
 
 	it("still refuses leaked developer data or keys", () => {

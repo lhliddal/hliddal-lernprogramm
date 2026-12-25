@@ -46,8 +46,8 @@ export function ModelMenuList({
 	footer,
 	vision,
 }: {
-	/** The full catalog — undefined while it loads. The menu offers only
-	 *  the current choices from it (selectable-models.ts). */
+	/** The full catalog — undefined while it loads. The menu lists only
+	 *  the current choices (selectable-models.ts); its search finds all. */
 	models: ModelCatalogEntry[] | undefined;
 	/** Currently effective id (the row gets the quiet highlight). */
 	effectiveId: string | undefined;
@@ -83,14 +83,17 @@ export function ModelMenuList({
 		? models?.filter((m) => m.input.includes("image") || m.provider === CUSTOM_PROVIDER.id)
 		: models;
 	const isSelected = (m: ModelCatalogEntry) => m.id === effectiveId && m.provider === (effectiveProvider ?? m.provider);
+	const current = new Set(selectableModels(visionItems ?? [], isSelected));
 	return (
 		<>
 			<SearchMenuList
-				items={visionItems && selectableModels(visionItems, isSelected)}
+				items={visionItems}
 				itemKey={(m) => `${m.provider}/${m.id}`}
 				searchTerms={(m) => [m.provider, m.id, m.name]}
+				shownUnsearched={(m) => current.has(m)}
 				compare={(a, b) => a.id.localeCompare(b.id)}
-				prioritize={vision ? (m) => m.input.includes("image") : undefined}
+				// A search lists current models before older ones, so Enter never picks an old version by accident.
+				prioritize={(m) => current.has(m) && (!vision || m.input.includes("image"))}
 				isSelected={isSelected}
 				onPick={onPick}
 				searchTestid="model-search"

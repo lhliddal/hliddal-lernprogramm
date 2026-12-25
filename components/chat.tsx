@@ -140,6 +140,7 @@ import {
 	CompactionMomentDivider,
 	type CompactionDividerData,
 } from "@/components/compaction-divider";
+import { ChatWidthMenu } from "@/components/chat-width-menu";
 import { CoverageRing } from "@/components/extraction-coverage";
 import { Button } from "@/components/ui/button";
 import {
@@ -2349,6 +2350,7 @@ export function Chat({
 						</span>
 					)}
 					<PluginSessionTopBarActions readContext={actionContext} captureContext={captureActionContext} refreshRef={refreshPluginActions} />
+					<ChatWidthMenu />
 					{hybrid && <div ref={setModeHost} className="lh-no-drag min-w-0 shrink-0 max-w-[45%]" />}
 				</TopBar>
 

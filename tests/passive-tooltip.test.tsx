@@ -7,7 +7,6 @@ import { renderToString } from "react-dom/server";
 import { parseHTML } from "linkedom";
 
 import { InteractionLayersProvider, useOptionalInteractionLayers, type InteractionLayersController } from "../components/interaction-layers.tsx";
-import { CommitInput } from "../components/settings/controls.tsx";
 import { installModalDom } from "./modal-dom.ts";
 
 // These established browser primitives choose their isomorphic effect at
@@ -19,6 +18,7 @@ Object.assign(globalThis, { window: bootstrap.window, document: bootstrap.docume
 const { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, TOOLTIP_DELAY_MS } = await import("../components/ui/tooltip.tsx");
 const { HostDialog } = await import("../components/host-dialog.tsx");
 const { MenuShell } = await import("../components/menu-shell.tsx");
+const { CommitInput } = await import("../components/settings/controls.tsx");
 for (const [key, descriptor] of bootstrapGlobals) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else Reflect.deleteProperty(globalThis, key); }
 
 it("SSRs without browser globals and keeps the trigger's unwrapped markup", () => {

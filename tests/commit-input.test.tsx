@@ -486,3 +486,33 @@ it("server appearance refresh cannot undo a newer canonical live save", async ()
 	await f.render(<AppearanceProvider initialAppearance={{ proseFontSize: 12 }} initialTheme={DEFAULT_THEME}><SettingsDialogProvider><Probe /></SettingsDialogProvider></AppearanceProvider>);
 	assert.equal(input.value, "20"); assert.equal(liveSize, 20);
 }));
+
+it("the chat width menu saves its step into the full appearance section and shows a custom slider value", async () => fixture(async f => {
+	const { SettingsDialogProvider } = await import("../components/settings/settings-dialog.tsx");
+	const { AppearanceProvider } = await import("../components/settings/appearance.tsx");
+	const { ChatWidthMenu } = await import("../components/chat-width-menu.tsx");
+	const bodies: unknown[] = [];
+	f.setFetch(async (url, init) => {
+		assert.equal(String(url), "/api/settings/appearance");
+		const appearance = JSON.parse(String(init!.body));
+		bodies.push(appearance);
+		return Response.json({ settings: { version: 1, appearance } });
+	});
+	await f.render(<AppearanceProvider initialAppearance={{ proseFontSize: 18, transcriptMaxWidth: 66 }} initialTheme={DEFAULT_THEME}><SettingsDialogProvider><ChatWidthMenu /></SettingsDialogProvider></AppearanceProvider>);
+	const trigger = () => document.querySelector<HTMLButtonElement>('[data-testid="chat-width"]')!;
+	const items = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
+	const checked = () => items().filter(item => item.getAttribute("aria-checked") === "true").map(item => item.getAttribute("value"));
+	const open = () => act(async () => trigger().click());
+	await open();
+	assert.deepEqual(items().map(item => item.firstElementChild!.textContent), ["Schmal", "Mittel", "Breit", "Volle Breite", "Eigene (1056px)"]);
+	assert.deepEqual(checked(), ["66"]);
+	await act(async () => items()[2]!.click());
+	assert.deepEqual(bodies, [{ proseFontSize: 18, transcriptMaxWidth: 76 }]);
+	assert.equal(document.documentElement.style.getPropertyValue("--lh-transcript-max"), "76rem");
+	await open();
+	assert.equal(items().length, 4, "a preset leaves no custom entry");
+	await act(async () => items()[3]!.click());
+	assert.deepEqual(bodies[1], { proseFontSize: 18 }, "full width is the absence of a cap");
+	await open();
+	assert.deepEqual(checked(), ["null"]);
+}));

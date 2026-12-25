@@ -16,9 +16,10 @@ function modelLine(id: string): { line: string; version: number | undefined } {
 	return { line: before + after, version: Number(`${match[1]}.${match[2] ?? 0}`) };
 }
 
-/** What the model menus offer: Copilot only as Auto, every other provider
+/** What the model menus list before a search: Copilot only as Auto, every other provider
  *  only with the newest version of each model line. The catalog itself stays
- *  complete, so existing sessions keep their model. The selected model and
+ *  complete, so existing sessions keep their model and the menu search
+ *  still finds everything left out here. The selected model and
  *  models of a custom endpoint always stay visible. */
 export function selectableModels(models: ModelCatalogEntry[], isSelected: (model: ModelCatalogEntry) => boolean): ModelCatalogEntry[] {
 	const copilotAuto = models.some((m) => m.provider === COPILOT_PROVIDER && m.id === COPILOT_AUTO);

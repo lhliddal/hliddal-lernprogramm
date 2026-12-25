@@ -11,6 +11,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { Hint } from "@/components/ui/hint";
 import { MenuShell } from "@/components/menu-shell";
 import { useOptionalInteractionLayers } from "@/components/interaction-layers";
 import { registerThinSelectTrigger } from "@/components/thin-select-keys";
@@ -87,11 +88,17 @@ export function SettingsRow({
  * `unavailable` preserves callers that gate clicks without native disabling;
  * `disabled` retains native button semantics where the caller requires them. */
 export function SettingsMenuTrigger({
-	value, unavailable, disabled, className, ...props
+	value, unavailable, disabled, className, icon, ...props
 }: Omit<ComponentPropsWithRef<"button">, "value" | "children"> & {
 	value: string;
 	unavailable?: boolean;
+	/** Icon-only trigger for a toolbar; the hint names the current value. */
+	icon?: ReactNode;
 }) {
+	if (icon) return <Hint label={`${props["aria-label"]} · ${value}`} side="bottom">
+		<button type="button" {...props} disabled={disabled}
+			className={cn("flex size-8 items-center justify-center rounded-lg text-foreground/75 transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent", className)}>{icon}</button>
+	</Hint>;
 	return <button title={props["aria-label"] ? `${props["aria-label"]} auswählen · Aktuell: ${value}` : `Auswahl ändern · ${value}`}
 		type="button"
 		{...props}
@@ -191,7 +198,7 @@ export function Toggle({
 }
 
 /** Controlled dropdown in the app's settings-menu chrome, not an OS select. */
-export function ThinSelect<T extends string>({ value, options, onChange, ariaLabel, id, testid, disabled, className }: {
+export function ThinSelect<T extends string>({ value, options, onChange, ariaLabel, id, testid, disabled, className, icon }: {
 	value: T;
 	options: readonly { value: T; label: string; disabled?: boolean }[];
 	onChange: (next: T) => void;
@@ -200,6 +207,8 @@ export function ThinSelect<T extends string>({ value, options, onChange, ariaLab
 	testid?: string;
 	disabled?: boolean;
 	className?: string;
+	/** Show this icon instead of the value, with the label heading the menu. */
+	icon?: ReactNode;
 }) {
 	const [open, setOpen] = useState(false);
 	const triggerRef = useRef<HTMLButtonElement>(null);
@@ -234,7 +243,7 @@ export function ThinSelect<T extends string>({ value, options, onChange, ariaLab
 	return <>
 		<SettingsMenuTrigger ref={triggerRef} id={id} value={current?.label ?? ""} aria-label={ariaLabel}
 			aria-haspopup="menu" aria-expanded={shown} aria-controls={shown ? menuId : undefined}
-			data-thin-select="" data-testid={testid} disabled={disabled} className={cn("min-w-0", className)}
+			data-thin-select="" data-testid={testid} disabled={disabled} className={cn("min-w-0", className)} icon={icon}
 			onClick={() => {
 				if (controller?.getTopLayer()?.anchorRef?.current === triggerRef.current && shown) setOpen(false);
 				else if (controller?.isElementEligible(triggerRef.current)) setOpen(true);
@@ -251,9 +260,10 @@ export function ThinSelect<T extends string>({ value, options, onChange, ariaLab
 				}
 			}} />
 		{shown && <MenuShell anchorRef={triggerRef} menuId={menuId} menuLabel={ariaLabel} testid={testid ? `${testid}-menu` : "thin-select-menu"} preferredSide="down" fitViewport
-			menuClass="flex w-64 max-w-[calc(100vw-1rem)] flex-col gap-0.5 rounded-xl border border-border bg-card p-2 text-xs shadow-xl"
+			menuClass={cn("flex max-w-[calc(100vw-1rem)] flex-col gap-0.5 rounded-xl border border-border bg-card p-2 shadow-xl", icon ? "w-44 font-sans text-sm" : "w-64 text-xs")}
 			onTab={closeForTab}
 			onClose={reason => { setOpen(false); if (reason === "escape") triggerRef.current?.focus(); return "closed"; }}>
+			{icon && <div aria-hidden className="px-2 py-1 text-xs text-muted-foreground">{ariaLabel}</div>}
 			{options.map(option => <button title={`${ariaLabel} auf ${option.label} setzen`} type="button" key={option.value} value={option.value} role="menuitemradio" aria-checked={option === current} disabled={option.disabled}
 				className={cn("flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-card-foreground disabled:cursor-not-allowed disabled:opacity-40", option === current && "bg-muted/60")}
 				onClick={event => {

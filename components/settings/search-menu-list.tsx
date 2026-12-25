@@ -7,13 +7,16 @@ import { fuzzyScore } from "@/src/core";
  * Models and dictation languages supply only their catalog and row content.
  * The caller owns the shared MenuShell and dismissal behavior. */
 export function SearchMenuList<T>({
-	items, itemKey, searchTerms, compare, prioritize, isSelected, onPick, renderItem,
+	items, itemKey, searchTerms, shownUnsearched, compare, prioritize, isSelected, onPick, renderItem,
 	searchTestid, listTestid, optionTestid, placeholder, ariaLabel, loading, empty, emptyAction,
 	disabled = false,
 }: {
 	items: readonly T[] | undefined;
 	itemKey: (item: T) => string;
 	searchTerms: (item: T) => string[];
+	/** Shortens the list until something is typed; a search always covers
+	 *  every item. */
+	shownUnsearched?: (item: T) => boolean;
 	compare?: (a: T, b: T) => number;
 	/** Optional grouping key: items it answers true for sort ahead of the
 	 *  rest, fuzzy rank still deciding within each group (a stable partition,
@@ -48,6 +51,7 @@ export function SearchMenuList<T>({
 	}, [menuIdx]);
 
 	const results = (items ?? [])
+		.filter((item) => query.trim() !== "" || !shownUnsearched || shownUnsearched(item))
 		.map((item) => ({ item, score: fuzzyScore(query, ...searchTerms(item)) }))
 		.filter((result) => result.score !== null)
 		.sort(

@@ -1,5 +1,5 @@
 /** Pre-push check: lint, typecheck and the affected tests nearest to the
- * changes, in parallel. CI still runs everything. Usage and the selection
+ * changes. CI still runs everything. Usage and the selection
  * rule: docs/development.md, "Pre-push check".
  */
 import { spawn, execFileSync } from "node:child_process";
@@ -8,7 +8,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import ts from "typescript";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
 
 const CODE = /\.[cm]?[jt]sx?$/;
 const TEST = /^tests\/[^/]+\.test\.tsx?$/;
@@ -19,7 +21,7 @@ const EXTENSIONS = ["", ".ts", ".tsx", ".js", "/index.ts", "/index.tsx"];
 
 /** Every string in a source file: import specifiers and paths alike. The
  * literal parts of join()/resolve() calls are glued back into one path. */
-function strings(file, text) {
+function strings(file, text, ts) {
 	const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false);
 	const found = new Set();
 	const visit = node => {
@@ -49,6 +51,7 @@ function strings(file, text) {
  * @param {(file: string) => string} read
  */
 export function selectTests(files, changed, read) {
+	const ts = require("typescript");
 	const all = new Set([...files, ...changed]);
 	const tests = new Set(files.filter(file => TEST.test(file)).sort());
 
@@ -81,7 +84,7 @@ export function selectTests(files, changed, read) {
 	const users = new Map();
 	for (const file of files) {
 		if (!CODE.test(file)) continue;
-		for (const literal of strings(file, read(file))) for (const target of targets(file, literal)) add(users, target, file);
+		for (const literal of strings(file, read(file), ts)) for (const target of targets(file, literal)) add(users, target, file);
 	}
 	// A Set visits entries added during the loop: a breadth-first search.
 	const reached = new Set(changed);
@@ -135,9 +138,9 @@ function step(name, command, args) {
 	});
 }
 
-/** Run test files nearest first, one per core. At the deadline the running
+/** Run test files nearest first, at most two at once. At the deadline the running
  * ones are stopped; several files mostly wait for real timers. */
-async function runTests(tests, deadline) {
+async function runTests(tests, deadline, concurrency) {
 	const started = Date.now(), waiting = [...tests], failed = [], unfinished = [];
 	// Stopped tests cannot clean up: their data and temporary files go with this folder.
 	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "lh-check-"));
@@ -160,25 +163,40 @@ async function runTests(tests, deadline) {
 			else if (code !== 0) failed.push({ file, output: Buffer.concat(output).toString() });
 		}
 	};
-	await Promise.all(Array.from({ length: os.availableParallelism() }, worker));
+	await Promise.all(Array.from({ length: Math.min(concurrency, os.availableParallelism(), tests.length) }, worker));
 	fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });
 	const left = [...unfinished, ...waiting];
-	console.log(`check: ${failed.length ? "ROT" : "ok "} tests (${((Date.now() - started) / 1000).toFixed(1)} s), ${tests.length - left.length} von ${tests.length} betroffenen Testdateien`);
-	if (left.length) console.log(`check: ${left.length} weitere laufen in der CI oder mit npm run check -- --all${unfinished.length ? `. Abgebrochen: ${unfinished.join(", ")}` : ""}`);
-	return { name: "tests", ok: !failed.length, output: failed.map(({ file, output }) => `${file}\n${output}`).join("\n") };
+	console.log(`check: ${failed.length ? "ROT" : left.length ? "Teilprüfung" : "ok "} tests (${((Date.now() - started) / 1000).toFixed(1)} s), ${tests.length - left.length} von ${tests.length} betroffenen Testdateien`);
+	if (left.length) console.log(`check: ${left.length} weitere Testdateien offen${unfinished.length ? `. Abgebrochen: ${unfinished.join(", ")}` : ""}`);
+	return { name: "tests", completed: tests.length > left.length, ok: !failed.length, output: failed.map(({ file, output }) => `${file}\n${output}`).join("\n") };
 }
 
 async function main(argv) {
-	const deadline = argv.includes("--all") ? Infinity : Date.now() + BUDGET_MS;
+	const focus = argv[0] === "--focus";
+	const deadline = !focus && argv.includes("--all") ? Infinity : Date.now() + BUDGET_MS;
 	process.chdir(git("rev-parse", "--show-toplevel").trim());
 	const value = flag => argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : undefined;
-	const changed = argv.includes("--files") ? argv.slice(argv.indexOf("--files") + 1).filter(arg => !arg.startsWith("--"))
+	const changed = focus ? argv.slice(1).map(file => path.normalize(file))
+		: argv.includes("--files") ? argv.slice(argv.indexOf("--files") + 1).filter(arg => !arg.startsWith("--"))
 		: argv.includes("--pre-push") ? pushedChanges(fs.readFileSync(0, "utf8").split("\n"))
 			: localChanges(value("--base"));
 	if (!changed) return;
-	const files = repositoryFiles();
-	const tests = selectTests(files, changed, file => fs.readFileSync(file, "utf8"));
+	if (focus && (!changed.length || changed.some(file => !fs.statSync(file, { throwIfNoEntry: false })?.isFile()))) {
+		throw Error("npm run test:focus -- <Dateien relativ zum Projekt-Root>");
+	}
+	// Explicit test files need neither a dependency graph nor a time cutoff.
+	const direct = focus && changed.every(file => TEST.test(file));
+	const files = direct ? [] : repositoryFiles();
+	const tests = direct ? [...new Set(changed)] : selectTests(files, changed, file => fs.readFileSync(file, "utf8"));
 	if (argv.includes("--list")) return console.log(tests.join("\n"));
+
+	if (focus && !tests.length) throw Error("Keine passenden Tests gefunden. Testdateien direkt angeben.");
+	const result = await runTests(tests, direct ? Infinity : deadline, focus ? 1 : 2);
+	if (focus) {
+		if (!result.ok) console.error(result.output);
+		if (!result.ok || !result.completed) process.exitCode = 1;
+		return;
+	}
 
 	// import/no-restricted-paths depends on which files exist, which ESLint's
 	// per-file cache cannot see: a new file list or resolver setup starts afresh.
@@ -187,14 +205,14 @@ async function main(argv) {
 	const cache = `node_modules/.cache/check/eslint-${key.digest("hex").slice(0, 16)}`;
 	if (!fs.existsSync(cache)) fs.rmSync(path.dirname(cache), { recursive: true, force: true });
 
-	const results = await Promise.all([
-		step("lint", process.execPath, ["node_modules/eslint/bin/eslint.js", ".", "--cache", "--cache-strategy", "content", "--cache-location", cache]),
-		step("typecheck", process.execPath, ["node_modules/typescript/bin/tsc", "--noEmit"]),
+	const results = [
+		result,
+		await step("lint", process.execPath, ["node_modules/eslint/bin/eslint.js", ".", "--cache", "--cache-strategy", "content", "--cache-location", cache]),
+		await step("typecheck", process.execPath, ["node_modules/typescript/bin/tsc", "--noEmit"]),
 		// Seconds together, so they need no selection.
-		step("python: desktop release", "python3", ["-B", "tests/test_desktop_release.py"]),
-		step("python: skills", "python3", ["-B", "-m", "unittest", "discover", "-s", "tests/skills"]),
-		runTests(tests, deadline),
-	]);
+		await step("python: desktop release", "python3", ["-B", "tests/test_desktop_release.py"]),
+		await step("python: skills", "python3", ["-B", "-m", "unittest", "discover", "-s", "tests/skills"]),
+	];
 	const failed = results.filter(result => !result.ok);
 	if (!failed.length) return;
 	for (const { name, output } of failed) console.error(`\n── ${name} ──\n${output.trimEnd()}`);
