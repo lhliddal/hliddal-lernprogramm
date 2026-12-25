@@ -125,6 +125,7 @@ export function Composer({
 	sendAllowed = true,
 	onSteer,
 	starting = false,
+	onPickerOpen,
 	sendLabel = "Senden",
 	autoFocus,
 	inputRef,
@@ -151,6 +152,7 @@ export function Composer({
 	sendAllowed?: boolean;
 	/** Session creation locks the source snapshot until navigation or refusal. */
 	starting?: boolean;
+	onPickerOpen?: () => () => void;
 	sendLabel?: string;
 	autoFocus?: boolean;
 	/** The page's handle to the textarea — the dictation-end focus (owner,
@@ -270,7 +272,7 @@ export function Composer({
 					className={cn("field-sizing-content lh-input max-h-48 min-w-0 flex-1 resize-none bg-transparent px-2.5 pt-2 outline-none placeholder:text-muted-foreground", modelControl ? "min-h-9 pb-1" : "min-h-10 pb-2")}
 				/>
 				<div className="flex max-w-full flex-wrap items-center gap-1">
-					<AttachFilesButton editorRef={editorRef} />
+					<AttachFilesButton editorRef={editorRef} onPickerOpen={onPickerOpen} />
 					{twf && <TwfButton twf={twf} focusEditor={() => { if (editorRef.current) focusPathInput(editorRef.current); }}/>}
 					{subjectSlot}
 					<div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">

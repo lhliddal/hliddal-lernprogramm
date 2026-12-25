@@ -1,5 +1,5 @@
 import { clearOpeningPrompt, OPENING_PROMPT_FAILURE, stashOpeningPrompt } from "./opening-prompt";
-import { chatDrafts } from "./chat-drafts";
+import { chatDrafts, type ChatDraft } from "./chat-drafts";
 import { savePreparation } from "./preparation-status";
 
 interface SessionCreation {
@@ -15,6 +15,8 @@ interface SessionCreation {
  * Changed text/context/settings is a different start, not a stale title.
  */
 export class SessionStarter {
+	constructor(private readonly finishPreparation?: (signal?: AbortSignal) => Promise<ChatDraft>) {}
+
 	private created?: { identity: string; id: string };
 
 	async start(body: SessionCreation, fetchLike: typeof fetch, settingsIdentity?: string, files: readonly File[] = [], signal?: AbortSignal): Promise<string> {
@@ -42,7 +44,11 @@ export class SessionStarter {
 		}
 		const { id } = this.created;
 		const target = `/chat/${id}`;
-		if (prepare) return target;
+		// Edits made during preparation belong to the unsent composer only.
+		const pending = prepare ? await this.finishPreparation?.(signal) : undefined;
+		const text = pending?.text ?? body.title;
+		if (pending) files = pending.images.images.map(image => image.file);
+		if (prepare && !text.trim() && !files.length) return target;
 		// The source keeps its own draft on creation/storage failure. The
 		// destination owns this opening snapshot across the client navigation.
 		const drafts = chatDrafts(id);
@@ -51,8 +57,8 @@ export class SessionStarter {
 		const draft = drafts.field("composer");
 		draft.clear();
 		draft.images.add(files);
-		draft.save(body.title);
-		if (draft.images.images.length !== files.length || !stashOpeningPrompt(id, body.title, false, files.length ? draft.images : undefined)) {
+		draft.save(text);
+		if (draft.images.images.length !== files.length || (!prepare && !stashOpeningPrompt(id, text, false, files.length ? draft.images : undefined))) {
 			draft.clear();
 			throw new Error(OPENING_PROMPT_FAILURE);
 		}

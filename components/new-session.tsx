@@ -3,7 +3,7 @@
 import { ModelControl } from "./model-picker";
 import type { Twf } from "./twf";
 import { useStartDraft, type DraftPick } from "./start-draft";
-import { useLearnerImageClipboard, type LearnerImageClipboard } from "./learner-image-clipboard";
+import type { LearnerImageClipboard } from "./learner-image-clipboard";
 import { useComposerSettings, ComposerSettings } from "./composer-settings";
 import { SessionStartStatus, type SessionStartPhase } from "./preparation-status";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -92,6 +92,7 @@ export function DraftShell({
 	startError = false,
 	ready = true,
 	startPhase,
+	onPickerOpen,
 	clipboard,
 	setupCta,
 	learningControls,
@@ -109,6 +110,7 @@ export function DraftShell({
 	startError?: boolean;
 	ready?: boolean;
 	startPhase?: SessionStartPhase;
+	onPickerOpen?: () => () => void;
 	clipboard?: LearnerImageClipboard;
 	/** The current mode determines the draft presentation. */
 	mode?: "teach" | "practice";
@@ -219,7 +221,7 @@ export function DraftShell({
 									<Composer globalSubmit clipboard={clipboard} twf={twf} modelControl={<ModelControl />}
 										subjectSlot={<div ref={setSubjectHost} className="min-w-0 max-w-[48%] empty:hidden" />}
 										busy={false}
-										starting={busy}
+										starting={startPhase === "opening"} sendAllowed={!busy} onPickerOpen={onPickerOpen}
 										value={text}
 										onChange={onChange}
 										onSend={handleSend}
@@ -258,7 +260,7 @@ export function DraftShell({
 
 export function NewSession({ initialConfigured, mode = "teach", isolated = false }: { initialConfigured: boolean; mode?: "teach" | "practice"; isolated?: boolean }) {
 	const entrySelection = mode === "practice" ? "practice" : "auto";
-	const { drafts, draft, choices, update, twf } = useStartDraft(isolated ? "new-isolated" : "new");
+	const { drafts, draft, choices, update, twf, startPhase, setStartPhase, clipboard, starter, onPickerOpen } = useStartDraft(isolated ? "new-isolated" : "new");
 	const settings = useComposerSettings();
 	const hybrid: HybridControlsValue = {
 		...HYBRID_DEFAULTS, ...choices.hybrid,
@@ -266,12 +268,9 @@ export function NewSession({ initialConfigured, mode = "teach", isolated = false
 	};
 	const setHybrid = (value: HybridControlsValue) => update({ hybrid: value, entryMode: mode });
 	const router = useRouter();
-	const [startPhase, setStartPhase] = useState<SessionStartPhase>();
 	const busy = !!startPhase;
-	const clipboard = useLearnerImageClipboard(!busy, draft.images);
 	const startingRef = useRef<AbortController | null>(null);
 	useLayoutEffect(() => () => startingRef.current?.abort(), []);
-	const starterRef = useRef(new SessionStarter());
 	const [startError, setStartError] = useState(false);
 	// THE PICK BAR (owner round 10): the draft's lifted pick set + the
 	// snapshot the standalone chain-table picker reads. Lazy — the graph
@@ -330,7 +329,7 @@ export function NewSession({ initialConfigured, mode = "teach", isolated = false
 			}
 			if (empty) setStartPhase(hybrid.subject ? "subject" : "local");
 			const target = await startDraftSession(empty ? "" : twf.message(text), fetch, undefined, picks,
-				starterRef.current, model.identity, files, start.signal, hybrid, isolated);
+				starter, model.identity, files, start.signal, hybrid, isolated);
 			start.signal.throwIfAborted();
 			twf.startChat(target, empty);
 			draft.clear();
@@ -352,7 +351,7 @@ export function NewSession({ initialConfigured, mode = "teach", isolated = false
 					{drafts.error && <p role="alert" className="mb-2 text-sm text-destructive">{drafts.error}</p>}</>}
 				busy={busy}
 				startError={startError}
-				startPhase={startPhase}
+				startPhase={startPhase} onPickerOpen={onPickerOpen}
 				ready={drafts.ready}
 				clipboard={clipboard}
 				text={draft.text}

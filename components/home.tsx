@@ -2,9 +2,8 @@
 
 import { ModelControl } from "./model-picker";
 import { useStartDraft, type DraftPick } from "./start-draft";
-import { useLearnerImageClipboard } from "./learner-image-clipboard";
 import { useComposerSettings, ComposerSettings } from "./composer-settings";
-import { SessionStartStatus, type SessionStartPhase } from "./preparation-status";
+import { SessionStartStatus } from "./preparation-status";
 import { restoreWritingFocus } from "./writing-focus";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
@@ -24,7 +23,6 @@ import { StatsBar } from "@/components/stats-bar";
 import { OPENING_PROMPT_FAILURE } from "@/components/opening-prompt";
 import { Composer } from "@/components/composer";
 import { HYBRID_DEFAULTS, SubjectPicker, useSubjects } from "./hybrid-controls";
-import { SessionStarter } from "@/components/start-session";
 import type { CaptureClipboardSubmission } from "./plugin-submission-adapters";
 import type { TurnUsage } from "@/src/core";
 
@@ -55,7 +53,7 @@ export function Home({
 	const surfaceTarget = usePageSurfaceBoundary({ active: pathname === "/", viewKey: "/", bodyRef, frameRef, panelRef, panelView: ["home"] });
 	const chromeStyle = useSurfaceChromeStyle(surfaceTarget);
 	const [folderFilterSlot, setFolderFilterSlot] = useState<HTMLElement | null>(null);
-	const { drafts, draft, choices, update, twf } = useStartDraft("home");
+	const { drafts, draft, choices, update, twf, startPhase, setStartPhase, clipboard, starter, onPickerOpen } = useStartDraft("home");
 	const settings = useComposerSettings();
 	// First-run gate (model-slots wave, owner 2026-09-20): chats cannot
 	// start until the user has picked all three slots — no defaults for
@@ -69,9 +67,7 @@ export function Home({
 	const dictation = useDictation({
 		append: t => draft.save(joinDictation(draft.text, t)),
 	});
-	const [startPhase, setStartPhase] = useState<SessionStartPhase>();
 	const busy = !!startPhase;
-	const clipboard = useLearnerImageClipboard(!busy, draft.images);
 	const startingRef = useRef<AbortController | null>(null);
 	useLayoutEffect(() => () => startingRef.current?.abort(), []);
 	const hybrid = choices.hybrid ?? HYBRID_DEFAULTS;
@@ -79,7 +75,6 @@ export function Home({
 	const setSubject = (subject: string) => update({ hybrid: { ...hybrid, subject } });
 	const [subjectHost, setSubjectHost] = useState<HTMLDivElement | null>(null);
 	const subjects = useSubjects(subject);
-	const starterRef = useRef(new SessionStarter());
 	const [startError, setStartError] = useState(false);
 	/* Run end focuses the topic input (owner, 2026-10-01): the hands are on
 	 * the keyboard from the stop. Falling edge only; this surface's only
@@ -154,7 +149,7 @@ export function Home({
 			// before the learner's first user message, propositions + the
 			// chains among them); the prompt stays the learner's own words.
 			if (empty) setStartPhase(subject ? "subject" : "local");
-			const target = await starterRef.current.start({
+			const target = await starter.start({
 				title: empty ? "" : twf.message(t),
 				...(subject ? { hybrid: { ...HYBRID_DEFAULTS, subject, selection: mode === "practice" ? "practice" : "auto" } } : {}),
 				...(mode === "practice" ? { kind: "practice" } : {}),
@@ -257,7 +252,7 @@ export function Home({
 							onSend={start}
 							onStop={() => {}}
 							busy={false}
-							starting={busy}
+							starting={startPhase === "opening"} sendAllowed={!busy} onPickerOpen={onPickerOpen}
 							canSend={drafts.ready}
 							sendLabel="Sitzung starten"
 							onEscape={dictation.active ? dictation.cancel : undefined}

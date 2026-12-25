@@ -52,6 +52,7 @@ for (const surface of ["Home", "New teaching", "New practice", "New practice wit
 		fixture = await mountPluginChrome({ activate() {} }, home ? <Home initialConfigured={configured} /> : <NewSession initialConfigured={configured} mode={kind ?? "teach"} />, {
 			pathname: sourcePath,
 			prepareDom(dom) {
+				if (subject && empty) Object.defineProperty(dom.window, "lh", { configurable: true, value: { getPathForFile: () => "/tmp/Mechanik.pdf" } });
 				Object.defineProperty(dom.window, "location", { configurable: true, value: new URL(`http://fixture${sourcePath}`) });
 				Object.defineProperty(dom.window, "localStorage", { configurable: true, value: store(local) });
 				Object.defineProperty(dom.window.HTMLElement.prototype, "getAnimations", { configurable: true, value: () => [] });
@@ -120,7 +121,18 @@ for (const surface of ["Home", "New teaching", "New practice", "New practice wit
 			await submit();
 			assert.deepEqual(writes, [{ title: "", prepare: true, ...(!home || subject ? { hybrid: destinationHybrid } : {}) }]);
 			assert.deepEqual(openings, [], "preparation stays on the create request");
+			if (subject) {
+				assert.equal(field().closest("form")!.hasAttribute("inert"), false);
+				await paste("task.gif", "Aufgabe");
+				assert.ok(field().closest("form")!.querySelector("button[type=submit]:disabled"));
+				await fixture.click(fixture.document.querySelector<HTMLButtonElement>('[data-testid="attach-files"]')!);
+			}
 			await act(async () => create(Response.json({ id: chatId, preparation: "Modellverbindung fehlt." })));
+			if (subject) {
+				const picker = fixture.document.querySelector('[data-testid="attach-files-input"]')!;
+				Object.defineProperty(picker, "files", { value: [new File([], "Mechanik.pdf")] });
+				await act(async () => { picker.dispatchEvent(new window.Event("change", { bubbles: true })); });
+			}
 			const destination = <PathnameContext.Provider value={target}><Chat chatId={chatId} title="Neue Sitzung" initialConfigured={configured} initialMessages={[]} initialHybrid={destinationHybrid} /></PathnameContext.Provider>;
 			await fixture.render(destination);
 			assert.match(fixture.document.body.textContent ?? "", /Modellverbindung fehlt/);
@@ -128,6 +140,9 @@ for (const surface of ["Home", "New teaching", "New practice", "New practice wit
 			assert.deepEqual(openings, [], "a prepared chat waits for the learner's actual question");
 			assert.equal(fixture.document.querySelector('[data-testid="user-message"]'), null);
 			if (subject) {
+				assert.deepEqual(names(), ["task.gif"]);
+				assert.match(field().textContent ?? "", /Mechanik.pdf/);
+				assert.match(field().textContent ?? "", /Aufgabe/);
 				await chooseSubject(0);
 				assert.doesNotMatch(fixture.document.body.textContent ?? "", /Modellverbindung fehlt/);
 				assert.deepEqual(openings, []);

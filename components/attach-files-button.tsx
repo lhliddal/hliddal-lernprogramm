@@ -75,7 +75,7 @@ function AttachmentNotice({ anchorRef, rootRef, placement, children }: {
  * folder choice returns the directory itself, including an empty directory.
  * aria-disabled, not disabled, so the tooltip still shows.
  */
-export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HTMLDivElement | null> }) {
+export function AttachFilesButton({ editorRef, onPickerOpen }: { editorRef: React.RefObject<HTMLDivElement | null>; onPickerOpen?: () => () => void }) {
 	const controller = useOptionalInteractionLayers();
 	const pickerRef = useRef<HTMLInputElement>(null);
 	const desktop = useDesktopPaths();
@@ -121,13 +121,14 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 		setNotice("");
 		if (!choose) { setNotice(BROWSER_NOTICE); return; }
 		choosingFolder.current = true;
+		const finish = onPickerOpen?.();
 		try {
 			const chosen = await choose();
 			if (chosen === null) return; // Native cancellation leaves the draft intact.
 			const path = directoryReferencePath(chosen);
 			if (editor && editor === editorRef.current && isInteractionScopeEligible(editor, controller)) editor.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: [path] }));
 		} catch { setNotice("Der Ordner konnte nicht ausgewählt werden. Versuche es erneut."); }
-		finally { choosingFolder.current = false; }
+		finally { choosingFolder.current = false; finish?.(); }
 	};
 	return (
 		<div className="relative shrink-0">
@@ -155,7 +156,19 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 						if (!desktop) return;
 						if (event.shiftKey) return void chooseFolder();
 						setNotice("");
-						pickerRef.current?.click();
+						const input = pickerRef.current;
+						if (!input) return;
+						const finish = onPickerOpen?.();
+						if (finish) {
+							const done = () => {
+								input.removeEventListener("change", done);
+								input.removeEventListener("cancel", done);
+								finish();
+							};
+							input.addEventListener("change", done);
+							input.addEventListener("cancel", done);
+						}
+						input.click();
 					}}
 					className="flex size-10 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground"
 				>
