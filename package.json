@@ -2,7 +2,7 @@
 	"name": "hliddal-lernprogramm",
 	"productName": "Hliddal Lernprogramm",
 	"hliddalLocalOnly": true,
-	"version": "0.9.3",
+	"version": "1.0.0",
 	"license": "AGPL-3.0-only",
 	"author": {
 		"name": "Loris Hliddal",
