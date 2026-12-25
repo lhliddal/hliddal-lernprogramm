@@ -1,0 +1,6 @@
+#!/bin/sh
+# Lint, typecheck and affected tests before a push. Git passes the refs on stdin.
+# Enable once per checkout: git config core.hooksPath .githooks
+# Tests create their own repositories, so Git's hook variables must not leak into them.
+unset $(git rev-parse --local-env-vars)
+exec npm run -s check -- --pre-push

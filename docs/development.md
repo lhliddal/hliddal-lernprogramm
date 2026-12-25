@@ -152,3 +152,13 @@ Additional runtime gates have prerequisites:
 | Other `scripts/smoke-*.mjs` | Standalone/native renderers, image workers, demo helper, compression, file paths, opening. Read each script and the [release guide](desktop-release.md) before running. |
 
 Run checks proportionate to the change. Offline gates prove exercised contracts, not live entitlements or model-authored lesson quality.
+
+### Pre-push check
+
+`npm run check` runs lint, typecheck, the Python tests and the affected Node tests nearest to your changes (since the upstream, uncommitted and new files included), all in parallel. CI runs the full suite on pull requests and on `main`, not on other branch pushes. Enable it as a `pre-push` hook once per checkout:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+A test is affected when it reaches a changed file through imports or through strings naming a file or directory, directly or via other files; `package.json`, the lockfile and `tsconfig*.json` affect everything. They run nearest first (changed tests, then direct users, then indirect ones) until 20 seconds have passed; the output names what was stopped and counts what is left to CI. `npm run check -- --all` runs all affected tests without a limit, which for central modules is most of the suite. The tests get a throwaway data and temp folder, so stopped ones leave nothing behind. Paths assembled entirely at runtime are not seen. The hook checks the working tree, so uncommitted edits count even though they are not pushed. `npm run check -- --list` prints the selection, `--files <path>...` simulates changes and `--base <ref>` compares with another ref. Skip the hook once with `git push --no-verify`.
