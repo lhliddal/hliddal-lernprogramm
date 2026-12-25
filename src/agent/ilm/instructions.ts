@@ -23,7 +23,7 @@ const referenceFormats: Record<Exclude<ReferenceMode, "detailed">, string> = {
 
 export function referenceReminder(mode: ReferenceMode = FACTORY_SETTINGS.agent.referenceMode): string {
   return mode === "detailed"
-    ? "Im Lösungsweg bei jedem R-Verweis, auch bei erneuter Anwendung, direkt nach der fettgedruckten Kennung in Klammern die verwendete Originalformel, den Wert mit Einheit oder den genauen Wortlaut angeben. «Mit **R2** ($E_p=mgh$) ergibt sich …». Erst dann übersetzen und einsetzen. Bei offenen Aufgaben, Tipps und TWF hat der Schutz des Lösungswegs Vorrang. Eine Rückfrage zum eigenen Ansatz nur klären, nicht fertig rechnen."
+    ? "Im Lösungsweg bei jedem R-Verweis, auch bei erneuter Anwendung, direkt nach der fettgedruckten Kennung in Klammern die verwendete Originalformel, den Wert mit Einheit oder den genauen Wortlaut angeben. «Mit **R2** ($E_p=mgh$) ergibt sich …». Erst dann übersetzen und einsetzen. Bei offenen Aufgaben, Tipps und TWF hat der Schutz des Lösungswegs Vorrang."
     : "";
 }
 
