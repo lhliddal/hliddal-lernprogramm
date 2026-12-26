@@ -114,7 +114,7 @@ export class GraphCanvasRenderer {
 		this.move({ x: node.x, y: node.y, k: Math.max(this.camera.k, this.fitZoom * MAP_ZOOM.focus) });
 		this.revealed = id;
 		this.setSelected(id);
-		this.events.onSelect(id, this.w / 2, this.scene?.regionInk(id));
+		return { anchorX: this.w / 2, regionInk: this.scene?.regionInk(id) };
 	}
 
 	placeInspector(left: number, anchorX: number) {

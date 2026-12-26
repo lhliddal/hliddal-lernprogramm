@@ -11,7 +11,7 @@ import { PluginGraphActions } from "@/components/plugin-chrome";
 import { useGraphDisplay } from "./settings/graph-display";
 import Link from "next/link";
 import { BrandWordmark } from "@/components/brand-wordmark";
-import { ArrowUpRightIcon, ChevronRightIcon, FileTextIcon, ListTreeIcon, Loader2Icon, MaximizeIcon, MessageSquareIcon, SearchIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowUpRightIcon, ChevronRightIcon, FileTextIcon, ListTreeIcon, Loader2Icon, MaximizeIcon, MessageSquareIcon, SearchIcon, XIcon } from "lucide-react";
 import {
 	filePathLabel, graphFolderIds, graphFolderVisibleIds, graphHierarchy, propositionSessionHref,
 	type GraphCostSummary, type GraphNode, type GraphSnapshot, type SourceOrganization,
@@ -122,9 +122,7 @@ function tokenHex(cssVar: string): string {
 
 interface Selection {
 	node: GraphNode;
-	/** The sources that touched this node: chat ids (deep-linkable sessions)
-	 *  and notes-source ids ("src_…" — imported files, static entries). */
-	sourceIds: string[];
+	trail: string[];
 	anchorX: number;
 	regionInk?: string;
 }
@@ -433,7 +431,7 @@ export function GraphEmptyState() {
 export function NodeCardText({ name, statement }: Pick<GraphNode, "name" | "statement">) {
 	return (
 		<>
-			<div role="heading" aria-level={2} className="min-w-0 pr-8 [overflow-wrap:anywhere]">
+			<div role="heading" aria-level={2} className="min-w-0 overflow-x-auto text-balance [overflow-wrap:anywhere]">
 				<ToolContentResponse
 					mode="static"
 					plugins={graphNodeMathPlugins}
@@ -445,7 +443,7 @@ export function NodeCardText({ name, statement }: Pick<GraphNode, "name" | "stat
 			{statement.trim() && <ToolContentResponse
 				mode="static"
 				plugins={graphNodeMathPlugins}
-				className={`${NODE_CARD_TYPE} mt-2.5 [overflow-wrap:anywhere] [--lh-prose-size:var(--text-sm)] [--lh-prose-leading:1.6]`}
+				className={`${NODE_CARD_TYPE} mt-2 overflow-x-auto [overflow-wrap:anywhere] [--lh-prose-size:var(--text-sm)] [--lh-prose-leading:1.6]`}
 			>
 				{statement}
 			</ToolContentResponse>}
@@ -461,12 +459,14 @@ const RELATION_LABELS = {
 	"Gegensatz zu": ["Im Gegensatz zu", "Im Gegensatz zu"],
 } as const;
 
-export function NodeCardDetails({ node, sourceIds, snapshot, visible, onSelect }: {
+export function NodeCardDetails({ node, sourceIds, snapshot, visible, onSelect, onBack, onClose }: {
 	node: GraphNode;
 	sourceIds: readonly string[];
 	snapshot: GraphSnapshot;
 	visible: ReadonlySet<string>;
 	onSelect: (id: string) => void;
+	onBack?: () => void;
+	onClose: () => void;
 }) {
 	const nodes = new Map(snapshot.propositions.map(p => [p.id, p]));
 	const { combos, membership } = useMemo(() => graphHierarchy(snapshot.clusters), [snapshot.clusters]);
@@ -483,23 +483,27 @@ export function NodeCardDetails({ node, sourceIds, snapshot, visible, onSelect }
 		return { subject, topic };
 	}
 	const { subject, topic } = headings(node.id);
-	const path = [subject, topic].filter(Boolean).join(" › ");
-
-	function target(id: string, relation?: string, reason?: string) {
+	function target(id: string, reason?: string, inferred?: boolean) {
 		const name = nodes.get(id)?.name ?? id;
-		const details = [headings(id).subject ?? "Ohne Fach", relation].filter(Boolean).join(" · ");
-		const content = <span className="min-w-0">
-			<span className="block font-medium leading-snug">{name}</span>
-			<span className="mt-0.5 block text-xs text-muted-foreground">{details}</span>
-			{reason && <span className="mt-1 block text-xs leading-relaxed">{reason}</span>}
-		</span>;
-		return visible.has(id) && nodes.has(id) ? (
+		const available = visible.has(id) && nodes.has(id);
+		const content = <>
+			<span className="block text-xs leading-snug text-foreground/70">
+				{headings(id).subject ?? "Ohne Fach"}
+				{!available && " · Ausgeblendet"}
+			</span>
+			<span className="mt-0.5 flex items-center justify-between gap-2 font-medium leading-snug">
+				{name}
+				{available && <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground" />}
+			</span>
+			{reason && <span className="mt-1 block text-xs leading-relaxed text-foreground/80">{reason}</span>}
+			{inferred && <span className="mt-1 block text-xs italic text-foreground/70">Aus Aussagen erschlossen</span>}
+		</>;
+		return available ? (
 			<button type="button" onClick={() => onSelect(id)}
-				className="flex w-full items-start justify-between gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent focus-visible:outline focus-visible:outline-ring">
+				className="group block w-full rounded-md px-2 py-2 text-left hover:bg-accent focus-visible:outline focus-visible:outline-ring">
 				{content}
-				<ChevronRightIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
 			</button>
-		) : <div className="px-2 py-1.5">{content}</div>;
+		) : <div className="px-2 py-2">{content}</div>;
 	}
 
 	function jointPremises(ids: string[], label: string) {
@@ -511,10 +515,12 @@ export function NodeCardDetails({ node, sourceIds, snapshot, visible, onSelect }
 
 	const groups = new Map<string, Map<string, React.ReactNode>>([
 		["Baut auf", new Map()],
+		["Setzt voraus", new Map()],
 		["Daraus folgt", new Map()],
-		["Fachliche Beziehungen", new Map()],
+		["Voraussetzung für", new Map()],
 	]);
 	function add(group: string, key: unknown, row: React.ReactNode) {
+		if (!groups.has(group)) groups.set(group, new Map());
 		groups.get(group)!.set(JSON.stringify(key), row);
 	}
 	for (const { premises, conclusion } of snapshot.chains) {
@@ -535,65 +541,81 @@ export function NodeCardDetails({ node, sourceIds, snapshot, visible, onSelect }
 		const outgoing = from === node.id;
 		const id = outgoing ? to : from;
 		const label = RELATION_LABELS[relation][outgoing ? 0 : 1];
-		add("Fachliche Beziehungen", [id, label], target(id, inferred ? label + " · Aus Aussagen erschlossen" : label, reason));
+		add(label, id, target(id, reason, inferred));
 	}
 
 	return (
 		<>
-			{path.length > 0 && <p className="mb-1.5 pr-8 font-sans text-xs text-muted-foreground">{path}</p>}
-			<NodeCardText name={node.name} statement={node.statement} />
-			{!!node.mergedIds?.length && <p className="mt-2 text-xs text-muted-foreground">{node.mergedIds.length + 1} Knoten zusammengeführt</p>}
-			{[...groups.values()].some(rows => rows.size > 0) && (
-				<div className="mt-4 grid gap-4 border-t pt-3 font-sans">
-					{[...groups].filter(([, rows]) => rows.size > 0).map(([label, rows]) => {
-						const items = [...rows].map(([key, row]) => <li key={key}>{row}</li>);
-						return <section key={label} className="text-sm [overflow-wrap:anywhere]">
-							<h3 className="text-xs font-semibold tracking-wide text-foreground/85">{label}</h3>
-							<ul className="-mx-2 mt-1">{items.slice(0, 3)}</ul>
-							{items.length > 3 && <details className="mt-1">
-								<summary className="w-fit cursor-pointer text-xs text-muted-foreground hover:text-foreground">{items.length - 3} weitere</summary>
-								<ul className="-mx-2 mt-1">{items.slice(3)}</ul>
-							</details>}
-						</section>;
-					})}
+			<div className="flex max-h-32 shrink-0 items-center gap-2 border-b px-4 py-2 font-sans text-xs">
+				{onBack && <button type="button" onClick={onBack} aria-label="Zurück zum vorherigen Knoten"
+					className="-ml-2 grid size-8 shrink-0 place-items-center rounded-md hover:bg-accent focus-visible:outline focus-visible:outline-ring">
+					<ArrowLeftIcon aria-hidden="true" className="size-4" />
+				</button>}
+				<div className="max-h-28 min-w-0 flex-1 overflow-y-auto [overflow-wrap:anywhere]">
+					<span className="font-semibold">{subject ?? "Ohne Fach"}</span>
+					{topic && <span className="text-foreground/70"> › {topic}</span>}
 				</div>
-			)}
-			{sourceIds.length > 0 && <details className="group mt-3 font-sans">
-				<summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded px-1 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-					<ChevronRightIcon aria-hidden="true" className="size-3.5 group-open:rotate-90" />
-					{sourceIds.length} {sourceIds.length === 1 ? "Quelle" : "Quellen"}
-				</summary>
-				<ul className="mt-1.5 grid gap-0.5 pl-2">
-					{sourceIds.map(sourceId => {
-						const path = snapshot.fileSources?.[sourceId];
-						return <li key={sourceId}>
-							{path !== undefined ? (
-								<div title={path} className="flex items-start gap-2 py-1 text-sm text-muted-foreground">
-									<FileTextIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-									<span className="min-w-0 [overflow-wrap:anywhere]">{filePathLabel(path)}</span>
-								</div>
-							) : (
-								<Link href={propositionSessionHref(node, sourceId)} scroll={false}
-									className="-mx-1.5 flex items-center gap-2 rounded-md px-1.5 py-1 text-sm hover:bg-accent focus-visible:outline focus-visible:outline-ring">
-									<MessageSquareIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-									<span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{snapshot.sessions[sourceId] ?? sourceId}</span>
-									<ArrowUpRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-								</Link>
-							)}
-						</li>;
-					})}
-				</ul>
-			</details>}
+				<button type="button" aria-label="Knotenansicht schliessen" onClick={onClose}
+					className="-mr-2 grid size-8 shrink-0 place-items-center rounded-md text-foreground/70 hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-ring">
+					<XIcon aria-hidden="true" className="size-4" />
+				</button>
+			</div>
+			<div className="min-h-0 overflow-y-auto overscroll-contain p-4">
+				<NodeCardText name={node.name} statement={node.statement} />
+				{!!node.mergedIds?.length && <p className="mt-2 text-xs text-muted-foreground">{node.mergedIds.length + 1} Knoten zusammengeführt</p>}
+				{[...groups.values()].some(rows => rows.size > 0) && (
+					<div className="mt-4 grid gap-3 border-t pt-4 font-sans">
+						{[...groups].filter(([, rows]) => rows.size > 0).map(([label, rows]) => {
+							const items = [...rows].map(([key, row]) => <li key={key}>{row}</li>);
+							return <section key={label} className="text-sm [overflow-wrap:anywhere]">
+								<h3 className="font-semibold leading-snug">{label}</h3>
+								<ul className="-mx-2 mt-0.5 divide-y divide-border/60">{items.slice(0, 3)}</ul>
+								{items.length > 3 && <details className="mt-1">
+									<summary className="w-fit cursor-pointer text-xs text-muted-foreground hover:text-foreground">{items.length - 3} weitere</summary>
+									<ul className="-mx-2 mt-0.5 divide-y divide-border/60">{items.slice(3)}</ul>
+								</details>}
+							</section>;
+						})}
+					</div>
+				)}
+				{sourceIds.length > 0 && <details className="group -mb-1 mt-3 border-t pt-2 font-sans">
+					<summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded py-1.5 text-xs text-foreground/75 hover:text-foreground focus-visible:outline focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+						<ChevronRightIcon aria-hidden="true" className="size-3.5 group-open:rotate-90" />
+						{sourceIds.length} {sourceIds.length === 1 ? "Quelle" : "Quellen"}
+					</summary>
+					<ul className="mt-1.5 grid gap-0.5 pl-2">
+						{sourceIds.map(sourceId => {
+							const path = snapshot.fileSources?.[sourceId];
+							return <li key={sourceId}>
+								{path !== undefined ? (
+									<div title={path} className="flex items-start gap-2 py-1 text-sm text-muted-foreground">
+										<FileTextIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+										<span className="min-w-0 [overflow-wrap:anywhere]">{filePathLabel(path)}</span>
+									</div>
+								) : (
+									<Link href={propositionSessionHref(node, sourceId)} scroll={false}
+										className="-mx-1.5 flex items-center gap-2 rounded-md px-1.5 py-1 text-sm hover:bg-accent focus-visible:outline focus-visible:outline-ring">
+										<MessageSquareIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+										<span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{snapshot.sessions[sourceId] ?? sourceId}</span>
+										<ArrowUpRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+									</Link>
+								)}
+							</li>;
+						})}
+					</ul>
+				</details>}
+			</div>
 		</>
 	);
 }
 
-function NodeCard({ selection, snapshot, onLayout, visible, onSelect, onClose }: {
+function NodeCard({ selection, snapshot, onLayout, visible, onSelect, onBack, onClose }: {
 	selection: Selection;
 	snapshot: GraphSnapshot;
 	onLayout: (left: number, anchorX: number) => void;
 	visible: ReadonlySet<string>;
 	onSelect: (id: string) => void;
+	onBack?: () => void;
 	onClose: () => void;
 }) {
 	const cardRef = useRef<HTMLDivElement>(null);
@@ -605,6 +627,7 @@ function NodeCard({ selection, snapshot, onLayout, visible, onSelect, onClose }:
 		const card = cardRef.current;
 		if (!card || placed.current) return;
 		placed.current = true;
+		card.focus({ preventScroll: true });
 		onLayout(card.offsetLeft, anchorX);
 	}, [anchorX, onLayout]);
 
@@ -614,24 +637,26 @@ function NodeCard({ selection, snapshot, onLayout, visible, onSelect, onClose }:
 		<motion.div
 			ref={cardRef}
 			role="region"
-			aria-label="Wissensknoten"
+			aria-label={selection.node.name}
+			tabIndex={-1}
+			onKeyDown={event => {
+				if (event.key === "Escape" && !event.defaultPrevented) {
+					event.stopPropagation();
+					onClose();
+				}
+			}}
 			inert={!present}
 			initial={reducedMotion ? false : { opacity: 0 }}
 			animate={{ opacity: 1 }}
 			exit={{ opacity: 0, transition: { duration: reducedMotion ? 0 : 0.1 } }}
 			transition={{ duration: reducedMotion ? 0 : 0.16, ease: "easeOut" }}
 			style={{
-				borderColor: `color-mix(in srgb, ${ink} 56%, var(--border))`,
-				boxShadow: `0 0 16px color-mix(in srgb, ${ink} 17%, transparent), 0 12px 32px rgb(0 0 0 / 24%)`,
+				borderColor: `color-mix(in srgb, ${ink} 32%, var(--border))`,
 			}}
-			className="lh-no-drag absolute right-3 top-14 z-10 max-h-[calc(100%-4.25rem)] w-96 max-w-[48%] overflow-y-auto overscroll-contain rounded-xl border bg-card p-4 text-left text-card-foreground"
+			className="lh-no-drag absolute right-3 top-24 z-[9] flex max-h-[calc(100%-7rem)] w-[26rem] max-w-[min(calc(100%-4rem),max(20rem,48%))] flex-col overflow-hidden rounded-xl border bg-card text-left text-card-foreground shadow-xl"
 		>
-			<button type="button" aria-label="Knotenansicht schliessen" onClick={onClose}
-				className="absolute right-2 top-2 grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-ring">
-				<XIcon aria-hidden="true" className="size-4" />
-			</button>
-			<NodeCardDetails node={selection.node} sourceIds={selection.sourceIds} snapshot={snapshot}
-				visible={visible} onSelect={onSelect} />
+			<NodeCardDetails node={selection.node} sourceIds={snapshot.nodeSessions[selection.node.id] ?? []} snapshot={snapshot}
+				visible={visible} onSelect={onSelect} onBack={onBack} onClose={onClose} />
 		</motion.div>
 	);
 }
@@ -948,7 +973,7 @@ export function GraphView({
 					if (!snap || !node) return;
 					setSelected({
 						node,
-						sourceIds: snap.nodeSessions[node.id] ?? [],
+						trail: [],
 						anchorX, regionInk,
 					});
 				},
@@ -1037,9 +1062,16 @@ export function GraphView({
 		setSelected(sel => {
 			if (!sel || !visibleIds.has(sel.node.id)) return null;
 			const node = snapshot?.propositions.find(n => n.id === sel.node.id);
-			return node && snapshot ? { ...sel, node, sourceIds: snapshot.nodeSessions[node.id] ?? [] } : null;
+			return node ? { ...sel, node, trail: sel.trail.filter(id => visibleIds.has(id)) } : null;
 		});
 	}, [visibleIds, filtering, isEmpty, snapshot]);
+
+	function followConnection(id: string, trail: string[]) {
+		const node = snapshot?.propositions.find(n => n.id === id);
+		if (!node || !visibleIds.has(id)) return;
+		const placement = rendererRef.current?.selectNode(id);
+		if (placement) setSelected({ node, trail, ...placement });
+	}
 
 	const folderFilter = folderFilterSlot && !isEmpty && organization ? createPortal(
 		<GraphFolderFilterControl organization={organization} listed={listedFolders}
@@ -1188,7 +1220,9 @@ export function GraphView({
 			<AnimatePresence>
 				{selected && snapshot && !isEmpty && (
 					<NodeCard key={selected.node.id} selection={selected} snapshot={snapshot} onLayout={placeInspector}
-						visible={visibleIds} onSelect={id => rendererRef.current?.selectNode(id)} onClose={() => setSelected(null)} />
+						visible={visibleIds} onClose={() => setSelected(null)}
+						onSelect={id => followConnection(id, [...selected.trail, selected.node.id])}
+						onBack={selected.trail.length ? () => followConnection(selected.trail.at(-1)!, selected.trail.slice(0, -1)) : undefined} />
 				)}
 			</AnimatePresence>
 			{/* The chain table overlay (chains-overlay plan, 2026-09-29):

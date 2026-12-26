@@ -41,11 +41,16 @@ it("the node card explains an inferred special case from both ends without imply
 	};
 	const visible = new Set(nodes.map(n => n.id));
 	for (const node of nodes) {
-		const html = renderToStaticMarkup(createElement(NodeCardDetails, { node, snapshot, visible, sourceIds: [], onSelect() {} }));
+		const html = renderToStaticMarkup(createElement(NodeCardDetails, { node, snapshot, visible, sourceIds: [], onSelect() {}, onClose() {} }));
 		const label = node.id === "0" ? "Spezialfall von" : "Spezialfall";
 		const targetSubject = node.id === "0" ? "Analysis I" : "Analysis II";
-		assert.ok(html.includes(targetSubject + " · " + label + " · Aus Aussagen erschlossen"));
-		assert.ok(html.includes(reason));
+		const section = parseHTML(html).document.querySelector("section")!;
+		assert.equal(section.querySelector("h3")?.textContent, label);
+		const row = section.querySelector("button")!;
+		assert.equal(row.firstElementChild?.textContent, targetSubject);
+		assert.ok(row.textContent?.includes(nodes[node.id === "0" ? 1 : 0].name));
+		assert.ok(row.textContent?.includes(reason));
+		assert.ok(row.textContent?.includes("Aus Aussagen erschlossen"));
 		assert.doesNotMatch(html, /Baut auf|Daraus folgt/);
 	}
 });
