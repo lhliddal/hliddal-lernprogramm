@@ -13,7 +13,7 @@
  * node toward its anchor. When there are anchors, new nodes seed near their
  * positioned neighbors, including neighbors seeded in an earlier wave.
  * Detached linked groups start together on the rim and are free to settle;
- * only edgeless orphans get rim anchors.
+ * only edgeless newcomers without a subject or topic get rim anchors.
  *
  * Design constraints (kept deliberately, for live physics):
  *  - PURE: no fs, no server types — this module runs server-side (the
@@ -34,6 +34,7 @@ import {
 	type SimulationNodeDatum,
 } from "d3-force";
 import type { GraphEdge, GraphNode, Position } from "./contracts.ts";
+import { topicParents } from "./graph-review-types.ts";
 import { seededRandom } from "./question-core.ts";
 
 /** A node the d3 simulation mutates (x/y/vx/vy; fx/fy = pinned). */
@@ -161,6 +162,8 @@ export function inferenceDepths(
 }
 
 interface LayoutCluster {
+	/** Snapshot ids identify topics or sources. A bare member list is an explicit layout group. */
+	id?: string;
 	topic?: boolean;
 	members: readonly string[];
 	subjectId?: string;
@@ -257,25 +260,52 @@ export const INCREMENTAL_GRAVITY = 0.12;
  *  still the edge network's). */
 export const CLUSTER_PULL_STRENGTH = 0.15;
 
-/** Reuse the same centroid force at each level, without counting a
- *  single-child region twice or adding virtual nodes to the graph. */
+/** A source is provenance, never a spatial group. It can still supply
+ * the subject for members that have no more specific topic yet. */
 function centroidLevels(pull: SimOptions["clusterPull"]) {
 	if (!pull || pull.strength <= 0 || !pull.clusters.length) return [];
 	const { clusters, strength } = pull;
-	const levels = [{ name: "clusterPull", clusters, strength }];
-	function group(name: string, scale: number, key: (c: LayoutCluster) => string | undefined) {
-		const byKey = new Map<string, LayoutCluster[]>();
-		for (const c of clusters) {
-			const id = key(c);
-			if (!id) continue;
-			if (!byKey.has(id)) byKey.set(id, []);
-			byKey.get(id)!.push(c);
+	const leaves = clusters.filter(c => c.topic || c.id === undefined);
+	const levels: Array<{ name: string; clusters: LayoutCluster[]; strength: number }> = [];
+	if (leaves.length) levels.push({ name: "clusterPull", clusters: leaves, strength });
+
+	const subjects = new Map<string, string[]>();
+	const ancestors: Map<string, LayoutCluster[]>[] = [];
+	for (const c of clusters) {
+		if (c.subjectId) {
+			const members = subjects.get(c.subjectId) ?? [];
+			for (const id of c.members) members.push(id);
+			subjects.set(c.subjectId, members);
 		}
-		const groups = [...byKey.values()].filter(g => g.length > 1).map(g => ({ members: g.flatMap(c => c.members) }));
-		if (groups.length) levels.push({ name, clusters: groups, strength: strength * scale });
+		const path = topicParents(c.parent).map(label => label.normalize().toLowerCase());
+		for (let depth = 0; depth < path.length; depth++) {
+			const key = JSON.stringify([c.subjectId, ...path.slice(0, depth + 1)]);
+			const groups = ancestors[depth] ??= new Map();
+			if (!groups.has(key)) groups.set(key, []);
+			groups.get(key)!.push(c);
+		}
 	}
-	group("parentPull", 0.6, c => c.parent && JSON.stringify([c.subjectId, c.parent.normalize().toLowerCase()]));
-	group("subjectPull", 0.35, c => c.subjectId);
+	// Work outwards from leaves. Unary paths exert no additional force.
+	// Each broader level contributes at most half the previous one.
+	const lastSize = new Map<LayoutCluster, number>();
+	let scale = 0.6;
+	for (const groups of ancestors.reverse()) {
+		const parents: LayoutCluster[] = [];
+		for (const children of groups.values()) {
+			if (children.length === 1 || lastSize.get(children[0]!) === children.length) continue;
+			parents.push({ members: children.flatMap(c => c.members) });
+			for (const child of children) lastSize.set(child, children.length);
+		}
+		if (!parents.length) continue;
+		levels.push({ name: "parentPull" + levels.length, clusters: parents, strength: strength * scale });
+		scale /= 2;
+	}
+	for (const leaf of leaves) {
+		if (leaf.subjectId && subjects.get(leaf.subjectId)?.length === leaf.members.length) subjects.delete(leaf.subjectId);
+	}
+	if (subjects.size) levels.push({
+		name: "subjectPull", clusters: [...subjects.values()].map(members => ({ members })), strength: strength * 0.35,
+	});
 	return levels;
 }
 
@@ -696,12 +726,19 @@ export function incrementalLayout(
 			seedConnected([root]);
 		}
 	}
+	// A new isolated statement can still have a home. Let its subject or
+	// topic pull it into place instead of pinning it at a random rim spot.
+	const placed = new Set<string>();
+	if (hasCore && (options.clusterPullStrength ?? CLUSTER_PULL_STRENGTH) > 0) {
+		for (const c of options.clusters ?? []) {
+			if (c.topic || c.subjectId) for (const id of c.members) placed.add(id);
+		}
+	}
 	const simNodes: LayoutNode[] = nodes.map((node) => {
 		let seed = seeds.get(node.id);
 		if (!seed && hasCore) {
 			seed = rimSeed(node.id);
-			// Only edgeless newcomers need an anchor to stay on the rim.
-			anchors.set(node.id, seed);
+			if (!placed.has(node.id)) anchors.set(node.id, seed);
 		} else if (!seed) {
 			// Bootstrap: the classic seeded scatter.
 			const rand = seededRandom(node.id);

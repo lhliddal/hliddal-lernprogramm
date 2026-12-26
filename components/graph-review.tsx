@@ -223,7 +223,7 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 						<p className="text-xs font-medium">Deine Entscheidung</p>
 						{job.suggestions.some(s => s.kind === "group") ?
 							<p className="text-xs text-muted-foreground">Der Graph ordnet eindeutig verknüpfte Knoten automatisch den bestätigten Themen zu. Deine Quellen bleiben erhalten.</p>
-							: job.suggestions.some(s => s.kind === "title") && <p className="text-xs text-muted-foreground">Thementitel gelten nur im Graphen. Chat- und Dateinamen bleiben erhalten.</p>}
+							: job.suggestions.some(s => s.kind === "title") && <p className="text-xs text-muted-foreground">Titel von Quellengruppen helfen bei der Suche. Chat- und Dateinamen bleiben erhalten.</p>}
 						{job.suggestions.some(s => s.kind === "derive") && <p className="text-xs text-muted-foreground">Neue Herleitungen erscheinen im Graphen als gestrichelte Pfeile.</p>}
 						<div className="flex items-center justify-between text-xs">
 							<span>{selection.length} von {job.suggestions.length} ausgewählt</span>
@@ -294,7 +294,7 @@ function ReviewItem({ suggestion: s, nodes, membership, cluster, checked, disabl
 				{expanded && ("members" in s ? <ul className="mt-2 space-y-1">
 					{s.members.map(id => {
 						const previous = membership.get(id);
-						return <li key={id}>{name(id)}{previous?.label && <span className="text-muted-foreground"> · bisher {[previous.parent, previous.label].filter(Boolean).join(" › ")}</span>}</li>;
+						return <li key={id}>{name(id)}{previous?.topic && previous.label && <span className="text-muted-foreground"> · bisher {[previous.parent, previous.label].filter(Boolean).join(" › ")}</span>}</li>;
 					})}
 				</ul> : s.kind === "title" ? <p className="mt-2 text-muted-foreground">
 					{cluster?.subjectTitle && <strong>{cluster.subjectTitle} · </strong>}

@@ -221,6 +221,41 @@ describe("imp-link half distance (rendering arc, owner 2026-09-30)", () => {
 });
 
 describe("clusterPull (the centroid force)", () => {
+	function moved(clusters: Array<{ id: string; members: string[]; topic?: boolean; subjectId?: string; parent?: string }>) {
+		const points = [{ id: "a", x: 0, y: 0 }, { id: "b", x: 100, y: 0 }];
+		createGraphSimulation(points, [], {
+			chargeStrength: 0, gravity: { x: 0, y: 0, strength: 0 },
+			clusterPull: { clusters, strength: 0.15 },
+		}).tick();
+		return points[0]!.x;
+	}
+
+	it("pulls by subject even for one source, independent of how files and chats divide its members", () => {
+		const source = { id: "src_one", members: ["a", "b"] };
+		const subjectId = "analysis";
+		assert.equal(moved([source]), 0);
+		const single = moved([{ ...source, subjectId }]);
+		assert.ok(single > 0);
+		assert.equal(single, moved([
+			{ id: "src_one", subjectId, members: ["a"] },
+			{ id: "chat_two", subjectId, members: ["b"] },
+		]));
+		const topic = { ...source, topic: true, id: "topic_one" };
+		assert.ok(moved([topic]) > single);
+		assert.equal(moved([topic]), moved([{ ...topic, subjectId }]));
+	});
+
+	it("pulls topics sharing an ancestor once even through redundant parent levels", () => {
+		const pair = (a: string, b: string) => moved([
+			{ id: "one", topic: true, members: ["a"], parent: a },
+			{ id: "two", topic: true, members: ["b"], parent: b },
+		]);
+		const shared = pair("Control › Stability", "control › Dynamics");
+		assert.ok(shared > 0);
+		assert.equal(shared, pair("CS › Control › Stability", "CS › Control › Dynamics"));
+		assert.equal(pair("Control › Linear", "Algebra › Linear"), 0);
+	});
+
 	it("compacts each cluster toward its OWN centroid; strength 0 = off", () => {
 		// Two loose chains, far apart, edges only WITHIN each chain.
 		const mk = (p: string, baseX: number) =>

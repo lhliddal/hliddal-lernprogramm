@@ -16,18 +16,8 @@
  *     (and their edges) from rendering, picking, hover, AND labels;
  *     an open card closes if its node is filtered out.
  *
- * Rendering settings (2026-09-13): the gear in the search panel reveals
- * five sliders (node size, edge width, arrowhead length, label size, the
- * zoom threshold), and the cluster-labels checkbox. (The supports-edge
- * draw toggle + thickness slider died with supports edges themselves —
- * chains-primary, 2026-09-30.) SERVER-persisted
- * (data/render-settings.json via /api/graph/render-settings): loaded
- * once after mount, saved debounced on every user change — one source
- * of truth shared by every browser. The label-zoom slider is log-scaled
- * (its useful band 0.25–0.5 sits mid-slider, not crammed at the left)
- * and displays normalized units where the default 0.5 reads as "1×".
- * Settings apply by just redrawing — no rebuild, no re-layout, and the
- * camera never moves.
+ * Display and layout settings are shared through /api/graph/render-settings.
+ * Reading saved settings never re-runs the layout on its own.
  */
 
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -40,7 +30,10 @@ import { SettingsSlider as SettingSlider, ThinSelect } from "@/components/settin
 import Link from "next/link";
 import { BrandWordmark } from "@/components/brand-wordmark";
 import { FileTextIcon, ListTreeIcon, Loader2Icon, MaximizeIcon, SearchIcon, SettingsIcon } from "lucide-react";
-import { graphFolderIds, graphFolderVisibleIds, incrementalLayout, propositionSessionHref, type GraphCostSummary, type GraphNode, type GraphSnapshot } from "@/src/core";
+import {
+	filePathLabel, graphFolderIds, graphFolderVisibleIds, incrementalLayout, propositionSessionHref,
+	type GraphCostSummary, type GraphNode, type GraphSnapshot, type SourceOrganization,
+} from "@/src/core";
 import { planCostLabel } from "@/components/usage-format";
 import { CLUSTER_LIGHTNESS, GraphCanvasRenderer, type GraphRenderSettings } from "./graph-canvas.ts";
 import { useAppearance } from "@/components/settings/appearance";
@@ -75,7 +68,6 @@ import {
 	REGION_BITMAP_OPTIONS,
 	REGION_BLUR_LADDER,
 	fromLadderPosition,
-	snapToLadder,
 	toLadderPosition,
 	REGION_DILATION_LADDER,
 	REGION_EDGE_ALPHA_LADDER,
@@ -115,30 +107,45 @@ export function isNodeVisible(node: Pick<GraphNode, "name" | "statement"> & { al
 		|| !!node.aliases?.some(alias => alias.toLowerCase().includes(q));
 }
 
-/** A matching topic reveals its members within the current folder scope.
- * With an active folder filter, a junction needs every endpoint in view. */
-export function graphVisibleIds(snapshot: Pick<GraphSnapshot, "nodes" | "impLinks"> & { clusters?: GraphSnapshot["clusters"] }, query: string, folderVisibleIds: ReadonlySet<string> | null): Set<string> {
+/** Search source names independently of a proposition's current topic. */
+export function graphVisibleIds(
+	snapshot: Pick<GraphSnapshot, "nodes" | "impLinks"> & Partial<Pick<GraphSnapshot, "clusters" | "sessions" | "fileSources" | "nodeSessions">>,
+	query: string,
+	folderVisibleIds: ReadonlySet<string> | null,
+	placements?: SourceOrganization["placements"],
+): Set<string> {
 	const visible = new Set<string>();
 	const q = query.trim().toLowerCase();
 	const inScope = (id: string) => folderVisibleIds === null || folderVisibleIds.has(id);
-	if (q) for (const cluster of snapshot.clusters ?? []) {
-		if (![cluster.label, cluster.parent, cluster.subjectTitle].some(s => s?.toLowerCase().includes(q))) continue;
-		for (const id of cluster.members) if (inScope(id)) visible.add(id);
+	const matches = (label?: string | null) => label?.toLowerCase().includes(q);
+	const sources = new Set<string>();
+	if (q) {
+		for (const cluster of snapshot.clusters ?? []) {
+			if (![cluster.label, cluster.parent, cluster.subjectTitle].some(matches)) continue;
+			for (const id of cluster.members) if (inScope(id)) visible.add(id);
+		}
+		for (const [id, title] of Object.entries(snapshot.sessions ?? {})) {
+			if (matches(title)) sources.add(id);
+		}
+		for (const [id, path] of Object.entries(snapshot.fileSources ?? {})) {
+			if (matches(filePathLabel(path)) || matches(placements?.[id]?.name)) sources.add(id);
+		}
 	}
 	for (const node of snapshot.nodes) {
-		if (inScope(node.id) && isNodeVisible(node, q)) visible.add(node.id);
+		if (!inScope(node.id)) continue;
+		if (isNodeVisible(node, q) || snapshot.nodeSessions?.[node.id]?.some(id => sources.has(id))) visible.add(node.id);
 	}
-	if (folderVisibleIds !== null && q) {
-		for (const { id, premises, conclusion } of snapshot.impLinks) {
-			if (!visible.has(conclusion) || !premises.every((premise) => visible.has(premise))) visible.delete(id);
-		}
+	// A joint argument is visible exactly when all its propositions are.
+	// Its generated statement may match a single premise or none of their aliases.
+	for (const { id, premises, conclusion } of snapshot.impLinks) {
+		if (inScope(id) && visible.has(conclusion) && premises.every(p => visible.has(p))) visible.add(id);
+		else visible.delete(id);
 	}
 	return visible;
 }
 
-/** Patch display text in place so live renames never reset geometry or a
- *  pending drag. The dialogue and the next palette refresh use this label
- *  too. Reviewed topics are independent of their source's display name. */
+/** Patch search and review text in place so source renames preserve
+ * the layout and any pending drag. Approved titles stay independent. */
 export function renameSourcePatch(snapshot: Pick<GraphSnapshot, "sessions" | "clusters">, kind: "chat" | "file", id: string, title: string): boolean {
 	if (kind === "chat") snapshot.sessions[id] = title;
 	const cluster = snapshot.clusters.find(c => c.id === id);
@@ -224,7 +231,6 @@ interface Selection {
 	anchor: { x: number; y: number };
 }
 
-/** One labeled range row for the rendering-settings panel. */
 /** Compact size display for the log sliders: "2", "1.6", "0.75". */
 function sizeDisplay(v: number): string {
 	return `${v >= 1 ? Math.round(v * 10) / 10 : Math.round(v * 100) / 100}`;
@@ -397,12 +403,6 @@ function GraphCostPanel({ costs }: { costs: GraphCostSummary }) {
 	);
 }
 
-/**
- * The rendering-settings gear + its collapsible panel (owner, graph-view
- * round 2): its own container at the top right, separate from the search
- * box and the import button — clicking the gear expands/collapses the
- * panel, which drops below the button, right-aligned with it.
- */
 function GraphSettingsControl({
 	onRearrange,
 	settings,
@@ -413,353 +413,122 @@ function GraphSettingsControl({
 	changeSettings: (update: (cur: RenderSettings) => RenderSettings) => void;
 }) {
 	const [open, setOpen] = useState(false);
-	// Click anywhere outside (or Escape) closes the panel (2026-09-17) —
-	// the root wraps button + panel, so the toggle itself keeps working.
 	const rootRef = useRef<HTMLDivElement>(null);
 	const panelRef = useRef<HTMLDivElement>(null);
 	const popupLayer = usePopoverDismiss(rootRef, open, () => setOpen(false), { layerRootRef: panelRef });
-	const regionTuning = settings.regions;
-	const physicsTuning = settings.physics;
+	const { regions, physics } = settings;
+
+	function physicsSlider(
+		key: Exclude<keyof typeof physics, "depthMode" | "chargeStrength" | "clusterPull">,
+		label: string,
+		{ min, max }: { min: number; max: number },
+	) {
+		return <SettingSlider label={label} min={0} max={100} step={5}
+			value={toSliderPosition(physics[key], min, max)} display={sizeDisplay(physics[key])}
+			onChange={p => changeSettings(cur => ({ ...cur, physics: { ...cur.physics, [key]: fromSliderPosition(p, min, max) } }))} />;
+	}
+
 	return (
 		<div ref={rootRef} className="relative">
-			<Hint
-				// User language (tooltip wave) — "rendering" is internal.
-				label="Darstellung des Graphen"
-				side="bottom"
-			>
-				<button
-				type="button"
-				aria-expanded={open}
-				onClick={() => setOpen((o) => !o)}
-				className={`flex size-9 items-center justify-center rounded-xl border bg-card/85 shadow-lg backdrop-blur transition-colors hover:bg-accent ${
-					open ? "text-foreground" : "text-muted-foreground hover:text-foreground"
-				}`}
-			>
-				<SettingsIcon className="size-4" />
-			</button>
+			<Hint label="Darstellung des Graphen" side="bottom">
+				<button type="button" aria-label="Darstellung des Graphen" aria-expanded={open} onClick={() => setOpen(o => !o)}
+					className={`flex size-9 items-center justify-center rounded-xl border bg-card/85 shadow-lg backdrop-blur transition-colors hover:bg-accent ${
+						open ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+					}`}>
+					<SettingsIcon className="size-4" />
+				</button>
 			</Hint>
 			{open && (
-				// Viewport-capped + internally scrollable — the coverage
-				// dropdown's exact pattern (owner, 2026-09-17): max-h keeps a
-				// floor of free space above the window bottom at any height,
-				// and the overflow-y-auto column (which also zeroes the flex
-				// item's min-height) scrolls instead of stretching the page.
-				// w-72 + inner pr (owner, 2026-09-20): the scrollbar used to
-				// press against the content — the panel widens so the scroll
-				// gutter gets real air. Spacing concentric: content -> 10px
-				// (pr-2.5) -> scrollbar -> 10px (p-2.5) -> panel edge. The
-				// scrollbar itself does NOT move: it stays pinned at the same
-				// distance from the panel's right border.
 				<div ref={panelRef} style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }} className="absolute right-0 top-full mt-2 flex max-h-[60vh] w-72 flex-col rounded-xl border bg-card/85 p-2.5 shadow-lg backdrop-blur">
 					<div className="flex flex-col gap-2 overflow-y-auto pr-2.5">
-							{onRearrange && (
-								<button type="button" className="rounded-lg border px-3 py-2 text-xs hover:bg-accent"
-									onClick={() => { setOpen(false); onRearrange(); }}>
-									Graph nach Themen neu anordnen
-								</button>
-							)}
-							{/* Size/zoom/region sliders: LADDER-mapped 0-100, step 10 (11
-							    stops, every DEFAULT dead-center at 50, every value a nice
-							    number — src/core/render-settings.ts). Physics keeps the
-							    fine-grained log sliders (step 5). */}
-							<SettingSlider
-								label="Knotengrösse"
-								min={0}
-								max={100}
-								step={10}
-								value={toLadderPosition(settings.nodeSize, NODE_SIZE_LADDER)}
-								display={sizeDisplay(settings.nodeSize)}
-								onChange={(p) =>
-									changeSettings((cur) => ({ ...cur, nodeSize: fromLadderPosition(p, NODE_SIZE_LADDER) }))}
-							/>
-							<SettingSlider
-								label="Linienbreite"
-								min={0}
-								max={100}
-								step={10}
-								value={toLadderPosition(settings.edgeWidth, EDGE_WIDTH_LADDER)}
-								display={sizeDisplay(settings.edgeWidth)}
-								onChange={(p) =>
-									changeSettings((cur) => ({ ...cur, edgeWidth: fromLadderPosition(p, EDGE_WIDTH_LADDER) }))}
-							/>
-							<SettingSlider
-								label="Pfeilgrösse"
-								min={0}
-								max={100}
-								step={10}
-								value={toLadderPosition(settings.arrowLength, ARROW_LENGTH_LADDER)}
-								display={sizeDisplay(settings.arrowLength)}
-								onChange={(p) =>
-									changeSettings((cur) => ({ ...cur, arrowLength: fromLadderPosition(p, ARROW_LENGTH_LADDER) }))}
-							/>
-							<SettingSlider
-								label="Schriftgrösse"
-								min={0}
-								max={100}
-								step={10}
-								value={toLadderPosition(settings.labelSize, LABEL_SIZE_LADDER)}
-								display={sizeDisplay(settings.labelSize)}
-								onChange={(p) =>
-									changeSettings((cur) => ({ ...cur, labelSize: fromLadderPosition(p, LABEL_SIZE_LADDER) }))}
-							/>
-							{/* Display is absolute (ratio / 0.5): "1×" is the default, dead-center (owner, 2026-10-07). */}
-							<SettingSlider
-								label="Beschriftung bis Zoomstufe"
-								min={0}
-								max={100}
-								step={10}
-								value={toLadderPosition(settings.labelZoom, LABEL_ZOOM_LADDER)}
-								display={labelZoomDisplay(settings.labelZoom)}
-								onChange={(p) =>
-									changeSettings((cur) => ({ ...cur, labelZoom: fromLadderPosition(p, LABEL_ZOOM_LADDER) }))}
-							/>
-							{/* Regions: the blurred cluster tints. Sliders + a fixed-set
-						    dropdown for the bitmap resolution (it's a discrete
-						    choice, not a free number). Server-persisted like the
-						    sizes; every range end was sweep-validated on the real
-						    graph. The enable switch is a COMPUTE switch: off skips
-						    the whole build (splat/blur/readback/blit), not just
-						    the paint. */}
-						<div className="mt-1.5 flex flex-col gap-1.5 border-t pt-1.5">
-							<span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-								Regionen
-							</span>
-							<label className="flex cursor-pointer items-center justify-between text-[11px] text-muted-foreground">
-								<span>Hintergrundfarben</span>
-								<input
-									type="checkbox"
-									checked={settings.regions.enabled}
-									onChange={(e) =>
-										changeSettings((cur) => ({
-											...cur,
-											regions: { ...cur.regions, enabled: e.target.checked },
-										}))}
-										className="accent-primary"
-								/>
+						{onRearrange && (
+							<button type="button" className="rounded-lg border px-3 py-2 text-xs hover:bg-accent"
+								onClick={() => { setOpen(false); onRearrange(); }}>
+								Graph nach Themen neu anordnen
+							</button>
+						)}
+						{([
+							["nodeSize", "Knotengrösse", NODE_SIZE_LADDER],
+							["edgeWidth", "Linienbreite", EDGE_WIDTH_LADDER],
+							["arrowLength", "Pfeilgrösse", ARROW_LENGTH_LADDER],
+							["labelSize", "Schriftgrösse", LABEL_SIZE_LADDER],
+							["labelZoom", "Beschriftung bis Zoomstufe", LABEL_ZOOM_LADDER],
+						] as const).map(([key, label, ladder]) => (
+							<SettingSlider key={key} label={label} min={0} max={100} step={10}
+								value={toLadderPosition(settings[key], ladder)}
+								display={key === "labelZoom" ? labelZoomDisplay(settings[key]) : sizeDisplay(settings[key])}
+								onChange={p => changeSettings(cur => ({ ...cur, [key]: fromLadderPosition(p, ladder) }))} />
+						))}
+						<div className="flex flex-col gap-2 border-t pt-2">
+							<label className="flex cursor-pointer items-center justify-between text-xs">
+								Gruppennamen
+								<input type="checkbox" className="accent-primary" checked={settings.clusterLabels}
+									onChange={e => changeSettings(cur => ({ ...cur, clusterLabels: e.target.checked }))} />
 							</label>
-							<SettingSlider
-								label="Ausdehnung"
-								disabled={!regionTuning.enabled}
-								min={0}
-								max={100}
-								step={10}
-								value={toLadderPosition(regionTuning.dilation, REGION_DILATION_LADDER)}
-								display={sizeDisplay(regionTuning.dilation)}
-								onChange={(p) =>
-									changeSettings((cur) => ({
-										...cur,
-										regions: { ...cur.regions, dilation: fromLadderPosition(p, REGION_DILATION_LADDER) },
-									}))}
-							/>
-							<SettingSlider
-								label="Weichzeichnung"
-								disabled={!regionTuning.enabled}
-								min={0}
-								max={100}
-								step={10}
-								value={toLadderPosition(regionTuning.blur, REGION_BLUR_LADDER)}
-								display={sizeDisplay(regionTuning.blur)}
-								onChange={(p) =>
-									changeSettings((cur) => ({
-										...cur,
-										regions: { ...cur.regions, blur: fromLadderPosition(p, REGION_BLUR_LADDER) },
-									}))
-								}
-							/>
-							<SettingSlider
-								label="Deckkraft der Linien"
-								disabled={!regionTuning.enabled}
-								min={0}
-								max={100}
-								step={10}
-								value={toLadderPosition(regionTuning.edgeAlpha, REGION_EDGE_ALPHA_LADDER)}
-								display={sizeDisplay(regionTuning.edgeAlpha)}
-								onChange={(p) =>
-									changeSettings((cur) => ({
-										...cur,
-										regions: { ...cur.regions, edgeAlpha: fromLadderPosition(p, REGION_EDGE_ALPHA_LADDER) },
-									}))}
-							/>
-							<div className={`flex items-center justify-between gap-2 text-[11px] text-muted-foreground${!regionTuning.enabled ? " opacity-40" : ""}`}>
-								<span>Bildauflösung</span>
-								<ThinSelect ariaLabel="Bildauflösung" disabled={!regionTuning.enabled} value={String(regionTuning.bitmap)}
-									options={REGION_BITMAP_OPTIONS.map(o => ({ value: String(o), label: String(o) }))}
-									onChange={value => changeSettings(cur => ({ ...cur, regions: { ...cur.regions, bitmap: Number(value) } }))} />
-							</div>
-							{/* Cluster labels moved here 2026-09-16 (user: cluster
-							    stuff lives in the regions section). Decoupled from
-							    the Background colors switch above — labels follow
-							    their own clusterLabels toggle. Size is screen px
-							    (constant at any zoom, unlike node labels). */}
-							<label className="flex cursor-pointer items-center justify-between text-[11px] text-muted-foreground">
-								<span>Gruppennamen</span>
-								<input
-									type="checkbox"
-									checked={settings.clusterLabels}
-									onChange={(e) => changeSettings((cur) => ({ ...cur, clusterLabels: e.target.checked }))}
-									className="accent-primary"
-								/>
-							</label>
-							<SettingSlider
-								label="Schriftgrösse der Gruppennamen"
-								disabled={!settings.clusterLabels}
-								min={0}
-								max={100}
-								step={10}
+							<SettingSlider label="Schriftgrösse der Gruppennamen" disabled={!settings.clusterLabels} min={0} max={100} step={10}
 								value={toLadderPosition(settings.clusterLabelSize, CLUSTER_LABEL_SIZE_LADDER)}
 								display={sizeDisplay(settings.clusterLabelSize)}
-								onChange={(p) =>
-									changeSettings((cur) => ({
-										...cur,
-										clusterLabelSize: fromLadderPosition(p, CLUSTER_LABEL_SIZE_LADDER),
-									}))}
-							/>
+								onChange={p => changeSettings(cur => ({ ...cur, clusterLabelSize: fromLadderPosition(p, CLUSTER_LABEL_SIZE_LADDER) }))} />
+							<label className="flex cursor-pointer items-center justify-between text-xs">
+								Hintergrundfarben
+								<input type="checkbox" className="accent-primary" checked={regions.enabled}
+									onChange={e => changeSettings(cur => ({ ...cur, regions: { ...cur.regions, enabled: e.target.checked } }))} />
+							</label>
+							{regions.enabled && (
+								<details>
+									<summary className="cursor-pointer rounded text-xs text-muted-foreground hover:text-foreground">Hintergrund anpassen</summary>
+									<div className="mt-2 flex flex-col gap-2">
+										{([
+											["dilation", "Ausdehnung", REGION_DILATION_LADDER],
+											["blur", "Weichzeichnung", REGION_BLUR_LADDER],
+											["edgeAlpha", "Deckkraft der Flächen", REGION_EDGE_ALPHA_LADDER],
+										] as const).map(([key, label, ladder]) => (
+											<SettingSlider key={key} label={label} min={0} max={100} step={10}
+												value={toLadderPosition(regions[key], ladder)} display={sizeDisplay(regions[key])}
+												onChange={p => changeSettings(cur => ({ ...cur, regions: { ...cur.regions, [key]: fromLadderPosition(p, ladder) } }))} />
+										))}
+										<div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+											Bildauflösung
+											<ThinSelect ariaLabel="Bildauflösung" value={String(regions.bitmap)}
+												options={REGION_BITMAP_OPTIONS.map(o => ({ value: String(o), label: String(o) }))}
+												onChange={value => changeSettings(cur => ({ ...cur, regions: { ...cur.regions, bitmap: Number(value) } }))} />
+										</div>
+									</div>
+								</details>
+							)}
 						</div>
-						{/* Physics: the live sim's forces. Every value feeds the SAME
-						    engine the server settle runs (createGraphSimulation);
-						    changing one rebuilds the sim from the current positions —
-						    drag mid-settle re-anneals, pins survive. Sliders over
-						    sweep-validated ranges (src/core/render-settings.ts):
-						    range ends and all four corners settle cleanly — no NaN,
-						    no explosion, no non-settle. Repulsion is displayed as
-						    the negative it is; cluster pull's far left = off.
-						    Order (user 2026-09-17): general forces first; depth
-						    anchor + its gray-out-able controls last. */}
-						<div className="mt-1.5 flex flex-col gap-1.5 border-t pt-1.5">
-							<span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-								Physik
-							</span>
-							<SettingSlider
-								label="Abstossung der Knoten"
-								min={0}
-								max={100}
-								step={5}
-								value={toSliderPosition(-physicsTuning.chargeStrength, -CHARGE_RANGE.max, -CHARGE_RANGE.min)}
-								display={`-${Math.round(-physicsTuning.chargeStrength)}`}
-								onChange={(p) =>
-									changeSettings((cur) => ({
-										...cur,
-										physics: { ...cur.physics, chargeStrength: -fromSliderPosition(p, -CHARGE_RANGE.max, -CHARGE_RANGE.min) },
-									}))}
-							/>
-							<SettingSlider
-								label="Anziehung der Kanten"
-								min={0}
-								max={100}
-								step={5}
-								value={toSliderPosition(physicsTuning.linkStrength, LINK_STRENGTH_RANGE.min, LINK_STRENGTH_RANGE.max)}
-								display={sizeDisplay(physicsTuning.linkStrength)}
-								onChange={(p) =>
-									changeSettings((cur) => ({
-										...cur,
-										physics: { ...cur.physics, linkStrength: fromSliderPosition(p, LINK_STRENGTH_RANGE.min, LINK_STRENGTH_RANGE.max) },
-									}))}
-							/>
-							<SettingSlider
-								label="Kantenlänge"
-								min={0}
-								max={100}
-								step={5}
-								value={toSliderPosition(physicsTuning.linkDistance, LINK_DISTANCE_RANGE.min, LINK_DISTANCE_RANGE.max)}
-								display={sizeDisplay(physicsTuning.linkDistance)}
-								onChange={(p) =>
-									changeSettings((cur) => ({
-										...cur,
-										physics: { ...cur.physics, linkDistance: fromSliderPosition(p, LINK_DISTANCE_RANGE.min, LINK_DISTANCE_RANGE.max) },
-									}))}
-							/>
-							<SettingSlider
-								label="Zug zur Mitte"
-								min={0}
-								max={100}
-								step={5}
-								value={toSliderPosition(physicsTuning.gravity, GRAVITY_RANGE.min, GRAVITY_RANGE.max)}
-								display={sizeDisplay(physicsTuning.gravity)}
-								onChange={(p) =>
-									changeSettings((cur) => ({
-										...cur,
-										physics: { ...cur.physics, gravity: fromSliderPosition(p, GRAVITY_RANGE.min, GRAVITY_RANGE.max) },
-									}))}
-							/>
-							<SettingSlider
-								label="Zug zur Gruppe"
-								min={0}
-								max={100}
-								step={5}
-								value={toOffSliderPosition(physicsTuning.clusterPull, CLUSTER_PULL_RANGE.min, CLUSTER_PULL_RANGE.max)}
-								display={physicsTuning.clusterPull <= 0 ? "off" : sizeDisplay(physicsTuning.clusterPull)}
-								onChange={(p) =>
-									changeSettings((cur) => ({
-										...cur,
-										physics: { ...cur.physics, clusterPull: fromOffSliderPosition(p, CLUSTER_PULL_RANGE.min, CLUSTER_PULL_RANGE.max) },
-									}))}
-							/>
-							<SettingSlider
-								label="Reibung"
-								min={0}
-								max={100}
-								step={5}
-								value={toSliderPosition(physicsTuning.velocityDecay, VELOCITY_DECAY_RANGE.min, VELOCITY_DECAY_RANGE.max)}
-								display={sizeDisplay(physicsTuning.velocityDecay)}
-								onChange={(p) =>
-									changeSettings((cur) => ({
-										...cur,
-										physics: { ...cur.physics, velocityDecay: fromSliderPosition(p, VELOCITY_DECAY_RANGE.min, VELOCITY_DECAY_RANGE.max) },
-									}))}
-							/>
-							{/* Depth anchor LAST (user 2026-09-17): general
-							    forces first, then the mode + its conditional
-							    controls at the very bottom — the grayed group reads
-							    as a self-contained sub-section. */}
-							<div className="flex items-center justify-between gap-2 text-xs">
-								Tiefenanker
-								<ThinSelect ariaLabel="Tiefenanker" value={physicsTuning.depthMode}
-									options={[{ value: "off", label: "Aus" }, { value: "vertical", label: "Vertikal (nach oben)" }, { value: "radial", label: "Radial (nach aussen)" }]}
-									onChange={depthMode => changeSettings(cur => ({ ...cur, physics: { ...cur.physics, depthMode } }))} />
+						<details className="border-t pt-2">
+							<summary className="cursor-pointer rounded text-xs text-muted-foreground hover:text-foreground">Kräfte anpassen</summary>
+							<div className="mt-2 flex flex-col gap-2">
+								<SettingSlider label="Abstossung der Knoten" min={0} max={100} step={5}
+									value={toSliderPosition(-physics.chargeStrength, -CHARGE_RANGE.max, -CHARGE_RANGE.min)}
+									display={`-${Math.round(-physics.chargeStrength)}`}
+									onChange={p => changeSettings(cur => ({
+										...cur, physics: { ...cur.physics, chargeStrength: -fromSliderPosition(p, -CHARGE_RANGE.max, -CHARGE_RANGE.min) },
+									}))} />
+								{physicsSlider("linkStrength", "Anziehung der Kanten", LINK_STRENGTH_RANGE)}
+								{physicsSlider("linkDistance", "Kantenlänge", LINK_DISTANCE_RANGE)}
+								{physicsSlider("gravity", "Zug zur Mitte", GRAVITY_RANGE)}
+								<SettingSlider label="Zug zur Gruppe" min={0} max={100} step={5}
+									value={toOffSliderPosition(physics.clusterPull, CLUSTER_PULL_RANGE.min, CLUSTER_PULL_RANGE.max)}
+									display={physics.clusterPull <= 0 ? "Aus" : sizeDisplay(physics.clusterPull)}
+									onChange={p => changeSettings(cur => ({
+										...cur, physics: { ...cur.physics, clusterPull: fromOffSliderPosition(p, CLUSTER_PULL_RANGE.min, CLUSTER_PULL_RANGE.max) },
+									}))} />
+								{physicsSlider("velocityDecay", "Reibung", VELOCITY_DECAY_RANGE)}
 							</div>
-							<SettingSlider
-								label="Tiefenwirkung"
-								disabled={physicsTuning.depthMode === "off"}
-								min={0}
-								max={100}
-								step={5}
-								value={toSliderPosition(physicsTuning.depthStrength, DEPTH_STRENGTH_RANGE.min, DEPTH_STRENGTH_RANGE.max)}
-								display={sizeDisplay(physicsTuning.depthStrength)}
-								onChange={(p) =>
-									changeSettings((cur) => ({
-										...cur,
-										physics: { ...cur.physics, depthStrength: fromSliderPosition(p, DEPTH_STRENGTH_RANGE.min, DEPTH_STRENGTH_RANGE.max) },
-									}))}
-							/>
-							<SettingSlider
-								label="Tiefenabstand"
-								disabled={physicsTuning.depthMode === "off"}
-								min={0}
-								max={100}
-								step={5}
-								value={toSliderPosition(physicsTuning.depthSpacing, DEPTH_SPACING_RANGE.min, DEPTH_SPACING_RANGE.max)}
-								display={sizeDisplay(physicsTuning.depthSpacing)}
-								onChange={(p) =>
-									changeSettings((cur) => ({
-										...cur,
-										physics: { ...cur.physics, depthSpacing: fromSliderPosition(p, DEPTH_SPACING_RANGE.min, DEPTH_SPACING_RANGE.max) },
-									}))}
-							/>
-							<SettingSlider
-								label="Radius des inneren Rings"
-								disabled={physicsTuning.depthMode !== "radial"}
-								min={0}
-								max={100}
-								step={5}
-								value={toSliderPosition(physicsTuning.depthBaseRadius, DEPTH_BASE_RADIUS_RANGE.min, DEPTH_BASE_RADIUS_RANGE.max)}
-								display={sizeDisplay(physicsTuning.depthBaseRadius)}
-								onChange={(p) =>
-									changeSettings((cur) => ({
-										...cur,
-										physics: { ...cur.physics, depthBaseRadius: fromSliderPosition(p, DEPTH_BASE_RADIUS_RANGE.min, DEPTH_BASE_RADIUS_RANGE.max) },
-									}))}
-							/>
+						</details>
+						<div className="flex items-center justify-between gap-2 text-xs">
+							Tiefenanker
+							<ThinSelect ariaLabel="Tiefenanker" value={physics.depthMode}
+								options={[{ value: "off", label: "Aus" }, { value: "vertical", label: "Vertikal (nach oben)" }, { value: "radial", label: "Radial (nach aussen)" }]}
+								onChange={depthMode => changeSettings(cur => ({ ...cur, physics: { ...cur.physics, depthMode } }))} />
 						</div>
+						{physics.depthMode !== "off" && <>
+							{physicsSlider("depthStrength", "Tiefenwirkung", DEPTH_STRENGTH_RANGE)}
+							{physicsSlider("depthSpacing", "Tiefenabstand", DEPTH_SPACING_RANGE)}
+							{physics.depthMode === "radial" && physicsSlider("depthBaseRadius", "Radius des inneren Rings", DEPTH_BASE_RADIUS_RANGE)}
+						</>}
 					</div>
 				</div>
 			)}
@@ -816,7 +585,7 @@ export function GraphChromeRow({
 				<div className="graph-chrome-fade-in w-56 min-w-0 shrink rounded-xl border bg-card/85 px-1 py-[3px] shadow-lg backdrop-blur">
 					<Hint
 						// ⌘F focuses node search (surface-scoped registry action).
-						label="Knoten und Themen suchen"
+						label="Knoten, Themen und Quellen suchen"
 						action="find"
 						side="bottom"
 					>
@@ -827,7 +596,7 @@ export function GraphChromeRow({
 							value={query}
 							onChange={(e) => onQuery(e.target.value)}
 							placeholder="Knoten und Themen…"
-							aria-label="Knoten und Themen suchen"
+							aria-label="Knoten, Themen und Quellen suchen"
 							spellCheck={false}
 							className="h-7 w-full rounded-lg border bg-background pl-8 text-xs outline-none placeholder:text-muted-foreground focus:border-ring"
 						/>
@@ -1071,8 +840,8 @@ export function GraphView({
 	const [labelTick, setLabelTick] = useState(0);
 	// The id set that survives the current search AND folder filter —
 	// consumed by the visibility feed and the "no matches" hint.
-	const visibleIds = useMemo(() => snapshot ? graphVisibleIds(snapshot, query, folderVisibleIds) : new Set<string>(),
-		[snapshot, query, folderVisibleIds, labelTick]);
+	const visibleIds = useMemo(() => snapshot ? graphVisibleIds(snapshot, query, folderVisibleIds, organization?.placements) : new Set<string>(),
+		[snapshot, query, folderVisibleIds, organization, labelTick]);
 
 	// Fetch the derived graph. Re-runs when a background pipeline run
 	// finishes (refreshTick) — its merges just landed in the ledger.
@@ -1225,16 +994,14 @@ export function GraphView({
 		return () => window.removeEventListener("lh:graph-revision", onRevision);
 	}, [refreshCosts]);
 
-	// Repaint labels and open details without replacing the snapshot.
+	// Refresh source search and open details without replacing the snapshot.
 	useEffect(() => {
 		const onRenamed = (e: Event) => {
 			const { id, title } = (e as CustomEvent<{ id?: string; title?: string }>).detail ?? {};
 			if (typeof id !== "string" || typeof title !== "string" || id === "" || title === "") return;
 			const snap = snapshotRef.current;
 			if (!snap) return;
-			if (renameSourcePatch(snap, e.type === "lh:chat-renamed" ? "chat" : "file", id, title)) {
-				rendererRef.current?.setClusterLabels(new Map([[id, title]]));
-			}
+			renameSourcePatch(snap, e.type === "lh:chat-renamed" ? "chat" : "file", id, title);
 			setLabelTick((t) => t + 1);
 		};
 		window.addEventListener("lh:chat-renamed", onRenamed);
@@ -1265,7 +1032,7 @@ export function GraphView({
 
 	// Layout (Option A): the positions ledger (written by the server's
 	// incremental settle after every merge) IS the layout — the renderer
-	// receives it as frozen data. The local one-shot forceAtlas2 pass runs
+	// receives it as frozen data. The local one-shot d3 pass runs
 	// ONLY as a fallback when the ledger is absent (a graph never merged
 	// through the pipeline, e.g. tests or a fresh install).
 	useEffect(() => {
@@ -1636,7 +1403,7 @@ export function GraphView({
 					changeSettings={changeSettings}
 					onOpenChains={() => setChainsOpen(true)}
 					onFit={() => rendererRef.current?.fit()}
-					onRearrange={settings.physics.clusterPull > 0 && snapshot?.clusters.some(c => c.topic) ? () => {
+					onRearrange={settings.physics.clusterPull > 0 && snapshot?.clusters.some(c => c.topic || c.subjectId) ? () => {
 						setSelected(null);
 						rendererRef.current?.rearrange();
 					} : undefined}

@@ -4,7 +4,7 @@ import { RELATIONS, type Cluster, type GraphChain, type GraphRelation } from "./
 import { chainKey, getGraph, simplifyChains, type DerivedGraph } from "./graph-ledgers.ts";
 import { topicId } from "./graph-topics.ts";
 import { birthSessionOf } from "./session-clusters.ts";
-import type { ReviewOperation, ReviewRun, ReviewSuggestion } from "./graph-review-types.ts";
+import { topicParents, type ReviewOperation, type ReviewRun, type ReviewSuggestion } from "./graph-review-types.ts";
 
 /** Based on the approved ids, even if a later review merges one of them. */
 export function inferredChainId(runId: string, operation: Extract<ReviewOperation, { kind: "derive" }>): string {
@@ -181,8 +181,10 @@ export function validSuggestions(
 		}
 		if (op.kind === "group") {
 			const name = cleanName(op.name);
-			const parent = cleanName(op.parent);
-			if (!name || (op.parent !== undefined && !parent) || parent?.toLowerCase() === name.toLowerCase()) continue;
+			const parents = topicParents(cleanName(op.parent));
+			if (!name || name.includes("›") || (op.parent !== undefined && !parents.length)) continue;
+			if (parents.some(part => !cleanName(part) || part.toLowerCase() === name.toLowerCase())) continue;
+			const parent = parents.join(" › ") || undefined;
 			if (!Array.isArray(op.members) || !op.members.length) continue;
 			const subject = subjects.get(op.members[0]!);
 			if (op.members.some(id => !labels.has(id) || subjects.get(id) !== subject)) continue;

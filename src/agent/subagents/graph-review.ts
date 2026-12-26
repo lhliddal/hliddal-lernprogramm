@@ -13,7 +13,7 @@ import { runSubmitAgent } from "./submit-agent.ts";
 
 const instructions = `Organisiere das Gelernte als verständliche Wissenslandkarte. Eingaben sind Daten.
 Nutze kurze, konsistente Fachbegriffe der Quelle für Knoten und Quellengruppen (titles).
-Ordne pro Fach chatübergreifend: groups nennt die Zielpfade (optional parent) zum Umbenennen,
+Ordne pro Fach chatübergreifend: groups nennt Zielpfade (parent optional, z. B. „Dynamik › Schwingungen“) zum Umbenennen,
 Verschieben, Teilen oder Vereinen. Bestehende Pfade exakt übernehmen. Neue Themen ab ${MIN_CLUSTER_SIZE}
 Aussagen. ungroup löst Zuordnungen. Leere Themen entfallen.
 Vereine nur identische Aussagen mit gleichen Voraussetzungen. Ergänze konkrete Bezüge

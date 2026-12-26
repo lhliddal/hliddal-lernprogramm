@@ -1,5 +1,10 @@
 import type { GraphRelation } from "./contracts/graph.ts";
 
+/** The optional parent field is a breadcrumb, including legacy single names. */
+export function topicParents(parent?: string): string[] {
+	return parent ? parent.split("›").map(part => part.trim()).filter(Boolean) : [];
+}
+
 export type ReviewLevel = "quick" | "normal" | "deep";
 
 // Names are display overrides for existing ids. The preview explanation is transient.
@@ -44,7 +49,7 @@ export function reviewLabel(op: ReviewOperation, name: (id: string) => string) {
 		case "group": return `${[op.parent, op.name].filter(Boolean).join(" › ")} · ${op.members.length} Knoten`;
 		case "ungroup": return `${op.members.length} Knoten aus Themen lösen`;
 		case "rename": return `Knoten · «${name(op.id)}» → «${op.name}»`;
-		case "title": return `Thementitel · «${name(op.id)}» → «${op.name}»`;
+		case "title": return `Quellengruppe · «${name(op.id)}» → «${op.name}»`;
 		case "merge": return `«${name(op.from)}» mit «${name(op.into)}» zusammenführen`;
 		case "link":
 		case "unlink": return `${op.kind === "unlink" ? "Entfernen · " : ""}${name(op.from)} — ${op.relation} — ${name(op.to)}`;

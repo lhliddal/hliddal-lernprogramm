@@ -31,7 +31,7 @@ type Options = Parameters<typeof reviewGraph>[0];
 
 export async function planGraphChat(chat: GraphConversation, options: Options) {
 	const { graph, clusters, engine, signal, onUsage } = options;
-	const topics = clusters.map(c => [c.subjectTitle, c.parent, c.label].filter(Boolean).join(" › "));
+	const topics = clusters.filter(c => c.topic).map(c => [c.subjectTitle, c.parent, c.label].filter(Boolean).join(" › "));
 	const sources = chat.sources.map(({ label, subject }, i) => ({ ref: i + 1, label, subject }));
 	const shown = new Set<number>();
 	function show(rows: typeof sources) {

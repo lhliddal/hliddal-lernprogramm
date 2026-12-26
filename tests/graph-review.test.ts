@@ -99,6 +99,9 @@ test("topics stay within subjects, skip conflicting members and allow adding a s
 		{ ...group, parent: "Eigenwerte", members: ["a", "b", "c"] },
 	];
 	assert.deepEqual(validSuggestions(graph, proposals, [], subjects), [valid]);
+	const nested = { ...valid, parent: "Mathematik › Lineare Algebra" };
+	assert.deepEqual(validSuggestions(graph, [{ ...nested, parent: "Mathematik›Lineare Algebra" }], [], subjects), [nested]);
+	assert.deepEqual(validSuggestions(graph, [{ ...nested, name: "Lineare Algebra" }], [], subjects), []);
 	const existing = topicPartition(graph, [run(valid)], subjects);
 	const extension = { ...group, members: ["d"] };
 	assert.deepEqual(validSuggestions(graph, [valid, extension], existing, subjects), [extension]);

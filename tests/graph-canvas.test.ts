@@ -12,7 +12,6 @@
 import assert from "node:assert/strict";
 import { describe, it, it as test } from "node:test";
 import {
-	applyClusterLabels,
 	regionLines,
 	arrowGeometry,
 	isImpNodeId,
@@ -26,7 +25,7 @@ import {
 	zoomRatioOf,
 	LABELS_FADE_RATIO,
 } from "../components/graph-canvas.ts";
-import { topicBridges, graphFocus, graphHeadings, placeLabel, preferAbove, type LabelBox } from "../components/cluster-geometry.ts";
+import { graphHierarchy, titleSpace, preferAbove } from "../components/cluster-geometry.ts";
 import {
 	sanitizePhysicsTuning,
 	sanitizeRegionTuning,
@@ -45,51 +44,47 @@ describe("zoomRatioOf (the sigma-compatible camera ratio)", () => {
 });
 
 describe("semantic graph zoom", () => {
-	it("focuses visible peers and direct arguments without expanding their neighbours", () => {
-		const clusters = [{ id: "topic", label: "Analyse", members: ["a", "peer", "hidden", "arg_other"] }];
-		const edges = [
-			{ from: "before", to: "a" }, { from: "a", to: "arg_1" },
-			{ from: "b", to: "arg_1" }, { from: "arg_1", to: "c" },
-			{ from: "peer", to: "far" }, { from: "c", to: "far" },
-			{ from: "peer", to: "arg_other" }, { from: "far", to: "arg_other" },
-		];
-		const visible = new Set(["a", "peer", "before", "b", "arg_1", "c", "far", "arg_other"]);
-		assert.deepEqual(graphFocus("a", clusters, edges, visible)?.members, new Set(["a", "peer", "before", "arg_1", "b", "c"]));
-		assert.deepEqual(graphFocus("c", clusters, edges, null)?.members, new Set(["c", "arg_1", "a", "b", "far"]));
-		visible.delete("arg_1");
-		assert.deepEqual(graphFocus("a", clusters, edges, visible)?.members, new Set(["a", "peer", "before"]));
-		assert.equal(graphFocus("hidden", clusters, edges, visible), null);
-	});
-
-	it("shows subject, parent, topic and node in sequence and skips missing levels", () => {
-		const at = (zoom: number) => headingLevels(1 / zoom, 0.5, 2, true);
-		assert.equal(at(1).subject, 1);
-		assert.equal(at(1.5).parent, 1);
-		assert.equal(at(2.2).nested, 1);
+	it("cross-fades adjacent levels and always reaches details at maximum zoom", () => {
+		const at = (zoom: number) => headingLevels(1 / zoom, 0.5, 3);
+		assert.deepEqual(at(1).layers, [1, 0, 0]);
+		assert.deepEqual(at(1.5).layers, [0, 1, 0]);
+		assert.deepEqual(at(2.5).layers, [0, 0, 1]);
 		assert.equal(at(4).nodes, 1);
-		assert.equal(headingLevels(1, 0.5, 1, true).parent, 1);
-		assert.equal(headingLevels(1, 0.5, 1, false).leaf, 1);
-		assert.equal(headingLevels(1 / 1.5, 0.5, 2, false).leaf, 1);
-		assert.equal(headingLevels(0.625, 0.5, 0, false).nodes, labelAlpha(0.625, 0.5));
-		assert.equal(headingLevels(5 / 40, 0.125, 2, true, 5).nodes, 1);
+		assert.equal(headingLevels(0.625, 0.5, 0).nodes, labelAlpha(0.625, 0.5));
+		assert.equal(headingLevels(5 / 40, 0.125, 6, 5).nodes, 1);
+		for (let zoom = 0.5; zoom < 6; zoom += 0.05) {
+			const { nodes, layers } = at(zoom);
+			const weights = [...layers, nodes];
+			assert.ok(weights.filter(w => w > 0).length <= 2);
+			assert.ok(Math.abs(weights.reduce((a, b) => a + b) - 1) < 1e-8);
+		}
 	});
 
-	it("groups visible leaves under the right subject and retains small sources without duplicating headings", () => {
+	it("projects filtered topics of varying depth and never uses files as headings", () => {
 		const subject = { subjectId: "s", subjectTitle: "Regelung" };
-		const nodes = new Map(["a", "b", "c", "d", "arg_a"].map((id, x) => [id, { x, y: 1 }]));
-		const headings = graphHeadings([
-			{ ...subject, id: "1", label: "Bode", parent: "Frequenzanalyse", members: ["a", "arg_a", "d"] },
-			{ ...subject, id: "2", label: "Nyquist", parent: "frequenzanalyse", members: ["b"] },
-			{ subjectId: "t", subjectTitle: "Signale", id: "3", label: null, members: ["c"] },
-		], nodes, new Set(["a", "b", "c", "arg_a"]));
-		assert.equal(headings.length, 5);
-		const groups = headings.filter(r => r.level === "parent");
-		assert.equal(groups.length, 1);
-		assert.equal(groups[0]!.cx, 0.5);
-		assert.equal(headings.find(r => r.label === "Regelung")?.count, 2);
-		const tiny = headings.find(r => r.label === "Signale");
-		assert.ok(tiny && !tiny.hasTopics);
-		assert.deepEqual(regionLines("Bode", subject.subjectTitle, 220, 3, s => s.length * 6, "Frequenzanalyse"), ["Frequenzanalyse", "Bode"]);
+		const clusters = [
+			{ ...subject, topic: true as const, id: "1", label: "Bode", parent: "Analyse › Frequenzgang", members: ["a", "arg_a", "d"] },
+			{ ...subject, topic: true as const, id: "2", label: "Nyquist", parent: "analyse", members: ["b"] },
+			{ subjectId: "t", subjectTitle: "Signale", id: "3", label: "Skript.pdf", members: ["c"] },
+			{ subjectId: "t", subjectTitle: "Signale", id: "4", label: "Beispiele", members: ["e"] },
+			{ id: "5", label: "Neue Sitzung", members: ["f"] },
+		];
+		const { layers, headings, hues } = graphHierarchy(clusters, new Set(["a", "b", "c", "e", "f", "arg_a"]));
+		assert.equal(layers.length, 4);
+		assert.equal(headings.length, 6);
+		assert.deepEqual(headings.find(h => h.label === "Analyse")?.members, ["a", "b"]);
+		assert.equal(hues.has("f"), false);
+		for (const layer of layers) {
+			assert.equal(layer.size, 4);
+			assert.equal(layer.get("c"), layer.get("e"));
+			assert.equal(layer.get("c"), "subject:t");
+		}
+		assert.equal(layers[1]!.get("a"), layers[1]!.get("b"));
+		assert.notEqual(layers[2]!.get("a"), layers[2]!.get("b"));
+		assert.equal(layers[2]!.get("b"), layers[3]!.get("b"));
+		assert.equal(layers[3]!.get("a"), "1");
+		assert.equal(graphHierarchy(clusters, new Set(["a", "b"])).layers.length, 3);
+		assert.deepEqual(regionLines("Bode", subject.subjectTitle, 220, 3, s => s.length * 6, "Frequenzgang"), ["Frequenzgang", "Bode"]);
 	});
 
 	it("fits a hover name above its node without displacing the topic heading", () => {
@@ -98,18 +93,17 @@ describe("semantic graph zoom", () => {
 		const title = { ...below, y: 130 };
 		assert.equal(preferAbove(below, above, [title], 200), true);
 		assert.equal(preferAbove(below, above, [], 200), false);
+		assert.equal(preferAbove(below, above, [], 200, true), true);
 		assert.equal(preferAbove(below, { ...above, y: 2 }, [title], 200), false);
 		assert.equal(title.y, 130);
 	});
 
-	it("reserves label space and moves colliding headings without moving a node name", () => {
-		const placed: LabelBox[] = [];
+	it("fades crowded headings without moving them", () => {
 		const box = { x: 100, y: 100, w: 70, h: 24 };
-		assert.deepEqual(placeLabel(placed, box, 200, 200), box);
-		assert.equal(placeLabel(placed, box, 200, 200), undefined);
-		const moved = placeLabel(placed, box, 200, 200, true);
-		assert.ok(moved && Math.abs(moved.y - box.y) >= box.h);
-		assert.equal(placed.length, 2);
+		assert.equal(titleSpace([box], box), 0);
+		assert.equal(titleSpace([{ ...box, opacity: 0.25 }], box), 0.75);
+		assert.equal(titleSpace([box], { ...box, y: 128 }), 0.5);
+		assert.equal(titleSpace([box], { ...box, y: 132 }), 1);
 	});
 
 	it("fits between the toolbar and composer, including single-node graphs", () => {
@@ -439,98 +433,4 @@ it("separates the subject from current, legacy and manually renamed topics only 
 		assert.deepEqual(lines(label, "Control Systems I"), ["CS I", "Thema"]);
 	}
 	assert.deepEqual(lines("CS I · Datei.pdf"), ["CS I · Datei.pdf"]);
-});
-
-describe("applyClusterLabels (the label-only rename channel)", () => {
-	const measure = (s: string) => s.length * 5;
-	const W = 220;
-	const MAXL = 3;
-
-	const fixture = () => ({
-		clusters: [
-			{ id: "chat_a", label: "Old title" },
-			{ id: "chat_b", label: null },
-			{ id: "seedplan", label: "Orbital mechanics" },
-		],
-		regionMeta: [
-			{ id: "chat_a", label: "Old title", lines: ["Old title"], cx: 0, cy: 0, hue: 10 },
-			{ id: "chat_b", label: null, lines: null, cx: 1, cy: 1, hue: 20 },
-			{ id: "seedplan", label: "Orbital mechanics", lines: ["Orbital mechanics"], cx: 2, cy: 2, hue: 30 },
-		],
-	});
-
-	it("patches the matching cluster and re-wraps its region meta", () => {
-		const f = fixture();
-		// 5px/char and W=220: a 45-char title just overflows one line
-		// ("...for the" is 40 chars, appending " graph" reads 46).
-		const longTitle = "A much longer new session title for the graph";
-		const changed = applyClusterLabels(
-			f.clusters, f.regionMeta, new Map([["chat_a", longTitle]]),
-			W, MAXL, measure,
-		);
-		assert.equal(changed, true);
-		assert.equal(f.clusters[0]!.label, longTitle);
-		assert.deepEqual(f.regionMeta[0]!.lines, ["A much longer new session title for the", "graph"]);
-		// untouched entries stay byte-identical
-		assert.equal(f.clusters[1]!.label, null);
-		assert.equal(f.clusters[2]!.label, "Orbital mechanics");
-		assert.deepEqual(f.regionMeta[2]!.lines, ["Orbital mechanics"]);
-	});
-
-	it("hull silence: a null-label cluster never gains a label", () => {
-		const f = fixture();
-		const changed = applyClusterLabels(
-			f.clusters, f.regionMeta, new Map([["chat_b", "Resurrected?"]]),
-			W, MAXL, measure,
-		);
-		assert.equal(changed, false);
-		assert.equal(f.clusters[1]!.label, null);
-		assert.equal(f.regionMeta[1]!.lines, null);
-	});
-
-	it("a label already matching is a no-op (no redraw)", () => {
-		const f = fixture();
-		const changed = applyClusterLabels(
-			f.clusters, f.regionMeta, new Map([["seedplan", "Orbital mechanics"]]),
-			W, MAXL, measure,
-		);
-		assert.equal(changed, false);
-	});
-
-	it("an explicit null clears a labeled cluster's lines", () => {
-		const f = fixture();
-		const changed = applyClusterLabels(
-			f.clusters, f.regionMeta, new Map([["chat_a", null]]),
-			W, MAXL, measure,
-		);
-		assert.equal(changed, true);
-		assert.equal(f.clusters[0]!.label, null);
-		assert.equal(f.regionMeta[0]!.lines, null);
-	});
-
-	it("unknown ids in the map change nothing", () => {
-		const f = fixture();
-		const changed = applyClusterLabels(
-			f.clusters, f.regionMeta, new Map([["chat_ghost", "Nope"]]),
-			W, MAXL, measure,
-		);
-		assert.equal(changed, false);
-	});
-});
-
-test("overview bundles complete arguments by topic, including shared premises and reverse links", () => {
-	const clusters = [
-		{ id: "A", label: "A", topic: true as const, members: ["a", "b", "arg_1"] },
-		{ id: "B", label: "B", topic: true as const, members: ["c"] },
-	];
-	const edges = [
-		{ from: "arg_1", to: "c" }, { from: "a", to: "arg_1" }, { from: "b", to: "arg_1" },
-		{ from: "c", to: "a" }, { from: "a", to: "b" }, { from: "a", to: "unknown" },
-	];
-	const result = topicBridges(clusters, edges, null);
-	assert.deepEqual(result.pairs, [{ from: "A", to: "B", count: 2 }]);
-	assert.deepEqual(result.bundled, new Set(edges.slice(0, 4)));
-	const filtered = topicBridges(clusters, edges, new Set(["a", "c", "arg_1"]));
-	assert.deepEqual(filtered.bundled, new Set([edges[3]]));
-	assert.deepEqual(topicBridges(clusters, edges, new Set(["a", "b"])).pairs, []);
 });

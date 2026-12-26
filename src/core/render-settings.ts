@@ -128,8 +128,7 @@ export function sanitizeRenderSettings(raw: unknown): GraphRenderSettings {
 
 /** Region rendering knobs (the blurred cluster tints). */
 export interface RegionTuning {
-	/** Dilation half-width of the round-cap edge strokes, WORLD units
-	 *  (the expansion of the cluster skeleton). */
+	/** Radius of a statement's region tint in world units. */
 	dilation: number;
 	/** Region softness: the blur's reach, WORLD units (3 box-blur
 	 *  passes ≈ Gaussian). The 2026-09-15 world-unit pivot ended the

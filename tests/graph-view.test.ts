@@ -4,11 +4,6 @@ import { displayCostTotals, graphVisibleIds, isNodeVisible, renameSourcePatch, s
 import { graphFolderVisibleIds, type GraphNode, type SourceOrganization } from "../src/core/index.ts";
 import { deriveView } from "../src/core/graph.ts";
 
-/**
- * Legend/filters predicate tests — the pure half of the graph-view filters
- * panel (isNodeVisible); the sigma reducers just consume its verdict.
- */
-
 const node = {
 	name: "Money multiplier",
 	statement: "The maximum ratio of broad money a bank can create from each unit of base money.",
@@ -22,7 +17,7 @@ it("matches names and statements case-insensitively and ignores blank filters", 
 	assert.ok(isNodeVisible({ ...node, aliases: ["Geldschöpfungsmultiplikator"] }, "Geldschöpfung"));
 });
 
-it("combined search and folder scope hide every segment if a premise or conclusion is hidden", () => {
+it("search and folder filters keep joint arguments complete, separately and together", () => {
 	const prop = (id: string, name: string): GraphNode => ({
 		id, name, statement: name, aliases: [], createdAt: "now", provenance: [],
 	});
@@ -36,15 +31,32 @@ it("combined search and folder scope hide every segment if a premise or conclusi
 		propositionIds: ["p1", "p2", "c"], nodeSources: { p1: ["chat"], p2: ["chat"], c: ["chat"] }, impLinks: view.impLinks });
 	const edges = (ids: Set<string>) => view.edges.filter(({ from, to }) => ids.has(from) && ids.has(to));
 	for (const [query, visible] of [["premise", "p1"], ["outcome", "c"]] as const) {
-		assert.ok(graphVisibleIds(view, query, null).has("arg_test"), "search alone retains its behavior");
+		assert.deepEqual([...graphVisibleIds(view, query, null)], [visible]);
 		const result = graphVisibleIds(view, query, folder);
 		assert.deepEqual([...result], [visible]);
 		assert.deepEqual(edges(result), []);
 	}
 	assert.deepEqual(edges(graphVisibleIds(view, "Physics", folder)), view.edges);
+	assert.deepEqual([...graphVisibleIds(view, "", new Set(["p1", "arg_test"]))], ["p1"]);
+	for (const prop of propositions) prop.aliases = ["Bewegungslehre"];
+	assert.deepEqual(edges(graphVisibleIds(view, "Bewegungslehre", null)), view.edges);
 	const withTitle = { ...view, clusters: [{ id: "chat", label: "Mechanik", subjectTitle: "Naturkunde", parent: "Dynamik", members: ["p1", "p2", "c", "arg_test"] }] };
 	for (const query of ["mechanik", "Dynamik", "naturkunde"]) assert.deepEqual(edges(graphVisibleIds(withTitle, query, folder)), view.edges);
 	assert.deepEqual([...graphVisibleIds(withTitle, "Mechanik", new Set(["p1", "arg_test"]))], ["p1"]);
+});
+
+it("searches original source names and renamed files independently of topics", () => {
+	const nodes = ["a", "b"].map(id => ({ id, name: id, statement: id, aliases: [], createdAt: "now", provenance: [] }));
+	const graph = {
+		nodes, impLinks: [],
+		clusters: [{ id: "topic", topic: true as const, label: "Raum", members: ["a", "b"] }],
+		sessions: { chat: "Lineare Algebra" }, fileSources: { book: "/tmp/linalg.pdf" },
+		nodeSessions: { a: ["chat", "book"], b: ["book"] },
+	};
+	assert.deepEqual([...graphVisibleIds(graph, "Algebra", null)], ["a"]);
+	assert.deepEqual([...graphVisibleIds(graph, "linalg", null)], ["a", "b"]);
+	assert.deepEqual([...graphVisibleIds(graph, "Skript", new Set(["b"]), { book: { name: "Skript", folderId: null } })], ["b"]);
+	assert.deepEqual([...graphVisibleIds(graph, "Raum", null)], ["a", "b"]);
 });
 
 describe("displayCostTotals (naming-free cost fold)", () => {
@@ -128,7 +140,7 @@ describe("renameSourcePatch (in-place, identity-preserving)", () => {
 		// feed from firing (and the pending drag commit from dying).
 		assert.equal(snap.sessions, sessionsRef, "sessions map identity preserved");
 		assert.equal(snap.clusters, clustersRef, "clusters array identity preserved");
-		assert.equal(snap.clusters[0]!.label, "New title", "review previews and later theme changes use the same label as the renderer");
+		assert.equal(snap.clusters[0]!.label, "New title", "review previews and search use the new source label");
 	});
 
 	it("keeps approved topics independent of chat and file renames", () => {

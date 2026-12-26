@@ -25,15 +25,15 @@
  *   - Camera: d3-zoom supplies the verified pan / zoom-to-cursor / pinch
  *     math (screen = world·k + [x,y]). The camera lives in the renderer
  *     instance, so routine refetches and settings changes never move it.
- *   - Picking: nearest-node distance check (µs at our scale), with a
- *     PICKING_PAD so the whole hover halo is hit-testable.
+ *   - Picking: visible group markers zoom in. Individual statements
+ *     use a nearest-point hit test with a smaller pad at map scale.
  *
  * The zoom ratio (kFit / k) reveals subjects, topic groups, topics and
  * individual nodes. Missing levels are skipped. The geometry is stable.
  *
  * Relief is baked into the region bitmap. At closer scales the nodes
  * catch light from the same direction. Hover and selection bring the
- * topic and direct connections forward without moving any hit target.
+ * direct connections forward without moving any hit target.
  * No rAF is scheduled while idle.
  *
  * Unit tests cover the pure helpers (tests/graph-canvas.test.ts); the
@@ -44,7 +44,8 @@
 import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from "d3-zoom";
 import type { Simulation, SimulationLinkDatum } from "d3-force";
-import { clusterHue, graphFocus, graphHeadings, topicBridges, overlapsLabel, preferAbove, placeLabel, type Heading, type LabelBox, type Pt } from "./cluster-geometry.ts";
+import { graphConnections } from "./graph-connections.ts";
+import { graphHierarchy, overlapsLabel, preferAbove, titleSpace, type LabelBox, type Pt } from "./cluster-geometry.ts";
 import type { Cluster, GraphEdge, RenderedMode } from "@/src/core";
 import {
 	CHARGE_STRENGTH,
@@ -160,13 +161,7 @@ const LABEL_SIZE = 12; // the reference label size the wrap-width ratio is taken
 const LABEL_WEIGHT = "500";
 const MAX_ZOOM = 40;
 
-/** Region (cluster) labels — wave 7's session names made the labels
- *  LONG: imported-file paths and renamed chat titles. They wrap at a
- *  screen-fixed width (the labels are viewer-relative — this px value
- *  is exact on screen at any zoom), capped at a line count with an
- *  ellipsis on the last line (owner, 2026-09-23: wrap, cap 2–3 lines,
- *  ellipsize — a bounded footprint that keeps most of the path
- *  visible). */
+/** Group names have a bounded, screen-fixed footprint at every zoom. */
 const REGION_LABEL_MAX_WIDTH = 220; // screen px
 const REGION_LABEL_MAX_LINES = 3;
 const REGION_LABEL_LINE_HEIGHT = 1.3;
@@ -258,44 +253,6 @@ export function regionLines(label: string, subject: string | undefined, width: n
 	return [...first, ...wrapRegionLabel(topic, width, limit - 1, measure)];
 }
 
-/** Label-only cluster patch (rename-shuffle fix, 2026-09-23): apply a set
- *  of live label updates to the data-side cluster records AND the built
- *  region meta (re-wrapping the changed entries with the provided
- *  measure — the same wrap a geometry build would produce). The
- *  hull-silence guard travels here: a cluster whose CURRENT label is
- *  null is a gone record — no rename can reach it. Pure, in-place on the
- *  provided arrays; returns whether anything changed (the caller only
- *  redraws when it did). Exported for tests. */
-export function applyClusterLabels(
-	clusters: { id: string; label: string | null }[],
-	regionMeta: Pick<Heading, "subjectTitle" | "parent" | "id" | "label" | "lines" | "width">[],
-	labels: ReadonlyMap<string, string | null>,
-	maxWidth: number,
-	maxLines: number,
-	measure: (s: string) => number,
-): boolean {
-	let changed = false;
-	for (const cluster of clusters) {
-		if (!labels.has(cluster.id)) continue;
-		if (cluster.label == null) continue; // hull silence: gone records stay silent
-		const label = labels.get(cluster.id) ?? null;
-		if (label === cluster.label) continue;
-		cluster.label = label;
-		changed = true;
-	}
-	if (!changed) return false;
-	for (const rm of regionMeta) {
-		if (!labels.has(rm.id)) continue;
-		if (rm.label == null) continue;
-		const label = labels.get(rm.id) ?? null;
-		rm.label = label;
-		delete rm.width;
-		rm.lines = label
-			? regionLines(label, rm.subjectTitle, maxWidth, maxLines, measure, rm.parent)
-			: null;
-	}
-	return true;
-}
 const LABEL_MAX_WIDTH = 170; // wrap width at the reference label size, world units
 const LABEL_GAP = 2.9; // world units between node edge and first label line (the 2px-at-fit reference ÷ 0.69)
 const LABEL_LINE_HEIGHT = 1.3;
@@ -437,26 +394,24 @@ export function labelAlpha(
 	return clamp01(1 - (ratio - labelZoom) / span);
 }
 
-/** Shift the same zoom control by the number of intermediate steps. At
- * default settings, fit shows subjects, ~1.5× groups, ~2.2× topics. */
-export function headingLevels(ratio: number, gate: number, subjects: number, parents: boolean, fit = 1) {
-	const zoom = 2 * gate / ratio;
-	const fade = (start: number, end: number) => {
-		const t = clamp01((zoom - start) / (end - start));
-		return t * t * (3 - 2 * t);
-	};
-	const first = subjects ? fade(1, 1.4) : 1;
-	const second = subjects ? fade(1.6, 2.15) : fade(1, 1.4);
-	const steps = 1 + (subjects ? 0.5 : 0) + (parents ? 0.5 : 0);
-	const nodes = labelAlpha(ratio, Math.max(fit / MAX_ZOOM, gate / steps));
-	const children = subjects === 1 ? 1 : first;
-	return {
-		nodes,
-		subject: 1 - first,
-		parent: children * (1 - second),
-		leaf: children * (1 - nodes),
-		nested: second * (1 - nodes),
-	};
+/** Cross-fade adjacent map levels, then reveal statements. Positions and
+ * membership never change with the camera. The last level stays reachable
+ * even if the user's zoom threshold exceeds the available zoom range. */
+export function headingLevels(ratio: number, gate: number, count: number, fit = 1) {
+	const detail = Math.max(fit / MAX_ZOOM, gate / Math.max(1, (count + 1) / 2));
+	const nodes = labelAlpha(ratio, detail);
+	const layers = new Array<number>(count).fill(0);
+	if (count && nodes < 1) {
+		const steps = count - 1;
+		const span = Math.max(0.01, Math.log(2 * gate / (detail * (1 + LABELS_FADE_RATIO))));
+		const progress = steps * clamp01(Math.log(2 * gate / ratio) / span);
+		const index = Math.floor(progress);
+		const t = clamp01((progress - index) / 0.8);
+		const next = t * t * (3 - 2 * t);
+		layers[index] = (1 - nodes) * (1 - next);
+		if (index < steps) layers[index + 1] = (1 - nodes) * next;
+	}
+	return { nodes, layers };
 }
 
 function nodeBounds(nodes: Pt[]) {
@@ -594,11 +549,20 @@ function wrapLabel(context: CanvasRenderingContext2D, text: string, maxWidth: nu
 // ─── The renderer ───────────────────────────────────────────────────────────
 
 function graphLayer() {
-	return { nodes: new Path2D(), local: edgePaths(), bridges: null as ReturnType<typeof edgePaths> | null };
+	return { nodes: new Path2D(), solid: new Path2D(), related: null as Path2D | null, inferred: null as Path2D | null, heads: new Path2D() };
 }
 
-function edgePaths() {
-	return { solid: new Path2D(), related: null as Path2D | null, inferred: null as Path2D | null, heads: new Path2D() };
+/** Membership and connection counts change only with the data or filter.
+ * Paths and title positions are refreshed separately as the layout moves. */
+function graphMap(data: CanvasData, visible: ReadonlySet<string> | null) {
+	const connections = graphConnections(data.edges, visible);
+	const { headings, layers, hues } = graphHierarchy(data.clusters, visible);
+	return {
+		connections, headings, hues,
+		layers: layers.map(groups => ({
+			groups, pairs: connections.project(groups), paths: [] as Path2D[],
+		})),
+	};
 }
 
 export class GraphCanvasRenderer {
@@ -668,6 +632,7 @@ export class GraphCanvasRenderer {
 
 	private resizeObserver: ResizeObserver;
 	private downPos: Pt | null = null;
+	private markers: Pt[] = [];
 
 	// ── Cached world geometry ─────────────────────────────────────────────
 	// Everything above is drawn per frame; everything below is derived from
@@ -676,14 +641,11 @@ export class GraphCanvasRenderer {
 	private geoVersion = 0; // bump = geometry inputs changed
 	private builtVersion = -1; // version the cache was built at
 	private base = graphLayer();
-	private bridges: ReturnType<typeof topicBridges> | null = null;
-	private overview: Path2D[] = [];
-	private front: (ReturnType<typeof graphLayer> & ReturnType<typeof graphFocus>) | null = null;
+	private map: ReturnType<typeof graphMap> | null = null;
+	private front: (ReturnType<typeof graphLayer> & { members: Set<string> }) | null = null;
 	private regionCanvas: HTMLCanvasElement | null = null;
 	/** World rect the bitmap covers (drawImage target coords). */
 	private regionRect: { minX: number; minY: number; w: number; h: number } | null = null;
-	/** Region labels: cluster centroid + hue, computed at splat build. */
-	private regionMeta: Heading[] = [];
 	private regionTuning: RegionTuning = DEFAULT_REGION_TUNING;
 	private physicsTuning: PhysicsTuning = DEFAULT_PHYSICS_TUNING;
 	/** Gravity center for the live sim (graph bbox centroid at setData). */
@@ -796,7 +758,8 @@ export class GraphCanvasRenderer {
 		const fitted = oldFit && Math.abs(camera.k / oldFit.k - 1) < 0.01 &&
 			Math.hypot(camera.x - oldFit.x, camera.y - oldFit.y) < 3;
 		this.data = data;
-		this.bridges = null;
+		this.map = null;
+		this.regionBuiltVersion = -1;
 		this.labelLines.clear();
 		this.nodeById = new Map(data.nodes.map((n) => [n.id, n]));
 		this.worldBBox = data.nodes.length ? nodeBounds(data.nodes) : null;
@@ -909,45 +872,11 @@ export class GraphCanvasRenderer {
 		this.markDirty();
 	}
 
-	/** Label-only channel (rename-shuffle fix, 2026-09-23): live
-	 *  cluster-label updates with NO setData. The rename path used to
-	 *  build a fresh snapshot object, which flowed setData → geometry
-	 *  rebuild — and the rebuild treats the last-fetched ledger as
-	 *  authoritative and cancels any pending drag commit, so a rename
-	 *  visibly rewound the whole graph whenever display had drifted
-	 *  (recent drag, mid-anneal, physics re-anneal). This channel touches
-	 *  ONLY label text: the region meta the draw pass reads plus the
-	 *  data-side cluster record (so the next geometry rebuild —
-	 *  visibility/settings/size — keeps the fresh label). Nodes, the
-	 *  sim, positions, and the pending commit are never touched. */
-	setClusterLabels(labels: ReadonlyMap<string, string | null>): void {
-		const data = this.data;
-		if (!data) return;
-		const settings = this.settings;
-		// No settings yet → nothing is drawn; patch the data side only and
-		// let the next build derive the wrap (same guard the build uses).
-		if (!settings) {
-			applyClusterLabels(data.clusters, [], labels, REGION_LABEL_MAX_WIDTH, REGION_LABEL_MAX_LINES, () => 0);
-			return;
-		}
-		const ctx = this.ctx;
-		const prevFont = ctx.font;
-		ctx.font = `${LABEL_WEIGHT} ${settings.clusterLabelSize}px ${data.fontFamily}`;
-		const changed = applyClusterLabels(
-			data.clusters,
-			this.regionMeta,
-			labels,
-			REGION_LABEL_MAX_WIDTH,
-			REGION_LABEL_MAX_LINES,
-			(s) => ctx.measureText(s).width,
-		);
-		ctx.font = prevFont;
-		if (changed) this.markDirty();
-	}
-
 	setVisible(visible: ReadonlySet<string> | null): void {
+		if (this.visible === visible) return;
 		this.visible = visible;
-		this.bridges = null;
+		this.map = null;
+		this.regionBuiltVersion = -1;
 		if (this.hoverId && visible && !visible.has(this.hoverId)) this.setHover(null);
 		this.geoVersion++; // member visibility changes hulls + paths
 		this.markDirty();
@@ -1043,9 +972,10 @@ export class GraphCanvasRenderer {
 			}
 			return;
 		}
-		const node = this.pickAt(pos.x, pos.y);
+		const group = this.markerAt(pos);
+		const node = group ? null : this.pickAt(pos.x, pos.y);
 		if ((node?.id ?? null) !== this.hoverId) this.setHover(node?.id ?? null);
-		this.canvas.style.cursor = node ? "pointer" : "";
+		this.canvas.style.cursor = group ? "zoom-in" : node ? "pointer" : "";
 	};
 
 	private onPointerDown = (e: PointerEvent) => {
@@ -1055,7 +985,7 @@ export class GraphCanvasRenderer {
 		// used to open under the menu).
 		if (e.button !== 0) return;
 		const pos = this.eventPos(e);
-		const node = this.pickAt(pos.x, pos.y);
+		const node = this.markerAt(pos) ? null : this.pickAt(pos.x, pos.y);
 		if (node && this.sim) {
 			// Node press: pin the node (at ITS OWN position — the cursor
 			// may be inside the pick pad, off-center). preventDefault kills
@@ -1117,6 +1047,13 @@ export class GraphCanvasRenderer {
 		const moved = Math.hypot(pos.x - this.downPos.x, pos.y - this.downPos.y);
 		this.downPos = null;
 		if (moved > CLICK_SLOP) return; // that was a drag (pan), not a click
+		const marker = this.markerAt(pos);
+		if (marker) {
+			this.zoomTarget = { ...marker, k: Math.min(MAX_ZOOM, this.transform.k * 1.65) };
+			this.lastTickAt = performance.now();
+			this.markDirty();
+			return;
+		}
 		const node = this.pickAt(pos.x, pos.y);
 		if (node) this.callbacks.onSelect(node.id, pos);
 		else this.callbacks.onStageClick();
@@ -1127,7 +1064,7 @@ export class GraphCanvasRenderer {
 	private onContextMenu = (e: MouseEvent) => {
 		e.preventDefault();
 		const pos = this.eventPos(e);
-		const node = this.pickAt(pos.x, pos.y);
+		const node = this.markerAt(pos) ? null : this.pickAt(pos.x, pos.y);
 		this.callbacks.onContext(node?.id ?? null, pos);
 	};
 
@@ -1144,16 +1081,18 @@ export class GraphCanvasRenderer {
 		return { x: e.clientX - rect.left, y: e.clientY - rect.top };
 	}
 
+	private markerAt(pos: Pt) {
+		return this.markers.find(marker => Math.hypot(pos.x - marker.x, pos.y - marker.y) < 8);
+	}
+
 	private pickAt(px: number, py: number): CanvasNode | null {
 		if (!this.data || !this.settings) return null;
 		// Screen positions, filtered to visible nodes.
 		const { x: tx, y: ty, k } = this.transform;
-		// Discs scale with the camera now: their screen radius is
-		// nodeSize × k/kFit; the halo pad stays a constant screen pad.
-		// nodeSize is world units now (2026-09-15): the on-screen hit radius
-		// is the disc's world radius × the camera zoom, plus the constant
-		// screen pad — the whole halo stays hit-testable.
-		const maxDist = this.settings.nodeSize * k + PICKING_PAD;
+		// In the overview a full-size hit area would capture nearly every
+		// pointer movement between the tiny background statements.
+		const radius = this.settings.nodeSize * k;
+		const maxDist = radius + Math.min(PICKING_PAD, 3 + radius * 2);
 		const projected: { id: string; x: number; y: number }[] = [];
 		for (const n of this.data.nodes) {
 			if (this.visible && !this.visible.has(n.id)) continue;
@@ -1344,12 +1283,11 @@ export class GraphCanvasRenderer {
 		const visible = this.visible;
 		const isVisible = (id: string) => !visible || visible.has(id);
 
-		// Split only while a node is active. The fade reuses these paths.
-		const focus = this.focusId && this.nodeById.has(this.focusId)
-			? graphFocus(this.focusId, data.clusters, data.edges, visible)
-			: null;
+		const connections = this.map!.connections;
+		const focus = this.focusId && this.nodeById.has(this.focusId) && isVisible(this.focusId)
+			? connections.focus(this.focusId) : null;
 		this.base = graphLayer();
-		this.front = focus ? { ...graphLayer(), ...focus } : null;
+		this.front = focus ? { ...graphLayer(), members: focus.members } : null;
 		const { base, front } = this;
 		for (const n of data.nodes) {
 			if (!isVisible(n.id) || isImpNodeId(n.id)) continue;
@@ -1358,30 +1296,10 @@ export class GraphCanvasRenderer {
 			nodesPath.arc(n.x, n.y, nodeR, 0, Math.PI * 2);
 		}
 
-		// Edge shafts + arrowheads (rendering arc, owner 2026-09-30): all
-		// arrows are PLAIN single shafts — the old double-shaft glyph is
-		// gone entirely. An argument's geometry: lines INTO an implication
-		// node are HEADLESS and run all the way to the imp node's CENTER
-		// (co-premise lines converge to a point); the line OUT of it starts
-		// at the center and its arrowhead lands on the conclusion's disc
-		// edge. Single-premise arguments arrive here as ordinary
-		// proposition→proposition edges and draw exactly like any arrow.
-		const { pairs, bundled } = this.bridges ??= topicBridges(data.clusters, data.edges, visible);
-		this.overview = [];
-		if (pairs.length) {
-			const centers = new Map(this.regionMeta.filter(r => r.level === "leaf").map(r => [r.id, r]));
-			for (const { from, to, count } of pairs) {
-				const a = centers.get(from), b = centers.get(to);
-				if (!a || !b) continue;
-				const tier = Math.min(3, Math.floor(Math.log2(count)));
-				const path = this.overview[tier] ??= new Path2D();
-				path.moveTo(a.cx, a.cy);
-				path.lineTo(b.cx, b.cy);
-			}
-		}
+		// Classify entire arguments before drawing their individual segments.
+		// A neighbour's other relationships stay in the background.
 		const arrowLen = settings.arrowLength;
-		for (const e of data.edges) {
-			if (!isVisible(e.from) || !isVisible(e.to)) continue;
+		for (const e of connections.edges) {
 			const a = this.nodeById.get(e.from);
 			const b = this.nodeById.get(e.to);
 			if (!a || !b) continue;
@@ -1389,8 +1307,7 @@ export class GraphCanvasRenderer {
 			const outOfImp = isImpNodeId(e.from);
 			const g = arrowGeometry(a, b, outOfImp ? 0 : nodeR, intoImp ? 0 : nodeR, arrowLen);
 			if (!g) continue;
-			const layer = front?.members.has(e.from) && front.members.has(e.to) ? front : base;
-			const paths = bundled.has(e) ? (layer.bridges ??= edgePaths()) : layer.local;
+			const paths = front && focus?.edges.has(e) ? front : base;
 			if (e.relation) {
 				const line = paths.related ??= new Path2D();
 				line.moveTo(a.x, a.y);
@@ -1467,75 +1384,55 @@ export class GraphCanvasRenderer {
 	 *  frames blit the previous bitmap — one sim step of staleness at
 	 *  120fps is invisible). Positions come straight from data.nodes. */
 	private buildRegions(): void {
-		const data = this.data;
-		if (!data || data.clusters.length === 0) {
-			this.regionCanvas = null;
-			this.regionRect = null;
-			this.regionMeta = [];
-			return;
+		const data = this.data!;
+		const settings = this.settings!;
+		const { headings, layers, hues } = this.map!;
+		const centers = new Map<string, Pt>();
+		const ctx = this.ctx;
+		ctx.save();
+		ctx.font = `${LABEL_WEIGHT} ${settings.clusterLabelSize}px ${data.fontFamily}`;
+		for (const h of headings) {
+			let x = 0, y = 0;
+			for (const id of h.members) {
+				const node = this.nodeById.get(id)!;
+				x += node.x;
+				y += node.y;
+			}
+			h.x = x / h.members.length;
+			h.y = y / h.members.length;
+			centers.set(h.id, h);
+			h.lines = regionLines(h.label, h.subjectTitle, REGION_LABEL_MAX_WIDTH, REGION_LABEL_MAX_LINES,
+				s => ctx.measureText(s).width, h.parent);
+			delete h.width;
 		}
-		const visible = this.visible;
-		const isVisible = (id: string): boolean => !visible || visible.has(id);
+		ctx.restore();
+
+		for (const layer of layers) {
+			layer.paths = [];
+			for (const { from, to, count } of layer.pairs) {
+				const a = centers.get(from);
+				const b = centers.get(to);
+				if (!a || !b) continue;
+				const tier = Math.min(3, Math.floor(Math.log2(count)));
+				const path = layer.paths[tier] ??= new Path2D();
+				path.moveTo(a.x, a.y);
+				path.lineTo(b.x, b.y);
+			}
+		}
 
 		const tuning = this.regionTuning;
-		// Dilation is WORLD units (the 2026-09-15 pivot) — the region stroke
-		// half-width comes straight from the setting, no kFit.
-
-		// World rect over VISIBLE cluster members (regions cover members
-		// and their intra-cluster edges — nothing else).
+		if (!tuning.enabled || !hues.size) {
+			this.regionCanvas = null;
+			this.regionRect = null;
+			return;
+		}
 		let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-		for (const c of data.clusters) {
-			for (const id of c.members) {
-				if (!isVisible(id)) continue;
-				const n = this.nodeById.get(id);
-				if (!n) continue;
-				if (n.x < minX) minX = n.x;
-				if (n.x > maxX) maxX = n.x;
-				if (n.y < minY) minY = n.y;
-				if (n.y > maxY) maxY = n.y;
-			}
-		}
-		if (minX > maxX) {
-			this.regionCanvas = null;
-			this.regionRect = null;
-			this.regionMeta = [];
-			return;
-		}
-
-		// Which cluster is a node in (for intra-cluster edges)?
-		const clusterOf = new Map<string, number>();
-		data.clusters.forEach((c, i) => {
-			for (const id of c.members) clusterOf.set(id, i);
-		});
-
-		// Headings are independent of the optional region bitmap.
-		this.regionMeta = graphHeadings(data.clusters, this.nodeById, visible);
-
-		// Wrap the region labels ONCE per geometry build, at their
-		// SCREEN-fixed size (viewer-relative labels — this px size is what
-		// lands on screen at any zoom, so the wrap never goes stale mid-
-		// camera-move). Session names are short; file paths are not (wave
-		// 7) — the cap + ellipsis keeps the footprint bounded.
-		const settings = this.settings;
-		if (settings) {
-			const ctx = this.ctx;
-			const prevFont = ctx.font;
-			ctx.font = `${LABEL_WEIGHT} ${settings.clusterLabelSize}px ${data.fontFamily}`;
-			for (const rm of this.regionMeta) {
-				rm.lines = rm.label
-					? regionLines(rm.label, rm.subjectTitle, REGION_LABEL_MAX_WIDTH, REGION_LABEL_MAX_LINES, (s) => ctx.measureText(s).width, rm.parent)
-					: null;
-			}
-			ctx.font = prevFont;
-		}
-
-		// THE off switch (user 2026-09-15): compute is skipped, not just
-		// paint hidden — no splat, no blur, no readback, no bitmap, no
-		// blit. Everything below this return is the bitmap path.
-		if (!tuning.enabled) {
-			this.regionCanvas = null;
-			this.regionRect = null;
-			return;
+		for (const id of hues.keys()) {
+			const { x, y } = this.nodeById.get(id)!;
+			minX = Math.min(minX, x);
+			maxX = Math.max(maxX, x);
+			minY = Math.min(minY, y);
+			maxY = Math.max(maxY, y);
 		}
 
 		// Bitmap sizing: longest world span maps to `bitmap` px. The rect
@@ -1581,62 +1478,15 @@ export class GraphCanvasRenderer {
 		const rctx = rc.getContext("2d", { willReadFrequently: true });
 		if (!rctx) return;
 		rctx.clearRect(0, 0, bw, bh);
-		rctx.lineCap = "round";
-		rctx.lineWidth = (dilationW * 2) / cell;
-
-		// The region IS the dilated skeleton: intra-cluster edges as
-		// round-cap strokes (Minkowski dilation). NO blanket per-node discs
-		// — they double-counted where nodes sit on edges (user-identified
-		// hot spots, when clusters were edge-based).
-		data.clusters.forEach((cluster, ci) => {
-			const hue = clusterHue(cluster.subjectId ?? cluster.subjectTitle ?? cluster.id);
-			// Full-opacity strokes: alpha is applied ONCE at the very end
-			// (dilate at 1 → blur → scale by edgeAlpha). Baking per-stroke
-			// alpha in here made source-over stacking ACCUMULATE it — an
-			// orphan disc overlapping anything read as a darker double-
-			// counted spot (user report 2026-09-14). At alpha 1 the alpha
-			// channel is a pure coverage indicator: overlaps of any count
-			// contribute exactly 1.0.
-			rctx.strokeStyle = `hsla(${hue}, 65%, ${data.colors.clusterLightness.ring}%, 1)`;
-			rctx.beginPath();
-			// Endpoints actually covered by a stroke's round caps.
-			const touched = new Set<string>();
-			for (const e of data.edges) {
-				if (clusterOf.get(e.from) !== ci) continue;
-				if (clusterOf.get(e.to) !== ci) continue;
-				// Search filter: stroke only fully-visible edges. Invisible-node
-				// segments still stroked into the (visible-only) bitmap cut
-				// diagonal hue streaks across other clusters' regions (user-
-				// reported 2026-09-14) — rect, discs, and anchors already filter.
-				if (!isVisible(e.from) || !isVisible(e.to)) continue;
-				const a = this.nodeById.get(e.from);
-				const b = this.nodeById.get(e.to);
-				if (!a || !b) continue;
-				rctx.moveTo((a.x - minX) / cell, (a.y - minY) / cell);
-				rctx.lineTo((b.x - minX) / cell, (b.y - minY) / cell);
-				touched.add(e.from);
-				touched.add(e.to);
-			}
-			rctx.stroke();
-
-			// Member discs for the SEMANTIC era (DECIDED 2026-09-13): clusters
-			// are now topics by meaning, and many members (orphans, isolated
-			// micro-topics) share NO intra-cluster edge with anyone — edge
-			// strokes alone left them completely uncolored. A disc (same
-			// radius as a round cap = dilation) covers exactly the members no
-			// stroke reached: every member is painted by its edges' caps OR
-			// one disc, never both — the no-double-counting rule survives.
+		// Membership colours come from statements only. Painting old edge
+		// trails underneath the overview would reveal hidden connections.
+		for (const [id, hue] of hues) {
+			const n = this.nodeById.get(id)!;
 			rctx.fillStyle = `hsla(${hue}, 65%, ${data.colors.clusterLightness.ring}%, 1)`;
-			const discR = dilationW / cell;
-			for (const id of cluster.members) {
-				if (touched.has(id) || !isVisible(id)) continue;
-				const n = this.nodeById.get(id);
-				if (!n) continue;
-				rctx.beginPath();
-				rctx.arc((n.x - minX) / cell, (n.y - minY) / cell, discR, 0, Math.PI * 2);
-				rctx.fill();
-			}
-		});
+			rctx.beginPath();
+			rctx.arc((n.x - minX) / cell, (n.y - minY) / cell, dilationW / cell, 0, Math.PI * 2);
+			rctx.fill();
+		}
 
 		// Premultiply before filtering so the tint survives transparent
 		// edges. Keep one pixel of softness at low resolutions unless
@@ -1704,12 +1554,13 @@ export class GraphCanvasRenderer {
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 		ctx.clearRect(0, 0, w, h);
 
+		const map = this.map ??= graphMap(data, this.visible);
 		this.frameCount++;
 		// Regions: rebuild on stale geometry at rest; during the live sim,
 		// every REGION_EVERY-th frame (others blit the last bitmap).
 		if (
 			this.regionBuiltVersion !== this.geoVersion &&
-			(!(this.simActive || this.regroup) || this.frameCount % REGION_EVERY === 0)
+			(this.regionBuiltVersion < 0 || !(this.simActive || this.regroup) || this.frameCount % REGION_EVERY === 0)
 		) {
 			this.buildRegions();
 			this.regionBuiltVersion = this.geoVersion;
@@ -1721,12 +1572,9 @@ export class GraphCanvasRenderer {
 		ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * tx, dpr * ty);
 
 		const ratio = zoomRatioOf(this.kFit, k);
-		const headings = settings.clusterLabels ? this.regionMeta : [];
-		const subjects = headings.filter(r => r.level === "subject");
-		const levels = headingLevels(ratio, settings.labelZoom,
-			subjects.some(r => r.hasTopics) ? subjects.length : 0,
-			headings.some(r => r.level === "parent"), this.kFit);
-		const nodeAlpha = levels.nodes;
+		const levels = headingLevels(ratio, settings.labelZoom, map.layers.length, this.kFit);
+		const nodeAlpha = this.visible?.size === 1 ? 1 : levels.nodes;
+		const detailAlpha = map.layers.length ? nodeAlpha : 1;
 		const nodeR = settings.nodeSize;
 		const glowOuter = Math.max(nodeR * GLOW_SCALE, nodeR + 7 / k);
 
@@ -1740,7 +1588,7 @@ export class GraphCanvasRenderer {
 		// keeping dashed inferences and multi-premise junctions intact.
 		const focus = this.front ? this.focusFade : 0;
 		const active = this.front && this.focusId ? this.nodeById.get(this.focusId) : null;
-		const drawEdges = (layer: ReturnType<typeof edgePaths>, alpha: number) => {
+		const drawEdges = (layer: ReturnType<typeof graphLayer>, alpha: number) => {
 			if (alpha <= 0) return;
 			ctx.globalAlpha = alpha;
 			ctx.stroke(layer.solid);
@@ -1759,22 +1607,20 @@ export class GraphCanvasRenderer {
 		if (settings.edgeWidth > 0) {
 			ctx.strokeStyle = ctx.fillStyle = data.colors.edge;
 			ctx.lineCap = "round";
-			const edgeAlpha = 0.68 + 0.22 * nodeAlpha;
-			const overview = this.overview.length ? (1 - nodeAlpha) * (1 - focus) : 0;
-			if (overview > 0) this.overview.forEach((path, tier) => {
-				ctx.globalAlpha = overview * (0.25 + 0.13 * tier);
-				ctx.lineWidth = settings.edgeWidth * (1 + 0.5 * tier) / k;
-				ctx.stroke(path);
+			map.layers.forEach(({ paths }, index) => {
+				const alpha = levels.layers[index]!;
+				if (!alpha) return;
+				paths.forEach((path, tier) => {
+					ctx.globalAlpha = alpha * (1 - 0.78 * focus) * (0.38 + 0.14 * tier);
+					ctx.lineWidth = settings.edgeWidth * (1.25 + 0.5 * tier) / k;
+					ctx.stroke(path);
+				});
 			});
 			ctx.lineWidth = settings.edgeWidth / k;
-			const background = edgeAlpha * (1 - 0.68 * focus);
-			drawEdges(this.base.local, background * (1 - 0.4 * overview));
-			if (this.base.bridges) drawEdges(this.base.bridges, background * nodeAlpha);
+			drawEdges(this.base, 0.9 * detailAlpha * (1 - 0.78 * focus));
 			if (this.front) {
 				ctx.lineWidth *= 1 + 0.45 * focus;
-				const foreground = edgeAlpha + (1 - edgeAlpha) * focus;
-				drawEdges(this.front.local, foreground * (1 - 0.4 * overview));
-				if (this.front.bridges) drawEdges(this.front.bridges, foreground * (1 - overview));
+				drawEdges(this.front, focus + (1 - focus) * 0.9 * detailAlpha);
 			}
 		}
 
@@ -1792,8 +1638,18 @@ export class GraphCanvasRenderer {
 			ctx.fillStyle = data.colors.node;
 			ctx.fill(layer.nodes);
 		};
-		drawNodes(this.base, 1 - 0.57 * focus);
-		if (this.front) drawNodes(this.front, 1);
+		const points = 0.68 + 0.32 * detailAlpha;
+		drawNodes(this.base, points * (1 - 0.57 * focus));
+		if (this.front) {
+			drawNodes(this.front, points + (1 - points) * focus);
+			// Keep the endpoints of focused paths legible even at map scale.
+			if (nodeR * k < 2.5) {
+				ctx.globalAlpha = focus;
+				ctx.lineWidth = 2 * (2.5 / k - nodeR);
+				ctx.strokeStyle = data.colors.node;
+				ctx.stroke(this.front.nodes);
+			}
+		}
 		// Directional light only on discs large enough to resolve it.
 		if (detail) {
 			for (const { id, x, y } of data.nodes) {
@@ -1837,37 +1693,50 @@ export class GraphCanvasRenderer {
 		if (data.colors.background) ctx.strokeStyle = data.colors.background;
 		// Reserve headings first. Neither hover nor a fading node label
 		// can change the position of a title or its neighbours.
-		const titles: LabelBox[] = [];
-		if (headings.length && nodeAlpha < 0.99) {
+		const titles: (LabelBox & { opacity: number })[] = [];
+		this.markers = [];
+		if (map.headings.length && nodeAlpha < 0.99) {
 			ctx.textBaseline = "middle";
 			ctx.lineWidth = 4;
-			for (const rm of headings) {
-				if (!rm.lines) continue;
-				let opacity = 1 - nodeAlpha;
-				if (rm.level === "leaf") {
-					if (rm.parent) opacity = levels.nested;
-					else if (rm.subjectTitle) opacity = levels.leaf;
-				} else if (rm.hasTopics) opacity = levels[rm.level];
+			for (const rm of map.headings) {
+				// A shallow branch can be present at both levels during a fade.
+				let opacity = 0;
+				for (const [i, layer] of map.layers.entries()) {
+					if (layer.groups.get(rm.members[0]!) === rm.id) opacity += levels.layers[i]!;
+				}
 				if (opacity < 0.02) continue;
-				const x = tx + k * rm.cx, cy = ty + k * rm.cy;
+				const x = tx + k * rm.x, cy = ty + k * rm.y;
 				if (x < 0 || x > w || cy < 0 || cy > h) continue;
-				const omitSubject = subjects.length === 1 && rm.subjectTitle && !rm.parent;
-				const lines = omitSubject ? rm.lines.slice(1) : rm.lines;
-				const fontSize = settings.clusterLabelSize * (rm.level === "subject" ? 1.4 : rm.level === "parent" ? 1.1 : 1);
+				if (opacity >= 0.5) this.markers.push({ x, y: cy });
+				const related = active && rm.members.includes(active.id);
+				const tint = `hsl(${rm.hue}, 55%, ${data.colors.clusterLightness.label}%)`;
+				const radius = rm.kind === "subject" ? 5 : 3.5;
+				ctx.globalAlpha = opacity * (1 - 0.8 * focus);
+				ctx.fillStyle = tint;
+				ctx.beginPath();
+				ctx.arc(x, cy, radius, 0, Math.PI * 2);
+				if (data.colors.background) ctx.stroke();
+				ctx.fill();
+				if (!settings.clusterLabels) continue;
+				const lines = rm.lines;
+				const fontSize = settings.clusterLabelSize * (rm.kind === "subject" ? 1.4 : rm.kind === "parent" ? 1.1 : 1);
 				const lineH = fontSize * REGION_LABEL_LINE_HEIGHT;
-				ctx.font = `${rm.level === "leaf" ? LABEL_WEIGHT : "600"} ${fontSize}px ${data.fontFamily}`;
+				ctx.font = `${rm.kind === "leaf" ? LABEL_WEIGHT : "600"} ${fontSize}px ${data.fontFamily}`;
 				rm.width ??= Math.max(...lines.map(line => ctx.measureText(line).width));
-				const pos = placeLabel(titles, {
-					x, y: cy, w: rm.width + 16, h: lineH * lines.length + 8,
-				}, w, h, true);
-				if (!pos) continue;
-				const related = this.front?.headings?.[rm.level] === rm.id;
-				ctx.globalAlpha = opacity * (related ? 1 : 1 - 0.42 * focus);
-				ctx.fillStyle = `hsl(${rm.hue}, 55%, ${data.colors.clusterLightness.label}%)`;
+				const half = rm.width / 2 + 5;
+				const pos = {
+					x: Math.max(half, Math.min(w - half, x)), y: cy - radius - 5 - lineH * lines.length / 2,
+					w: rm.width + 6, h: lineH * lines.length,
+				};
+				opacity *= titleSpace(titles, pos);
+				if (opacity < 0.02) continue;
+				titles.push({ ...pos, opacity });
+				ctx.globalAlpha = opacity * (related ? 1 : 1 - 0.5 * focus);
+				ctx.fillStyle = tint;
 				const y = pos.y - (lines.length - 1) * lineH / 2;
 				for (const [i, line] of lines.entries()) {
 					ctx.save();
-					if (i === 0 && (rm.parent || (rm.subjectTitle && !omitSubject))) {
+					if (i === 0 && (rm.parent || rm.subjectTitle)) {
 						ctx.font = `${LABEL_WEIGHT} ${Math.max(12, fontSize * 0.8)}px ${data.fontFamily}`;
 					}
 					if (data.colors.background) ctx.strokeText(line, pos.x, y + i * lineH + 0.8);
@@ -1908,7 +1777,10 @@ export class GraphCanvasRenderer {
 				// labels on their usual baseline even when they gain focus.
 				if (isActive && nodeAlpha < 0.01) {
 					const above = { ...box, y: 2 * center - box.y };
-					if (preferAbove(box, above, titles, h)) {
+					// Prefer the side opposite the focused connections.
+					let bias = 0;
+					for (const id of this.front!.members) bias += Math.sign(this.nodeById.get(id)!.y - node.y);
+					if (preferAbove(box, above, titles, h, bias > 0)) {
 						box.y = above.y;
 						y = box.y - height / 2;
 					}
@@ -1917,9 +1789,10 @@ export class GraphCanvasRenderer {
 				// text smoothly instead of switching on at a threshold.
 				const alpha = !isActive && titles.some(title => overlapsLabel(title, box))
 					? nodeAlpha ** 3 : nodeAlpha;
-				if (!placeLabel(placed, box, w, h)) return;
+				if (placed.some(p => overlapsLabel(p, box))) return;
+				placed.push(box);
 				const related = this.front?.members.has(node.id);
-				ctx.globalAlpha = isActive ? Math.max(alpha, focus) : alpha * (related ? 1 : 1 - 0.22 * focus);
+				ctx.globalAlpha = isActive ? Math.max(alpha, focus) : alpha * (related ? 1 : 1 - 0.55 * focus);
 				ctx.fillStyle = related ? data.colors.hoverText : data.colors.label;
 				for (const [i, line] of name.lines.entries()) {
 					if (data.colors.background) ctx.strokeText(line, x, y + i * pitch);
@@ -1928,7 +1801,11 @@ export class GraphCanvasRenderer {
 			};
 			if (active) drawName(active);
 			if (nodeAlpha > 0.01) {
-				for (const node of data.nodes) if (node !== active) drawName(node);
+				if (this.front) for (const id of this.front.members) {
+					const node = this.nodeById.get(id);
+					if (node && node !== active) drawName(node);
+				}
+				for (const node of data.nodes) if (!this.front?.members.has(node.id)) drawName(node);
 			}
 		}
 		ctx.restore();

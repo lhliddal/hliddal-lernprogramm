@@ -1,12 +1,7 @@
 /**
- * BIRTH-SESSION CLUSTERING (wave 7, owner-locked 2026-09-23): embeddings
- * are dead — a proposition's cluster is the SESSION THAT CREATED IT,
- * derived deterministically from provenance. Cluster labels are session
- * names (the chat title or the imported file's path): no model call, no
- * key, no configuration. What the agglomerative pass grouped by MEANING
- * proximity, this groups by WHERE KNOWLEDGE WAS BORN — the owner's call
- * that the session that minted a set of propositions is the honest
- * "region of the world model" they belong to.
+ * The birth session provides attribution and the default subject of a
+ * proposition. Only subjects and thematic groups influence spatial
+ * grouping. A shared file or chat alone has no layout force.
  *
  * Birth session (owner ruling 2026-09-23): a node's FIRST surviving
  * provenance point's chatId — the create line's first point at read time
