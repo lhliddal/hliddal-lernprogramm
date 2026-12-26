@@ -44,6 +44,7 @@ export class GraphCanvasRenderer {
 	private data?: CanvasData;
 	private positions = new Map<string, Position>();
 	private selected: string | null = null;
+	private revealed: string | undefined;
 	private pointer?: Position;
 	private drag?: Drag;
 	private camera?: MapCamera;
@@ -100,8 +101,19 @@ export class GraphCanvasRenderer {
 	}
 
 	setSelected(id: string | null) {
+		if (id !== this.revealed) this.revealed = undefined;
 		this.selected = id;
 		this.schedule();
+	}
+
+	selectNode(id: string) {
+		const node = this.scene?.get.get(id);
+		if (!node || !this.camera) return;
+		this.pointer = undefined;
+		this.move({ x: node.x, y: node.y, k: Math.max(this.camera.k, this.fitZoom * 3.2) });
+		this.revealed = id;
+		this.setSelected(id);
+		this.events.onSelect(id, { x: this.w / 2, y: this.centerY });
 	}
 
 	rearrange() {
@@ -146,6 +158,7 @@ export class GraphCanvasRenderer {
 	private move(camera: MapCamera) {
 		this.camera = camera;
 		this.selected = null;
+		this.revealed = undefined;
 		this.events.onCameraMove(this.unfiltered ?? camera);
 		this.schedule();
 	}
@@ -163,7 +176,7 @@ export class GraphCanvasRenderer {
 			try {
 				const more = this.scene.paint(time, {
 					u: this.w / 2 - x * k, v: this.centerY - y * k, z: k, zoom, level, w: this.w, h: this.h,
-				}, this.drag ? undefined : this.pointer, this.selected, this.drag?.moved ? this.drag.point : undefined);
+				}, this.drag ? undefined : this.pointer, this.selected, this.drag?.moved ? this.drag.point : undefined, this.revealed);
 				if (more) this.schedule();
 			} catch (error) { this.events.onError(error); }
 		});

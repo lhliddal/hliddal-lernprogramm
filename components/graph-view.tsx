@@ -13,7 +13,7 @@ import Link from "next/link";
 import { BrandWordmark } from "@/components/brand-wordmark";
 import { ArrowUpRightIcon, ChevronRightIcon, FileTextIcon, ListTreeIcon, Loader2Icon, MaximizeIcon, MessageSquareIcon, SearchIcon, XIcon } from "lucide-react";
 import {
-	filePathLabel, graphFolderIds, graphFolderVisibleIds, propositionSessionHref,
+	filePathLabel, graphFolderIds, graphFolderVisibleIds, graphHierarchy, propositionSessionHref,
 	type GraphCostSummary, type GraphNode, type GraphSnapshot, type SourceOrganization,
 } from "@/src/core";
 import { planCostLabel } from "@/components/usage-format";
@@ -435,38 +435,89 @@ export function NodeCardText({ name, statement }: Pick<GraphNode, "name" | "stat
 	);
 }
 
-function NodeCardDetails({ node, sourceIds, snapshot }: {
+const RELATION_LABELS = {
+	"Voraussetzung für": ["Voraussetzung für", "Setzt voraus"],
+	"Anwendung von": ["Anwendung von", "Angewendet in"],
+	"Spezialfall von": ["Spezialfall von", "Spezialfall"],
+	"Analogie zu": ["Analog zu", "Analog zu"],
+	"Gegensatz zu": ["Im Gegensatz zu", "Im Gegensatz zu"],
+} as const;
+
+function NodeCardDetails({ node, sourceIds, snapshot, visible, onSelect }: {
 	node: GraphNode;
 	sourceIds: readonly string[];
 	snapshot: GraphSnapshot;
+	visible: ReadonlySet<string>;
+	onSelect: (id: string) => void;
 }) {
-	const name = (id: string) => snapshot.propositions.find(p => p.id === id)?.name ?? id;
-	const relations = snapshot.edges.filter(e => e.relation && (e.from === node.id || e.to === node.id));
-	const derivations = snapshot.chains.filter(c => c.inferred && (c.conclusion === node.id || c.premises.includes(node.id)));
-	const heading = "text-xs font-medium text-muted-foreground";
+	const nodes = new Map(snapshot.propositions.map(p => [p.id, p]));
+	const { combos, membership } = useMemo(() => graphHierarchy(snapshot.clusters), [snapshot.clusters]);
+	const regions = useMemo(() => new Map(combos.map(combo => [combo.id, combo])), [combos]);
+	const path: string[] = [];
+	for (let id = membership.get(node.id); id;) {
+		const region = regions.get(id);
+		if (region?.data.labelDepth !== undefined) path.unshift(region.data.label);
+		id = region?.combo;
+	}
+
+	function target(id: string) {
+		const name = nodes.get(id)?.name ?? id;
+		return visible.has(id) && nodes.has(id) ? (
+			<button type="button" onClick={() => onSelect(id)}
+				className="inline rounded-sm text-left font-medium underline decoration-muted-foreground/50 underline-offset-2 hover:decoration-current focus-visible:outline focus-visible:outline-ring">
+				{name}
+			</button>
+		) : <span className="font-medium">{name}</span>;
+	}
+
+	const groups = new Map<string, Map<string, React.ReactNode>>([
+		["Baut auf", new Map()],
+		["Daraus folgt", new Map()],
+		["Fachliche Beziehungen", new Map()],
+	]);
+	function add(group: string, key: unknown, row: React.ReactNode) {
+		groups.get(group)!.set(JSON.stringify(key), row);
+	}
+	for (const { premises, conclusion } of snapshot.chains) {
+		if (conclusion === node.id) {
+			add("Baut auf", [...premises].sort(), premises.map((id, i) => <span key={id}>
+				{i > 0 && <span className="text-muted-foreground"> und </span>}{target(id)}
+			</span>));
+		} else if (premises.includes(node.id)) {
+			const others = premises.filter(id => id !== node.id);
+			add("Daraus folgt", [conclusion, ...[...others].sort()], <>
+				{target(conclusion)}
+				{others.length > 0 && <span className="text-muted-foreground"> · zusammen mit {others.map((id, i) =>
+					<span key={id}>{i > 0 && ", "}{target(id)}</span>)}</span>}
+			</>);
+		}
+	}
+	for (const { from, to, relation } of snapshot.edges) {
+		if (!relation || (from !== node.id && to !== node.id)) continue;
+		const outgoing = from === node.id;
+		const id = outgoing ? to : from;
+		const label = RELATION_LABELS[relation][outgoing ? 0 : 1];
+		add("Fachliche Beziehungen", [id, label], <><span className="text-muted-foreground">{label} </span>{target(id)}</>);
+	}
+
 	return (
 		<>
+			{path.length > 0 && <p className="mb-1.5 pr-8 font-sans text-xs text-muted-foreground">{path.join(" › ")}</p>}
 			<NodeCardText name={node.name} statement={node.statement} />
 			{!!node.mergedIds?.length && <p className="mt-2 text-xs text-muted-foreground">{node.mergedIds.length + 1} Knoten zusammengeführt</p>}
-			{(relations.length > 0 || derivations.length > 0) && (
+			{[...groups.values()].some(rows => rows.size > 0) && (
 				<div className="mt-4 grid gap-3 border-t pt-3 font-sans">
-					{relations.length > 0 && <section>
-						<h3 className={heading}>Beziehungen</h3>
-						<ul className="mt-1 grid gap-1.5 text-sm [overflow-wrap:anywhere]">
-							{relations.map(e => <li key={JSON.stringify([e.from, e.relation, e.to])}>
-								{name(e.from)} <span className="text-muted-foreground">· {e.relation} ·</span> {name(e.to)}
-							</li>)}
-						</ul>
-					</section>}
-					{derivations.length > 0 && <section>
-						<h3 className={heading}>Nachträglich abgeleitet</h3>
-						<ul className="mt-1 grid gap-1.5 text-sm [overflow-wrap:anywhere]">
-							{derivations.map(c => <li key={c.id}>
-								<span className="text-muted-foreground">{c.premises.map(name).join(" ∧ ")} ⇒ </span>
-								<span className="font-medium">{name(c.conclusion)}</span>
-							</li>)}
-						</ul>
-					</section>}
+					{[...groups].filter(([, rows]) => rows.size > 0).map(([label, rows]) => {
+						const items = [...rows].map(([key, row]) => <li key={key}>{row}</li>);
+						return <section key={label} className="text-sm [overflow-wrap:anywhere]">
+							<h3 className="text-xs font-medium text-muted-foreground">{label}</h3>
+							<ul className="mt-1 grid gap-1">{items.slice(0, 3)}</ul>
+							{items.length > 3 && <details className="mt-1">
+								<summary className="w-fit cursor-pointer text-xs text-muted-foreground hover:text-foreground">{items.length - 3} weitere</summary>
+								<ul className="mt-1 grid gap-1">{items.slice(3)}</ul>
+							</details>}
+						</section>;
+					})}
 				</div>
 			)}
 			{sourceIds.length > 0 && <details className="group mt-3 font-sans">
@@ -526,10 +577,12 @@ export function observeNodeCardPosition(card: HTMLDivElement, container: HTMLDiv
 	return () => observer?.disconnect();
 }
 
-function NodeCard({ selection, snapshot, containerRef, onClose }: {
+function NodeCard({ selection, snapshot, containerRef, visible, onSelect, onClose }: {
 	selection: Selection;
 	snapshot: GraphSnapshot;
 	containerRef: { current: HTMLDivElement | null };
+	visible: ReadonlySet<string>;
+	onSelect: (id: string) => void;
 	onClose: () => void;
 }) {
 	const cardRef = useRef<HTMLDivElement>(null);
@@ -560,7 +613,8 @@ function NodeCard({ selection, snapshot, containerRef, onClose }: {
 				className="absolute right-2 top-2 grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-ring">
 				<XIcon aria-hidden="true" className="size-4" />
 			</button>
-			<NodeCardDetails node={selection.node} sourceIds={selection.sourceIds} snapshot={snapshot} />
+			<NodeCardDetails node={selection.node} sourceIds={selection.sourceIds} snapshot={snapshot}
+				visible={visible} onSelect={onSelect} />
 		</motion.div>
 	);
 }
@@ -1135,7 +1189,7 @@ export function GraphView({
 			<AnimatePresence>
 				{selected && snapshot && !isEmpty && (
 					<NodeCard key={selected.node.id} selection={selected} snapshot={snapshot} containerRef={containerRef}
-						onClose={() => setSelected(null)} />
+						visible={visibleIds} onSelect={id => rendererRef.current?.selectNode(id)} onClose={() => setSelected(null)} />
 				)}
 			</AnimatePresence>
 			{/* The chain table overlay (chains-overlay plan, 2026-09-29):
