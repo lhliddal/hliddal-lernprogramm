@@ -54,9 +54,8 @@ describe("chat diagrams (pele)", () => {
 });
 
 describe("graph clusters", () => {
-	it("dark keeps today's lightness; light darkens rings and labels", () => {
-		assert.deepEqual(CLUSTER_LIGHTNESS.dark, { ring: 60, label: 78 });
-		assert.ok(CLUSTER_LIGHTNESS.light.ring < CLUSTER_LIGHTNESS.dark.ring);
+	it("the light theme darkens map regions and labels", () => {
+		assert.ok(CLUSTER_LIGHTNESS.light.region < CLUSTER_LIGHTNESS.dark.region);
 		assert.ok(CLUSTER_LIGHTNESS.light.label < CLUSTER_LIGHTNESS.dark.label);
 	});
 });

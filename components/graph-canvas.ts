@@ -1,10 +1,9 @@
-import { graphLayout, type GraphRenderSettings, type GraphSnapshot, type Position } from "@/src/core";
-import { graphMap } from "./graph-map.ts";
-import type { KnowledgeMap } from "./graph-g6.ts";
+import { graphBounds, graphLayout, smooth, type GraphRenderSettings, type GraphSnapshot, type Position } from "@/src/core";
+import { GraphScene, MAX_ZOOM, type ScreenNode } from "./graph-scene.ts";
 
 export const CLUSTER_LIGHTNESS = {
-	dark: { ring: 60, label: 78 },
-	light: { ring: 42, label: 30 },
+	dark: { region: 51, label: 78 },
+	light: { region: 42, label: 30 },
 };
 
 export interface CanvasData {
@@ -16,7 +15,7 @@ export interface CanvasData {
 		node: string;
 		edge: string;
 		hoverText: string;
-		clusterLightness: { ring: number; label: number };
+		clusterLightness: { region: number; label: number };
 	};
 	fontFamily: string;
 }
@@ -25,85 +24,269 @@ export type MapCamera = Position & { k: number };
 export interface CanvasEvents {
 	onSelect(id: string, anchor: Position): void;
 	onStageClick(): void;
+	onLevel?(level: number): void;
 	onContext(id: string | null, anchor: Position): void;
 	onCameraMove(camera: MapCamera): void;
 	onCommit(positions: Record<string, Position>): void;
 	onError(error: unknown): void;
 }
 
-/** Keep G6 out of server rendering and of the empty home screen. A slow
- * first layout must never overwrite a later snapshot, filter or drag. */
+type Drag = { start: Position; origin: Position; point?: ScreenNode; moved: boolean };
+
+/** The camera is in persistent world coordinates. Changes to filters and
+ * the viewport never feed their projection back into the layout. */
 export class GraphCanvasRenderer {
-	private engine?: KnowledgeMap;
+	private canvas?: HTMLCanvasElement;
+	private tip!: HTMLElement;
+	private ctx!: CanvasRenderingContext2D;
+	private observer?: ResizeObserver;
+	private scene?: GraphScene;
 	private data?: CanvasData;
-	private selection: string | null = null;
-	private pending = false;
-	private busy = false;
-	private regroup = false;
-	private recenter = false;
 	private positions = new Map<string, Position>();
-	private snapshot?: GraphSnapshot;
+	private selected: string | null = null;
+	private pointer?: Position;
+	private drag?: Drag;
+	private camera?: MapCamera;
+	private unfiltered?: MapCamera;
+	private fitZoom = 1;
+	private w = 0;
+	private h = 0;
+	private raf = 0;
+	private level = -1;
+	private generation = 0;
 
 	constructor(private root: HTMLDivElement, private events: CanvasEvents, private initial: MapCamera | null) {}
 
-	setData(data: CanvasData, review = false) {
-		this.data = data;
-		this.recenter ||= review;
-		void this.draw();
-	}
-
-	setSelected(id: string | null) {
-		this.selection = id;
-		this.engine?.select(id);
-	}
-
-	fit() { this.engine?.fit(); }
-
-	rearrange() {
-		this.regroup = true;
-		void this.draw();
-	}
-
-	private async draw() {
-		this.pending = true;
-		if (this.busy) return;
-		this.busy = true;
+	async setData(data: CanvasData, review = false, rearrange = false) {
+		const generation = ++this.generation;
 		try {
-			const { KnowledgeMap } = await import("./graph-g6.ts");
-			while (this.pending && this.data) {
-				this.pending = false;
-				const data = this.data;
-				const { snapshot, settings, visible } = data;
-				if (this.regroup || this.snapshot !== snapshot) {
-					const previous = this.regroup ? undefined : new Map(Object.entries(snapshot.positions ?? {}));
-					const positions = await graphLayout(snapshot, previous);
-					if (this.pending || !this.data) continue;
-					if (this.recenter && this.snapshot !== snapshot) {
-						this.recenter = [...positions].some(([id, point]) => {
-							const prior = this.positions.get(id);
-							return prior && (prior.x !== point.x || prior.y !== point.y);
-						});
-					}
-					this.snapshot = snapshot;
-					this.positions = positions;
-					if (this.regroup) this.events.onCommit(Object.fromEntries(positions));
-				}
-				const fit = this.regroup || this.recenter;
-				this.regroup = this.recenter = false;
-				this.engine ??= new KnowledgeMap(this.root, this.events, this.initial);
-				await this.engine.render(graphMap(snapshot, visible), this.positions, data, settings, fit);
-				if (this.data) this.engine.select(this.selection);
+			const snapshotChanged = this.data?.snapshot !== data.snapshot;
+			const filtering = data.visible !== null;
+			const prior = this.data?.visible;
+			const filterChanged = data.visible !== prior && (!prior || !data.visible ||
+				prior.size !== data.visible.size || [...data.visible].some(id => !prior.has(id)));
+			const first = !this.data;
+			if (snapshotChanged || rearrange) {
+				const saved = new Map(Object.entries(data.snapshot.positions ?? {}));
+				const next = await graphLayout(data.snapshot, rearrange ? undefined : saved, rearrange ? this.positions : undefined);
+				if (generation !== this.generation) return;
+				const moved = review && [...next].some(([id, p]) => {
+					const prior = this.positions.get(id);
+					return prior && (prior.x !== p.x || prior.y !== p.y);
+				});
+				this.positions = next;
+				if (rearrange) this.events.onCommit(Object.fromEntries(next));
+				if (moved || rearrange) this.camera = this.unfiltered = undefined;
 			}
+			if (!this.canvas) this.mount();
+			this.drag = undefined;
+			this.data = data;
+			this.scene = new GraphScene(this.ctx, data, this.positions, this.tip);
+			const overview = this.overview();
+			if (filtering) {
+				this.unfiltered ??= this.camera ?? this.initial ?? overview;
+				if (filterChanged || !this.camera) this.camera = this.fitTo(this.scene.nodes);
+			} else {
+				this.camera = this.unfiltered ?? this.camera ?? this.initial ?? overview;
+				this.unfiltered = undefined;
+			}
+			this.initial = null;
+			if (rearrange || review && snapshotChanged) this.events.onCameraMove(this.unfiltered ?? this.camera);
+			else if (!first && filterChanged) this.events.onStageClick();
+			this.schedule();
 		} catch (error) {
-			if (this.data) this.events.onError(error);
-		} finally {
-			this.busy = false;
-			if (!this.data) this.engine?.destroy();
+			if (generation === this.generation) this.events.onError(error);
 		}
 	}
 
+	setSelected(id: string | null) {
+		this.selected = id;
+		this.schedule();
+	}
+
+	rearrange() {
+		if (this.data) void this.setData(this.data, false, true);
+	}
+
+	// Leave room for the app's header and floating composer.
+	private get centerY() {
+		return (this.h + Math.min(84, this.h * 0.12) - Math.min(162, this.h * 0.23)) / 2;
+	}
+
+	private fitTo(points: Iterable<Position>): MapCamera {
+		const { x, y, width, height } = graphBounds(points);
+		const available = this.h - Math.min(84, this.h * 0.12) - Math.min(162, this.h * 0.23);
+		const k = Math.max(0.002, Math.min(1.25, this.w * 0.9 / (width + 96), available / (height + 96)));
+		return { x, y, k };
+	}
+
+	private overview() {
+		const bounds = this.data!.snapshot.nodes.flatMap(({ id }) => id.startsWith("arg_") ? [] : [this.positions.get(id)!]);
+		const overview = this.fitTo(bounds);
+		this.fitZoom = overview.k;
+		return overview;
+	}
+
+	fit() {
+		if (this.scene?.nodes.length) this.move(this.fitTo(this.scene.nodes));
+	}
+
+	zoomTo(level: number) {
+		if (!this.camera || !this.scene) return;
+		if (level === 0) {
+			const { x, y } = graphBounds(this.scene.nodes);
+			this.move({ x, y, k: this.fitZoom });
+			return;
+		}
+		const target = this.selected ? this.scene.get.get(this.selected) : undefined;
+		const { x, y } = target ?? this.camera;
+		this.move({ x, y, k: this.fitZoom * (level === 1 ? 2 : 5) });
+	}
+
+	private move(camera: MapCamera) {
+		this.camera = camera;
+		this.selected = null;
+		this.events.onCameraMove(this.unfiltered ?? camera);
+		this.schedule();
+	}
+
+	private schedule() {
+		if (this.raf || !this.scene) return;
+		this.raf = requestAnimationFrame(time => {
+			this.raf = 0;
+			const camera = this.camera;
+			if (!this.scene || !camera || !this.w || !this.h) return;
+			const { x, y, k } = camera;
+			const zoom = k / this.fitZoom;
+			const level = smooth(0.5 + Math.log(zoom / 1.3) / 0.42) + smooth(0.5 + Math.log(zoom / 3.2) / 0.42);
+			if (Math.round(level) !== this.level) this.events.onLevel?.(this.level = Math.round(level));
+			try {
+				const more = this.scene.paint(time, {
+					u: this.w / 2 - x * k, v: this.centerY - y * k, z: k, zoom, level, w: this.w, h: this.h,
+				}, this.drag ? undefined : this.pointer, this.selected, this.drag?.moved ? this.drag.point : undefined);
+				if (more) this.schedule();
+			} catch (error) { this.events.onError(error); }
+		});
+	}
+
+	private resize() {
+		const { clientWidth: w, clientHeight: h } = this.root;
+		const scale = window.devicePixelRatio || 1;
+		const canvas = this.canvas!;
+		if (!w || !h || (w === this.w && h === this.h && canvas.width === Math.round(w * scale))) return;
+		const previous = this.scene && this.fitTo(this.scene.nodes);
+		this.w = w;
+		this.h = h;
+		canvas.width = Math.round(w * scale);
+		canvas.height = Math.round(h * scale);
+		this.ctx.setTransform(scale, 0, 0, scale, 0, 0);
+		if (!this.scene) return;
+		const fitted = !this.camera || previous && Math.abs(this.camera.k / previous.k - 1) < 0.01 &&
+			Math.hypot(this.camera.x - previous.x, this.camera.y - previous.y) * previous.k < 1;
+		const overview = this.overview();
+		if (fitted) this.camera = this.data?.visible ? this.fitTo(this.scene.nodes) : overview;
+		this.events.onStageClick();
+		this.schedule();
+	}
+
+	private mount() {
+		const canvas = this.canvas = document.createElement("canvas");
+		const tip = this.tip = document.createElement("div");
+		canvas.className = "block size-full touch-none";
+		canvas.setAttribute("aria-label", "Wissenskarte");
+		tip.className = "pointer-events-none absolute z-10 w-max max-w-[40%] rounded-md bg-card/95 px-2 py-1 text-[13px] break-words text-foreground shadow-sm";
+		tip.hidden = true;
+		this.root.append(canvas, tip);
+		this.ctx = canvas.getContext("2d", { alpha: false })!;
+		this.resize();
+		this.observer = new ResizeObserver(() => this.resize());
+		this.observer.observe(this.root);
+		const local = (event: MouseEvent) => {
+			const rect = canvas.getBoundingClientRect();
+			return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+		};
+		canvas.onpointerdown = e => {
+			if (e.button !== 0 || !this.camera || !this.scene) return;
+			const start = local(e), point = this.scene.pick(start);
+			const { x, y } = point ?? this.camera;
+			this.drag = { start, point, origin: { x, y }, moved: false };
+			canvas.setPointerCapture(e.pointerId);
+		};
+		canvas.onpointermove = e => {
+			const p = this.pointer = local(e);
+			const { drag, camera } = this;
+			if (drag && camera) {
+				const dx = p.x - drag.start.x, dy = p.y - drag.start.y;
+				if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+				if (!drag.moved && drag.point) this.events.onStageClick();
+				drag.moved = true;
+				if (drag.point) {
+					drag.point.x = drag.origin.x + dx / camera.k;
+					drag.point.y = drag.origin.y + dy / camera.k;
+				} else {
+					this.move({ x: drag.origin.x - dx / camera.k, y: drag.origin.y - dy / camera.k, k: camera.k });
+				}
+			}
+			this.schedule();
+		};
+		canvas.onpointerup = e => {
+			const { drag, camera, data, scene } = this;
+			if (!drag || !camera || !data || !scene) return;
+			this.drag = this.pointer = undefined;
+			const { point, moved } = drag;
+			if (point && moved) {
+				const p = { x: point.x, y: point.y };
+				this.positions.set(point.id, p);
+				this.events.onCommit({ [point.id]: p });
+				this.scene = new GraphScene(this.ctx, data, this.positions, this.tip);
+			} else if (point && point.id !== this.selected) {
+				this.events.onSelect(point.id, { x: point.u, y: point.v });
+			} else if (!moved) {
+				const heading = scene.labels.headingAt(local(e));
+				if (heading && !point) {
+					const k = Math.min(this.fitZoom * MAX_ZOOM, camera.k * 1.65);
+					this.move({ x: camera.x + (heading.x - this.w / 2) / camera.k, y: camera.y + (heading.y - this.centerY) / camera.k, k });
+				} else this.events.onStageClick();
+			}
+			this.schedule();
+		};
+		canvas.onpointercancel = () => {
+			if (this.drag?.point) Object.assign(this.drag.point, this.drag.origin);
+			this.drag = this.pointer = undefined;
+			this.schedule();
+		};
+		canvas.onpointerleave = () => { this.pointer = undefined; this.schedule(); };
+		canvas.oncontextmenu = e => {
+			e.preventDefault();
+			const p = local(e);
+			this.events.onContext(this.scene?.pick(p)?.id ?? null, p);
+		};
+		canvas.addEventListener("wheel", e => {
+			e.preventDefault();
+			if (!this.camera || this.drag) return;
+			const { x, y, k } = this.camera, p = this.pointer = local(e);
+			const next = Math.max(this.fitZoom * 0.65, Math.min(this.fitZoom * MAX_ZOOM, k * Math.exp(-e.deltaY * (e.ctrlKey ? 0.012 : 0.002))));
+			this.move({ x: x + (p.x - this.w / 2) * (1 / k - 1 / next), y: y + (p.y - this.centerY) * (1 / k - 1 / next), k: next });
+		}, { passive: false });
+		window.addEventListener("keydown", this.escape);
+	}
+
+	private escape = (e: KeyboardEvent) => {
+		if (e.key !== "Escape" || e.defaultPrevented) return;
+		this.pointer = undefined;
+		if (this.selected) this.events.onStageClick();
+		this.schedule();
+	};
+
 	destroy() {
-		this.data = undefined;
-		if (!this.busy) this.engine?.destroy();
+		this.generation++;
+		this.observer?.disconnect();
+		if (this.raf) cancelAnimationFrame(this.raf);
+		if (this.canvas) {
+			window.removeEventListener("keydown", this.escape);
+			this.canvas.remove();
+			this.tip.remove();
+		}
+		this.scene = undefined;
 	}
 }

@@ -223,7 +223,7 @@ it("suppresses displaced source headings and refuses a topic preview after a sub
 	assert.deepEqual(graphStore.readReviews(), []);
 });
 
-// Starting a review returns before AntV has necessarily loaded or settled.
+// A review can return before the layout settles.
 // Observe the same readiness signal as the graph panel.
 async function finishedReview() {
 	for (let i = 0; i < 100; i++) {

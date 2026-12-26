@@ -107,4 +107,18 @@ describe("commitPositions (the arg_ fix)", () => {
 		assert.ok(!("n_b" in persisted), "Infinity drops");
 		assert.equal(persisted.n_c!.x, 1e6, "absurd clamps to MAX_COORD");
 	});
+
+	it("migrates a partial legacy map once and preserves subsequent manual placements", async () => {
+		const { initializeGraphLayout } = await import("../src/server/commit-positions.ts");
+		const file = path.join(process.env.LH_DATA_DIR!, "graph", "positions.json");
+		fs.mkdirSync(path.dirname(file), { recursive: true });
+		fs.writeFileSync(file, JSON.stringify({ positions: { n_b: { x: 7, y: 3 } } }));
+		await initializeGraphLayout();
+		const placed = readPositions();
+		assert.deepEqual(Object.keys(placed).sort(), ["arg_chain1", "n_a", "n_b", "n_c"]);
+		assert.ok(Object.values(placed).every(p => Number.isFinite(p.x) && Number.isFinite(p.y)));
+		await commitPositions({ n_b: { x: 310, y: 75 } });
+		await initializeGraphLayout();
+		assert.deepEqual(readPositions(), { ...placed, n_b: { x: 310, y: 75 } });
+	});
 });

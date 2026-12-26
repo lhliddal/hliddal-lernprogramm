@@ -5,6 +5,11 @@ import { deriveView, reviewedGraph } from "../core/graph.ts";
 import { settleGraphLayout } from "../core/layout-settle.ts";
 import { stores } from "./stores.ts";
 
+/** Run once before pending imports resume. GET /api/graph remains read-only. */
+export async function initializeGraphLayout() {
+	if (stores.graphStore.needsLayout()) await settleGraphLayout(stores.graphStore, stores.chatStore, true);
+}
+
 /** Max |x| or |y| accepted — NaN/Infinity clamp here, absurd too. */
 const MAX_COORD = 1e6;
 

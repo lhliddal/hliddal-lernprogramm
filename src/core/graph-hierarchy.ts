@@ -15,32 +15,29 @@ export type GraphCombo = {
 		label: string;
 		kind: "subject" | "parent" | "leaf";
 		depth: number;
+		labelDepth?: 0 | 1;
 		hue: number;
 		members: string[];
 	};
 };
 
-/** One hierarchy for layout and display. Source files supply subject
- * membership only. A shorter branch keeps its last endpoint as other
- * branches unfold. Geometry-only implication junctions never add members. */
+/** Preserve the full path for grouping and routing. Only the subject and
+ * outermost topic carry a heading. Sources supply subject membership. */
 export function graphHierarchy(clusters: readonly Cluster[], visible: ReadonlySet<string> | null = null) {
-	const entries = clusters.map(cluster => ({
-		cluster,
-		subject: cluster.subjectId ?? cluster.subjectTitle,
-		members: cluster.members.filter(id => !id.startsWith("arg_") && (!visible || visible.has(id))),
-	})).filter(entry => entry.members.length);
-	const split = new Set(entries.filter(e => e.cluster.topic && e.cluster.label).map(e => e.subject));
 	const byId = new Map<string, GraphCombo>();
 	const membership = new Map<string, string>();
-	const layers: Map<string, string>[] = [];
-	for (const { cluster, subject, members } of entries) {
+	for (const cluster of clusters) {
+		const members = cluster.members.filter(id => !id.startsWith("arg_") && (!visible || visible.has(id)));
+		if (!members.length) continue;
+		const subject = cluster.subjectId ?? cluster.subjectTitle;
 		const parents = topicParents(cluster.parent);
 		const hue = clusterHue(subject ?? parents[0]?.normalize().toLowerCase() ?? cluster.id);
 		const path: string[] = [];
 		function add(id: string, label: string, kind: GraphCombo["data"]["kind"]) {
 			let group = byId.get(id);
 			if (!group) {
-				group = { id, combo: path.at(-1), data: { label, kind, depth: path.length, hue, members: [] } };
+				const labelDepth = kind === "subject" ? 0 : path.length === (subject ? 1 : 0) ? 1 : undefined;
+				group = { id, combo: path.at(-1), data: { label, kind, depth: path.length, labelDepth, hue, members: [] } };
 				byId.set(id, group);
 			}
 			for (const member of members) group.data.members.push(member);
@@ -54,21 +51,9 @@ export function graphHierarchy(clusters: readonly Cluster[], visible: ReadonlySe
 				add(JSON.stringify(prefix), name, "parent");
 			}
 			add(cluster.id, cluster.label, "leaf");
-		} else if (subject && split.has(subject)) {
-			add("pending:" + subject, "Ohne Thema", "leaf");
 		}
 		const leaf = path.at(-1);
-		if (!leaf) continue;
-		for (const member of members) membership.set(member, leaf);
-		while (layers.length < path.length) layers.push(new Map());
+		if (leaf) for (const member of members) membership.set(member, leaf);
 	}
-	for (const [member, group] of membership) {
-		let id = group;
-		for (let depth = layers.length - 1; depth >= 0; depth--) {
-			layers[depth]!.set(member, id);
-			const current = byId.get(id)!;
-			if (depth === current.data.depth && current.combo) id = current.combo;
-		}
-	}
-	return { combos: [...byId.values()], membership, layers };
+	return { combos: [...byId.values()], membership };
 }

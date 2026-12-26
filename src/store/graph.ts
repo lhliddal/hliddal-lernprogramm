@@ -149,6 +149,7 @@ function isRun(value: unknown): value is ReviewRun {
 
 export const graphStore: GraphStore & {
 	readReviews(): ReviewRun[];
+	needsLayout(): boolean;
 	writeReviews(runs: ReviewRun[]): void;
 } = {
 	readReviews() {
@@ -237,7 +238,10 @@ export const graphStore: GraphStore & {
 
 	// ── the layout ledger (config.POSITIONS_FILE — a JSON map) ──
 	readPositions(): Record<string, Position> {
-		return readPositionMap();
+		return readPositionMap().positions;
+	},
+	needsLayout() {
+		return !readPositionMap(true).current;
 	},
 	writePositions(positions: Record<string, Position>): void {
 		writePositionMap(positions);
@@ -298,34 +302,28 @@ export const graphStore: GraphStore & {
 	},
 };
 
-/** positions.json — { positions, updatedAt }. Read-modify-write, NOT
- *  append-only: the settle is a full-graph computation, so it replaces the
- *  whole map. The updatedAt stamp exists for future live-physics conflict
- *  handling (a browser commit must be able to detect "the graph changed
- *  underneath me"); reads just return the map. */
-function readPositionMap(): Record<string, Position> {
-	let raw: string;
+/** The layout version belongs to the rebuildable position cache only.
+ * An older map still provides useful initial coordinates for the first solve. */
+const LAYOUT = "canvas-1";
+function readPositionMap(initializing = false): { positions: Record<string, Position>; current: boolean } {
+	const positions: Record<string, Position> = {};
 	try {
-		raw = fs.readFileSync(POSITIONS_FILE, "utf-8");
-	} catch {
-		return {}; // no ledger yet — nothing has ever settled
-	}
-	try {
-		const parsed: unknown = JSON.parse(raw);
-		if (!isRecord(parsed) || !isRecord(parsed.positions)) return {};
-		const out: Record<string, Position> = {};
-		for (const [id, value] of Object.entries(parsed.positions)) {
-			if (isPosition(value)) out[id] = { x: value.x, y: value.y };
+		const parsed: unknown = JSON.parse(fs.readFileSync(POSITIONS_FILE, "utf-8"));
+		if (isRecord(parsed) && isRecord(parsed.positions)) {
+			for (const [id, value] of Object.entries(parsed.positions)) {
+				if (isPosition(value)) positions[id] = { x: value.x, y: value.y };
+			}
+			return { positions, current: parsed.layout === LAYOUT && Object.keys(positions).length > 0 };
 		}
-		return out;
-	} catch {
-		return {};
+	} catch (error) {
+		if (initializing && !(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 	}
+	return { positions, current: false };
 }
 
 function writePositionMap(positions: Record<string, Position>): void {
 	fs.mkdirSync(path.dirname(POSITIONS_FILE), { recursive: true });
-	writeFileAtomicSync(POSITIONS_FILE, JSON.stringify({ positions, updatedAt: new Date().toISOString() }, null, "\t"));
+	writeFileAtomicSync(POSITIONS_FILE, JSON.stringify({ positions, layout: LAYOUT, updatedAt: new Date().toISOString() }, null, "\t"));
 }
 
 const isPosition = (v: unknown): v is Position =>

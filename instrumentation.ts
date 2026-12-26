@@ -12,6 +12,11 @@ export async function register() {
 
 		// Keep Node-only imports directly in the runtime branch for Turbopack.
 		const { schedulePendingExtraction } = await import("./src/server/pending-extraction.ts");
-		if (process.env.NODE_ENV !== "test") schedulePendingExtraction();
+		if (process.env.NODE_ENV !== "test") {
+			const { initializeGraphLayout } = await import("./src/server/commit-positions.ts");
+			try { await initializeGraphLayout(); }
+			catch (error) { console.warn("[graph] Could not initialize the map layout:", error); }
+			schedulePendingExtraction();
+		}
 	}
 }

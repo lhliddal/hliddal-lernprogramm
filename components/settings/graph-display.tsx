@@ -59,9 +59,9 @@ export function GraphDisplay() {
 		{([
 			["nodeSize", "Knotengrösse", NODE_SIZE_LADDER],
 			["edgeWidth", "Linienbreite", EDGE_WIDTH_LADDER],
-			["arrowLength", "Pfeilgrösse", ARROW_LENGTH_LADDER],
+			["arrowLength", "Hinweispfeile am Kartenrand", ARROW_LENGTH_LADDER],
 			["labelSize", "Schriftgrösse", LABEL_SIZE_LADDER],
-			["labelZoom", "Beschriftung bis Zoomstufe", LABEL_ZOOM_LADDER],
+			["labelZoom", "Zoomschwelle für Knotennamen", LABEL_ZOOM_LADDER],
 		] as const).map(([key, label, ladder]) =>
 			<Scale key={key} label={label} ladder={ladder} value={settings[key]} display={key === "labelZoom" ? labelZoomDisplay(settings[key]) : undefined}
 				change={value => save({ ...settings, [key]: value })} />)}

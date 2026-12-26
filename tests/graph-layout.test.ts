@@ -42,6 +42,20 @@ test("splitting a subject across files and chats does not change its geometry", 
 	] }));
 });
 
+test("partial legacy coordinates seed one solve, then the saved map is reused exactly", async () => {
+	const graph = {
+		nodes: ["a", "b", "loose"].map(node), edges: [edge("a", "b")], impLinks: [],
+		clusters: [topic("one", "s", ["a", "b"])],
+	};
+	const seed = new Map([["a", { x: 400, y: -300 }], ["b", { x: NaN, y: 1 }]]);
+	const placed = await graphLayout(graph, undefined, seed);
+	assert.notDeepEqual(placed.get("a"), seed.get("a"));
+	assert.equal(placed.size, graph.nodes.length);
+	for (const { x, y } of placed.values()) assert.ok(Number.isFinite(x) && Number.isFinite(y));
+	assert.deepEqual(placed, await graphLayout(graph, undefined, seed));
+	assert.deepEqual(placed, await graphLayout(graph, placed));
+});
+
 test("growth preserves dragged anchors, skips deleted ids and places new neighbours and isolates locally", async () => {
 	const graph = {
 		nodes: ["a", "b", "c", "d", "e", "arg_bc", "loose"].map(node),

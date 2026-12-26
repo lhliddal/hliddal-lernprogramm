@@ -21,6 +21,7 @@ export * from "./ports.ts";
 export * from "./chains.ts";
 export * from "./graph-review-types.ts";
 export * from "./graph-hierarchy.ts";
+export * from "./graph-map.ts";
 export * from "./source-organization.ts";
 export * from "./source-selection.ts";
 export * from "./session-folders.ts";

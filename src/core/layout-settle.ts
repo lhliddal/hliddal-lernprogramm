@@ -1,7 +1,7 @@
 import type { ChatStore, GraphStore } from "./ports.ts";
 import { graphLayout } from "./graph-layout.ts";
 import { isDeepStrictEqual } from "node:util";
-import { attachImpToCommunities, birthSessionOf } from "./session-clusters.ts";
+import { birthSessionOf } from "./session-clusters.ts";
 import { applySubjectPlacements, topicPartition } from "./graph-topics.ts";
 import { deriveView, reviewedGraph } from "./graph.ts";
 
@@ -28,8 +28,8 @@ export async function settleGraphLayout(
 	}
 	for (const run of reviews) applySubjectPlacements(subjects, run.operations);
 	const communities = topicPartition(graph, reviews, subjects);
-	attachImpToCommunities(communities, graph.nodes, graph.chains);
-	const next = await graphLayout({ ...view, clusters: communities }, regroup ? undefined : new Map(Object.entries(before)));
+	const saved = new Map(Object.entries(before));
+	const next = await graphLayout({ ...view, clusters: communities }, regroup ? undefined : saved, saved);
 	if (!isDeepStrictEqual(before, graphStore.readPositions()) ||
 		!isDeepStrictEqual(reviews, graphStore.readReviews?.() ?? [])) return;
 	graphStore.writePositions(Object.fromEntries(next));

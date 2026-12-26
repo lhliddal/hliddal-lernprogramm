@@ -285,7 +285,7 @@ export interface AuditVerdicts {
 }
 
 /** Rendered cluster in a graph snapshot. Members are proposition node IDs;
- * hull geometry is derived from their positions at render time. */
+ * region geometry is derived from their positions at render time. */
 export interface Cluster {
 	/** Confirmed thematic group, optionally nested under a broader topic. */
 	topic?: true;
@@ -299,7 +299,7 @@ export interface Cluster {
 	id: string;
 	/** Effective graph heading, or null when the source has no label. */
 	label: string | null;
-	/** Node ids, sorted. Hull + centroid are renderer concerns. */
+	/** Node ids, sorted. The renderer computes region centres. */
 	members: string[];
 }
 
@@ -320,8 +320,8 @@ export interface GraphSnapshot {
 	/** Derived direct premise → conclusion arrows over proposition IDs only.
 	 * Depth calculations use these rather than implication-node geometry. */
 	logicalEdges: GraphEdge[];
-	/** Derived junction linkage for each live multi-premise chain. Layout uses
-	 * premise/conclusion rows to position its implication node between them. */
+	/** Joint arguments stay complete during filtering. Their technical ids
+	 * remain in the position cache for readers of the derived graph. */
 	impLinks: Array<{ id: string; premises: string[]; conclusion: string }>;
 	/** Source arguments and explicitly marked, accepted inferences. */
 	chains: GraphChain[];

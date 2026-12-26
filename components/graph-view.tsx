@@ -1,6 +1,6 @@
 "use client";
 
-/** React owns graph data, controls and cards. AntV G6 owns the scene and camera. */
+/** React owns graph data, controls and cards. The canvas owns projection and pointer input. */
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { GraphFolderFilterControl, useGraphFolderSelection } from "@/components/graph-folder-filter";
@@ -32,8 +32,8 @@ import { ToolContentResponse } from "@/components/ai-elements/message";
 import { Hint } from "@/components/ui/hint";
 import { DEFAULT_RENDER_SETTINGS } from "@/src/core";
 
-/** G6 stores world-space camera centers. Earlier entries used screen translations. */
-const CAMERA_STORAGE_KEY = "lh.graph.camera.v2";
+/** The new layout has its own world coordinates. Fit on the first visit. */
+const CAMERA_STORAGE_KEY = "lh.graph.camera.v3";
 
 /**
  * Pure filter predicate for the search panel: a node is visible when the
@@ -307,11 +307,15 @@ export function GraphChromeRow({
 	onImportFiles,
 	onOpenChains,
 	onFit,
+	level,
+	onZoom,
 	onRearrange,
 }: {
 	onRearrange?: () => void;
 	isEmpty: boolean;
 	onFit?: () => void;
+	level?: number;
+	onZoom?: (level: number) => void;
 	nodes?: GraphNode[];
 	clusters?: GraphSnapshot["clusters"];
 	query: string;
@@ -355,6 +359,14 @@ export function GraphChromeRow({
 				</div>
 			)}
 			<div className="graph-chrome-fade-in flex shrink-0 items-center rounded-xl border bg-card/85 px-1 py-[3px] shadow-lg backdrop-blur">
+				{!isEmpty && onZoom && <div role="group" aria-label="Kartenzoom" className="flex items-center border-r pr-1 @max-[62rem]/graph:hidden">
+					{["Fächer", "Hauptthemen", "Wissensknoten"].map((label, index) => (
+						<button key={label} type="button" aria-pressed={level === index} onClick={() => onZoom(index)}
+							className="h-7 rounded-lg px-2 text-xs text-muted-foreground hover:bg-accent aria-pressed:bg-accent aria-pressed:text-foreground">
+							{label}
+						</button>
+					))}
+				</div>}
 				{!isEmpty && onFit && <Hint label="Gesamten Graphen anzeigen" side="bottom">
 					<button type="button" aria-label="Gesamten Graphen anzeigen" onClick={onFit}
 						className="flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent">
@@ -470,6 +482,7 @@ export function GraphView({
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const interactions = useInteractionLayers();
 	const canvasRef = useRef<HTMLDivElement | null>(null);
+	const [level, setLevel] = useState(0);
 	const [mapError, setMapError] = useState(false);
 	const cardRef = useRef<HTMLDivElement | null>(null);
 	const { resolvedMode, colors } = useAppearance();
@@ -758,7 +771,8 @@ export function GraphView({
 						anchor: pos,
 					});
 				},
-				onStageClick: () => setSelected(null),
+				onStageClick: () => { setSelected(null); setCtxNode(null); },
+				onLevel: setLevel,
 				// Right-click → the node context menu (node interlude). Null
 				// (empty stage) closes a stale menu; a pick opens one anchored
 				// at the pointer. The name comes from the snapshot — what the
@@ -790,6 +804,8 @@ export function GraphView({
 						method: "PUT",
 						headers: { "Content-Type": "application/json" },
 						body: JSON.stringify(positions),
+					}).then(response => {
+						if (!response.ok) throw new Error(response.statusText);
 					}).catch((err) => console.error("[graph] positions commit failed", err));
 				},
 			},
@@ -988,6 +1004,7 @@ export function GraphView({
 					onImportFiles={onImportFiles}
 					onOpenChains={() => setChainsOpen(true)}
 					onFit={() => rendererRef.current?.fit()}
+					level={level} onZoom={i => rendererRef.current?.zoomTo(i)}
 					onRearrange={snapshot?.clusters.some(c => c.topic || c.subjectId) ? () => {
 						setSelected(null);
 						rendererRef.current?.rearrange();
