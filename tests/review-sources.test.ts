@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -29,7 +29,7 @@ test("review excerpts come from the committed import part and expire on reimport
 	const graph = getGraph(stores.graphStore);
 	const id = graph.nodes[0]!.id;
 	const reader = importExcerptReader(graph);
-	assert.match((await reader(id))!, /Abschnitt 2 · Actual source wording\./);
+	assert.match(String(await reader(id)), /Abschnitt 2 · Actual source wording\./);
 	assert.equal(await reader(graph.nodes[1]!.id), undefined);
 	stores.graphStore.upsertSource({ ...source, importedAt: "2026-01-02T00:00:00Z" });
 	assert.equal(await importExcerptReader(graph)(id), undefined);
@@ -40,50 +40,15 @@ test("review excerpts come from the committed import part and expire on reimport
 	assert.equal(await importExcerptReader(graph)(id), undefined);
 });
 
-test("older imports require a registered, version-matched original and one committed passage", async () => {
-	const { noteSourceId, noteSections } = await import("../src/agent/subagents/note-sections.ts");
-	const { digest, subjectCatalogPath } = await import("../src/agent/subjects.ts");
-	const { writeCopy } = await import("../src/agent/subagents/pdf-index.ts");
+test("continuation rejects a changed original with identical page text", async () => {
+	const { noteSections } = await import("../src/agent/subagents/note-sections.ts");
 	const { readNoteDocument } = await import("../src/server/note-document.ts");
-	const path = join(root, "lecture.pdf");
-	const bytes = tinyPdf([{ runs: [{ x: 45, y: 460, text: "Unique passage with repeated term and repeated term." }] }]);
-	writeFileSync(path, bytes);
-	const pdf = await readNoteDocument(bytes.slice());
+	const bytes = tinyPdf([{ runs: [{ x: 45, y: 460, text: "Lecture" }] }]);
+	const pdf = await readNoteDocument(bytes);
 	assert.equal(pdf.kind, "notes");
-	assert.equal(pdf.pdfDigest, digest(bytes));
-	const text = pdf.text;
-	const filePath = "course/lecture.pdf";
-	const source = { id: noteSourceId(filePath), importedAt: "2025-01-02T00:00:00Z", filePath, subject: "math", sections: noteSections([text]) };
-	stores.graphStore.upsertSource(source);
-	const propositions = [
-		{ id: "p1", name: "Alias", statement: "Paraphrase", aliases: ["Unique passage"] },
-		{ id: "p2", name: "Other", statement: "Unrelated", aliases: ["repeated term"] },
-	];
-	mergeFindings(source.id, { propositions, chains: [] }, { links: [] }, stores, { foldedAt: source.importedAt, notesPart: 1 });
-	const graph = getGraph(stores.graphStore);
-	const id = graph.nodes.find(n => n.name === "Alias")!.id;
-	const catalog = (...paths: string[]) => writeFileSync(subjectCatalogPath, JSON.stringify([
-		{ id: "math", title: "Math", semester: "", sources: paths.map(path => ({ path, kind: "pdf", label: "Lecture" })) },
-	]));
-	assert.equal(await importExcerptReader(graph)(id), undefined);
-	catalog(path, join(root, "other", "lecture.pdf"));
-	assert.equal(await importExcerptReader(graph)(id), undefined);
-	catalog(path);
-	const reader = importExcerptReader(graph);
-	assert.match((await reader(id))!, /Abschnitt 1 .*Unique passage/);
-	assert.equal(await reader(graph.nodes.find(n => n.name === "Other")!.id), undefined);
-	// A PDF with unchanged extracted text but changed graphics is a different edition.
-	const versioned = { ...source, sections: { ...source.sections, pdfDigest: pdf.pdfDigest } };
-	const changed = new Uint8Array([...bytes, 10]);
-	assert.equal((await readNoteDocument(changed, undefined, versioned)).kind, "refused");
-	// A stale copy must not substitute a different version for the registered original.
-	await writeCopy(digest(bytes), { text: new Map([[1, "Unique passage with wrong evidence."]]), headings: [], tables: [], outline: [] });
-	assert.match((await importExcerptReader(graph)(id))!, /Unique passage with repeated/);
-	writeFileSync(path, tinyPdf([{ runs: [{ x: 45, y: 460, text: "Unique passage in changed source." }] }]));
-	assert.equal(await importExcerptReader(graph)(id), undefined);
-	writeFileSync(path, bytes);
-	stores.graphStore.upsertSource({ ...source, importedAt: "2025-01-03T00:00:00Z" });
-	assert.equal(await importExcerptReader(graph)(id), undefined);
+	const source = { id: "src_123456789bbb", filePath: "lecture.pdf", importedAt: "2025-01-02T00:00:00Z",
+		sections: { ...noteSections([pdf.text]), pdfDigest: pdf.pdfDigest } };
+	assert.equal((await readNoteDocument(new Uint8Array([...bytes, 10]), undefined, source)).kind, "refused");
 });
 
 test("recovery uses the original chunk budget and verifies exact section boundaries", async () => {
@@ -97,4 +62,39 @@ test("recovery uses the original chunk budget and verifies exact section boundar
 	assert.deepEqual(recovered.chunks, chunks);
 	source.sections.budget = 100;
 	assert.equal((await readNoteDocument(bytes, undefined, source)).kind, "refused");
+});
+
+test("review sees a shared scan once even with no matching text and expires it on deletion", async () => {
+	const { createFauxCore, fauxAssistantMessage, fauxToolCall } = await import("@earendil-works/pi-ai");
+	const { reviewGraph } = await import("../src/agent/subagents/graph-review.ts");
+	const source = { id: "src_123456789bbb", importedAt: "2026-01-03T00:00:00Z", filePath: "scan.pdf" };
+	stores.graphStore.upsertSource(source);
+	const propositions = ["Torque", "Moment"].map(name => ({ id: name, name, statement: name, aliases: [] }));
+	const image = { page: 7, data: "YWJj", mimeType: "image/png" };
+	mergeFindings(source.id, { propositions, chains: [] }, { links: [] }, stores, {
+		foldedAt: source.importedAt, notesPart: 1,
+		onNotesMerged: resolved => captureImportExcerpts(source.id, source.importedAt, 1, "", propositions, resolved, image),
+	});
+	const nodes = getGraph(stores.graphStore).nodes.filter(n => n.provenance.some(pt => pt.chatId === source.id));
+	assert.equal(nodes.length, 2);
+	const graph = { ...getGraph(stores.graphStore), nodes };
+	const excerpt = importExcerptReader(graph);
+	const entry = await excerpt(nodes[0]!.id);
+	assert.ok(entry && typeof entry !== "string");
+	const faux = createFauxCore({ models: [{ id: "vision", input: ["text", "image"] }] });
+	let checked = false;
+	faux.setResponses([context => {
+		const content = context.messages.find(m => m.role === "user")?.content;
+		assert.ok(Array.isArray(content));
+		assert.deepEqual(content.filter(p => p.type === "image"), [{ type: "image", data: image.data, mimeType: image.mimeType }]);
+		const text = content.find(p => p.type === "text")!.text;
+		assert.deepEqual(JSON.parse(text).pages, [{ sourcePage: source.id + "/7", ids: nodes.map(n => n.id) }]);
+		checked = true;
+		return fauxAssistantMessage([fauxToolCall("submit_review", {})], { stopReason: "toolUse" });
+	}]);
+	await reviewGraph({ graph, clusters: [], level: "deep", engine: { model: faux.getModel(), streamFn: faux.streamSimple },
+		signal: new AbortController().signal, excerpt, onProgress() {} });
+	assert.ok(checked);
+	stores.graphStore.deleteSources(new Set([source.id]));
+	await assert.rejects(entry.load());
 });

@@ -26,16 +26,16 @@ function verifiedChunks(text: string, source: NotesSource) {
 	}
 }
 
-/** Same decoding and PDF conversion for uploads and registered originals.
+/** Decode uploads and verify the edition on continuation.
  * Only reuse a reading copy after checking BOTH the PDF and the imported text. */
-export async function readNoteDocument(bytes: Uint8Array, signal?: AbortSignal, source?: NotesSource, forImport = false): Promise<NotesFile> {
+export async function readNoteDocument(bytes: Uint8Array, signal?: AbortSignal, source?: NotesSource): Promise<NotesFile> {
 	const pdfDigest = PDF_MAGIC.every((byte, i) => bytes[i] === byte) ? digest(bytes) : undefined;
 	const mismatch = { kind: "refused" as const, error: "Die Quelle entspricht nicht dem Importstand." };
 	if (source?.sections?.pdfDigest && source.sections.pdfDigest !== pdfDigest) return mismatch;
 	function accepted(text: string, visualPages: number[] = [], notice?: string): NotesFile {
 		const chunks = source && verifiedChunks(text, source);
 		if (source && !chunks) return mismatch;
-		const pdf = forImport && visualPages.length ? { data: Buffer.from(bytes).toString("base64"), visualPages } : undefined;
+		const pdf = visualPages.length ? { data: Buffer.from(bytes).toString("base64"), visualPages } : undefined;
 		return { kind: "notes", text, chunks, pdfDigest, pdf, notice };
 	}
 	if (!pdfDigest) {
@@ -50,7 +50,7 @@ export async function readNoteDocument(bytes: Uint8Array, signal?: AbortSignal, 
 			if (cached.kind === "notes") return cached;
 		}
 	}
-	const pdf = await convertPdf(forImport ? bytes.slice() : bytes, MAX_PDF_PAGES, { signal, visuals: forImport && !source });
+	const pdf = await convertPdf(bytes.slice(), MAX_PDF_PAGES, { signal, visuals: !source });
 	switch (pdf.kind) {
 		case "unreadable":
 			return { kind: "refused", error: "PDF konnte nicht geöffnet werden. Prüfe, ob es beschädigt oder geschützt ist." };

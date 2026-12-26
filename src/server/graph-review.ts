@@ -8,7 +8,7 @@ import { readSubjectCatalog } from "../agent/subjects.ts";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { piEngineForSpec } from "../agent/models.ts";
-import { verifyReview, reviewGraph, ReviewInputChanged, type ReviewCheckpoint } from "../agent/subagents/graph-review.ts";
+import { verifyReview, reviewGraph, ReviewImageError, ReviewInputChanged, type ReviewCheckpoint } from "../agent/subagents/graph-review.ts";
 import { connectionBackgroundAllowed } from "../agent/subscription-connections.ts";
 import { ANTIGRAVITY_PROVIDER } from "../core/contracts/antigravity.ts";
 import type { ChatSettings } from "../core/contracts/chat.ts";
@@ -46,8 +46,8 @@ const { graphStore, chatStore, settingsStore } = stores;
 class ReviewError extends Error {}
 
 // Use anchored chat passages or excerpts captured at import, never a path from a label.
-function excerptReader(graph: DerivedGraph, signal: AbortSignal) {
-	const imported = importExcerptReader(graph, signal);
+function excerptReader(graph: DerivedGraph) {
+	const imported = importExcerptReader(graph);
 	const nodes = new Map(graph.nodes.map(node => [node.id, node]));
 	const texts = new Map<string, Map<string, string>>();
 	return (id: string) => {
@@ -140,7 +140,7 @@ async function run(review: Review, { view, graph, clusters, sourceSubjects }: Re
 					job.chat.changes = preview.changes;
 				}
 			},
-			excerpt: excerptReader(graph, signal),
+			excerpt: excerptReader(graph),
 			onProgress(done, total) {
 				job.done = done;
 				job.total = total;
@@ -202,7 +202,7 @@ async function run(review: Review, { view, graph, clusters, sourceSubjects }: Re
 // Provider messages can contain credentials or excerpts. Only display known categories.
 function reviewFailure(error: unknown) {
 	if (error instanceof ReviewInputChanged) return "Modell oder Prüfinhalt geändert. Starte die Prüfung neu.";
-	if (error instanceof ReviewError) return error.message;
+	if (error instanceof ReviewImageError || error instanceof ReviewError) return error.message;
 	const message = error instanceof Error ? error.message : "";
 	if (/keine Graphprüfung eingereicht|keine Strukturprüfung eingereicht|keine gültige Zweitprüfung eingereicht|keine Antwort des Graph-Chats/i.test(message))
 		return "Das Modell hat keine gültige Antwort für diesen Abschnitt geliefert.";

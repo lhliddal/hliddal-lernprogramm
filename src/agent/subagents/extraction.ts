@@ -3,7 +3,8 @@ import { transformMathDelimiters } from "../../core/math-delims.ts";
 import { chunkNotes, committedNoteParts, notesChunkVisualPage, noteSections, noteSourceId, type NotesPdf } from "./note-sections.ts";
 import type { Usage, UserMessage } from "@earendil-works/pi-ai";
 import { openPdfBytes } from "./pdf-ops.ts";
-import { readPdfPageImage, type RenderedPage } from "../tools/local-pdf.ts";
+import { createPropositionCandidateSearch } from "../../core/proposition-candidates.ts";
+import { pdfImageSlots, readPdfPageImage, type RenderedPage } from "../tools/local-pdf.ts";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type, type Static, type TSchema } from "typebox";
 import { toToolResult } from "../tool-execute.ts";
@@ -398,12 +399,12 @@ export const SESSION_MESSAGE_ID_RULE =
 export const SESSION_PREAMBLE =
 	"You are the extraction stage of a learning application. You read one stretch of a source — a teaching " +
 	"session, rendered as the teacher's prose in reading order — and report what it teaches as findings " +
-	"for the learner's global knowledge graph, building on everything already extracted from this source.";
+	"for the learner's global knowledge graph, building on the earlier findings shown for this source.";
 
 export const NOTES_PREAMBLE =
 	"You are the extraction stage of a learning application. You read one stretch of a source — the " +
 	"author's personal notes, rendered in reading order — and report what it teaches as findings for the " +
-	"learner's global knowledge graph, building on everything already extracted from this source.";
+	"learner's global knowledge graph, building on the earlier findings shown for this source.";
 
 // Source-agnostic graph/output contracts. Keep these as separate sections so
 // each front door can own its goal and selection criteria without changing the
@@ -467,28 +468,37 @@ expanding the note into a full treatment of the subject.`,
 
 // ── the same-source digest (owner, 2026-09-30 evening) ──
 //
-// Serialized digest-aware extraction REPLACED the spine stage (owner
-// ruling after the live test: the post-hoc assembly pass added
-// complexity without perceptible gain — the extractor itself is the
-// assembler when it can see what its source has already yielded). Pure
-// string fold over the derived graph; "" when the source owns nothing
-// yet (the first stretch runs bare). Ids ride VERBATIM — that is what
-// the extractor references in its chains (the merger's mixed-namespace
-// resolution passes them through).
-export function sourceDigest(graph: DerivedGraph, sourceId: string): string {
-	const nameOf = new Map(graph.nodes.map((n) => [n.id, n.name]));
-	const ours = graph.nodes.filter((n) => n.provenance.some((pt) => pt.chatId === sourceId));
-	const ourChains = graph.chains.filter((c) => c.provenance.some((pt) => pt.chatId === sourceId));
-	if (ours.length === 0 && ourChains.length === 0) return "";
-	const lines: string[] = [];
-	lines.push("THE GRAPH SO FAR — everything already extracted from this source (reference these ids verbatim):");
-	for (const n of ours) lines.push(`  ${n.id} | ${n.name} | ${n.statement.replace(/\s+/g, " ")}`);
-	if (ourChains.length > 0) {
-		lines.push("DERIVATIONS ALREADY RECORDED (build on these; do not re-derive them):");
-		for (const c of ourChains) {
-			const names = c.premises.map((p) => nameOf.get(p) ?? p).join(" ∧ ");
-			lines.push(`  [${c.premises.join(" + ")} ⇒ ${c.conclusion}]  ${names} ⇒ ${nameOf.get(c.conclusion) ?? c.conclusion}`);
-		}
+// Keep the request bounded even for a book imported one scan at a time.
+// Retain recent context for scans with no searchable text, then lexical matches.
+export function sourceDigest(graph: DerivedGraph, sourceId: string, view = ""): string {
+	const ours = graph.nodes.filter(n => n.provenance.some(pt => pt.chatId === sourceId));
+	if (!ours.length) return "";
+	const lines = ["THE GRAPH SO FAR — selected earlier ideas from this source (reference these ids verbatim):"];
+	const chainReserve = graph.chains.length ? 1000 : 0;
+	let remaining = 6000 - chainReserve - lines[0]!.length;
+	const included = new Set<string>();
+	function add(line: string) {
+		if (line.length + 1 > remaining) return false;
+		lines.push(line);
+		remaining -= line.length + 1;
+		return true;
+	}
+	function include(n: DerivedGraph["nodes"][number]) {
+		if (!included.has(n.id) && add(n.id + " | " + n.name + " | " + n.statement.replace(/\s+/g, " "))) included.add(n.id);
+	}
+	const recent = ours.reverse();
+	recent.slice(0, 5).forEach(include);
+	if (view && recent.length > 5) {
+		const search = createPropositionCandidateSearch(recent);
+		for (const { node } of search({ id: "", name: "", statement: view, aliases: [] })) include(node);
+	}
+	recent.forEach(include);
+	if (!included.size) return "";
+	remaining += chainReserve;
+	let first = true;
+	for (const c of graph.chains) {
+		if (!included.has(c.conclusion) || !c.premises.every(p => included.has(p)) || !c.provenance.some(pt => pt.chatId === sourceId)) continue;
+		if (add((first ? "DERIVATIONS ALREADY RECORDED:\n" : "") + c.premises.join(" + ") + " ⇒ " + c.conclusion)) first = false;
 	}
 	return lines.join("\n");
 }
@@ -841,7 +851,7 @@ export interface ExtractionPipelineDeps extends GraphDeps, ExtractionModels {
 	saveNotes?: (id: string, input: { importedAt: string; chunks: string[]; pdf?: NotesPdf; comment?: string }) => void;
 	clearNotes?: (id: string) => void;
 	captureImportExcerpts?: (id: string, importedAt: string, part: number, chunk: string,
-		propositions: SessionFindings["propositions"], resolved: ReadonlyMap<string, string>) => void;
+		propositions: SessionFindings["propositions"], resolved: ReadonlyMap<string, string>, image?: RenderedPage) => void;
 	/** The chunk budget — the transcript-token share of the extractor's
 	 *  context; batches fill to it (the trigger fires on the same number,
 	 *  read fresh per turn by the composition root). OPTIONAL with the
@@ -1100,14 +1110,8 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 	): Promise<SessionFindings> {
 		const signal = runningExtractions.get(jobKey)?.controller.signal;
 		signal?.throwIfAborted(); // an abort during a sync gap ends the job here
-		// THE DIGEST (owner, 2026-09-30 evening): the extractor continues a
-		// partly-extracted source — it sees everything this source has
-		// already yielded (propositions + chains, ids verbatim) and builds
-		// on it. Serialized batches make this read the post-merge graph of
-		// every earlier batch (cross-source runs stay parallel — the
-		// digest is source-scoped, so only SAME-source order matters).
 		const graph = getGraph(graphStore);
-		const digest = sourceDigest(graph, sourceId);
+		const digest = sourceDigest(graph, sourceId, view);
 		const prompt = digest === "" ? view : `${digest}\n\n${view}`;
 		console.info(
 			`[extraction ${jobKey}] extractor starting (${view.split("\n").length} markdown lines` +
@@ -1494,7 +1498,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 		// Same digest law as the chat door (owner, 2026-09-30 evening): the
 		// chunk extractor continues its own source, ids verbatim.
 		const graph = getGraph(graphStore);
-		const digest = sourceDigest(graph, input.id);
+		const digest = sourceDigest(graph, input.id, input.text);
 		const prompt = digest === "" ? view : `${digest}\n\n${view}`;
 		const engine = stageEngine("extractor", deps.extractor);
 		let content: UserMessage["content"] = prompt;
@@ -1577,11 +1581,13 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 							setPhase(jobKey, "extracting", "notes", input.filePath, part);
 							chunkSignal = runningExtractions.get(jobKey)?.controller.signal;
 							const pdf = input.pdf;
+							let image: RenderedPage | undefined;
 							const page = pdf && notesChunkVisualPage(chunk, pdf.visualPages);
 							const findings = await notesExtract(jobKey, { ...input, text: chunk, part }, pdf && page ? async (engine, signal) => {
 								try {
 									opened ??= await openPdfBytes(Uint8Array.from(Buffer.from(pdf.data, "base64")));
-									return await readPdfPageImage(await opened.doc.getPage(page), engine.model, signal);
+									image = await readPdfPageImage(await opened.doc.getPage(page), engine.model, signal);
+									return image;
 								} catch (error) {
 									signal?.throwIfAborted();
 									throw new Error(`PDF-Seite ${page} konnte nicht als Bild ausgewertet werden. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
@@ -1604,7 +1610,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 										foldedAt: input.importedAt, notesPart: chunkIndex + 1,
 										onNotesMerged: resolved => {
 											try {
-												deps.captureImportExcerpts?.(id, input.importedAt, chunkIndex + 1, chunk, findings.propositions, resolved);
+												deps.captureImportExcerpts?.(id, input.importedAt, chunkIndex + 1, chunk, findings.propositions, resolved, image);
 											} catch {
 												console.warn(`[extraction ${id}] Unable to cache review excerpts for part ${chunkIndex + 1}`);
 											}
@@ -1720,6 +1726,11 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			}
 			const importedAt = continuing ?? new Date().toISOString();
 			const done = (continuing ? committedNoteParts([{ id, importedAt }], graphStore.readCheckpoints()).get(id) : undefined) ?? new Set<number>();
+			const visual = input.pdf?.visualPages;
+			if (visual && chunks.some((chunk, i) => !done.has(i + 1) && notesChunkVisualPage(chunk, visual))) {
+				const engine = stageEngine("extractor", deps.extractor);
+				if (!engine || !pdfImageSlots(engine.model)) throw new Error("Dieses PDF benötigt ein Extraktionsmodell mit Bildunterstützung.");
+			}
 			onAdmitted?.();
 			if (!continuing) graphStore.upsertSource({ id, filePath: input.filePath, importedAt, sections, ...(subject && { subject }) });
 			try {

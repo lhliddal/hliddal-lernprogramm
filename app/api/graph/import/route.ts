@@ -128,7 +128,7 @@ export async function POST(request: Request) {
 			try {
 				const source = continueAt ? stores.graphStore.readSources().find(s => s.id === noteSourceId(filePath)) : undefined;
 				const notes = IMPORT_EXTENSIONS.test(file.name)
-					? await readNoteDocument(new Uint8Array(await file.arrayBuffer()), request.signal, source, true)
+					? await readNoteDocument(new Uint8Array(await file.arrayBuffer()), request.signal, source)
 					: { kind: "refused" as const, error: UNSUPPORTED_TYPE_MESSAGE };
 				if (notes.kind === "refused") {
 					results.push({ filePath, requestIndex, outcome: "failed", ok: false, error: notes.error });

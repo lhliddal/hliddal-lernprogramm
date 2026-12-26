@@ -114,7 +114,7 @@ it("limits deep evidence to tutor text, blocks duplicate starts and discards lat
 	] as never);
 	graphStore.appendNode(node("n_tutor", chat.id));
 	graphStore.appendNode({ ...node("n_user"), provenance: [{ chatId: chat.id, messageId: "u" }] });
-	const evidence = Promise.withResolvers<(string | undefined)[]>();
+	const evidence = Promise.withResolvers<unknown[]>();
 	const pending = Promise.withResolvers<ReviewSuggestion[]>();
 	const start = { action: "start", level: "deep" };
 	let cancelled = false;

@@ -1504,7 +1504,7 @@ describe("the extractor redesign (owner, 2026-09-30): chains are the deliverable
 		// session-only anchor rule. Notes-only changes must not alter it.
 		assert.equal(
 			createHash("sha256").update(EXTRACTOR_INSTRUCTIONS, "utf8").digest("hex"),
-			"a8bddd7d47130ed5e39ffe7d8d0ed6efdd6b30407d52cd9838e7be2e465089a6",
+			"cf47d837c90f3095998c69926531bc5645125dc03cba604dcf17dc522d44ce93",
 		);
 	});
 
@@ -2198,8 +2198,8 @@ describe("digest-aware serialized extraction (the extractor is the assembler)", 
 		for (const prompt of [EXTRACTOR_INSTRUCTIONS, NOTES_EXTRACTOR_INSTRUCTIONS]) {
 			for (const section of Object.values(EXTRACTION_CORE)) assert.ok(prompt.includes(section));
 		}
-		assert.match(SESSION_PREAMBLE, /building on everything already extracted from this source/);
-		assert.match(NOTES_PREAMBLE, /building on everything already extracted from this source/);
+		assert.match(SESSION_PREAMBLE, /building on the earlier findings shown for this source/);
+		assert.match(NOTES_PREAMBLE, /building on the earlier findings shown for this source/);
 	});
 
 	it("sourceDigest renders the same-source truth (ids verbatim) and stays empty for a barren source", () => {
@@ -2230,6 +2230,11 @@ describe("digest-aware serialized extraction (the extractor is the assembler)", 
 		assert.match(digest, /n_a \| Self-ownership \| statement of Self-ownership/);
 		assert.doesNotMatch(digest, /Foreign key/, "other sources' material never leaks into the digest");
 		assert.doesNotMatch(digest, /DERIVATIONS ALREADY RECORDED/, "no same-source chains → no chain block");
+		const large = { ...graph, nodes: [...graph.nodes, ...Array.from({ length: 400 }, (_, i) => seed("n_" + i, "Other term " + i, "src_1"))] };
+		const selected = sourceDigest(large, "src_1", "Self-ownership");
+		assert.ok(selected.length <= 6000);
+		assert.match(selected, /n_a \| Self-ownership/);
+		assert.match(selected, /n_399 \|/);
 	});
 
 	it("the production extractor and auditor both pass their former default turn caps", async () => {

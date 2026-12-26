@@ -86,11 +86,12 @@ it("real route plus in-memory ledgers and faux stages reprocess identical import
 		appendSourceUsage: (id, usage) => { sources.get(id)!.extractions!.push(usage); },
 		readPositions: () => ({}), writePositions: () => {}, rewriteLedgers: () => {},
 	};
+	let vision = true;
 	let calls = 0;
 	const imagePagePrompts: string[] = [];
 	const pipeline = createExtractionPipeline({ chatStore: stores.chatStore, graphStore,
 		engineFor: (role) => {
-			const faux = createFauxCore({ models: [{ id: "vision", input: ["text", "image"] }] });
+			const faux = createFauxCore({ models: [{ id: "vision", input: vision ? ["text", "image"] : ["text"] }] });
 			faux.setResponses([(context) => {
 				if (role === "extractor") {
 					calls++;
@@ -127,6 +128,12 @@ it("real route plus in-memory ledgers and faux stages reprocess identical import
 	assert.match(imagePagePrompts[1]!, /original image for PDF page 2/);
 	const source = [...sources.values()].find(s => s.filePath === "vision.pdf");
 	assert.deepEqual(source?.sections?.visualPages, [1, 2]);
+	vision = false;
+	const refused = await POST(upload([{ name: "unsupported.pdf", bytes: tinyPdf([{ image: true }, { image: true }]) }]));
+	const failure = (await refused.json()).results[0];
+	assert.match(failure.error, /Bildunterstützung/);
+	assert.equal(calls, 10);
+	assert.equal(sources.size, 5);
 });
 
 it("route returns 400 without files", async () => {

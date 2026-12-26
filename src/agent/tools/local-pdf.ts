@@ -72,10 +72,14 @@ async function preparePageImage(png: Buffer, model?: PdfModel) {
 	return { ...image, cost: estimateImageTokens(image, model) };
 }
 
+export function pdfImageSlots(model: PdfModel) {
+	return model.input.includes("image") ? Math.min(pdfImageBudget(model).count, model.inputLimits?.images?.maxPerMessage ?? Infinity) : 0;
+}
+
 /** Render and prepare a single original page within the same limits as chat. */
 export async function readPdfPageImage(page: PDFPageProxy, model: PdfModel, signal?: AbortSignal): Promise<RenderedPage> {
 	const budget = pdfImageBudget(model);
-	if (!model.input.includes("image") || Math.min(budget.count, model.inputLimits?.images?.maxPerMessage ?? Infinity) < 1) {
+	if (pdfImageSlots(model) < 1) {
 		throw new Error("Das gewählte Extraktionsmodell unterstützt keine Seitenbilder.");
 	}
 	const image = await preparePageImage(await renderOpenPdfPage(page, pageRenderOptions(model, 200), signal), model);
