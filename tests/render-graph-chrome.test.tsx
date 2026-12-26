@@ -33,13 +33,18 @@ it("the node card explains an inferred special case from both ends without imply
 	const snapshot: GraphSnapshot = {
 		nodes, propositions: nodes, logicalEdges: [], impLinks: [], chains: [],
 		edges: [{ from: "0", to: "1", relation: "Spezialfall von", inferred: true, reason }],
-		sessions: {}, fileSources: {}, nodeSessions: {}, clusters: [],
+		sessions: {}, fileSources: {}, nodeSessions: {},
+		clusters: [
+			{ id: "trig", label: "Integration", topic: true, subjectTitle: "Analysis II", members: ["0"] },
+			{ id: "sub", label: null, subjectTitle: "Analysis I", members: ["1"] },
+		],
 	};
 	const visible = new Set(nodes.map(n => n.id));
 	for (const node of nodes) {
 		const html = renderToStaticMarkup(createElement(NodeCardDetails, { node, snapshot, visible, sourceIds: [], onSelect() {} }));
 		const label = node.id === "0" ? "Spezialfall von" : "Spezialfall";
-		assert.ok(html.includes(label + " · Aus Aussagen erschlossen"));
+		const targetSubject = node.id === "0" ? "Analysis I" : "Analysis II";
+		assert.ok(html.includes(targetSubject + " · " + label + " · Aus Aussagen erschlossen"));
 		assert.ok(html.includes(reason));
 		assert.doesNotMatch(html, /Baut auf|Daraus folgt/);
 	}

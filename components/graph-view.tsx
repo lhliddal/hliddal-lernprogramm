@@ -471,18 +471,26 @@ export function NodeCardDetails({ node, sourceIds, snapshot, visible, onSelect }
 	const nodes = new Map(snapshot.propositions.map(p => [p.id, p]));
 	const { combos, membership } = useMemo(() => graphHierarchy(snapshot.clusters), [snapshot.clusters]);
 	const regions = useMemo(() => new Map(combos.map(combo => [combo.id, combo])), [combos]);
-	const path: string[] = [];
-	for (let id = membership.get(node.id); id;) {
-		const region = regions.get(id);
-		if (region?.data.labelDepth !== undefined) path.unshift(region.data.label);
-		id = region?.combo;
+	function headings(nodeId: string) {
+		let subject: string | undefined;
+		let topic: string | undefined;
+		for (let id = membership.get(nodeId); id;) {
+			const region = regions.get(id);
+			if (region?.data.kind === "subject") subject = region.data.label;
+			else if (region?.data.labelDepth === 1) topic = region.data.label;
+			id = region?.combo;
+		}
+		return { subject, topic };
 	}
+	const { subject, topic } = headings(node.id);
+	const path = [subject, topic].filter(Boolean).join(" › ");
 
 	function target(id: string, relation?: string, reason?: string) {
 		const name = nodes.get(id)?.name ?? id;
+		const details = [headings(id).subject ?? "Ohne Fach", relation].filter(Boolean).join(" · ");
 		const content = <span className="min-w-0">
 			<span className="block font-medium leading-snug">{name}</span>
-			{relation && <span className="mt-0.5 block text-xs text-muted-foreground">{relation}</span>}
+			<span className="mt-0.5 block text-xs text-muted-foreground">{details}</span>
 			{reason && <span className="mt-1 block text-xs leading-relaxed">{reason}</span>}
 		</span>;
 		return visible.has(id) && nodes.has(id) ? (
@@ -532,7 +540,7 @@ export function NodeCardDetails({ node, sourceIds, snapshot, visible, onSelect }
 
 	return (
 		<>
-			{path.length > 0 && <p className="mb-1.5 pr-8 font-sans text-xs text-muted-foreground">{path.join(" › ")}</p>}
+			{path.length > 0 && <p className="mb-1.5 pr-8 font-sans text-xs text-muted-foreground">{path}</p>}
 			<NodeCardText name={node.name} statement={node.statement} />
 			{!!node.mergedIds?.length && <p className="mt-2 text-xs text-muted-foreground">{node.mergedIds.length + 1} Knoten zusammengeführt</p>}
 			{[...groups.values()].some(rows => rows.size > 0) && (
