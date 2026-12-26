@@ -42,16 +42,17 @@ export function GraphModelPicker({ task, model, onModelChange, thinkingLevel, on
 		thinkingTrigger.current?.focus();
 	};
 
-	return <div className="space-y-2 border-t pt-3">
-		<div className="flex flex-wrap items-center justify-between gap-2">
-			<span className="font-medium">{task === "review" ? "Modell für diese Prüfung" : "Modell für diesen Import"}</span>
-			<Button ref={trigger} size="sm" variant="outline" aria-expanded={menu === "model"} disabled={disabled}
+	const review = task === "review";
+	return <div className={review ? "grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" : "space-y-2 border-t pt-3"}>
+		<div className={review ? "flex min-w-0 flex-col gap-1.5 text-xs" : "flex flex-wrap items-center justify-between gap-2"}>
+			<span className="font-medium">{review ? "Modell" : "Modell für diesen Import"}</span>
+			<Button ref={trigger} size="sm" variant="outline" className={review ? "justify-between text-xs" : undefined} aria-expanded={menu === "model"} disabled={disabled}
 				onClick={() => setMenu(menu === "model" ? undefined : "model")}>
-				<span className="max-w-56 truncate">{model?.name ?? (separate ? "Standard je Rolle" : defaultName ? `Standard · ${defaultName}` : "Modell auswählen")}</span>
+				<span className={review ? "truncate" : "max-w-56 truncate"}>{model?.name ?? (separate ? "Standard je Rolle" : defaultName ? `Standard · ${defaultName}` : "Modell auswählen")}</span>
 				<ChevronDownIcon />
 			</Button>
 		</div>
-		{menu === "model" && <fieldset disabled={disabled} className="rounded-lg border bg-card p-2 text-xs">
+		{menu === "model" && <fieldset disabled={disabled} className="order-last col-span-full min-w-0 rounded-lg border bg-card p-2 text-xs">
 			{model && <Button size="xs" variant="ghost" className="mb-1" onClick={() => choose()}>Standardmodell verwenden</Button>}
 			{failed && <p className="px-2 py-1 text-destructive">
 				{MODEL_CATALOG_LOAD_ERROR} <button type="button" className="underline" onClick={refresh}>Neu laden</button>
@@ -60,15 +61,15 @@ export function GraphModelPicker({ task, model, onModelChange, thinkingLevel, on
 				onPick={choose} />}
 		</fieldset>}
 		{supportedLevels.length > 1 && <>
-			<div className="flex items-center justify-between gap-2">
+			<div className={review ? "flex min-w-0 flex-col gap-1.5 text-xs" : "flex items-center justify-between gap-2"}>
 				<span className="font-medium">Denkstufe</span>
-				<Button ref={thinkingTrigger} size="sm" variant="outline" aria-expanded={menu === "thinking"} disabled={disabled}
+				<Button ref={thinkingTrigger} size="sm" variant="outline" className={review ? "justify-between text-xs" : undefined} aria-expanded={menu === "thinking"} disabled={disabled}
 					onClick={() => setMenu(menu === "thinking" ? undefined : "thinking")}>
 					{thinkingLevel ? thinkingLabel(thinkingLevel) : `Standard · ${thinkingLabel(automatic)}`}
 					<ChevronDownIcon />
 				</Button>
 			</div>
-			{menu === "thinking" && <fieldset disabled={disabled} className="flex flex-col rounded-lg border bg-card p-2 text-xs">
+			{menu === "thinking" && <fieldset disabled={disabled} className="col-span-full flex min-w-0 flex-col rounded-lg border bg-card p-2 text-xs">
 				{thinkingLevel && <Button size="xs" variant="ghost" className="mb-1 self-start" onClick={() => chooseThinking()}>Standardstufe verwenden</Button>}
 				<ThinkingMenuList levels={supportedLevels} effectiveLevel={thinkingLevel ?? automatic}
 					onPick={level => chooseThinking(supportedLevels.find(supported => supported === level))} />

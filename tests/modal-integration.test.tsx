@@ -83,13 +83,23 @@ it("graph review starts explicitly and applies only confirmed suggestions, with 
 	};
 	let revisions = 0;
 	window.addEventListener("lh:graph-revision", () => { revisions++; });
-	const button = (text: string) => [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
+	const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(b => b.textContent?.trim() === text)!;
 	const members = ["a", "b", "c"];
 	await f.render(<GraphReviewControl clusters={[{ id: "topic", label: "Skript", members }]}
 		nodes={members.map(id => ({ id, name: id, statement: id, aliases: [], provenance: [], createdAt: "" }))} />);
 	await click(byTest("graph-review"));
 	assert.equal(calls.length, 0);
 	assert.equal(document.querySelectorAll("input[type=radio]").length, 3);
+	await click(button("Graph-Chat"));
+	assert.equal(button("Graph-Chat").getAttribute("aria-pressed"), "true");
+	const example = "Welche Themen überschneiden sich?";
+	await click(button(example));
+	assert.equal(document.querySelector("textarea")?.value, example);
+	await click(button("Aufräumen"));
+	await click(button("Graph-Chat"));
+	assert.equal(document.querySelector<HTMLButtonElement>('button[aria-label="Senden"]')?.disabled, false);
+	assert.equal(calls.length, 0);
+	await click(button("Aufräumen"));
 	await click(button("Standard · helper-model"));
 	await click(byTest("model-option-review-model"));
 	assert.ok(button("Prüfmodell"));

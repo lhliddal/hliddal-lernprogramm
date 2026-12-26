@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BrushCleaningIcon, Loader2Icon, Undo2Icon } from "lucide-react";
+import { ArrowUpIcon, BrushCleaningIcon, Loader2Icon, MessageSquareIcon, Undo2Icon } from "lucide-react";
 import { reviewLabel, type ChatSettings, type Cluster, type GraphNode, type ModelCatalogEntry, type ReviewLevel, type ReviewStatus, type ReviewSuggestion } from "@/src/core";
 import { ToolContentResponse } from "./ai-elements/message";
 import { HostCloseButton } from "./host-close-button";
@@ -12,9 +12,9 @@ import { Button } from "./ui/button";
 import { Hint } from "./ui/hint";
 
 const levels = {
-	quick: ["Zügig", "Auffällige Knoten und naheliegende Verbindungen"],
-	normal: ["Normal", "Alle Themen, Zuordnungen und Zusammenhänge"],
-	deep: ["Ausführlich", "Gesamtstruktur, fachübergreifende Bezüge und verfügbare Chatstellen · hoher Tokenverbrauch"],
+	quick: ["Zügig", "Prüft auffällige Knoten und ihre direkten Verbindungen."],
+	normal: ["Normal", "Prüft alle Themen, Zuordnungen und Zusammenhänge."],
+	deep: ["Ausführlich", "Bezieht auch andere Fächer und Chatstellen ein. Braucht mehr Tokens."],
 } satisfies Record<ReviewLevel, string[]>;
 
 type Action =
@@ -40,11 +40,12 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 	const running = job?.phase === "running";
 	const chat = job ? !!job.chat : chatMode;
 	const changes = job?.phase === "ready" && job.chat?.changes;
+	const input = useRef<HTMLTextAreaElement>(null);
 	const conversation = useRef<HTMLDivElement>(null);
 	useEffect(() => {
 		const el = conversation.current;
 		if (el) el.scrollTop = el.scrollHeight;
-	}, [history, job?.phase, open]);
+	}, [history, job?.phase, open, chat]);
 
 	// A GET in flight must never replace a newer cancellation or decision.
 	const load = useCallback(async (action?: Action) => {
@@ -146,120 +147,136 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 				setOpen(false);
 				return "closed";
 			}} backdropProps={{ className: "lh-no-drag fixed inset-0 flex items-center justify-center bg-background/80 p-4" }}
-				frame={<div className="flex max-h-full w-[34rem] max-w-full flex-col gap-4 rounded-xl border bg-card p-5 text-sm shadow-xl" />}>
-				<header className="flex items-center justify-between gap-2">
-					<h2 className="font-semibold">{title}</h2>
-					<HostCloseButton disabled={busy} onClick={() => setOpen(false)} />
-				</header>
-				{error && <div role="alert" className="text-xs text-destructive">
-					{error} <button type="button" className="underline" onClick={() => void load()}>Neu laden</button>
-				</div>}
-				{!status && !error && <p role="status">Laden…</p>}
-				{status && !job && <div className="flex items-center gap-1">
-					{["Aufräumen", "Graph-Chat"].map((label, i) => <Button key={label} size="sm"
-						variant={chat === !!i ? "secondary" : "ghost"} aria-pressed={chat === !!i}
-						onClick={() => setChatMode(!!i)}>{label}</Button>)}
-					{chat && history.length > 0 && <Button className="ml-auto" size="xs" variant="ghost"
-						onClick={() => { setHistory([]); setDraft(""); }}>Neuer Chat</Button>}
-				</div>}
-				{chat && <div ref={conversation} aria-live="polite" className="min-h-20 max-h-[34vh] space-y-3 overflow-y-auto whitespace-pre-wrap wrap-anywhere">
-					{!history.length && !job && <p className="text-muted-foreground">Was soll ich im Graphen ändern? Du kannst auch frühere Fächer anlegen und Quellen zuordnen.</p>}
-					{[...history, ...(job?.chat ? [job.chat.question, job.phase === "ready" ? job.chat.answer : undefined] : [])].map((line, i) =>
-						line && <p key={i} className={i % 2 ? "pr-4" : "ml-auto w-fit max-w-[88%] rounded-xl bg-muted px-3 py-2"}>{line}</p>)}
-					{changes && <div className="space-y-1 rounded-lg border p-3 text-xs">
-						{changes.map((line, i) => <p key={i}>{line}</p>)}
-						<p className="pt-1 text-muted-foreground">Fachänderungen gelten appweit. Rückgängig wirkt nur auf den Graphen, einschliesslich der Zuordnungen.</p>
-					</div>}
-				</div>}
-				{status && !job && <>
-					<div className="min-h-0 space-y-3 overflow-y-auto">
-						{!chat && <><p className="text-muted-foreground">Die KI ordnet Themen, vereinheitlicht Namen, führt Duplikate zusammen und prüft Verbindungen. Eindeutige Änderungen übernimmt sie direkt, bei Unsicherheit entscheidest du. Du kannst den Durchlauf rückgängig machen.</p>
-						<fieldset disabled={busy} className="space-y-1 disabled:opacity-50">
-							<legend className="sr-only">Prüftiefe</legend>
-							{(Object.keys(levels) as ReviewLevel[]).map(key => (
-								<label key={key} className="flex cursor-pointer items-start gap-3 rounded-lg border border-transparent p-2.5 hover:bg-accent has-checked:border-primary/40 has-checked:bg-primary/5">
-									<input type="radio" name="review-level" value={key} checked={level === key} onChange={() => setLevel(key)} className="mt-1 accent-primary" />
-									<span>{levels[key][0]}<span className="block text-xs text-muted-foreground">{levels[key][1]}</span></span>
-								</label>
+				frame={<div className="flex max-h-full w-[37rem] max-w-full flex-col overflow-y-auto rounded-2xl border bg-card text-sm shadow-xl" />}>
+				<header className="flex shrink-0 items-center gap-3 border-b px-4 sm:px-6">
+					{job ? <h2 className="py-4 font-semibold">{chat ? "Graph-Chat" : running ? "Prüfung läuft" : job.phase === "failed" ? "Prüfung fehlgeschlagen" : "Ergebnis der Prüfung"}</h2> :
+						<div role="group" aria-label="Modus" className="flex gap-4 sm:gap-6">
+							{["Aufräumen", "Graph-Chat"].map((label, i) => (
+								<button type="button" key={label} aria-pressed={chat === !!i} disabled={busy}
+									className="flex items-center gap-2 py-4 font-medium text-muted-foreground transition-colors hover:text-foreground aria-pressed:shadow-[inset_0_-2px_currentColor] aria-pressed:text-foreground"
+									onClick={() => setChatMode(!!i)}>
+									{i ? <MessageSquareIcon className="hidden size-4 sm:block" /> : <BrushCleaningIcon className="hidden size-4 sm:block" />}
+									{label}
+								</button>
 							))}
-						</fieldset></>}
-						{chat && <label className="flex items-center justify-between text-xs">Prüftiefe
-							<select value={level} onChange={e => setLevel(e.target.value as ReviewLevel)} className="rounded border bg-card px-2 py-1">
+						</div>}
+					<div className="ml-auto"><HostCloseButton disabled={busy} onClick={() => setOpen(false)} /></div>
+				</header>
+				<div className="min-h-24 space-y-4 overflow-y-auto p-4 sm:px-6 sm:py-5">
+					{error && <div role="alert" className="text-xs text-destructive">
+						{error} <button type="button" className="underline" onClick={() => void load()}>Neu laden</button>
+					</div>}
+					{!status && !error && <p role="status">Laden…</p>}
+					{chat && history.length > 0 && !job && <Button className="ml-auto flex" size="xs" variant="ghost"
+						onClick={() => { setHistory([]); setDraft(""); }}>Neuer Chat</Button>}
+					{chat && <div ref={conversation} aria-live="polite" className="max-h-[38vh] space-y-4 overflow-y-auto font-sans text-base whitespace-pre-wrap wrap-anywhere">
+						{!history.length && !job && <div className="space-y-2 py-2">
+							<h2 className="mb-3 text-xl font-semibold">Was möchtest du im Graphen ändern?</h2>
+							{["Ordne eine Datei einem früheren Fach zu.", "Welche Themen überschneiden sich?", "Finde doppelte Knoten und fasse sie zusammen."].map(example =>
+								<button type="button" key={example} disabled={busy || draft.length + example.length + 1 > 2400} className="block text-left text-foreground/75 hover:text-foreground hover:underline"
+									onClick={() => { setDraft(draft ? draft + "\n" + example : example); input.current?.focus(); }}>{example}</button>)}
+						</div>}
+						{[...history, ...(job?.chat ? [job.chat.question, job.phase === "ready" ? job.chat.answer : undefined] : [])].map((line, i) =>
+							line && <p key={i} className={i % 2 ? "pr-4" : "ml-auto w-fit max-w-[88%] rounded-xl bg-accent px-3 py-2"}>{line}</p>)}
+						{changes && <div className="space-y-1 rounded-lg border p-3 text-xs">
+							{changes.map((line, i) => <p key={i}>{line}</p>)}
+							<p className="pt-1 text-muted-foreground">Fachänderungen gelten appweit. Rückgängig wirkt nur auf den Graphen, einschliesslich der Zuordnungen.</p>
+						</div>}
+					</div>}
+					{status && !job && <>
+						{!chat && <>
+							<h2 className="font-sans text-xl font-semibold">Themen ordnen und Duplikate zusammenführen</h2>
+							<fieldset disabled={busy} className="min-w-0 disabled:opacity-50">
+								<legend className="mb-2 font-medium">Prüftiefe</legend>
+								<div className="grid grid-cols-3 rounded-lg bg-background p-1">
+									{(Object.keys(levels) as ReviewLevel[]).map(key => (
+										<label key={key} className="cursor-pointer rounded-md py-2 text-center text-xs text-foreground/70 transition-colors hover:text-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring has-checked:bg-primary has-checked:font-medium has-checked:text-primary-foreground sm:text-sm">
+											<input type="radio" name="review-level" value={key} checked={level === key} onChange={() => setLevel(key)} className="sr-only" />
+											{levels[key][0]}
+										</label>
+									))}
+								</div>
+								<p aria-live="polite" className="mt-2 font-sans text-base text-foreground/75">{levels[level][1]}</p>
+							</fieldset>
+						</>}
+						{chat && <label className="flex items-center justify-between border-t pt-3 text-xs">Prüftiefe
+							<select disabled={busy} value={level} onChange={e => setLevel(e.target.value as ReviewLevel)} className="rounded border bg-card px-2 py-1">
 								{Object.entries(levels).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}
 							</select></label>}
 						<GraphModelPicker task="review" model={model} onModelChange={setModel} disabled={busy}
 							thinkingLevel={thinkingLevel} onThinkingChange={setThinkingLevel} />
 						{last && <div className="flex flex-wrap items-center justify-between gap-1 border-t pt-3 text-xs">
-							<span className="text-muted-foreground">Zuletzt übernommen · {new Date(last.createdAt).toLocaleDateString("de-CH")} · {last.count} {last.count === 1 ? "Änderung" : "Änderungen"}</span>
+							<span className="text-muted-foreground">Letzter Lauf · {new Date(last.createdAt).toLocaleDateString("de-CH")} · {last.count} {last.count === 1 ? "Änderung" : "Änderungen"}</span>
 							<Button size="sm" variant="ghost" disabled={busy} onClick={() => void load({ action: "undo", id: last.id })}>
 								<Undo2Icon /> Rückgängig
 							</Button>
 						</div>}
-					</div>
-					{!chat && <footer className="flex justify-end">
-						<Button size="sm" disabled={busy} onClick={() => void load({
-							action: "start", level, model: model && { provider: model.provider, id: model.id }, thinkingLevel,
-						})}>Prüfung starten</Button>
-					</footer>}
-				</>}
-				{job && <>
-					<div role="status" className="text-xs text-muted-foreground">
-						{levels[job.level][0]}{job.total > 0 && ` · ${job.done} von ${job.total} Abschnitten geprüft`}
-						{job.tokens > 0 && ` · ${job.tokens.toLocaleString("de-CH")} Tokens`}
-					</div>
-					{running && <div className="space-y-2">
-						<progress aria-label="Prüffortschritt" value={job.total ? job.done : undefined} max={job.total || 1} className="h-1 w-full accent-primary" />
-						<p>Du kannst das Fenster schliessen. Die Prüfung läuft weiter.</p>
-					</div>}
-					{job.phase === "failed" && <p role="alert">{job.error || "Prüfung fehlgeschlagen."}</p>}
-					{applied > 0 && <details open={!hasPreview} className="min-h-12 overflow-y-auto border-y py-2 text-xs">
-						<summary className="cursor-pointer font-medium">{applied} automatisch übernommen</summary>
-						{job.applied?.map(({ label, reason }, index) => <div key={index} className="mt-2 wrap-anywhere">
-							{label}<p className="text-muted-foreground">{reason}</p>
-						</div>)}
-					</details>}
-					{job.phase === "ready" && !job.chat && !hasPreview && !applied && <p>Keine Änderungen vorgeschlagen.</p>}
-					{hasPreview && (missing ? <p role="alert">Der Graph hat sich geändert. Verwirf die Vorschläge und prüfe erneut.</p> : <>
-						<p className="text-xs font-medium">Deine Entscheidung</p>
-						{job.suggestions.some(s => s.kind === "group") ?
-							<p className="text-xs text-muted-foreground">Der Graph ordnet eindeutig verknüpfte Knoten automatisch den bestätigten Themen zu. Deine Quellen bleiben erhalten.</p>
-							: job.suggestions.some(s => s.kind === "title") && <p className="text-xs text-muted-foreground">Titel von Quellengruppen helfen bei der Suche. Chat- und Dateinamen bleiben erhalten.</p>}
-						{job.suggestions.some(s => s.kind === "derive") && <p className="text-xs text-muted-foreground">Neue Herleitungen erscheinen im Graphen als gestrichelte Pfeile.</p>}
-						<div className="flex items-center justify-between text-xs">
-							<span>{selection.length} von {job.suggestions.length} ausgewählt</span>
-							<Button size="xs" variant="ghost" disabled={busy} onClick={() => setSelection(selection.length ? [] : job.suggestions.map((_, i) => i))}>
-								{selection.length ? "Auswahl aufheben" : "Alle auswählen"}
-							</Button>
+					</>}
+					{job && <>
+						<div role="status" className="text-xs text-muted-foreground">
+							{levels[job.level][0]}{job.total > 0 && ` · ${job.done} von ${job.total} Abschnitten geprüft`}
+							{job.tokens > 0 && ` · ${job.tokens.toLocaleString("de-CH")} Tokens`}
 						</div>
-						<div className="min-h-0 divide-y overflow-y-auto border-y">
-							{job.suggestions.map((s, index) => (
-								<ReviewItem key={index} suggestion={s} nodes={byId} membership={membership} cluster={s.kind === "title" ? topics.get(s.id) : undefined}
-									checked={selection.includes(index)} disabled={busy}
-									onToggle={checked => setSelection(prev => checked ? [...prev, index] : prev.filter(i => i !== index))} />
-							))}
-						</div>
-					</>)}
-					<footer className="flex flex-wrap justify-end gap-2">
-						{applied > 0 && last?.id === job.id && <Button size="sm" variant="ghost" disabled={busy}
-							onClick={() => void load({ action: "undo", id: job.id })}><Undo2Icon /> Durchlauf rückgängig</Button>}
-						<Button size="sm" variant="ghost" disabled={busy} onClick={() => void load({ action: running ? "cancel" : "dismiss", id: job.id })}>
-							{running ? "Prüfung abbrechen" : hasPreview || changes ? "Offene verwerfen" : job.chat ? "Fertig" : applied ? "Fertig" : "Zurück"}
-						</Button>
-						{(hasPreview || changes) && !missing && <Button size="sm" disabled={busy || (!changes && !selection.length)}
-							onClick={() => void load({ action: "apply", id: job.id, indices: selection })}>{changes ? "Fächer & Auswahl übernehmen" : "Auswahl übernehmen"}</Button>}
-					</footer>
-				</>}
-				{chat && !running && <div className="space-y-2 border-t pt-3">
+						{running && <div className="space-y-2">
+							<progress aria-label="Prüffortschritt" value={job.total ? job.done : undefined} max={job.total || 1} className="h-1 w-full accent-primary" />
+							<p>Du kannst das Fenster schliessen. Die Prüfung läuft weiter.</p>
+						</div>}
+						{job.phase === "failed" && <p role="alert">{job.error || "Prüfung fehlgeschlagen."}</p>}
+						{applied > 0 && <details open={!hasPreview} className="border-y py-2 text-xs">
+							<summary className="cursor-pointer font-medium">{applied} automatisch übernommen</summary>
+							{job.applied?.map(({ label, reason }, index) => <div key={index} className="mt-2 wrap-anywhere">
+								{label}<p className="text-muted-foreground">{reason}</p>
+							</div>)}
+						</details>}
+						{job.phase === "ready" && !job.chat && !hasPreview && !applied && <p>Keine Änderungen vorgeschlagen.</p>}
+						{hasPreview && (missing ? <p role="alert">Der Graph hat sich geändert. Verwirf die Vorschläge und prüfe erneut.</p> : <>
+							<p className="text-xs font-medium">Deine Entscheidung</p>
+							{job.suggestions.some(s => s.kind === "group") ?
+								<p className="text-xs text-muted-foreground">Der Graph ordnet eindeutig verknüpfte Knoten automatisch den bestätigten Themen zu. Deine Quellen bleiben erhalten.</p>
+								: job.suggestions.some(s => s.kind === "title") && <p className="text-xs text-muted-foreground">Titel von Quellengruppen helfen bei der Suche. Chat- und Dateinamen bleiben erhalten.</p>}
+							{job.suggestions.some(s => s.kind === "derive") && <p className="text-xs text-muted-foreground">Neue Herleitungen erscheinen im Graphen als gestrichelte Pfeile.</p>}
+							<div className="flex items-center justify-between text-xs">
+								<span>{selection.length} von {job.suggestions.length} ausgewählt</span>
+								<Button size="xs" variant="ghost" disabled={busy} onClick={() => setSelection(selection.length ? [] : job.suggestions.map((_, i) => i))}>
+									{selection.length ? "Auswahl aufheben" : "Alle auswählen"}
+								</Button>
+							</div>
+							<div className="divide-y border-y">
+								{job.suggestions.map((s, index) => (
+									<ReviewItem key={index} suggestion={s} nodes={byId} membership={membership} cluster={s.kind === "title" ? topics.get(s.id) : undefined}
+										checked={selection.includes(index)} disabled={busy}
+										onToggle={checked => setSelection(prev => checked ? [...prev, index] : prev.filter(i => i !== index))} />
+								))}
+							</div>
+						</>)}
+					</>}
+				</div>
+				{status && !job && !chat && <footer className="flex shrink-0 flex-wrap items-center justify-end gap-4 border-t bg-background/40 p-4 sm:px-6">
+					<p className="flex-[1_1_15rem] font-sans text-sm text-foreground/80">Eindeutige Änderungen gelten sofort. Bei Unsicherheit entscheidest du. Du kannst den Lauf rückgängig machen.</p>
+					<Button disabled={busy} onClick={() => void load({
+						action: "start", level, model: model && { provider: model.provider, id: model.id }, thinkingLevel,
+					})}>Prüfung starten</Button>
+				</footer>}
+				{job && <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-4 py-3 sm:px-6">
+					{applied > 0 && last?.id === job.id && <Button size="sm" variant="ghost" disabled={busy}
+						onClick={() => void load({ action: "undo", id: job.id })}><Undo2Icon /> Durchlauf rückgängig</Button>}
+					<Button size="sm" variant="ghost" disabled={busy} onClick={() => void load({ action: running ? "cancel" : "dismiss", id: job.id })}>
+						{running ? "Prüfung abbrechen" : hasPreview || changes ? "Offene verwerfen" : job.chat ? "Fertig" : applied ? "Fertig" : "Zurück"}
+					</Button>
+					{(hasPreview || changes) && !missing && <Button size="sm" disabled={busy || (!changes && !selection.length)}
+						onClick={() => void load({ action: "apply", id: job.id, indices: selection })}>{changes ? "Fächer & Auswahl übernehmen" : "Auswahl übernehmen"}</Button>}
+				</footer>}
+				{chat && !running && <div className="shrink-0 space-y-2 border-t p-4 sm:px-6">
 					<p className="text-xs text-muted-foreground">{changes || hasPreview ? "Eine neue Nachricht ersetzt offene Vorschläge." : "Eindeutige Graphänderungen gelten sofort. Fachänderungen bestätigst du."}</p>
-					<div className="flex items-end gap-2">
-						<textarea rows={2} maxLength={2400} aria-label="Nachricht an den Graph-Chat"
-							className="min-w-0 flex-1 resize-none rounded-lg border bg-background px-3 py-2"
-							placeholder="Ordne analysis2 dem früheren Fach Analysis II zu …"
+					<div className="flex items-end gap-2 rounded-xl border bg-background p-2 focus-within:ring-1 focus-within:ring-ring">
+						<textarea ref={input} rows={2} maxLength={2400} aria-label="Nachricht an den Graph-Chat"
+							className="min-w-0 flex-1 resize-none bg-transparent px-1 font-sans text-base outline-none"
+							placeholder="Nachricht an den Graph-Chat …"
 							value={draft} onChange={e => setDraft(e.target.value)}
 							onKeyDown={e => {
 								if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); }
 							}} />
-						<Button size="sm" disabled={busy || !draft.trim()} onClick={send}>Senden</Button>
+						<Button size="icon-sm" aria-label="Senden" disabled={busy || !draft.trim()} onClick={send}><ArrowUpIcon /></Button>
 					</div>
 				</div>}
 			</HostDialog>}
