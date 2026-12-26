@@ -319,3 +319,53 @@ it("continues a graph conversation, confirms an archived subject and reverts onl
 	assert.equal((await POST(request({ action: "apply", id: third.id, indices: [] }))).status, 200);
 	assert.deepEqual(readSubjectCatalog().subjects, [{ ...subject, title: "Analysis 2", archived: false }]);
 });
+
+it("previews changes to statement granularity, preserves raw evidence and can remove a part independently", async () => {
+	const raw = [{ ...node("n_a"), statement: "Satz A. Satz B." }, node("n_b"), node("n_c")];
+	graphStore.rewriteLedgers({ nodes: raw, chains: [] });
+	const parts = [{ name: "A", statement: "Satz A." }, { name: "B", statement: "Satz B." }];
+	await graphReviewRequest(request({ action: "start", level: "normal" }), async () => [
+		{ kind: "split", id: "n_a", parts, reason: "Eigenständige Aussagen", clear: true },
+		{ kind: "hide", id: "n_c", reason: "Chatrest", clear: true },
+	]);
+	const job = await finishedReview();
+	assert.equal(job.suggestions.length, 2);
+	assert.equal(job.applied, undefined);
+	assert.equal((await POST(request({ action: "apply", id: job.id, indices: [0, 1] }))).status, 200);
+	const part = graphView().propositions.find(n => n.name === "A")!;
+	assert.equal(deleteGraphNode(part.id).ok, true);
+	assert.deepEqual(graphView().propositions.map(n => n.name), ["n_b", "B"]);
+	assert.deepEqual(graphStore.readNodes(), raw);
+	await POST(request({ action: "undo", id: (await state()).last!.id }));
+	assert.equal((await POST(request({ action: "undo", id: job.id }))).status, 200);
+	assert.deepEqual(graphView().propositions, raw);
+});
+
+it("limits source moves to the known catalog and leaves the original import untouched", async () => {
+	const { subjectCatalogPath } = await import("../src/agent/subjects.ts");
+	fs.writeFileSync(subjectCatalogPath, JSON.stringify([{ id: "math", title: "Mathematik", semester: "", sources: [] }]));
+	graphStore.upsertSource({ id: "src_a", filePath: "/private/analysis.pdf", importedAt: "now" });
+	await graphReviewRequest(request({ action: "start", level: "deep" }), async () => [
+		{ kind: "assign", id: "src_a", subject: "unknown", reason: "Falsch" },
+		{ kind: "assign", id: "src_a", subject: "math", reason: "Analysis", clear: true },
+	]);
+	const job = await finishedReview();
+	assert.equal(job.suggestions.length, 1);
+	assert.equal(job.labels?.math, "Mathematik");
+	assert.equal(job.applied, undefined);
+	assert.equal((await POST(request({ action: "apply", id: job.id, indices: [0] }))).status, 200);
+	assert.equal(graphView().sourceSubjects?.src_a, "math");
+	assert.equal(graphStore.readSources().find(s => s.id === "src_a")?.subject, undefined);
+});
+
+it("does not automatically override an earlier deliberate placement", async () => {
+	graphStore.writeReviews([{ id: "original", level: "normal", createdAt: "now",
+		operations: [{ kind: "group", name: "Eigenwerte", members: ["n_a", "n_b", "n_c"] }] }]);
+	await graphReviewRequest(request({ action: "start", level: "normal" }), async () => [
+		{ kind: "group", name: "Matrizen", members: ["n_a", "n_b", "n_c"], reason: "Alternative", clear: true },
+	]);
+	const job = await finishedReview();
+	assert.equal(job.suggestions.length, 1);
+	assert.equal(job.suggestions[0]!.clear, undefined);
+	assert.equal(graphView().clusters.find(c => c.topic)?.label, "Eigenwerte");
+});

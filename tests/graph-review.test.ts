@@ -117,3 +117,51 @@ test("dissolving topics and removing associations survives projection without mu
 	assert.deepEqual(topicPartition(graph, [before, detach], {}).find(c => c.topic)?.members, ["b", "c"]);
 	assert.ok(!topicPartition(graph, [before, detach, run({ kind: "ungroup", members: ["b", "c"] })], {}).some(c => c.topic));
 });
+
+test("hiding a fragment removes whole arguments and associations only in the reviewed view", () => {
+	const graph = { nodes: ["a", "b", "c"].map(node), chains: [chain("arg", ["a", "b"], "c")] };
+	const link = { kind: "link", from: "a", to: "b", relation: "Voraussetzung für" } as const;
+	const hide = { kind: "hide", id: "a" } as const;
+	assert.deepEqual(validSuggestions(graph, [{ ...hide, reason: "Artefakt", clear: true }]), [{ ...hide, reason: "Artefakt" }]);
+	const view = projectReviews(graph, [run(link), run(hide)]);
+	assert.deepEqual(view.nodes.map(n => n.id), ["b", "c"]);
+	assert.deepEqual(view.chains, []);
+	assert.equal(view.relations, undefined);
+	assert.equal(graph.chains.length, 1);
+	assert.equal(projectReviews(graph, [run({ kind: "merge", from: "b", into: "a" }), run(hide)]).nodes.length, 1);
+});
+
+test("split preserves the exact source, topic and independent ids, and never redistributes an inference", () => {
+	const graph = { nodes: [{ ...node("a"), statement: "Erster Satz. Zweiter Satz." }, node("b"), node("c")], chains: [] };
+	const topic = run({ kind: "group", name: "Geometrie", members: ["a", "b", "c"] });
+	const parts = [{ name: "Eins", statement: "Erster Satz." }, { name: "Zwei", statement: "Zweiter Satz." }];
+	const split = { kind: "split", id: "a", parts, reason: "Eigenständig" } as const;
+	assert.deepEqual(validSuggestions(graph, [{ ...split, clear: true }]), [split]);
+	assert.deepEqual(validSuggestions(graph, [{ ...split, parts: [parts[0]!, { name: "Neu", statement: "Frei erfunden." }] }]), []);
+	const result = projectReviews(graph, [topic, run(split)]);
+	assert.equal(result.nodes.length, 4);
+	assert.deepEqual(result.nodes.slice(2).map(n => [n.name, n.statement, n.provenance]), parts.map(p => [p.name, p.statement, provenance("a")]));
+	assert.equal(topicPartition(result, [topic, run(split)], {}).find(c => c.topic)?.members.length, 4);
+	const linked = { ...graph, chains: [chain("x", ["a"], "c")] };
+	assert.deepEqual(validSuggestions(linked, [split]), []);
+	assert.deepEqual(projectReviews(linked, [run(split)]), linked);
+});
+
+test("complementary fragments keep both wordings and require an explicit choice", () => {
+	const graph = { nodes: [node("a"), node("b")], chains: [] };
+	const op = { kind: "merge", combine: true, from: "b", into: "a", reason: "Zwei Teile" } as const;
+	assert.deepEqual(validSuggestions(graph, [{ ...op, clear: true }]), [op]);
+	const [n] = projectReviews(graph, [run(op)]).nodes;
+	assert.equal(n!.statement, "a statement\n\nb statement");
+	assert.deepEqual(n!.provenance, [...provenance("a"), ...provenance("b")]);
+	assert.equal(graph.nodes[0]!.statement, "a statement");
+});
+
+test("conflicting directions across batches cannot create a pair of opposing special cases", () => {
+	const graph = { nodes: ["a", "b"].map(node), chains: [] };
+	const link = { kind: "link", from: "a", to: "b", relation: "Spezialfall von", reason: "Fall" } as const;
+	const other = { ...link, from: "b", to: "a" };
+	assert.deepEqual(validSuggestions(graph, [link, other]), []);
+	assert.deepEqual(validSuggestions(projectReviews(graph, [run(link)]), [other]), []);
+	assert.deepEqual(validSuggestions(graph, [{ ...link, relation: "Analogie zu" }, { ...other, relation: "Analogie zu" }]).length, 1);
+});

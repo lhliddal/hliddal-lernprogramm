@@ -48,7 +48,7 @@ import type {
 	SessionCheckpoint,
 } from "../core/contracts.ts";
 import { RELATIONS } from "../core/contracts/graph.ts";
-import type { ReviewRun } from "../core/graph-review-types.ts";
+import { partId, type ReviewRun } from "../core/graph-review-types.ts";
 import type { GraphStore } from "../core/ports.ts";
 
 // ─── JSONL primitives ────────────────────────────────────────────────────────
@@ -135,6 +135,9 @@ function isRun(value: unknown): value is ReviewRun {
 	if (!isRecord(value) || !isString(value.id) || !isString(value.createdAt)
 		|| (value.level !== "quick" && value.level !== "normal" && value.level !== "deep") || !Array.isArray(value.operations)) return false;
 	return value.operations.every(op => isRecord(op) && (
+		(op.kind === "hide" && isString(op.id)) ||
+		(op.kind === "split" && isString(op.id) && Array.isArray(op.parts) && op.parts.length >= 2 &&
+			op.parts.every(p => isRecord(p) && isString(p.name) && isString(p.statement))) ||
 		(op.kind === "assign" && isString(op.id) && (op.subject === null || isString(op.subject))) ||
 		((op.kind === "link" || op.kind === "unlink") && isString(op.from) && isString(op.to)
 			&& RELATIONS.some(label => label === op.relation)) ||
@@ -142,7 +145,7 @@ function isRun(value: unknown): value is ReviewRun {
 		((op.kind === "rename" || op.kind === "title") && isString(op.id) && isString(op.name)) ||
 		(op.kind === "group" && isString(op.name) && (op.parent === undefined || isString(op.parent))
 			&& Array.isArray(op.members) && op.members.every(isString)) ||
-		(op.kind === "merge" && isString(op.from) && isString(op.into)) ||
+		(op.kind === "merge" && isString(op.from) && isString(op.into) && (op.combine === undefined || op.combine === true)) ||
 		((op.kind === "derive" || op.kind === "remove") && isString(op.conclusion) && Array.isArray(op.premises) && op.premises.every(isString))
 	));
 }
@@ -264,6 +267,9 @@ export const graphStore: GraphStore & {
 			const runs = graphStore.readReviews();
 			if (runs.length) {
 				const nodes = new Set(next.nodes.map(n => n.id));
+				for (const run of runs) for (const op of run.operations) {
+					if (op.kind === "split" && nodes.has(op.id)) op.parts.forEach((_, i) => nodes.add(partId(run.id, op.id, i)));
+				}
 				const sources = new Set(next.nodes.flatMap(n => n.provenance.map(p => p.chatId)));
 				let changed = false;
 				for (const run of runs) {
@@ -274,7 +280,7 @@ export const graphStore: GraphStore & {
 							op.members = members;
 							return members.length > 0;
 						}
-						if (op.kind === "rename") return nodes.has(op.id);
+						if (op.kind === "rename" || op.kind === "hide" || op.kind === "split") return nodes.has(op.id);
 						if (op.kind === "title" || op.kind === "assign") return sources.has(op.id);
 						return true;
 					});

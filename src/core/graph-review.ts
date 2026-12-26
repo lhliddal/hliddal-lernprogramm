@@ -4,7 +4,7 @@ import { RELATIONS, type Cluster, type GraphChain, type GraphRelation } from "./
 import { chainKey, getGraph, simplifyChains, type DerivedGraph } from "./graph-ledgers.ts";
 import { topicId } from "./graph-topics.ts";
 import { birthSessionOf } from "./session-clusters.ts";
-import { topicParents, type ReviewOperation, type ReviewRun, type ReviewSuggestion } from "./graph-review-types.ts";
+import { partId, topicParents, type ReviewOperation, type ReviewRun, type ReviewSuggestion } from "./graph-review-types.ts";
 
 /** Based on the approved ids, even if a later review merges one of them. */
 export function inferredChainId(runId: string, operation: Extract<ReviewOperation, { kind: "derive" }>): string {
@@ -14,7 +14,8 @@ export function inferredChainId(runId: string, operation: Extract<ReviewOperatio
 
 /** Use the same guards for preview, application and replay against newer source data. */
 function reviewState(graph: DerivedGraph) {
-	const ids = new Set(graph.nodes.map(node => node.id));
+	const nodes = new Map(graph.nodes.map(node => [node.id, node]));
+	const ids = new Set(nodes.keys());
 	const redirects = new Map<string, string>();
 	const resolve = (id: string) => {
 		while (redirects.has(id)) id = redirects.get(id)!;
@@ -59,7 +60,32 @@ function reviewState(graph: DerivedGraph) {
 		return false;
 	}
 
+	function connected(id: string) {
+		return outgoing.has(id) || chains.some(c => c.conclusion === id) ||
+			[...links.values()].some(e => e.from === id || e.to === id);
+	}
+
 	function apply(op: ReviewOperation, run: Pick<ReviewRun, "id" | "createdAt">): boolean {
+		if (op.kind === "hide" || op.kind === "split") {
+			const node = nodes.get(op.id);
+			if (!node || !ids.has(op.id)) return false;
+			if (op.kind === "split") {
+				// Never attach an old inference to just one fragment of its premise.
+				if (!canSplit(graph, op) || [...redirects.values()].includes(op.id) || connected(op.id)) return false;
+				for (const [i, part] of op.parts.entries()) {
+					const id = partId(run.id, op.id, i);
+					nodes.set(id, { ...node, id, name: part.name, statement: part.statement, aliases: [] });
+					ids.add(id);
+				}
+			} else {
+				chains = chains.filter(c => c.conclusion !== op.id && !c.premises.includes(op.id));
+				outgoing.clear();
+				chains.forEach(index);
+				for (const [key, link] of links) if (link.from === op.id || link.to === op.id) links.delete(key);
+			}
+			ids.delete(op.id);
+			return true;
+		}
 		if (op.kind === "link" || op.kind === "unlink") return setLink(op, op.kind === "unlink");
 		if (op.kind === "remove") {
 			const key = chainKey(op.premises.map(resolve), resolve(op.conclusion));
@@ -77,6 +103,11 @@ function reviewState(graph: DerivedGraph) {
 			// A merge cannot silently turn a reviewed joint inference into a
 			// claim that one of those premises suffices on its own.
 			if (outgoing.get(from)?.some(c => c.inferred && c.premises.includes(into))) return false;
+			if (op.combine) {
+				if (connected(from) || connected(into)) return false;
+				const target = nodes.get(into)!;
+				nodes.set(into, { ...target, statement: target.statement + "\n\n" + nodes.get(from)!.statement });
+			}
 			ids.delete(from);
 			redirects.set(from, into);
 			const previous = [...links.values()];
@@ -107,15 +138,15 @@ function reviewState(graph: DerivedGraph) {
 	}
 
 	function project(): DerivedGraph {
-		if (!redirects.size) return { nodes: graph.nodes, chains };
+		const retained = [...nodes.values()].filter(node => ids.has(node.id));
+		if (!redirects.size) return { nodes: retained, chains };
 		// Native union keeps the first statement and source id. Place retained
 		// nodes and original arguments first, then fold in their duplicates.
-		const retained = graph.nodes.filter(node => ids.has(node.id));
-		const aliases = graph.nodes.filter(node => !ids.has(node.id)).map(node => ({ ...node, id: resolve(node.id) }));
+		const folded = [...nodes.values()].filter(n => redirects.has(n.id) && ids.has(resolve(n.id)));
+		const aliases = folded.map(node => ({ ...node, id: resolve(node.id) }));
 		const merged = getGraph({ readNodes: () => retained.concat(aliases), readChains: () => chains });
 		const byId = new Map(merged.nodes.map(node => [node.id, node]));
-		for (const node of graph.nodes) {
-			if (ids.has(node.id)) continue;
+		for (const node of folded) {
 			const target = byId.get(resolve(node.id))!;
 			target.mergedIds = [...(target.mergedIds ?? []), node.id, ...(node.mergedIds ?? [])];
 		}
@@ -123,7 +154,7 @@ function reviewState(graph: DerivedGraph) {
 		const originals = simplifyChains(merged.chains.filter(chain => !chain.inferred));
 		return { nodes: merged.nodes, chains: originals.concat(merged.chains.filter(chain => chain.inferred)) };
 	}
-	return { apply, project, ids, links };
+	return { apply, project, ids, links, connected };
 }
 
 export function projectReviews(graph: DerivedGraph, runs: readonly ReviewRun[]): DerivedGraph {
@@ -153,9 +184,19 @@ function cleanName(value: unknown) {
 	if (name.length <= 80 && /[\p{L}\p{N}]/u.test(name) && !/[<>]|\]\(/u.test(name)) return name;
 }
 
+// Only lossless, independent statements can be separated without rewriting the lesson.
+function canSplit(graph: DerivedGraph, op: Extract<ReviewOperation, { kind: "split" }>) {
+	const node = graph.nodes.find(n => n.id === op.id);
+	if (!node || node.mergedIds?.length || op.id.startsWith("part_") || op.parts.length < 2) return false;
+	const normalize = (s: string) => s.trim().replace(/\s+/gu, " ");
+	return op.parts.every(p => cleanName(p.name) && p.statement.trim()) &&
+		new Set(op.parts.map(p => normalize(p.name).toLowerCase())).size === op.parts.length &&
+		normalize(op.parts.map(p => p.statement.trim()).join(" ")) === normalize(node.statement);
+}
+
 export function validSuggestions(
 	graph: DerivedGraph, suggestions: readonly ReviewSuggestion[], clusters: readonly Cluster[] = [],
-	sourceSubjects: Readonly<Record<string, string>> = {},
+	sourceSubjects: Readonly<Record<string, string>> = {}, subjectIds = new Set(Object.values(sourceSubjects)),
 ): ReviewSuggestion[] {
 	const state = reviewState(graph);
 	const accepted: ReviewSuggestion[] = [];
@@ -165,14 +206,34 @@ export function validSuggestions(
 	const groups = new Map<string, Extract<ReviewSuggestion, { kind: "group" }>>();
 	const grouped = new Set(clusters.filter(c => c.topic).flatMap(c => c.members));
 	const target = new Map<string, string | null>();
+	const sources = new Set(graph.nodes.map(birthSessionOf));
 	const seen = new Set<string>();
 	// Remove the exact reviewed edge before merging its endpoints. Then
 	// resolve identities so a discarded node cannot rename its survivor.
 	const order = (op: ReviewSuggestion) => op?.kind === "remove" || op?.kind === "unlink" ? 0 : op?.kind === "merge" ? 1 : 2;
+	// Two batches may have reviewed the same pair from opposite sides.
+	const directional = new Set(suggestions.flatMap(op =>
+		op.kind === "link" && op.relation !== "Analogie zu" && op.relation !== "Gegensatz zu"
+			? [JSON.stringify([op.from, op.relation, op.to])] : []));
 	const ordered = [...suggestions].sort((a, b) => order(a) - order(b));
 	for (const op of ordered) {
 		if (typeof op?.reason !== "string" || !op.reason.trim()) continue;
 		const meta = { reason: op.reason.trim(), ...(op.clear === true && { clear: true }) };
+		if (op.kind === "assign") {
+			if (!sources.has(op.id) || !subjectIds.has(op.subject) || sourceSubjects[op.id] === op.subject || seen.has("source:" + op.id)) continue;
+			seen.add("source:" + op.id);
+			accepted.push({ kind: "assign", id: op.id, subject: op.subject, reason: meta.reason });
+			continue;
+		}
+		if (op.kind === "hide" || op.kind === "split") {
+			if (!state.ids.has(op.id) || seen.has("content:" + op.id)) continue;
+			if (op.kind === "split" && (!canSplit(graph, op) || state.connected(op.id))) continue;
+			seen.add("content:" + op.id);
+			// Removing content or changing the unit of knowledge requires a preview.
+			accepted.push(op.kind === "hide" ? { kind: "hide", id: op.id, reason: meta.reason } :
+				{ kind: "split", id: op.id, parts: op.parts.map(p => ({ name: cleanName(p.name)!, statement: p.statement.trim() })), reason: meta.reason });
+			continue;
+		}
 		if (op.kind === "ungroup") {
 			const members = [...new Set(op.members)].filter(id => grouped.has(id) && state.ids.has(id) && !seen.has("detach:" + id));
 			for (const id of members) seen.add("detach:" + id);
@@ -213,11 +274,18 @@ export function validSuggestions(
 			accepted.push({ kind: op.kind, id: op.id, name, ...meta });
 			continue;
 		}
+		if (op.kind === "link") {
+			const inverse = JSON.stringify([op.to, op.relation, op.from]);
+			if (directional.has(inverse) || state.links.has(inverse)) continue;
+		}
+		if (op.kind === "merge" && op.combine && subjects.get(op.from) !== subjects.get(op.into)) continue;
 		if (!state.apply(op, { id: "preview", createdAt: "" })) continue;
 		if (op.kind === "link" || op.kind === "unlink") {
 			accepted.push({ kind: op.kind, from: op.from, to: op.to, relation: op.relation, ...meta });
-		} else if (op.kind === "merge") accepted.push({ kind: op.kind, from: op.from, into: op.into, ...meta });
-		else if (op.kind === "derive" || op.kind === "remove") {
+		} else if (op.kind === "merge") {
+			accepted.push({ kind: op.kind, from: op.from, into: op.into,
+				...(op.combine ? { combine: true, reason: meta.reason } : meta) });
+		} else if (op.kind === "derive" || op.kind === "remove") {
 			accepted.push({ kind: op.kind, premises: op.premises, conclusion: op.conclusion, ...meta });
 		}
 	}
@@ -238,7 +306,17 @@ export function validSuggestions(
 		for (const member of group.members) moving.add(member);
 		accepted.push(group);
 	}
-	// A heading for a source region that disappears would have no visible effect.
-	return accepted.filter(op => op.kind === "ungroup" ? !op.members.some(id => moving.has(id)) : op.kind !== "title" ||
-		regions.get(op.id)!.members.filter(id => state.ids.has(id) && !moving.has(id)).length >= MIN_CLUSTER_SIZE);
+	// A proposed link or merge takes precedence over discarding a fragment.
+	const retained = new Set(accepted.flatMap(op => {
+		if (op.kind === "merge") return [op.into];
+		if (op.kind === "link") return [op.from, op.to];
+		if (op.kind === "derive") return [...op.premises, op.conclusion];
+		return [];
+	}));
+	return accepted.filter(op => {
+		if (op.kind === "hide" || op.kind === "split") return !retained.has(op.id);
+		if (op.kind === "ungroup") return !op.members.some(id => moving.has(id));
+		return op.kind !== "title" ||
+			regions.get(op.id)!.members.filter(id => state.ids.has(id) && !moving.has(id)).length >= MIN_CLUSTER_SIZE;
+	});
 }

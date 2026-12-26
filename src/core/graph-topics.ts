@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Cluster } from "./contracts/graph.ts";
 import type { DerivedGraph } from "./graph-ledgers.ts";
-import type { ReviewRun } from "./graph-review-types.ts";
+import { partId, type ReviewRun } from "./graph-review-types.ts";
 import { birthSessionOf, birthSessionPartition } from "./session-clusters.ts";
 
 /** An explicit graph placement leaves the learning chat and original import intact. */
@@ -40,9 +40,13 @@ export function topicPartition(
 	const topics = new Map<string, Cluster>();
 	const detached = new Set<string>();
 	const assigned = new Map<string, Cluster>();
+	const parts = new Map<string, string[]>();
+	for (const run of reviews) for (const op of run.operations) {
+		if (op.kind === "split" && !subjects.has(op.id)) parts.set(op.id, op.parts.map((_, i) => partId(run.id, op.id, i)));
+	}
 	for (const run of reviews) for (const op of run.operations) {
 		if (op.kind !== "group" && op.kind !== "ungroup") continue;
-		for (const member of op.members) {
+		for (const member of op.members.flatMap(id => parts.get(id) ?? [id])) {
 			const id = owner.get(member) ?? member;
 			if (!subjects.has(id)) continue;
 			if (op.kind === "ungroup") {
@@ -95,6 +99,21 @@ export function topicPartition(
 		if (!subject || assigned.has(id) || detached.has(id)) continue;
 		const match = titles.get(titleKey(subject, name));
 		if (match) assigned.set(id, match);
+	}
+
+	// A declared special case or application names its base directly. Do
+	// not let analogies, opposed concepts or cross-subject links place it.
+	const bases = new Map<string, Set<Cluster>>();
+	for (const { from, to, relation } of graph.relations ?? []) {
+		if (relation !== "Spezialfall von" && relation !== "Anwendung von") continue;
+		const base = assigned.get(to);
+		if (!base || base.subjectId !== subjects.get(from) || assigned.has(from) || detached.has(from)) continue;
+		if (!bases.has(from)) bases.set(from, new Set());
+		bases.get(from)!.add(base);
+	}
+	for (const [id, options] of bases) {
+		if (options.size === 1) assigned.set(id, [...options][0]!);
+		neighbours.delete(id);
 	}
 
 	for (const [id, evidence] of neighbours) {

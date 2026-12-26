@@ -94,11 +94,14 @@ function reviewInput() {
 	return { view, graph: { nodes: propositions, chains, relations }, clusters, sourceSubjects };
 }
 
-async function run(review: Review, { graph, clusters, sourceSubjects }: ReturnType<typeof reviewInput>, execute: typeof analyze, selection: ChatSettings) {
+async function run(review: Review, { view, graph, clusters, sourceSubjects }: ReturnType<typeof reviewInput>, execute: typeof analyze, selection: ChatSettings) {
 	const { job, controller: { signal } } = review;
 	try {
 		const proposedSubjects = { ...sourceSubjects };
+		const catalog = job.level === "deep" && !review.conversation ? graphConversation(view, []).chat : undefined;
+		const subjectIds = new Set(catalog?.subjects.map(s => s.id));
 		const proposals = await execute({
+			catalog,
 			graph, clusters, sourceSubjects: proposedSubjects, level: job.level, signal, ...selection,
 			chat: review.conversation?.chat,
 			onPlan(plan) {
@@ -125,7 +128,18 @@ async function run(review: Review, { graph, clusters, sourceSubjects }: ReturnTy
 		});
 		if (signal.aborted) return;
 		if (review.revision !== graphContentRevision()) throw new ReviewError(stale);
-		const valid = validSuggestions(graph, proposals, clusters, proposedSubjects);
+		const valid = validSuggestions(graph, proposals, clusters, proposedSubjects, subjectIds);
+		// Previous explicit placements include legacy runs without a marker
+		// distinguishing a manual choice. Ask before overriding them.
+		const runs = graphStore.readReviews();
+		const placed = new Set(runs.flatMap(run => run.operations.flatMap(op =>
+			op.kind === "group" || op.kind === "ungroup" ? op.members : [])));
+		for (const op of valid) {
+			if ("members" in op && op.members.some(id => placed.has(id))) delete op.clear;
+		}
+		if (catalog && valid.some(op => op.kind === "assign")) {
+			job.labels = Object.fromEntries([...catalog.sources.map(s => [s.id, s.label]), ...catalog.subjects.map(s => [s.id, s.title])]);
+		}
 		// Recheck the automatic subset independently. It must stand on its own
 		// even if the user declines every outstanding suggestion.
 		const clear = review.preview ? [] : valid.filter(op => op.clear);
@@ -137,7 +151,7 @@ async function run(review: Review, { graph, clusters, sourceSubjects }: ReturnTy
 			if (automatic.length) {
 				const labels = new Map(graph.nodes.map(n => [n.id, n.name]));
 				for (const c of clusters) labels.set(c.id, c.label ?? "Ohne Titel");
-				const settling = save(graphStore.readReviews(), job, automatic);
+				const settling = save(runs, job, automatic);
 				review.revision = graphContentRevision();
 				await settling;
 				job.applied = automatic.map(op => ({
@@ -145,7 +159,7 @@ async function run(review: Review, { graph, clusters, sourceSubjects }: ReturnTy
 				}));
 				if (job.suggestions.length) {
 					const next = reviewInput();
-					job.suggestions = validSuggestions(next.graph, job.suggestions, next.clusters, next.sourceSubjects);
+					job.suggestions = validSuggestions(next.graph, job.suggestions, next.clusters, next.sourceSubjects, subjectIds);
 				}
 			}
 		}
@@ -174,7 +188,7 @@ function status(runs: ReviewRun[]) {
 
 function write(runs: ReviewRun[], changed: ReviewRun["operations"]) {
 	graphStore.writeReviews(runs);
-	const regroup = changed.some(op => op.kind === "group" || op.kind === "ungroup" || op.kind === "assign");
+	const regroup = changed.some(op => op.kind === "group" || op.kind === "ungroup" || op.kind === "assign" || op.kind === "hide" || op.kind === "split");
 	if (changed.some(op => op.kind !== "title" && op.kind !== "rename")) {
 		return settleGraphLayout(graphStore, chatStore, regroup).catch(err => console.warn("Graph layout could not be refreshed", err));
 	}
@@ -253,10 +267,14 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 		const proposals = job.suggestions.filter((_, i) => selected.has(i));
 		const { view, graph, clusters, sourceSubjects } = reviewInput();
 		// Moving a chat between subjects leaves the graph ledgers untouched.
-		if ((current.preview || proposals.some(op => op.kind === "group" || op.kind === "ungroup")) && !isDeepStrictEqual(current.sourceSubjects, sourceSubjects)) return problem(stale);
+		if ((current.preview || proposals.some(op => op.kind === "group" || op.kind === "ungroup" || op.kind === "assign")) && !isDeepStrictEqual(current.sourceSubjects, sourceSubjects)) return problem(stale);
 		const proposedSubjects = { ...sourceSubjects };
 		if (current.preview) applySubjectPlacements(proposedSubjects, current.preview.assignments);
-		const valid = validSuggestions(graph, proposals, clusters, proposedSubjects);
+		const subjects = proposals.some(op => op.kind === "assign") ? readSubjectCatalog().subjects : [];
+		for (const op of proposals) if (op.kind === "assign" &&
+			(!subjects.some(s => s.id === op.subject && s.title === job.labels?.[op.subject]) ||
+				(!Object.hasOwn(view.sessions, op.id) && !Object.hasOwn(view.fileSources, op.id)))) return problem(stale);
+		const valid = validSuggestions(graph, proposals, clusters, proposedSubjects, new Set(subjects.map(s => s.id)));
 		if (valid.length !== proposals.length) return problem("Diese Auswahl ist nicht mehr anwendbar. Prüfe die Vorschläge erneut.");
 		const preview = current.preview;
 		if (preview) {

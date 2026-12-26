@@ -11,9 +11,9 @@ import { Button } from "./ui/button";
 import { Hint } from "./ui/hint";
 
 const levels = {
-	quick: ["Zügig", "Prüft auffällige Knoten und ihre direkten Verbindungen."],
-	normal: ["Normal", "Prüft alle Themen, Zuordnungen und Zusammenhänge."],
-	deep: ["Ausführlich", "Bezieht auch andere Fächer und Chatstellen ein. Braucht mehr Tokens."],
+	quick: ["Zügig", "Prüft auffällige, isolierte und mögliche doppelte Knoten."],
+	normal: ["Normal", "Prüft Themen, Lernwert und fehlende Verbindungen."],
+	deep: ["Ausführlich", "Vergleicht zusätzlich Fächer und Chatstellen und prüft die Gesamtstruktur. Braucht mehr Tokens."],
 } satisfies Record<ReviewLevel, string[]>;
 
 type Action =
@@ -224,7 +224,8 @@ export function GraphReviewControl({ nodes, clusters, onRearrange }: { onRearran
 							{job.suggestions.some(s => s.kind === "group") ?
 								<p className="text-xs text-muted-foreground">Der Graph ordnet eindeutig verknüpfte Knoten automatisch den bestätigten Themen zu. Deine Quellen bleiben erhalten.</p>
 								: job.suggestions.some(s => s.kind === "title") && <p className="text-xs text-muted-foreground">Titel von Quellengruppen helfen bei der Suche. Chat- und Dateinamen bleiben erhalten.</p>}
-							{job.suggestions.some(s => s.kind === "derive") && <p className="text-xs text-muted-foreground">Neue Herleitungen erscheinen im Graphen als gestrichelte Pfeile.</p>}
+							{job.suggestions.some(s => s.kind === "derive") && <p className="text-xs text-muted-foreground">Neue Herleitungen verbinden bestehende Aussagen.</p>}
+							{job.suggestions.some(s => s.kind === "hide" || s.kind === "split") && <p className="text-xs text-muted-foreground">Ausblenden und Aufteilen ändern nur die Karte. Deine Quellen bleiben erhalten.</p>}
 							<div className="flex items-center justify-between text-xs">
 								<span>{selection.length} von {job.suggestions.length} ausgewählt</span>
 								<Button size="xs" variant="ghost" disabled={busy} onClick={() => setSelection(selection.length ? [] : job.suggestions.map((_, i) => i))}>
@@ -233,7 +234,7 @@ export function GraphReviewControl({ nodes, clusters, onRearrange }: { onRearran
 							</div>
 							<div className="divide-y border-y">
 								{job.suggestions.map((s, index) => (
-									<ReviewItem key={index} suggestion={s} nodes={byId} membership={membership} cluster={s.kind === "title" ? topics.get(s.id) : undefined}
+									<ReviewItem key={index} suggestion={s} labels={job.labels} nodes={byId} membership={membership} cluster={s.kind === "title" ? topics.get(s.id) : undefined}
 										checked={selection.includes(index)} disabled={busy}
 										onToggle={checked => setSelection(prev => checked ? [...prev, index] : prev.filter(i => i !== index))} />
 								))}
@@ -286,15 +287,16 @@ export function GraphReviewControl({ nodes, clusters, onRearrange }: { onRearran
 function idsFor(s: Exclude<ReviewSuggestion, { kind: "title" }>) {
 	if ("members" in s) return s.members;
 	if ("relation" in s) return [s.from, s.to];
-	if (s.kind === "rename") return [s.id];
+	if (s.kind === "assign") return [];
+	if ("id" in s) return [s.id];
 	return s.kind === "merge" ? [s.from, s.into] : [...s.premises, s.conclusion];
 }
 
-function ReviewItem({ suggestion: s, nodes, membership, cluster, checked, disabled, onToggle }: {
-	membership: Map<string, Cluster>;
+function ReviewItem({ suggestion: s, labels, nodes, membership, cluster, checked, disabled, onToggle }: {
+	labels?: Record<string, string>; membership: Map<string, Cluster>;
 	suggestion: ReviewSuggestion; nodes: Map<string, GraphNode>; cluster?: Cluster; checked: boolean; disabled: boolean; onToggle: (checked: boolean) => void;
 }) {
-	const name = (id: string) => nodes.get(id)?.name;
+	const name = (id: string) => nodes.get(id)?.name ?? labels?.[id];
 	const [expanded, setExpanded] = useState(false);
 	const label = reviewLabel(s, id => s.kind === "title" ? cluster?.label ?? "Ohne Titel" : name(id) ?? id);
 	const subject = s.kind === "group" && membership.get(s.members[0]!)?.subjectTitle;
@@ -306,8 +308,13 @@ function ReviewItem({ suggestion: s, nodes, membership, cluster, checked, disabl
 			</label>
 			<p className="ml-5 text-xs text-muted-foreground">{s.reason}</p>
 			<details className="ml-5 text-xs" onToggle={event => setExpanded(event.currentTarget.open)}>
-				<summary className="cursor-pointer">{"members" in s ? "Knoten ansehen" : s.kind === "title" ? "Zugehörige Knoten" : s.kind === "rename" ? "Aussage anzeigen" : "Aussagen vergleichen"}</summary>
-				{expanded && ("members" in s ? <ul className="mt-2 space-y-1">
+				<summary className="cursor-pointer">{"members" in s ? "Knoten ansehen" : s.kind === "title" ? "Zugehörige Knoten" : s.kind === "assign" ? "Knoten der Quelle" : "id" in s ? "Aussage anzeigen" : "Aussagen vergleichen"}</summary>
+				{expanded && s.kind === "split" && <ul className="mt-2 space-y-1">
+					{s.parts.map(part => <li key={part.name}><strong>{part.name}</strong> · {part.statement}</li>)}
+				</ul>}
+				{expanded && (s.kind === "assign" ? <p className="mt-2">
+					{[...nodes.values()].filter(n => n.provenance[0]?.chatId === s.id).map(n => n.name).join(", ")}
+				</p> : "members" in s ? <ul className="mt-2 space-y-1">
 					{s.members.map(id => {
 						const previous = membership.get(id);
 						return <li key={id}>{name(id)}{previous?.topic && previous.label && <span className="text-muted-foreground"> · bisher {[previous.parent, previous.label].filter(Boolean).join(" › ")}</span>}</li>;

@@ -108,3 +108,16 @@ test("only explicit regroup releases existing anchors", async () => {
 	}
 	assert.ok(await spread(true) < (await spread(false)) / 2);
 });
+
+test("a local application follows the base rather than proof neighbours, without a placement cascade", () => {
+	const nodes = ["a","b","c","x","y"].map(id => node(id));
+	const reviews = [run({ kind: "group", name: "Dynamik", members: ["a","b"] },
+		{ kind: "group", name: "Statik", members: ["c"] })];
+	const relations = [
+		{ from: "x", relation: "Anwendung von" as const, to: "c" },
+		{ from: "y", relation: "Spezialfall von" as const, to: "x" },
+	];
+	const result = topicPartition({ nodes, chains: [chain(["a","b"], "x")], relations }, reviews, { A: "mech" });
+	assert.deepEqual(result.find(c => c.label === "Statik")?.members, ["c","x"]);
+	assert.deepEqual(result.find(c => c.id === "A")?.members, ["y"]);
+});

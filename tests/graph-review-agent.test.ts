@@ -189,3 +189,34 @@ it("uses compact source references, rejects unknown references and scopes a foll
 	assert.deepEqual(result.subjects?.[0]?.sources, [1]);
 	assert.deepEqual(reviewScope(input, chat, result.review!).graph.nodes, [node(1)]);
 });
+
+it("keeps a dispersed topic intact, exposes disconnected ideas and assesses paths and subject choices in a separate overview", async () => {
+	const nodes = Array.from({ length: 60 }, (_, i) => node(i));
+	const clusters = [0, 1].map(i => ({
+		id: "topic_" + i, label: i ? "Energie" : "Drehmoment", subjectId: "M", topic: true as const,
+		members: nodes.filter((_, j) => j % 2 === i).map(n => n.id),
+	}));
+	const review: FauxResponseStep = ctx => {
+		const data = prompt(ctx);
+		const focus = data.nodes.filter((n: { comparison?: boolean }) => !n.comparison);
+		assert.ok(clusters.some(c => c.members.every(id => focus.some((n: GraphNode) => n.id === id))));
+		assert.ok(focus.every((n: { isolated?: boolean }) => n.isolated));
+		return submit();
+	};
+	const proposals = await reviewGraph({
+		graph: { nodes, chains: [] }, sourceSubjects: { a: "M", b: "M" }, clusters,
+		catalog: { subjects: [{ id: "A", title: "Analysis" }], sources: [{ id: "a", label: "Die Quelle" }] },
+		level: "deep", signal: new AbortController().signal, excerpt: () => undefined, onProgress: () => {},
+		engine: engine([review, review, ctx => {
+			const data = prompt(ctx);
+			assert.equal(data.overview.length, 3);
+			assert.equal(data.nodes, undefined);
+			return fauxAssistantMessage([fauxToolCall("submit_review", {
+				groups: [{ name: "Mechanik", members: ["1", "2"], reason: "Fachstruktur" }],
+				assign: [{ source: 1, subject: "A", reason: "Einordnung prüfen" }],
+			})], { stopReason: "toolUse" });
+		}]),
+	});
+	assert.ok(proposals.some(p => p.kind === "group" && p.members.length === 60 && !p.clear));
+	assert.ok(proposals.some(p => p.kind === "assign" && p.id === "a" && p.subject === "A" && !p.clear));
+});

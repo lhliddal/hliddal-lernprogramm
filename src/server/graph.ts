@@ -1,5 +1,6 @@
 import { readSubjectCatalog } from "../agent/subjects.ts";
 import * as fs from "node:fs";
+import { randomUUID } from "node:crypto";
 import { GRAPH_REVIEWS_FILE, LEDGER_FILES, POSITIONS_FILE } from "../../config.ts";
 import type { GraphSnapshot } from "../core/contracts.ts";
 import type { GraphCostSummary } from "../core/cost-summary.ts";
@@ -123,9 +124,19 @@ export function deleteGraphNode(nodeId: string, mergedIds: string[] = []): NodeD
 		// Expanding a delete to multiple raw ids requires the exact group
 		// confirmed in the dialog, even if another window applied a review.
 		const graph = projectReviews(getGraph(graphStore), runs);
-		const group = graph.nodes.find(n => n.id === nodeId)?.mergedIds ?? [];
+		const current = graph.nodes.find(n => n.id === nodeId);
+		const group = current?.mergedIds ?? [];
 		if (group.length !== mergedIds.length || !group.every(id => mergedIds.includes(id))) {
 			return { ok: false, status: 409, code: "changed_group", error: "Die Gruppe hat sich geändert. Wähle die Knoten erneut aus." };
+		}
+		// A split part has no ledger row of its own. Removing the source
+		// proposition here would also erase all of its sibling statements.
+		if (current && [nodeId, ...group].some(id => id.startsWith("part_"))) {
+			graphStore.writeReviews([...runs, {
+				id: randomUUID(), level: "quick", createdAt: new Date().toISOString(),
+				operations: [{ kind: "hide", id: nodeId }],
+			}]);
+			return { ok: true, stats: { chainsRemoved: 0 }, graphRevision: graphRevision() };
 		}
 	}
 	const stats = deleteNodeTraces(graphStore, nodeId, mergedIds);
