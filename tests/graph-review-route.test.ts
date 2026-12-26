@@ -369,3 +369,31 @@ it("does not automatically override an earlier deliberate placement", async () =
 	assert.equal(job.suggestions[0]!.clear, undefined);
 	assert.equal(graphView().clusters.find(c => c.topic)?.label, "Eigenwerte");
 });
+
+it("resumes a failed cleanup only on unchanged data and keeps provider details private", async () => {
+	const start = { action: "start", level: "deep", thinkingLevel: "high" };
+	for (const stale of [false, true]) {
+		await graphReviewRequest(request(start), async options => {
+			options.completed!.push({ key: "first", result: {} });
+			options.onUsage?.({ inputTokens: 10, outputTokens: 2, cacheReadTokens: 4, cacheWriteTokens: 0, reasoningTokens: 0 });
+			options.onProgress(1, 2);
+			throw new Error("429 rate limit private");
+		});
+		const job = (await state()).job!;
+		assert.equal(job.canResume, true);
+		assert.match(job.error!, /Nutzungslimit/);
+		assert.doesNotMatch(job.error!, /private/);
+		assert.deepEqual(graphStore.readReviews(), []);
+		if (stale) graphStore.appendNode(node("n_new"));
+		const response = await graphReviewRequest(request({ action: "resume", id: job.id }), async options => {
+			assert.equal(options.thinkingLevel, "high");
+			assert.equal(options.completed![0]?.key, "first");
+			options.onUsage?.({ inputTokens: 3, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0 });
+			return suggestions;
+		});
+		assert.equal(response.status, stale ? 409 : 200);
+		assert.equal((await state()).job?.tokens, stale ? 16 : 20);
+		assert.equal((await state()).job?.phase, stale ? "failed" : "ready");
+		await POST(request({ action: "dismiss", id: job.id }));
+	}
+});

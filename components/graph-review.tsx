@@ -19,7 +19,7 @@ const levels = {
 type Action =
 	| ({ action: "start"; level: ReviewLevel; messages?: string[]; id?: string } & ChatSettings)
 	| { action: "apply"; id: string; indices: number[] }
-	| { action: "cancel" | "dismiss" | "undo"; id: string };
+	| { action: "cancel" | "dismiss" | "undo" | "resume"; id: string };
 
 export function GraphReviewControl({ nodes, clusters, onRearrange }: { onRearrange?: () => void; nodes: GraphNode[]; clusters: Cluster[] }) {
 	const [chat, setChatMode] = useState(false);
@@ -211,6 +211,7 @@ export function GraphReviewControl({ nodes, clusters, onRearrange }: { onRearran
 							<progress aria-label="Prüffortschritt" value={job.total ? job.done : undefined} max={job.total || 1} className="h-1 w-full accent-primary" />
 							<p>Du kannst das Fenster schliessen. Die Prüfung läuft weiter.</p>
 						</div>}
+						{job.canResume && <p>Die geprüften Abschnitte bleiben bis zum Beenden der App oder Verwerfen dieser Prüfung erhalten.</p>}
 						{job.phase === "failed" && <p role="alert">{job.error || "Prüfung fehlgeschlagen."}</p>}
 						{applied > 0 && <details open={!hasPreview} className="border-y py-2 text-xs">
 							<summary className="cursor-pointer font-medium">{applied} automatisch übernommen</summary>
@@ -261,8 +262,9 @@ export function GraphReviewControl({ nodes, clusters, onRearrange }: { onRearran
 					{applied > 0 && last?.id === job.id && <Button size="sm" variant="ghost" disabled={busy}
 						onClick={() => void load({ action: "undo", id: job.id })}><Undo2Icon /> Durchlauf rückgängig</Button>}
 					<Button size="sm" variant="ghost" disabled={busy} onClick={() => void load({ action: running ? "cancel" : "dismiss", id: job.id })}>
-						{running ? "Prüfung abbrechen" : hasPreview || changes ? "Offene verwerfen" : job.chat ? "Fertig" : applied ? "Fertig" : "Zurück"}
+						{running ? "Prüfung abbrechen" : job.canResume ? "Prüfung verwerfen" : hasPreview || changes ? "Offene verwerfen" : job.chat ? "Fertig" : applied ? "Fertig" : "Zurück"}
 					</Button>
+					{job.canResume && <Button size="sm" disabled={busy} onClick={() => void load({ action: "resume", id: job.id })}>Fortsetzen</Button>}
 					{(hasPreview || changes) && !missing && <Button size="sm" disabled={busy || (!changes && !selection.length)}
 						onClick={() => void load({ action: "apply", id: job.id, indices: selection })}>{changes ? "Fächer & Auswahl übernehmen" : "Auswahl übernehmen"}</Button>}
 				</footer>}

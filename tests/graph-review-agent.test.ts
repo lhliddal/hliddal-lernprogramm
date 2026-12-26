@@ -220,3 +220,29 @@ it("keeps a dispersed topic intact, exposes disconnected ideas and assesses path
 	assert.ok(proposals.some(p => p.kind === "group" && p.members.length === 60 && !p.clear));
 	assert.ok(proposals.some(p => p.kind === "assign" && p.id === "a" && p.subject === "A" && !p.clear));
 });
+
+it("reuses completed sections and their suggestions when a later section fails", async () => {
+	const completed: import("../src/agent/subagents/graph-review.ts").ReviewCheckpoint = [];
+	const nodes = Array.from({ length: 100 }, (_, i) => node(i));
+	const options = {
+		completed, graph: { nodes, chains: [] }, level: "normal" as const, clusters: [],
+		signal: new AbortController().signal, excerpt: () => undefined, onProgress: () => {},
+	};
+	let first = "";
+	const step: FauxResponseStep = ctx => {
+		const id = prompt(ctx).nodes[0].id;
+		if (first) return submit();
+		first = id;
+		return submit([], [], { renames: [{ id, name: "Grundlage", reason: "Präziser" }] });
+	};
+	const model = engine([step, ...Array(12).fill(step)]);
+	await assert.rejects(reviewGraph({ ...options, engine: model, onProgress(done) {
+		if (done === 1) throw new Error("interrupted");
+	} }), /interrupted/);
+	assert.equal(completed.length, 1);
+	let total = 0;
+	const result = await reviewGraph({ ...options, engine: model, onProgress(_, count) { total = count; } });
+	assert.ok(total > 1);
+	assert.equal(completed.length, total);
+	assert.equal(result[0]?.kind, "rename");
+});

@@ -48,6 +48,7 @@ export interface ReviewStatus {
 		chat?: { question: string; answer?: string; changes?: string[] };
 		applied?: { label: string; reason: string }[];
 		error?: string;
+		canResume?: boolean;
 		tokens: number;
 	};
 }

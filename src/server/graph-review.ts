@@ -5,7 +5,7 @@ import { readSubjectCatalog } from "../agent/subjects.ts";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { piEngineForSpec } from "../agent/models.ts";
-import { reviewGraph } from "../agent/subagents/graph-review.ts";
+import { reviewGraph, ReviewInputChanged, type ReviewCheckpoint } from "../agent/subagents/graph-review.ts";
 import { connectionBackgroundAllowed } from "../agent/subscription-connections.ts";
 import { ANTIGRAVITY_PROVIDER } from "../core/contracts/antigravity.ts";
 import type { ChatSettings } from "../core/contracts/chat.ts";
@@ -27,6 +27,8 @@ import { graphContentRevision, graphView } from "./graph.ts";
 type Job = NonNullable<ReviewStatus["job"]>;
 interface Review {
 	job: Job;
+	selection: ChatSettings;
+	completed?: ReviewCheckpoint;
 	conversation?: ReturnType<typeof graphConversation>;
 	preview?: ReturnType<typeof subjectPreview>;
 	controller: AbortController;
@@ -94,7 +96,7 @@ function reviewInput() {
 	return { view, graph: { nodes: propositions, chains, relations }, clusters, sourceSubjects };
 }
 
-async function run(review: Review, { view, graph, clusters, sourceSubjects }: ReturnType<typeof reviewInput>, execute: typeof analyze, selection: ChatSettings) {
+async function run(review: Review, { view, graph, clusters, sourceSubjects }: ReturnType<typeof reviewInput>, execute: typeof analyze) {
 	const { job, controller: { signal } } = review;
 	try {
 		const proposedSubjects = { ...sourceSubjects };
@@ -102,7 +104,7 @@ async function run(review: Review, { view, graph, clusters, sourceSubjects }: Re
 		const subjectIds = new Set(catalog?.subjects.map(s => s.id));
 		const proposals = await execute({
 			catalog,
-			graph, clusters, sourceSubjects: proposedSubjects, level: job.level, signal, ...selection,
+			graph, clusters, sourceSubjects: proposedSubjects, level: job.level, signal, ...review.selection, completed: review.completed,
 			chat: review.conversation?.chat,
 			onPlan(plan) {
 				if (!review.conversation || !job.chat) return;
@@ -127,6 +129,7 @@ async function run(review: Review, { view, graph, clusters, sourceSubjects }: Re
 			},
 		});
 		if (signal.aborted) return;
+		delete review.completed;
 		if (review.revision !== graphContentRevision()) throw new ReviewError(stale);
 		const valid = validSuggestions(graph, proposals, clusters, proposedSubjects, subjectIds);
 		// Previous explicit placements include legacy runs without a marker
@@ -167,9 +170,24 @@ async function run(review: Review, { view, graph, clusters, sourceSubjects }: Re
 	} catch (error) {
 		if (signal.aborted) return;
 		job.phase = "failed";
-		job.error = error instanceof ReviewError ? error.message
-			: "Prüfung fehlgeschlagen. Prüfe das Modell und die Verbindung und versuche es erneut.";
+		job.error = reviewFailure(error);
+		if (error instanceof ReviewInputChanged) delete review.completed;
+		if (review.completed?.length && review.revision === graphContentRevision()) job.canResume = true;
 	}
+}
+
+// Provider messages can contain credentials or excerpts. Only display known categories.
+function reviewFailure(error: unknown) {
+	if (error instanceof ReviewInputChanged) return "Modell oder Prüfinhalt geändert. Starte die Prüfung neu.";
+	if (error instanceof ReviewError) return error.message;
+	const message = error instanceof Error ? error.message : "";
+	if (/keine Graphprüfung eingereicht|keine Strukturprüfung eingereicht|keine Antwort des Graph-Chats/i.test(message))
+		return "Das Modell hat keine gültige Antwort für diesen Abschnitt geliefert.";
+	if (/\b429\b|rate.?limit|quota|usage limit/i.test(message)) return "Nutzungslimit beim Anbieter erreicht. Versuche es später erneut.";
+	if (/\b(401|403)\b|unauthorized|forbidden|authentication|invalid.?api.?key/i.test(message)) return "Der Anbieter verweigert den Zugriff. Prüfe die Anmeldung.";
+	if (/context.?length|maximum context|too many tokens|prompt is too long/i.test(message)) return "Der Abschnitt überschreitet das Kontextlimit des Modells.";
+	if (/timeout|timed out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|network|fetch failed/i.test(message)) return "Zeitüberschreitung oder Verbindungsfehler beim Modellaufruf.";
+	return "Prüfung fehlgeschlagen. Die Ursache ist unbekannt.";
 }
 
 const stale = "Der Graph hat sich geändert. Starte die Prüfung erneut.";
@@ -228,6 +246,7 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 			if (!input.graph.nodes.length) return problem("Der Graph enthält noch keine Aussagen.");
 			const review: Review = {
 				job: { id: randomUUID(), level, phase: "running", done: 0, total: 0, tokens: 0, suggestions: [] },
+				selection: parsed.settings, completed: messages ? undefined : [],
 				controller: new AbortController(), revision: graphContentRevision(), sourceSubjects: input.sourceSubjects,
 			};
 			if (Array.isArray(messages)) {
@@ -235,7 +254,7 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 				review.job.chat = { question: messages.at(-1) };
 			}
 			registry.__lhGraphReview = review;
-			void run(review, input, execute, parsed.settings);
+			void run(review, input, execute);
 			return status(runs);
 		}
 		if (typeof id !== "string") return problem("Prüfung fehlt.", 400);
@@ -248,6 +267,17 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 			return status(runs.slice(0, -1));
 		}
 		if (!current || current.job.id !== id) return problem("Prüfung nicht mehr verfügbar. Lade den Stand erneut.");
+		if (action === "resume") {
+			const { job } = current;
+			if (job.phase !== "failed" || !job.canResume) return problem("Keine unterbrochene Prüfung verfügbar.");
+			const input = reviewInput();
+			if (current.revision !== graphContentRevision() || !isDeepStrictEqual(current.sourceSubjects, input.sourceSubjects)) return problem(stale);
+			job.phase = "running";
+			delete job.canResume;
+			delete job.error;
+			void run(current, input, execute);
+			return status(runs);
+		}
 		// Completion may win the race with a click on "cancel". Show the
 		// applied changes and undo action instead of discarding the receipt.
 		if (action === "cancel" && current.job.applied?.length) return status(runs);
