@@ -1,7 +1,7 @@
 import type { ChatStore, GraphStore } from "./ports.ts";
 import { incrementalLayout } from "./layout.ts";
 import { attachImpToCommunities, birthSessionOf } from "./session-clusters.ts";
-import { topicPartition } from "./graph-topics.ts";
+import { applySubjectPlacements, topicPartition } from "./graph-topics.ts";
 import { deriveView, reviewedGraph } from "./graph.ts";
 
 /**
@@ -43,6 +43,7 @@ export function settleGraphLayout(
 		const subject = chatStore.getChat(id)?.hybrid?.subject;
 		if (subject) subjects[id] = subject;
 	}
+	for (const run of reviews) applySubjectPlacements(subjects, run.operations);
 	const communities = topicPartition(graph, reviews, subjects);
 	attachImpToCommunities(communities, graph.nodes, graph.chains);
 	const next = incrementalLayout(view.nodes, view.edges, previous, {

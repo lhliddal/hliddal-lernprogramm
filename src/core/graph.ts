@@ -65,7 +65,7 @@ import type {
 import { chainKey, getGraph, simplifyChains, type DerivedGraph } from "./graph-ledgers.ts";
 export { getGraph, simplifyChains, type DerivedGraph } from "./graph-ledgers.ts";
 import { projectReviews } from "./graph-review.ts";
-import { topicPartition } from "./graph-topics.ts";
+import { applySubjectPlacements, topicPartition } from "./graph-topics.ts";
 import { MIN_CLUSTER_SIZE } from "./clusters.ts";
 import { formatChainLine } from "./chains.ts";
 import { attachImpToCommunities, birthSessionOf, birthSessionPartition } from "./session-clusters.ts";
@@ -423,6 +423,7 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 
 	// Keep even small approved topics and subject members in the overview.
 	// Only source-only hulls need the native minimum proposition count.
+	for (const run of reviews) applySubjectPlacements(sourceSubjects, run.operations);
 	const communities = topicPartition(graph, reviews, sourceSubjects);
 	const nodeNames = new Map(needsTopic.size ? graph.nodes.map(node => [node.id, node.name] as const) : []);
 	const clusters: Cluster[] = communities

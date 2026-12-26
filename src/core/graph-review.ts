@@ -132,7 +132,7 @@ export function projectReviews(graph: DerivedGraph, runs: readonly ReviewRun[]):
 	const names = new Map<string, string>();
 	for (const run of runs) for (const op of run.operations) {
 		if (op.kind === "rename") names.set(op.id, op.name);
-		else state.apply(op, run);
+		else if (op.kind !== "assign") state.apply(op, run);
 	}
 	const projected = state.project();
 	if (state.links.size) projected.relations = [...state.links.values()];

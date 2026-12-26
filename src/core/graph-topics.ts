@@ -4,6 +4,15 @@ import type { DerivedGraph } from "./graph-ledgers.ts";
 import type { ReviewRun } from "./graph-review-types.ts";
 import { birthSessionOf, birthSessionPartition } from "./session-clusters.ts";
 
+/** An explicit graph placement leaves the learning chat and original import intact. */
+export function applySubjectPlacements(subjects: Record<string, string>, operations: ReviewRun["operations"]) {
+	for (const op of operations) {
+		if (op.kind !== "assign") continue;
+		if (op.subject === null) delete subjects[op.id];
+		else subjects[op.id] = op.subject;
+	}
+}
+
 /** Repeated approvals from different chats can extend the same topic. */
 export function topicId(subject: string | undefined, name: string, parent?: string): string {
 	const key = (text = "") => text.normalize().trim().replace(/\s+/gu, " ").toLowerCase();

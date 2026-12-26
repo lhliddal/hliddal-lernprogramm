@@ -166,3 +166,25 @@ it("reviews a large topic once, resolves only visible connection numbers and kee
 		{ kind: "group", name: "Dynamik", members, reason, clear: true },
 	]);
 });
+
+it("uses compact source references, rejects unknown references and scopes a follow-up to the requested file", async () => {
+	const { planGraphChat, reviewScope } = await import("../src/agent/subagents/graph-chat.ts");
+	const chat = { messages: ["Ordne Analysis II"], subjects: [], sources: [
+		{ id: "a", label: "analysis2.pdf" }, { id: "b", label: "analysis3.pdf" },
+	] };
+	const plan = (ref: number) => fauxAssistantMessage([fauxToolCall("submit_plan", {
+		answer: "Vorschau", subjects: [{ title: "Analysis II", archived: true, sources: [ref] }],
+		review: { task: "Themen aufteilen", sources: [ref] },
+	})], { stopReason: "toolUse" });
+	const input = {
+		graph: { nodes: [node(1), node(46)], chains: [] }, clusters: [],
+		level: "normal" as const, signal: new AbortController().signal,
+		engine: engine([context => {
+			assert.equal(JSON.stringify(prompt(context)).includes("Aussage"), false);
+			return plan(3);
+		}, () => plan(1)]), excerpt: () => undefined, onProgress: () => {},
+	};
+	const result = await planGraphChat(chat, input);
+	assert.deepEqual(result.subjects?.[0]?.sources, [1]);
+	assert.deepEqual(reviewScope(input, chat, result.review!).graph.nodes, [node(1)]);
+});

@@ -267,3 +267,43 @@ it("undo is available immediately and stale automatic decisions never write", as
 	assert.equal((await state()).job?.phase, "failed");
 	assert.deepEqual(graphStore.readReviews(), []);
 });
+
+it("continues a graph conversation, confirms an archived subject and reverts only the graph placement", async () => {
+	const { readSubjectCatalog } = await import("../src/agent/subjects.ts");
+	graphStore.upsertSource({ id: "src_a", filePath: "/private/analysis2.pdf", importedAt: "now" });
+	const start = { action: "start", level: "normal", messages: ["Ordne Analysis zu."] };
+	await graphReviewRequest(request(start), async ({ chat, onPlan }) => {
+		assert.equal(chat?.sources[0]?.label, "analysis2.pdf");
+		onPlan({ answer: "Welches Fach?" });
+		return [];
+	});
+	const first = (await state()).job!;
+	assert.equal(first.chat?.answer, "Welches Fach?");
+	await graphReviewRequest(request({ ...start, id: first.id, messages: [...start.messages, "Welches Fach?", "Analysis II, früheres Fach"] }),
+		async ({ chat, onPlan, sourceSubjects }) => {
+			assert.equal(chat?.messages.length, 3);
+			onPlan({ answer: "Vorschau", subjects: [{ title: "Analysis II", archived: true, sources: [1] }] });
+			assert.ok(sourceSubjects?.src_a);
+			return [{ kind: "group", name: "Integration", members: ["n_a", "n_b", "n_c"], reason: "Zusammengehörig", clear: true }];
+		});
+	const second = (await state()).job!;
+	assert.equal(second.chat?.changes?.length, 2);
+	assert.deepEqual(readSubjectCatalog().subjects, []);
+	assert.equal(second.suggestions.length, 1);
+	assert.equal((await POST(request({ action: "apply", id: second.id, indices: [0] }))).status, 200);
+	const subject = readSubjectCatalog().subjects[0]!;
+	assert.equal(subject.archived, true);
+	assert.equal(graphView().sourceSubjects?.src_a, subject.id);
+	assert.equal(graphView().clusters[0]?.subjectTitle, "Analysis II");
+	assert.equal(graphView().clusters[0]?.label, "Integration");
+	assert.equal(graphStore.readSources().find(s => s.id === "src_a")?.subject, undefined);
+	assert.equal((await POST(request({ action: "undo", id: second.id }))).status, 200);
+	assert.equal(graphView().sourceSubjects?.src_a, undefined);
+	await graphReviewRequest(request(start), async ({ onPlan }) => {
+		onPlan({ answer: "Umbenennen", subjects: [{ id: subject.id, title: "Analysis 2", archived: false }] });
+		return [];
+	});
+	const third = (await state()).job!;
+	assert.equal((await POST(request({ action: "apply", id: third.id, indices: [] }))).status, 200);
+	assert.deepEqual(readSubjectCatalog().subjects, [{ ...subject, title: "Analysis 2", archived: false }]);
+});

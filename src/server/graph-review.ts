@@ -1,3 +1,7 @@
+import { planGraphChat, reviewScope, type GraphConversation, type GraphPlan } from "../agent/subagents/graph-chat.ts";
+import { graphConversation, subjectPreview } from "./graph-chat.ts";
+import { saveSubjectCatalog } from "./subject-catalog.ts";
+import { readSubjectCatalog } from "../agent/subjects.ts";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { piEngineForSpec } from "../agent/models.ts";
@@ -8,6 +12,7 @@ import type { ChatSettings } from "../core/contracts/chat.ts";
 import { messageViewLines, teachingEvidenceMessages } from "../core/coverage.ts";
 import { failedOutputCallIds } from "../core/native-messages.ts";
 import type { DerivedGraph } from "../core/graph.ts";
+import { applySubjectPlacements } from "../core/graph-topics.ts";
 import { validSuggestions } from "../core/graph-review.ts";
 import { reviewLabel, type ReviewRun, type ReviewStatus, type ReviewSuggestion } from "../core/graph-review-types.ts";
 import { settleGraphLayout } from "../core/layout-settle.ts";
@@ -22,6 +27,8 @@ import { graphContentRevision, graphView } from "./graph.ts";
 type Job = NonNullable<ReviewStatus["job"]>;
 interface Review {
 	job: Job;
+	conversation?: ReturnType<typeof graphConversation>;
+	preview?: ReturnType<typeof subjectPreview>;
 	controller: AbortController;
 	revision: number;
 	sourceSubjects?: Record<string, string>;
@@ -57,8 +64,8 @@ function excerptReader(graph: DerivedGraph) {
 	};
 }
 
-type Analysis = Omit<Parameters<typeof reviewGraph>[0], "engine"> & ChatSettings;
-async function analyze({ model, thinkingLevel, ...options }: Analysis) {
+type Analysis = Omit<Parameters<typeof reviewGraph>[0], "engine"> & ChatSettings & { chat?: GraphConversation; onPlan: (plan: GraphPlan) => void };
+async function analyze({ model, thinkingLevel, chat, onPlan, ...options }: Analysis) {
 	const settings = settingsStore.readSettings();
 	const spec = model ? { ...model, thinkingLevel } : resolveRoleSpec("auditor", settings);
 	if (!spec) throw new ReviewError("Wähle ein Modell für diese Prüfung.");
@@ -69,21 +76,42 @@ async function analyze({ model, thinkingLevel, ...options }: Analysis) {
 	if (!connectionBackgroundAllowed(spec.provider)) throw new ReviewError("Aktiviere für diese Verbindung die Hintergrundnutzung.");
 	const engine = piEngineForSpec({ ...spec, thinkingLevel: thinkingLevel ?? spec.thinkingLevel },
 		true, undefined, () => settings?.models?.cheap?.cacheRetention);
-	return reviewGraph({ ...options, engine });
+	const input = { ...options, engine };
+	if (!chat) return reviewGraph(input);
+	const plan = await planGraphChat(chat, input);
+	onPlan(plan);
+	if (!plan.review) return [];
+	const scoped = reviewScope(input, chat, plan.review);
+	if (!scoped.graph.nodes.length) throw new ReviewError("Keine passenden Knoten gefunden. Präzisiere den Bereich.");
+	return reviewGraph(scoped);
 }
 
 // Use exactly the names, subject titles and proposition ids shown in the graph.
 function reviewInput() {
-	const { propositions, chains, edges, clusters, sourceSubjects } = graphView();
+	const view = graphView();
+	const { propositions, chains, edges, clusters, sourceSubjects } = view;
 	const relations = edges.flatMap(({ from, to, relation }) => relation ? [{ from, to, relation }] : []);
-	return { graph: { nodes: propositions, chains, relations }, clusters, sourceSubjects };
+	return { view, graph: { nodes: propositions, chains, relations }, clusters, sourceSubjects };
 }
 
 async function run(review: Review, { graph, clusters, sourceSubjects }: ReturnType<typeof reviewInput>, execute: typeof analyze, selection: ChatSettings) {
 	const { job, controller: { signal } } = review;
 	try {
+		const proposedSubjects = { ...sourceSubjects };
 		const proposals = await execute({
-			graph, clusters, sourceSubjects, level: job.level, signal, ...selection,
+			graph, clusters, sourceSubjects: proposedSubjects, level: job.level, signal, ...selection,
+			chat: review.conversation?.chat,
+			onPlan(plan) {
+				if (!review.conversation || !job.chat) return;
+				const preview = subjectPreview(review.conversation, plan);
+				if (!preview) throw new ReviewError("Fachname fehlt oder ist doppelt. Gib das bestehende Fach genauer an.");
+				job.chat.answer = plan.answer;
+				if (preview.changes.length) {
+					review.preview = preview;
+					applySubjectPlacements(proposedSubjects, preview.assignments);
+					job.chat.changes = preview.changes;
+				}
+			},
 			excerpt: job.level === "deep" ? excerptReader(graph) : () => undefined,
 			onProgress(done, total) {
 				job.done = done;
@@ -97,11 +125,11 @@ async function run(review: Review, { graph, clusters, sourceSubjects }: ReturnTy
 		});
 		if (signal.aborted) return;
 		if (review.revision !== graphContentRevision()) throw new ReviewError(stale);
-		const valid = validSuggestions(graph, proposals, clusters, sourceSubjects);
+		const valid = validSuggestions(graph, proposals, clusters, proposedSubjects);
 		// Recheck the automatic subset independently. It must stand on its own
 		// even if the user declines every outstanding suggestion.
-		const clear = valid.filter(op => op.clear);
-		job.suggestions = valid.filter(op => !op.clear);
+		const clear = review.preview ? [] : valid.filter(op => op.clear);
+		job.suggestions = review.preview ? valid : valid.filter(op => !op.clear);
 		if (clear.length) {
 			const current = reviewInput();
 			if (!isDeepStrictEqual(sourceSubjects, current.sourceSubjects)) throw new ReviewError(stale);
@@ -135,7 +163,7 @@ const problem = (error: string, status = 409) => Response.json({ error }, { stat
 function status(runs: ReviewRun[]) {
 	const last = runs.at(-1);
 	const review = registry.__lhGraphReview;
-	if (review?.job.phase === "ready" && review.job.suggestions.length && review.revision !== graphContentRevision()) {
+	if (review?.job.phase === "ready" && (review.job.suggestions.length || review.preview) && review.revision !== graphContentRevision()) {
 		review.job = { ...review.job, phase: "failed", error: stale, suggestions: [] };
 	}
 	const result: ReviewStatus = { job: review?.job };
@@ -145,7 +173,7 @@ function status(runs: ReviewRun[]) {
 
 function write(runs: ReviewRun[], changed: ReviewRun["operations"]) {
 	graphStore.writeReviews(runs);
-	const regroup = changed.some(op => op.kind === "group" || op.kind === "ungroup");
+	const regroup = changed.some(op => op.kind === "group" || op.kind === "ungroup" || op.kind === "assign");
 	if (changed.some(op => op.kind !== "title" && op.kind !== "rename")) {
 		try { settleGraphLayout(graphStore, chatStore, regroup); }
 		catch (err) { console.warn("Graph layout could not be refreshed", err); }
@@ -153,8 +181,9 @@ function write(runs: ReviewRun[], changed: ReviewRun["operations"]) {
 }
 
 // Both decisions belong to one undo step. Persist only graph operations.
-function save(runs: ReviewRun[], job: Job, suggestions: ReviewSuggestion[]) {
-	const operations = suggestions.map(({ reason: _reason, clear: _clear, ...op }) => op);
+function save(runs: ReviewRun[], job: Job, suggestions: ReviewSuggestion[], extra: ReviewRun["operations"] = []) {
+	const operations = [...extra, ...suggestions.map(({ reason: _reason, clear: _clear, ...op }) => op)];
+	if (!operations.length) return;
 	const last = runs.at(-1);
 	if (last?.id === job.id) last.operations.push(...operations);
 	else runs.push({ id: job.id, level: job.level, createdAt: new Date().toISOString(), operations });
@@ -178,13 +207,20 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 			if (parsed.settings.thinkingLevel !== undefined && !THINKING_LEVELS.includes(parsed.settings.thinkingLevel)) {
 				return problem("Ungültige Denkstufe.", 400);
 			}
-			if (current) return problem("Es gibt bereits eine Prüfung. Lade den Stand erneut.");
+			const messages: unknown = body.messages;
+			if (messages !== undefined && (!Array.isArray(messages) || !messages.length || messages.length > 9 ||
+				messages.some(m => typeof m !== "string" || !m.trim() || m.length > 2400))) return problem("Ungültiger Graph-Chat.", 400);
+			if (current && !(messages && current.job.chat && current.job.id === id && current.job.phase !== "running")) return problem("Es gibt bereits eine Prüfung. Lade den Stand erneut.");
 			const input = reviewInput();
 			if (!input.graph.nodes.length) return problem("Der Graph enthält noch keine Aussagen.");
 			const review: Review = {
 				job: { id: randomUUID(), level, phase: "running", done: 0, total: 0, tokens: 0, suggestions: [] },
 				controller: new AbortController(), revision: graphContentRevision(), sourceSubjects: input.sourceSubjects,
 			};
+			if (Array.isArray(messages)) {
+				review.conversation = graphConversation(input.view, messages);
+				review.job.chat = { question: messages.at(-1) };
+			}
 			registry.__lhGraphReview = review;
 			void run(review, input, execute, parsed.settings);
 			return status(runs);
@@ -210,17 +246,35 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 		const { job } = current;
 		if (job.phase !== "ready") return problem("Keine Vorschau verfügbar.");
 		if (current.revision !== graphContentRevision()) return problem(stale);
-		if (!Array.isArray(indices) || !indices.length || indices.some(i => !Number.isInteger(i) || i < 0 || i >= job.suggestions.length)) {
+		if (!Array.isArray(indices) || (!indices.length && !current.preview) || indices.some(i => !Number.isInteger(i) || i < 0 || i >= job.suggestions.length)) {
 			return problem("Ungültige Auswahl.", 400);
 		}
 		const selected = new Set(indices);
 		const proposals = job.suggestions.filter((_, i) => selected.has(i));
-		const { graph, clusters, sourceSubjects } = reviewInput();
+		const { view, graph, clusters, sourceSubjects } = reviewInput();
 		// Moving a chat between subjects leaves the graph ledgers untouched.
-		if (proposals.some(op => op.kind === "group" || op.kind === "ungroup") && !isDeepStrictEqual(current.sourceSubjects, sourceSubjects)) return problem(stale);
-		const valid = validSuggestions(graph, proposals, clusters, sourceSubjects);
+		if ((current.preview || proposals.some(op => op.kind === "group" || op.kind === "ungroup")) && !isDeepStrictEqual(current.sourceSubjects, sourceSubjects)) return problem(stale);
+		const proposedSubjects = { ...sourceSubjects };
+		if (current.preview) applySubjectPlacements(proposedSubjects, current.preview.assignments);
+		const valid = validSuggestions(graph, proposals, clusters, proposedSubjects);
 		if (valid.length !== proposals.length) return problem("Diese Auswahl ist nicht mehr anwendbar. Prüfe die Vorschläge erneut.");
-		save(runs, job, valid);
+		const preview = current.preview;
+		if (preview) {
+			if (preview.revision !== readSubjectCatalog().revision) return problem("Fächer geändert. Bitte den Auftrag erneut senden.");
+			if (preview.assignments.some(op => op.kind === "assign" && !Object.hasOwn(view.sessions, op.id) && !Object.hasOwn(view.fileSources, op.id))) return problem(stale);
+			if (preview.subjects) {
+				const saved = saveSubjectCatalog(preview);
+				if (!saved.ok) return problem(saved.error, saved.status);
+			}
+		}
+		try { save(runs, job, valid, preview?.assignments); }
+		catch (error) {
+			if (!preview?.subjects) throw error;
+			// The catalog has its own atomic write. Retrying must never recreate a subject.
+			preview.subjects = undefined;
+			preview.revision = readSubjectCatalog().revision;
+			return problem("Fachliste gespeichert. Graph konnte nicht gespeichert werden. Übernahme erneut versuchen.", 500);
+		}
 		delete registry.__lhGraphReview;
 		return status(runs);
 	} catch {

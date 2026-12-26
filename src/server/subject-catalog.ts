@@ -22,6 +22,11 @@ type UpdateResult =
 	| { ok: false; status: 400 | 409; error: string };
 
 export async function updateSubjectCatalog(body: unknown): Promise<UpdateResult> {
+	const result = saveSubjectCatalog(body);
+	return result.ok ? { ok: true, catalog: await withAvailability(result.catalog) } : result;
+}
+
+export function saveSubjectCatalog(body: unknown): { ok: true; catalog: Snapshot } | Exclude<UpdateResult, { ok: true }> {
 	const update = body as { revision?: unknown; subjects?: unknown } | null;
 	if (typeof update?.revision !== "string" || !isSubjectList(update.subjects)) {
 		return { ok: false, status: 400, error: "Fachliste oder Revision ist ungültig." };
@@ -40,5 +45,5 @@ export async function updateSubjectCatalog(body: unknown): Promise<UpdateResult>
 	mkdirSync(dirname(subjectCatalogPath), { recursive: true, mode: 0o700 });
 	if (before.migrated) copyFileSync(subjectCatalogPath, `${subjectCatalogPath}.${before.revision}.bak`);
 	writeFileAtomicSync(subjectCatalogPath, raw, { mode: 0o600 });
-	return { ok: true, catalog: await withAvailability({ subjects: update.subjects, revision: digest(raw) }) };
+	return { ok: true, catalog: { subjects: update.subjects, revision: digest(raw) } };
 }

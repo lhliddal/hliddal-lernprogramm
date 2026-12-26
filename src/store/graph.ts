@@ -135,6 +135,7 @@ function isRun(value: unknown): value is ReviewRun {
 	if (!isRecord(value) || !isString(value.id) || !isString(value.createdAt)
 		|| (value.level !== "quick" && value.level !== "normal" && value.level !== "deep") || !Array.isArray(value.operations)) return false;
 	return value.operations.every(op => isRecord(op) && (
+		(op.kind === "assign" && isString(op.id) && (op.subject === null || isString(op.subject))) ||
 		((op.kind === "link" || op.kind === "unlink") && isString(op.from) && isString(op.to)
 			&& RELATIONS.some(label => label === op.relation)) ||
 		(op.kind === "ungroup" && Array.isArray(op.members) && op.members.every(isString)) ||
@@ -270,7 +271,7 @@ export const graphStore: GraphStore & {
 							return members.length > 0;
 						}
 						if (op.kind === "rename") return nodes.has(op.id);
-						if (op.kind === "title") return sources.has(op.id);
+						if (op.kind === "title" || op.kind === "assign") return sources.has(op.id);
 						return true;
 					});
 					if (kept.length !== run.operations.length) changed = true;

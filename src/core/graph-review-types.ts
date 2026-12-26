@@ -19,7 +19,7 @@ export interface ReviewRun {
 	id: string;
 	createdAt: string;
 	level: ReviewLevel;
-	operations: ReviewOperation[];
+	operations: (ReviewOperation | { kind: "assign"; id: string; subject: string | null })[];
 }
 
 export interface ReviewStatus {
@@ -31,6 +31,7 @@ export interface ReviewStatus {
 		done: number;
 		total: number;
 		suggestions: ReviewSuggestion[];
+		chat?: { question: string; answer?: string; changes?: string[] };
 		applied?: { label: string; reason: string }[];
 		error?: string;
 		tokens: number;
