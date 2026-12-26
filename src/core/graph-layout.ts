@@ -1,4 +1,4 @@
-import { forceCollide, forceLink, forceSimulation, forceX, forceY } from "d3-force";
+import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from "d3-force";
 import type { GraphSnapshot, Position } from "./contracts/graph.ts";
 import { graphMap, type GraphMap } from "./graph-map.ts";
 
@@ -42,86 +42,51 @@ export async function graphLayout(graph: LayoutInput, cached?: Coordinates): Pro
 	return positions;
 }
 
-type Region = Position & { parent?: string; root?: string; origin: Position; r: number };
-type Point = Position & { home: Position };
-const points = 0.94;
+type Point = Position & { vx: number; vy: number };
 
-/** Project the same dependencies at each depth. Children inherit the
- * displacement of their parent and shorter branches keep their last topic. */
+/** Only statements move. Each group pulls towards its members' current mean,
+ * so it can travel and change shape as the knowledge network settles. */
 function arrange(map: GraphMap) {
-	const subjects = 0.45, topics = 0.82;
-	const initial = new Map<string, Position>();
+	const bodies = new Map<string, Point>();
 	for (const [index, { id }] of map.nodes.entries()) {
 		const angle = index * 2.39996323, r = 20 * Math.sqrt(index);
-		initial.set(id, { x: r * Math.cos(angle), y: r * Math.sin(angle) });
+		bodies.set(id, { x: r * Math.cos(angle), y: r * Math.sin(angle), vx: 0, vy: 0 });
 	}
-	const regions = new Map<string, Region>();
-	let depth = 0;
-	for (const { id, combo, data } of map.combos) {
-		const origin = graphCenter(data.members, initial)!;
-		depth = Math.max(depth, data.depth);
-		const inset = data.kind === "leaf" ? 0 : data.depth ? 3 : 12;
-		const r = (15 * points + inset * topics) * Math.sqrt(data.members.length) + 12 * topics;
-		regions.set(id, { ...origin, parent: combo, origin, r });
-	}
-	for (let d = 0; d <= depth; d++) {
-		const membership = new Map<string, string>();
-		const active = new Map<string, Region>();
-		for (const n of map.nodes) {
-			const leaf = n.parents[0];
-			const c = n.parents.at(-d - 1) ?? (leaf?.data.kind === "leaf" ? leaf : null);
-			if (!c) continue;
-			membership.set(n.id, c.id);
-			if (active.has(c.id)) continue;
-			const region = regions.get(c.id)!;
-			active.set(c.id, region);
-			region.root = n.parents.at(-1)?.id;
-			if (c.data.depth !== d) continue;
-			const parent = c.combo ? regions.get(c.combo) : undefined;
-			for (const axis of ["x", "y"] as const) {
-				const start = region.origin[axis];
-				region[axis] = parent ? parent[axis] + (start - parent.origin[axis]) * topics * 0.7 : start * subjects;
+	// Small subjects have fewer internal links holding them together. Give
+	// them a stronger pull, tapering off with their approximate linear size.
+	const groups = map.combos.filter(c => c.data.members.length > 1).map(({ data }) => {
+		const members = data.members.map(id => bodies.get(id)!);
+		const strength = data.kind === "subject"
+			? 0.055 + 0.8 / Math.sqrt(members.length + 9)
+			: data.kind === "parent" ? 0.11 : 0.17;
+		return { members, strength };
+	});
+	function cohesion(alpha: number) {
+		for (const { members, strength } of groups) {
+			let x = 0, y = 0;
+			for (const p of members) { x += p.x; y += p.y; }
+			x /= members.length;
+			y /= members.length;
+			for (const p of members) {
+				p.vx += (x - p.x) * strength * alpha;
+				p.vy += (y - p.y) * strength * alpha;
 			}
 		}
-		if (!active.size) continue;
-		const ties = orderedLinks(active.keys(), map.project(membership)).map(({ from, to, count }) => ({
-			source: active.get(from)!, target: active.get(to)!, count,
-		}));
-		type Tie = typeof ties[number];
-		forceSimulation<Region, Tie>([...active.values()]).stop()
-			.force("x", forceX<Region>(i => i.x).strength(0.09))
-			.force("y", forceY<Region>(i => i.y).strength(0.09))
-			.force("links", forceLink<Region, Tie>(ties)
-				.distance(e => e.source.r + e.target.r + (d ? 14 * topics : 245 * subjects))
-				.strength(({ source, target, count }) => {
-					const pull = source.parent === target.parent ? 0.13 : source.root === target.root ? 0.06 : 0.004;
-					return Math.min(0.4, Math.sqrt(count) * pull);
-				}))
-			.force("space", forceCollide<Region>(i => i.r).iterations(2))
-			.alphaDecay(0.055).tick(95);
 	}
 
-	const bodies = new Map<string, Point>();
-	for (const { id, combo } of map.nodes) {
-		const p = initial.get(id)!;
-		const region = combo ? regions.get(combo) : undefined;
-		const home = region ?? p;
-		const origin = region?.origin ?? p;
-		bodies.set(id, { home, x: home.x + (p.x - origin.x) * points, y: home.y + (p.y - origin.y) * points });
-	}
-	return relaxPoints(bodies, orderedLinks(bodies.keys(), map.edges));
-}
-
-function relaxPoints(bodies: Map<string, Point>, edges: GraphMap["edges"]) {
-	const links = edges.map(({ from, to }) => ({ source: bodies.get(from)!, target: bodies.get(to)! }));
-	type Link = typeof links[number];
-	forceSimulation<Point, Link>([...bodies.values()]).stop()
-		.force("x", forceX<Point>(p => p.home.x).strength(0.24))
-		.force("y", forceY<Point>(p => p.home.y).strength(0.24))
-		.force("links", forceLink<Point, Link>(links).distance(36 * points)
-			.strength(e => e.source.home === e.target.home ? 0.48 : 0.02))
-		.force("space", forceCollide<Point>(13 * points))
-		.alphaDecay(0.085).tick(58);
+	// Shared foundations and longer paths transmit attraction through their
+	// real links. No extra edges or artificial region centres are needed.
+	const links = orderedLinks(bodies.keys(), map.edges).map(({ from, to }) => ({
+		source: bodies.get(from)!, target: bodies.get(to)!,
+	}));
+	forceSimulation<Point, typeof links[number]>([...bodies.values()]).stop()
+		.force("x", forceX<Point>().strength(0.003))
+		.force("y", forceY<Point>().strength(0.003))
+		.force("cohesion", cohesion)
+		.force("links", forceLink<Point, typeof links[number]>(links).distance(34).strength(0.24))
+		.force("repel", forceManyBody<Point>().strength(-50).distanceMax(500))
+		.force("space", forceCollide<Point>(13))
+		.alphaDecay(0.035).tick(160);
 	return new Map([...bodies].map(([id, { x, y }]) => [id, { x, y }]));
 }
 

@@ -312,7 +312,7 @@ export const graphStore: GraphStore & {
 };
 
 /** The layout version belongs to the rebuildable position cache only. */
-const LAYOUT = "canvas-2";
+const LAYOUT = "canvas-3";
 function readPositionMap(initializing = false): { positions: Record<string, Position>; key?: string } {
 	const positions: Record<string, Position> = {};
 	try {
