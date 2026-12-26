@@ -167,7 +167,9 @@ Deleting sources removes their graph contributions while preserving knowledge su
 
 [`graphSnapshot`](../src/core/graph.ts) derives the presentation without starting extraction. Single-premise arguments draw direct arrows; joint premises produce geometry junctions, not extra stored propositions. [The topic partition](../src/core/graph-topics.ts) groups approved proposition ids by subject, optional parent and topic. Repeated proposals for a new path need three distinct propositions in total. Later approvals can move individual members. The last confirmed assignment wins. An unassigned node joins a topic automatically only when at least two directly linked, explicitly assigned neighbours agree, no other topic competes and the subject matches. These placements are derived on read and never vote in turn. Remaining nodes retain their birth-source grouping.
 
-The layout and the canvas share these groups. Semantic zoom reveals subjects, broader topics, leaf topics and individual names when available. Search matches all levels within the folder filter. Review changes interpolate from the old screen positions unless reduced motion is enabled. Layout and render settings are server-persisted. Camera state is device-local.
+The layout and the canvas share these groups. Semantic zoom reveals subjects, broader topics, leaf topics and individual names when available. Search matches all levels within the folder filter. Layout and render settings are server-persisted. Camera state is device-local.
+
+[The 2D canvas](../components/graph-canvas.ts) shades the cached region bitmap to suggest relief. Hovering over a proposition highlights its group and direct arguments, including joint premises. Opening its card holds that focus. These effects preserve layout and hit targets. Reduced motion skips the focus fade, wheel glide and interpolation between reviewed layouts.
 
 Prober/practice graph tools require both graph and graph-tool switches; the teacher has no graph-reader registry. Explicit graph selections at session creation are a separate context path, not automatic semantic top-K injection.
 

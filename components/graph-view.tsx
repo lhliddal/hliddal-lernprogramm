@@ -1445,6 +1445,10 @@ export function GraphView({
 		rendererRef.current?.setSettings(deferredSettings);
 	}, [deferredSettings, isEmpty]);
 
+	useEffect(() => {
+		rendererRef.current?.setSelected(selected?.node.id ?? null);
+	}, [selected?.node.id, isEmpty]);
+
 	// Feed #3 — visibility: hidden nodes drop out of rendering, picking,
 	// hover, AND labels; edges drop when either endpoint is hidden.
 	useEffect(() => {

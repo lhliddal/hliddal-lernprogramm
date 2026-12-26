@@ -31,9 +31,10 @@
  * The zoom ratio (kFit / k) reveals subjects, topic groups, topics and
  * individual nodes. Missing levels are skipped. The geometry is stable.
  *
- * The hover glow is unchanged in look: a soft halo in the node's own
- * color at a constant radius, opacity cross-faded over ~180ms, with the
- * hovered name receiving priority. No rAF is scheduled while idle.
+ * Relief is baked into the region bitmap. At closer scales the nodes
+ * catch light from the same direction. Hover and selection bring the
+ * topic and direct connections forward without moving any hit target.
+ * No rAF is scheduled while idle.
  *
  * Unit tests cover the pure helpers (tests/graph-canvas.test.ts); the
  * class itself is DOM-bound and exercised live. Module scope stays
@@ -43,7 +44,7 @@
 import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from "d3-zoom";
 import type { Simulation, SimulationLinkDatum } from "d3-force";
-import { clusterHue, graphHeadings, placeLabel, type Heading, type LabelBox, type Pt } from "./cluster-geometry.ts";
+import { clusterHue, graphFocus, graphHeadings, placeLabel, type Heading, type LabelBox, type Pt } from "./cluster-geometry.ts";
 import type { Cluster, GraphEdge, RenderedMode } from "@/src/core";
 import {
 	CHARGE_STRENGTH,
@@ -310,7 +311,7 @@ export const LABELS_FADE_RATIO = 0.5;
 
 const GLOW_SCALE = 1.7; // halo outer radius = node radius x this (proportional, like blurring a copy of the disc)
 const GLOW_ALPHA = 0.3; // halo opacity at the disc edge, fading outward
-const HOVER_FADE_MS = 180; // hover halo opacity fade length
+const FOCUS_FADE_MS = 180;
 const ZOOM_EASE_MS = 45; // wheel-zoom glide: exponential-ease time constant (~250ms per notch)
 
 /** Extra pickable radius (px) beyond the disc — the whole halo is
@@ -325,15 +326,8 @@ const DRAG_ALPHA_TARGET = 0.3; // d3-drag's own reheat constant
 const SIM_SETTLE_ALPHA = 0.005; // below this, the sim counts as settled
 const COMMIT_DEBOUNCE_MS = 250; // settle → ledger PUT delay (new drags cancel)
 
-/** Cluster region styling — a low-res world-space SPLAT bitmap (the
- *  density-field technique, Canvas-2D edition): every member node paints
- *  a soft radial-gradient disc and every intra-cluster edge a round-cap
- *  stroke; upscaling the bitmap with bilinear smoothing IS the blur.
- *  Replaces the convex-hull fills + borders: concave cluster shapes are
- *  finally correct (the hull bridged every gap with straight lines —
- *  the jagged close-up look), there is no border to lag behind, and a
- *  live-physics frame pays one tiny blit instead of 32 clusters × 4
- *  offset polygons re-rasterized at DPR 2 (the old GPU coil-whine). */
+/** The relief is baked into a single low-resolution bitmap. A moving
+ *  layout reuses it between rebuilds. Pan and zoom only resample it. */
 const REGION_EVERY = 3; // live-sim frames: rebuild every Nth, blit the rest
 
 
@@ -599,6 +593,10 @@ function wrapLabel(context: CanvasRenderingContext2D, text: string, maxWidth: nu
 
 // ─── The renderer ───────────────────────────────────────────────────────────
 
+function graphLayer() {
+	return { nodes: new Path2D(), solid: new Path2D(), inferred: null as Path2D | null, heads: new Path2D() };
+}
+
 export class GraphCanvasRenderer {
 	private canvas: HTMLCanvasElement;
 	private ctx: CanvasRenderingContext2D;
@@ -647,18 +645,14 @@ export class GraphCanvasRenderer {
 	 *  tick and draws multiplied per displayed frame (20fps zoom bug). */
 	private inTick = false;
 
-	// Hover transition: fade 0 = resting, 1 = fully hovered; the animating
-	// flag keeps the loop scheduled until the fade settles (then rAF stops).
+	// The open card holds focus after the pointer leaves the node.
+	private selectedId: string | null = null;
 	private hoverId: string | null = null;
-	/** The node the glow is drawn on. OUTLIVES hoverId on hover-out so the
-	 *  fade has something to draw (hoverId nulls instantly; without this
-	 *  the glow popped off in one frame instead of fading). Cleared when
-	 *  the outgoing fade completes. */
-	private hoverNode: CanvasNode | null = null;
-	private hoverFade = 0;
-	private hoverFrom = 0;
-	private hoverTarget = 0;
-	private hoverStart = 0;
+	private focusId: string | null = null; // retained through the outgoing fade
+	private focusFade = 0;
+	private focusFrom = 0;
+	private focusTarget = 0;
+	private focusStart = 0;
 	// Smooth wheel zoom: wheel events accumulate a target scale (cursor-
 	// anchored); each tick eases the camera toward it instead of jumping.
 	private zoomTarget: { k: number; x: number; y: number } | null = null;
@@ -673,14 +667,12 @@ export class GraphCanvasRenderer {
 
 	// ── Cached world geometry ─────────────────────────────────────────────
 	// Everything above is drawn per frame; everything below is derived from
-	// data+visibility+settings+kFit and rebuilt ONLY when one of those
-	// changes (geoVersion). Camera moves just re-rasterize the same paths.
+	// data, visibility and settings (geoVersion). Changing the focused
+	// node invalidates only the path split, never the region bitmap.
 	private geoVersion = 0; // bump = geometry inputs changed
 	private builtVersion = -1; // version the cache was built at
-	private nodesPath: Path2D | null = null;
-	private shaftsPath: Path2D = new Path2D();
-	private inferredPath: Path2D | null = null;
-	private headsPath: Path2D = new Path2D();
+	private base = graphLayer();
+	private front: (ReturnType<typeof graphLayer> & ReturnType<typeof graphFocus>) | null = null;
 	private regionCanvas: HTMLCanvasElement | null = null;
 	/** World rect the bitmap covers (drawImage target coords). */
 	private regionRect: { minX: number; minY: number; w: number; h: number } | null = null;
@@ -715,6 +707,7 @@ export class GraphCanvasRenderer {
 			.scaleExtent([0.02, MAX_ZOOM])
 			.on("zoom", ({ transform }) => {
 				this.transform = transform;
+				if (this.hoverId && !this.dragId) this.setHover(null);
 				this.markDirty();
 				// The transform doubles as the persistence payload (view state).
 				this.callbacks.onCameraMove(transform);
@@ -839,7 +832,7 @@ export class GraphCanvasRenderer {
 			}
 			if (moves.length) this.regroup = { start: performance.now(), moves };
 		}
-		this.hoverNode = this.hoverId ? this.nodeById.get(this.hoverId) ?? null : null;
+		this.setHover(null);
 		this.geoVersion++; // new data → rebuild world geometry
 		this.markDirty();
 	}
@@ -929,8 +922,14 @@ export class GraphCanvasRenderer {
 
 	setVisible(visible: ReadonlySet<string> | null): void {
 		this.visible = visible;
+		if (this.hoverId && visible && !visible.has(this.hoverId)) this.setHover(null);
 		this.geoVersion++; // member visibility changes hulls + paths
 		this.markDirty();
+	}
+
+	setSelected(id: string | null): void {
+		this.selectedId = id;
+		this.updateFocus();
 	}
 
 	/** Frame the current positions, including any manual layout changes. */
@@ -1141,16 +1140,22 @@ export class GraphCanvasRenderer {
 	}
 
 	private setHover(nodeId: string | null): void {
-		if (nodeId === this.hoverId && this.hoverTarget === (nodeId ? 1 : 0)) return;
 		this.hoverId = nodeId;
-		// Hover-out deliberately KEEPS hoverNode: the glow must fade out
-		// from the last hovered node, not vanish with the id.
-		if (nodeId) this.hoverNode = this.nodeById.get(nodeId) ?? null;
+		this.updateFocus();
+	}
+
+	private updateFocus(): void {
+		const nodeId = this.selectedId ?? this.hoverId;
+		if (nodeId === (this.focusTarget ? this.focusId : null)) return;
+		if (nodeId !== null) {
+			this.focusId = nodeId;
+			this.builtVersion = -1; // split paths again, keep the relief bitmap
+		}
 		// Rebase the animation from the CURRENT fade: rapid hover toggles
 		// glide instead of snapping (ported from the sigma-era behavior).
-		this.hoverFrom = this.hoverFade;
-		this.hoverTarget = nodeId ? 1 : 0;
-		this.hoverStart = performance.now();
+		this.focusFrom = this.focusFade;
+		this.focusTarget = nodeId ? 1 : 0;
+		this.focusStart = performance.now();
 		this.animating = true;
 		this.markDirty();
 	}
@@ -1172,14 +1177,14 @@ export class GraphCanvasRenderer {
 			// Clamp the dt: a long idle gap must not teleport the ease forward.
 			const dt = Math.min(Math.max(now - this.lastTickAt, 8), 100);
 			this.lastTickAt = now;
-			const hoverAnim = this.advanceHover();
 			const zoomAnim = this.advanceZoom(dt);
+			const focusAnim = this.advanceFocus();
 			const simAnim = this.advanceSim();
 			this.draw();
 			// Keep frames coming ONLY while an animation is in motion (hover
 			// fade, zoom glide, or live physics); an idle graph schedules no
 			// rAF at all.
-			this.animating = hoverAnim || zoomAnim || simAnim;
+			this.animating = focusAnim || zoomAnim || simAnim;
 		} finally {
 			this.inTick = false;
 		}
@@ -1239,12 +1244,16 @@ export class GraphCanvasRenderer {
 	}
 
 	/** Hover fade step; returns true while still moving. */
-	private advanceHover(): boolean {
-		if (this.hoverFade === this.hoverTarget) return false;
-		const t = this.reducedMotion?.matches ? 1 : Math.min((performance.now() - this.hoverStart) / HOVER_FADE_MS, 1);
-		this.hoverFade = this.hoverFrom + (this.hoverTarget - this.hoverFrom) * t;
+	private advanceFocus(): boolean {
+		if (!this.focusId || (this.focusTarget === 1 && this.focusFade === 1)) return false;
+		const t = this.reducedMotion?.matches ? 1 : Math.min((performance.now() - this.focusStart) / FOCUS_FADE_MS, 1);
+		this.focusFade = this.focusTarget + (this.focusFrom - this.focusTarget) * (1 - t) ** 2;
 		// Outgoing fade finished — release the glow node.
-		if (this.hoverTarget === 0 && this.hoverFade === 0) this.hoverNode = null;
+		if (!this.focusTarget && this.focusFade === 0) {
+			this.focusId = null;
+			this.builtVersion = -1;
+			return false;
+		}
 		return t < 1;
 	}
 
@@ -1293,10 +1302,8 @@ export class GraphCanvasRenderer {
 	}
 
 	/** Derive ALL world geometry from data + visibility + settings.
-	 *  Runs only when geoVersion moves — never per frame, never per camera
-	 *  change. Zoom/pan pay zero geometry math, only rasterization. Sizes
-	 *  are WORLD UNITS straight from the settings (the 2026-09-15 pivot —
-	 *  no ÷kFit: the world scale is canonical, viewport-independent). */
+	 *  Runs when geometry or the focused node changes. Camera movement
+	 *  and fading reuse the paths. Sizes are viewport-independent world units. */
 	private buildGeometry(): void {
 		this.builtVersion = this.geoVersion;
 		const data = this.data;
@@ -1307,15 +1314,19 @@ export class GraphCanvasRenderer {
 		const visible = this.visible;
 		const isVisible = (id: string) => !visible || visible.has(id);
 
-		// Node discs: one Path2D, one fill() per frame. Implication nodes
-		// are pure geometry — never a disc, never a label, never picked.
-		const nodesPath = new Path2D();
+		// Split only while a node is active. The fade reuses these paths.
+		const focus = this.focusId && this.nodeById.has(this.focusId)
+			? graphFocus(this.focusId, data.clusters, data.edges, visible)
+			: null;
+		this.base = graphLayer();
+		this.front = focus ? { ...graphLayer(), ...focus } : null;
+		const { base, front } = this;
 		for (const n of data.nodes) {
 			if (!isVisible(n.id) || isImpNodeId(n.id)) continue;
+			const nodesPath = (front?.members.has(n.id) ? front : base).nodes;
 			nodesPath.moveTo(n.x + nodeR, n.y);
 			nodesPath.arc(n.x, n.y, nodeR, 0, Math.PI * 2);
 		}
-		this.nodesPath = nodesPath;
 
 		// Edge shafts + arrowheads (rendering arc, owner 2026-09-30): all
 		// arrows are PLAIN single shafts — the old double-shaft glyph is
@@ -1326,9 +1337,6 @@ export class GraphCanvasRenderer {
 		// edge. Single-premise arguments arrive here as ordinary
 		// proposition→proposition edges and draw exactly like any arrow.
 		const arrowLen = settings.arrowLength;
-		const solid = new Path2D();
-		let inferred: Path2D | null = null;
-		const heads = new Path2D();
 		for (const e of data.edges) {
 			if (!isVisible(e.from) || !isVisible(e.to)) continue;
 			const a = this.nodeById.get(e.from);
@@ -1338,7 +1346,9 @@ export class GraphCanvasRenderer {
 			const outOfImp = isImpNodeId(e.from);
 			const g = arrowGeometry(a, b, outOfImp ? 0 : nodeR, intoImp ? 0 : nodeR, arrowLen);
 			if (!g) continue;
-			const shafts = e.inferred ? (inferred ??= new Path2D()) : solid;
+			const layer = front?.members.has(e.from) && front.members.has(e.to) ? front : base;
+			const { heads } = layer;
+			const shafts = e.inferred ? (layer.inferred ??= new Path2D()) : layer.solid;
 			shafts.moveTo(g.shaftFrom.x, g.shaftFrom.y);
 			if (intoImp) {
 				// toRadius 0 put the tip AT the imp node's center: the
@@ -1352,10 +1362,6 @@ export class GraphCanvasRenderer {
 				heads.closePath();
 			}
 		}
-		this.shaftsPath = solid;
-		this.inferredPath = inferred;
-		this.headsPath = heads;
-
 		// Cluster regions are NOT built here: they rasterize into their own
 		// low-res bitmap (see buildRegions), on their own rebuild schedule
 		// (live-sim frames skip 2 of 3 rebuilds and blit the last bitmap).
@@ -1582,18 +1588,9 @@ export class GraphCanvasRenderer {
 			}
 		});
 
-		// THE blur + alpha (in that order, by design — user-decided
-		// 2026-09-14): 3 box-blur rounds on the premultiplied bitmap,
-		// THEN scale the whole field by edgeAlpha once. Bilinear
-		// upscaling alone is no blur at all (tent ramps — the JPEG look);
-		// this makes the field genuinely smooth before the blit. The
-		// radius is the world reach ÷ cell, rounded to an integer
-		// (boxBlurRound indexes with the loop counter) with a 1px floor —
-		// a graph whose cell exceeds the blur reach still gets one pixel
-		// of softening rather than aliasing to zero. Radius 0 (blur off)
-		// still runs this path — boxBlurRound
-		// copies — so the end-alpha applies uniformly with or without
-		// blur.
+		// Premultiply before filtering so the tint survives transparent
+		// edges. Keep one pixel of softness at low resolutions unless
+		// blur was explicitly turned off.
 		{
 			const blurPx = tuning.blur > 0 ? Math.max(1, Math.round(blurW / cell)) : 0;
 			const img = rctx.getImageData(0, 0, bw, bh);
@@ -1608,25 +1605,34 @@ export class GraphCanvasRenderer {
 			}
 			const b = new Float32Array(n);
 			const tmp = new Float32Array(n); // scratch inside each round only
-			boxBlurRound(a, tmp, b, bw, bh, blurPx); // a → b
-			boxBlurRound(b, tmp, a, bw, bh, blurPx); // b → a
-			boxBlurRound(a, tmp, b, bw, bh, blurPx); // a → b (result)
-			// Unpremultiply back into pixels; scale the alpha by edgeAlpha
-			// HERE — the one, final application. Result: constant interior
-			// alpha everywhere covered, tapering only across the blur edges.
-			for (let i = 0; i < n; i += 4) {
-				const alpha = b[i + 3]!;
-				if (alpha <= 0) {
-					img.data[i] = 0;
-					img.data[i + 1] = 0;
-					img.data[i + 2] = 0;
-					img.data[i + 3] = 0;
-				} else {
-					// Un-premultiply: pm = c * a/255, so c = pm / a * 255.
-					img.data[i] = Math.round((b[i]! / alpha) * 255);
-					img.data[i + 1] = Math.round((b[i + 1]! / alpha) * 255);
-					img.data[i + 2] = Math.round((b[i + 2]! / alpha) * 255);
-					img.data[i + 3] = Math.round(alpha * tuning.edgeAlpha);
+			// Two short passes preserve the shape of the ridge. The last,
+			// wider pass supplies its soft ambient tint. Reuse both buffers.
+			const ridge = blurPx ? Math.max(1, Math.round(blurPx * 0.19)) : 0;
+			boxBlurRound(a, tmp, b, bw, bh, ridge);
+			boxBlurRound(b, tmp, a, bw, bh, ridge);
+			boxBlurRound(a, tmp, b, bw, bh, blurPx);
+			// Coverage rising towards the bottom right catches light from
+			// the upper left. Sample in world units so lighting tracks zoom.
+			const step = Math.max(1, ridge);
+			const offset = step * (bw + 1) * 4;
+			for (let y = 0, i = 0; y < bh; y++) {
+				for (let x = 0; x < bw; x++, i += 4) {
+					const alpha = b[i + 3]!;
+					if (alpha <= 0) {
+						img.data[i] = img.data[i + 1] = img.data[i + 2] = img.data[i + 3] = 0;
+						continue;
+					}
+					const nw = x >= step && y >= step ? a[i + 3 - offset]! : 0;
+					const se = x + step < bw && y + step < bh ? a[i + 3 + offset]! : 0;
+					// Shade the unpremultiplied tint, then apply opacity once
+					// to the mixture of ridge and ambient coverage.
+					const light = (se - nw) / (se + nw + 30);
+					const gain = (1 - Math.abs(light)) * 255 / alpha;
+					const highlight = Math.max(0, light) * 255;
+					img.data[i] = b[i]! * gain + highlight;
+					img.data[i + 1] = b[i + 1]! * gain + highlight;
+					img.data[i + 2] = b[i + 2]! * gain + highlight;
+					img.data[i + 3] = Math.round((0.38 * alpha + 0.62 * a[i + 3]!) * tuning.edgeAlpha);
 				}
 			}
 			rctx.putImageData(img, 0, 0);
@@ -1659,7 +1665,6 @@ export class GraphCanvasRenderer {
 			this.regionBuiltVersion = this.geoVersion;
 		}
 		if (this.builtVersion !== this.geoVersion) this.buildGeometry();
-		if (!this.nodesPath) return;
 
 		const { x: tx, y: ty, k } = this.transform;
 		// THE camera: one transform, then everything is world coordinates.
@@ -1673,53 +1678,93 @@ export class GraphCanvasRenderer {
 			headings.some(r => r.level === "parent"), this.kFit);
 		const nodeAlpha = levels.nodes;
 		const nodeR = settings.nodeSize;
-		const glowOuter = nodeR * GLOW_SCALE;
+		const glowOuter = Math.max(nodeR * GLOW_SCALE, nodeR + 7 / k);
 
-		// 1. Cluster regions: one tiny world-space bitmap blit. The upscale
-		//    blur is the region softness; adjacent cluster tints blend
-		//    source-over where they overlap (decided: multiply is invisible
-		//    on the dark background).
 		if (this.regionCanvas && this.regionRect) {
 			const { minX, minY, w, h } = this.regionRect;
 			ctx.imageSmoothingEnabled = true;
 			ctx.drawImage(this.regionCanvas, minX, minY, w, h);
 		}
 
-		// 3. Edges: shafts + arrowheads from cached paths; width constant on
-		// screen (÷ k), geometry in world units (scales with the graph).
-		// Dashed shafts distinguish later inferences from sourced arguments.
-		if (settings.edgeWidth > 0) {
-			ctx.strokeStyle = data.colors.edge;
-			ctx.fillStyle = data.colors.edge;
-			ctx.lineWidth = settings.edgeWidth / k;
-			ctx.lineCap = "round";
-			ctx.stroke(this.shaftsPath);
-			if (this.inferredPath) {
+		// Connections sit behind the discs. Fade unrelated paths together,
+		// keeping dashed inferences and multi-premise junctions intact.
+		const focus = this.front ? this.focusFade : 0;
+		const active = this.front && this.focusId ? this.nodeById.get(this.focusId) : null;
+		const drawEdges = (layer: typeof this.base, alpha: number) => {
+			ctx.globalAlpha = alpha;
+			ctx.stroke(layer.solid);
+			if (layer.inferred) {
 				ctx.setLineDash([5 / k, 4 / k]);
-				ctx.stroke(this.inferredPath);
+				ctx.stroke(layer.inferred);
 				ctx.setLineDash([]);
 			}
-			ctx.fill(this.headsPath);
+			ctx.fill(layer.heads);
+		};
+		if (settings.edgeWidth > 0) {
+			ctx.strokeStyle = ctx.fillStyle = data.colors.edge;
+			ctx.lineWidth = settings.edgeWidth / k;
+			ctx.lineCap = "round";
+			const edgeAlpha = 0.68 + 0.22 * nodeAlpha;
+			drawEdges(this.base, edgeAlpha * (1 - 0.68 * focus));
+			if (this.front) {
+				ctx.lineWidth *= 1 + 0.45 * focus;
+				drawEdges(this.front, edgeAlpha + (1 - edgeAlpha) * focus);
+			}
 		}
 
-		// 4. Nodes: one cached Path2D, one fill.
-		ctx.fillStyle = data.colors.node;
-		ctx.fill(this.nodesPath);
+		const detail = clamp01((nodeR * k - 3) / 5);
+		const drawNodes = (layer: typeof this.base, alpha: number) => {
+			if (detail) {
+				ctx.save();
+				ctx.translate(0, Math.min(3 / k, nodeR * 0.24));
+				ctx.fillStyle = "#000";
+				ctx.globalAlpha = 0.19 * detail * alpha;
+				ctx.fill(layer.nodes);
+				ctx.restore();
+			}
+			ctx.globalAlpha = alpha;
+			ctx.fillStyle = data.colors.node;
+			ctx.fill(layer.nodes);
+		};
+		drawNodes(this.base, 1 - 0.57 * focus);
+		if (this.front) drawNodes(this.front, 1);
+		// Directional light only on discs large enough to resolve it.
+		if (detail) {
+			for (const { id, x, y } of data.nodes) {
+				if (isImpNodeId(id) || (this.visible && !this.visible.has(id))) continue;
+				if (tx + k * (x + nodeR) < 0 || tx + k * (x - nodeR) > w ||
+					ty + k * (y + nodeR) < 0 || ty + k * (y - nodeR) > h) continue;
+				const light = ctx.createRadialGradient(x - nodeR * 0.32, y - nodeR * 0.4, 0, x, y, nodeR);
+				light.addColorStop(0, "rgba(255,255,255,0.32)");
+				light.addColorStop(0.55, "rgba(255,255,255,0)");
+				light.addColorStop(1, "rgba(0,0,0,0.24)");
+				ctx.fillStyle = light;
+				ctx.globalAlpha = detail * (this.front?.members.has(id) ? 1 : 1 - focus);
+				ctx.beginPath();
+				ctx.arc(x, y, nodeR, 0, Math.PI * 2);
+				ctx.fill();
+			}
+		}
+		ctx.globalAlpha = 1;
 
-		const hover = this.hoverFade > 0.02 ? this.hoverNode : null;
-		if (hover && (!this.visible || this.visible.has(hover.id))) {
-			const { x, y } = hover;
+		if (active) {
+			const { x, y } = active;
 			const glow = ctx.createRadialGradient(x, y, nodeR, x, y, glowOuter);
-			glow.addColorStop(0, rgbaFromHex(data.colors.node, GLOW_ALPHA * this.hoverFade));
+			glow.addColorStop(0, rgbaFromHex(data.colors.node, GLOW_ALPHA * focus));
 			glow.addColorStop(1, rgbaFromHex(data.colors.node, 0));
 			ctx.fillStyle = glow;
 			ctx.beginPath();
 			ctx.arc(x, y, glowOuter, 0, Math.PI * 2);
 			ctx.arc(x, y, nodeR, 0, Math.PI * 2, true);
 			ctx.fill("evenodd");
+			ctx.beginPath();
+			ctx.arc(x, y, nodeR + 3 / k, 0, Math.PI * 2);
+			ctx.lineWidth = 1 / k;
+			ctx.strokeStyle = rgbaFromHex(data.colors.node, 0.85 * focus);
+			ctx.stroke();
 		}
 
-		// All text uses the same screen-space collision pass. Hovered names
+		// All text uses the same screen-space collision pass. Active names
 		// get first choice. Measure once on demand, even during regrouping.
 		const placed: LabelBox[] = [];
 		ctx.save();
@@ -1729,13 +1774,13 @@ export class GraphCanvasRenderer {
 		ctx.lineJoin = "round";
 		ctx.lineWidth = 3;
 		if (data.colors.background) ctx.strokeStyle = data.colors.background;
-		if (nodeAlpha > 0.01 || hover) {
+		if (nodeAlpha > 0.01 || active) {
 			const size = Math.min(24, Math.max(12, settings.labelSize * k));
 			const pitch = size * LABEL_LINE_HEIGHT;
 			ctx.font = `${LABEL_WEIGHT} ${size}px ${data.fontFamily}`;
 			const drawName = (node: CanvasNode) => {
-				const x = tx + k * node.x;
-				const y = ty + k * (node.y + nodeR) + Math.max(4, LABEL_GAP * k);
+				let x = tx + k * node.x;
+				const y = ty + k * (node.y + nodeR) + Math.max(4, LABEL_GAP * k) + (node === active ? 4 * focus : 0);
 				if (x < 0 || x > w || y < 0 || y > h || isImpNodeId(node.id) || (this.visible && !this.visible.has(node.id))) return;
 				let name = this.labelLines.get(node.id);
 				if (!name) {
@@ -1747,21 +1792,31 @@ export class GraphCanvasRenderer {
 					ctx.restore();
 				}
 				const height = pitch * name.lines.length;
-				if (!placeLabel(placed, { x, y: y + height / 2, w: name.width * size / LABEL_SIZE + 8, h: height + 4 }, w, h)) return;
+				const width = name.width * size / LABEL_SIZE + 8;
+				if (node === active) x = Math.max(width / 2, Math.min(w - width / 2, x));
+				if (!placeLabel(placed, { x, y: y + height / 2, w: width, h: height + 4 }, w, h)) return;
 				for (const [i, line] of name.lines.entries()) {
 					if (data.colors.background) ctx.strokeText(line, x, y + i * pitch);
 					ctx.fillText(line, x, y + i * pitch);
 				}
 			};
-			if (hover) {
-				ctx.globalAlpha = Math.max(nodeAlpha, this.hoverFade);
+			if (active) {
+				ctx.globalAlpha = Math.max(nodeAlpha, focus);
 				ctx.fillStyle = data.colors.hoverText;
-				drawName(hover);
+				drawName(active);
 			}
 			if (nodeAlpha > 0.01) {
-				ctx.globalAlpha = nodeAlpha;
+				if (this.front) {
+					ctx.globalAlpha = nodeAlpha;
+					ctx.fillStyle = data.colors.hoverText;
+					for (const id of this.front.members) {
+						const node = this.nodeById.get(id);
+						if (node && node !== active) drawName(node);
+					}
+				}
+				ctx.globalAlpha = nodeAlpha * (1 - 0.22 * focus);
 				ctx.fillStyle = data.colors.label;
-				for (const n of data.nodes) if (n !== hover) drawName(n);
+				for (const n of data.nodes) if (!this.front?.members.has(n.id)) drawName(n);
 			}
 		}
 
@@ -1790,7 +1845,8 @@ export class GraphCanvasRenderer {
 					x, y: cy, w: rm.width + 16, h: lineH * lines.length + 8,
 				}, w, h, true);
 				if (!pos) continue;
-				ctx.globalAlpha = opacity;
+				const related = this.front?.headings?.[rm.level] === rm.id;
+				ctx.globalAlpha = opacity * (related ? 1 : 1 - 0.42 * focus);
 				ctx.fillStyle = `hsl(${rm.hue}, 55%, ${data.colors.clusterLightness.label}%)`;
 				const y = pos.y - (lines.length - 1) * lineH / 2;
 				for (const [i, line] of lines.entries()) {
@@ -1798,7 +1854,7 @@ export class GraphCanvasRenderer {
 					if (i === 0 && (rm.parent || (rm.subjectTitle && !omitSubject))) {
 						ctx.font = `${LABEL_WEIGHT} ${Math.max(12, fontSize * 0.8)}px ${data.fontFamily}`;
 					}
-					if (data.colors.background) ctx.strokeText(line, pos.x, y + i * lineH);
+					if (data.colors.background) ctx.strokeText(line, pos.x, y + i * lineH + 0.8);
 					ctx.fillText(line, pos.x, y + i * lineH);
 					ctx.restore();
 				}

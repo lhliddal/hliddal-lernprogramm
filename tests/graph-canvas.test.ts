@@ -26,7 +26,7 @@ import {
 	zoomRatioOf,
 	LABELS_FADE_RATIO,
 } from "../components/graph-canvas.ts";
-import { graphHeadings, placeLabel, type LabelBox } from "../components/cluster-geometry.ts";
+import { graphFocus, graphHeadings, placeLabel, type LabelBox } from "../components/cluster-geometry.ts";
 import {
 	sanitizePhysicsTuning,
 	sanitizeRegionTuning,
@@ -45,6 +45,22 @@ describe("zoomRatioOf (the sigma-compatible camera ratio)", () => {
 });
 
 describe("semantic graph zoom", () => {
+	it("focuses visible peers and direct arguments without expanding their neighbours", () => {
+		const clusters = [{ id: "topic", label: "Analyse", members: ["a", "peer", "hidden", "arg_other"] }];
+		const edges = [
+			{ from: "before", to: "a" }, { from: "a", to: "arg_1" },
+			{ from: "b", to: "arg_1" }, { from: "arg_1", to: "c" },
+			{ from: "peer", to: "far" }, { from: "c", to: "far" },
+			{ from: "peer", to: "arg_other" }, { from: "far", to: "arg_other" },
+		];
+		const visible = new Set(["a", "peer", "before", "b", "arg_1", "c", "far", "arg_other"]);
+		assert.deepEqual(graphFocus("a", clusters, edges, visible)?.members, new Set(["a", "peer", "before", "arg_1", "b", "c"]));
+		assert.deepEqual(graphFocus("c", clusters, edges, null)?.members, new Set(["c", "arg_1", "a", "b", "far"]));
+		visible.delete("arg_1");
+		assert.deepEqual(graphFocus("a", clusters, edges, visible)?.members, new Set(["a", "peer", "before"]));
+		assert.equal(graphFocus("hidden", clusters, edges, visible), null);
+	});
+
 	it("shows subject, parent, topic and node in sequence and skips missing levels", () => {
 		const at = (zoom: number) => headingLevels(1 / zoom, 0.5, 2, true);
 		assert.equal(at(1).subject, 1);

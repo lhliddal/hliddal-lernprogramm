@@ -1,6 +1,39 @@
-import type { Cluster } from "@/src/core";
+import type { Cluster, GraphEdge } from "@/src/core";
 
 export type Pt = { x: number; y: number };
+
+function headingIds({ id, subjectId, subjectTitle, parent }: Cluster) {
+	const subject = subjectId ?? subjectTitle;
+	return {
+		leaf: id,
+		subject: "subject:" + subject,
+		parent: JSON.stringify([subject, parent?.normalize().toLowerCase()]),
+	};
+}
+
+/** A multi-premise argument counts as one hop through its junction.
+ * Only the active node expands its neighbourhood, never its cluster peers. */
+export function graphFocus(id: string, clusters: Cluster[], edges: GraphEdge[], visible: ReadonlySet<string> | null) {
+	const focus = new Set<string>();
+	const shown = (key: string) => !visible || visible.has(key);
+	if (!shown(id)) return null;
+	focus.add(id);
+	const cluster = clusters.find(c => c.members.includes(id));
+	for (const member of cluster?.members ?? []) if (!member.startsWith("arg_") && shown(member)) focus.add(member);
+
+	const junctions = new Set<string>();
+	for (const { from, to } of edges) {
+		const neighbour = from === id ? to : to === id ? from : null;
+		if (!neighbour || !shown(neighbour)) continue;
+		focus.add(neighbour);
+		if (neighbour.startsWith("arg_")) junctions.add(neighbour);
+	}
+	if (junctions.size) for (const { from, to } of edges) {
+		if (junctions.has(from) && shown(to)) focus.add(to);
+		if (junctions.has(to) && shown(from)) focus.add(from);
+	}
+	return { members: focus, headings: cluster && headingIds(cluster) };
+}
 
 /** Stable hue per cluster id. A final rotation separates consecutive ids. */
 export function clusterHue(id: string): number {
@@ -54,8 +87,9 @@ export function graphHeadings(clusters: Cluster[], nodes: ReadonlyMap<string, Pt
 			group.count += count;
 			if (label) group.hasTopics = true;
 		}
-		if (subjectTitle) add("subject:" + subject, "subject", subjectTitle);
-		if (parent) add(JSON.stringify([subject, parent.normalize().toLowerCase()]), "parent", parent);
+		const keys = headingIds(cluster);
+		if (subjectTitle) add(keys.subject, "subject", subjectTitle);
+		if (parent) add(keys.parent, "parent", parent);
 		if (label) leaves.push({
 			id, label, subjectTitle, level: "leaf", parent,
 			count, cx: x / count, cy: y / count, hue, lines: null,
