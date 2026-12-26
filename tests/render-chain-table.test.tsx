@@ -281,6 +281,13 @@ describe("ChainTableBody — THE shared TopBar + the lines law (owner, round 2)"
 });
 
 describe("ChainTableBody — chain rows (chips + connectors)", () => {
+	it("labels a later inference with no source of its own alongside source-backed chains", () => {
+		const html = render({ chains: CHAINS.map(c => c.id === "c1" ? { ...c, inferred: true as const } : c), expandedClusters: new Set(["chat1", "notes1"]) });
+		const { document } = parseHTML(html);
+		assert.match(document.querySelector('[data-testid="chain-row-c1"]')!.textContent!, /Nachträglich abgeleitet/);
+		assert.doesNotMatch(document.querySelector('[data-testid="chain-row-e"]')!.textContent!, /Nachträglich abgeleitet/);
+	});
+
 	it("names render as outlined chips; premises join by ∧, the conclusion by ⟹ — REAL KaTeX glyphs in the foreground", () => {
 		const html = render({ expandedClusters: new Set(["chat1"]) });
 		assert.ok(html.includes('data-testid="chain-row-c1"'));

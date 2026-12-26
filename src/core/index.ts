@@ -19,6 +19,7 @@ export * from "./contracts.ts";
 export { embedLearnerImage } from "./learner-image-svg.ts";
 export * from "./ports.ts";
 export * from "./chains.ts";
+export type * from "./graph-review-types.ts";
 export * from "./source-organization.ts";
 export * from "./source-selection.ts";
 export * from "./session-folders.ts";

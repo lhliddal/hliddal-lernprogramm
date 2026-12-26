@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, beforeEach, it } from "node:test";
+import type { ReviewStatus, ReviewSuggestion } from "../src/core/graph-review-types.ts";
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), "lh-review-"));
+process.env.LH_DATA_DIR = root;
+process.env.LH_AUTH_FILE = path.join(root, "auth.json");
+fs.writeFileSync(process.env.LH_AUTH_FILE, "{}");
+after(() => fs.rmSync(root, { force: true, recursive: true }));
+
+const { stores: { graphStore, chatStore } } = await import("../src/server/stores.ts");
+const { graphReviewRequest } = await import("../src/server/graph-review.ts");
+const { graphView, deleteGraphNode } = await import("../src/server/graph.ts");
+const { GET, POST } = await import("../app/api/graph/review/route.ts");
+const url = "http://localhost/api/graph/review";
+const request = (body: object) => new Request(url, { method: "POST", body: JSON.stringify(body) });
+const state = async (): Promise<ReviewStatus> => (await GET(new Request(url))).json();
+const node = (id: string, chatId = "src_a") => ({
+	id, name: id, statement: id === "n_b" ? "n_a" : id, aliases: [], createdAt: "now",
+	provenance: [{ chatId, messageId: "m" }],
+});
+const suggestions: ReviewSuggestion[] = [
+	{ kind: "merge", from: "n_b", into: "n_a", reason: "Gleiche Aussage" },
+	{ kind: "derive", premises: ["n_a", "n_c"], conclusion: "n_d", reason: "Folgerung" },
+	{ kind: "derive", premises: ["n_d"], conclusion: "n_a", reason: "Zyklus" },
+];
+
+beforeEach(async () => {
+	const { job } = await state();
+	if (job) await POST(request({ action: "cancel", id: job.id }));
+	graphStore.writeReviews([]);
+	graphStore.rewriteLedgers({ nodes: ["n_a", "n_b", "n_c", "n_d"].map(id => node(id)), chains: [] });
+});
+
+async function preview() {
+	const response = await graphReviewRequest(request({ action: "start", level: "normal" }), async () => suggestions);
+	assert.equal(response.status, 200);
+	const { job } = await state();
+	assert.ok(job);
+	assert.equal(job.phase, "ready");
+	assert.deepEqual(job.suggestions, suggestions.slice(0, 2));
+	return job.id;
+}
+
+it("applies only the confirmed preview, marks inferred links and undoes without overwriting newer extractions", async () => {
+	const id = await preview();
+	assert.deepEqual(graphStore.readReviews(), []);
+	assert.equal((await POST(request({ action: "apply", id, indices: [99] }))).status, 400);
+	graphStore.writePositions({ n_a: { x: 1, y: 1 } });
+	assert.equal((await POST(request({ action: "apply", id, indices: [1], operations: [suggestions[0]] }))).status, 200);
+	const snapshot = graphView();
+	assert.equal(snapshot.propositions.length, 4);
+	assert.equal(snapshot.edges.filter(e => e.inferred).length, 3);
+	assert.equal(snapshot.chains[0]?.inferred, true);
+	assert.equal(graphStore.readChains().length, 0);
+	assert.ok(!JSON.stringify(graphStore.readReviews()).includes("Folgerung"));
+	assert.equal((await state()).last?.id, id);
+	graphStore.appendNode(node("n_new"));
+	assert.equal((await POST(request({ action: "undo", id }))).status, 200);
+	assert.equal(graphView().chains.length, 0);
+	assert.equal(graphView().propositions.length, 5);
+	assert.equal((await POST(request({ action: "undo", id }))).status, 409);
+});
+
+it("rejects stale previews and expands deletion only for the confirmed group", async () => {
+	const id = await preview();
+	graphStore.appendNode(node("n_new"));
+	assert.equal((await POST(request({ action: "apply", id, indices: [0] }))).status, 409);
+	await POST(request({ action: "dismiss", id }));
+	const next = await preview();
+	assert.equal((await POST(request({ action: "apply", id: next, indices: [0, 1] }))).status, 200);
+	assert.deepEqual(graphView().propositions.find(n => n.id === "n_a")?.mergedIds, ["n_b"]);
+	assert.equal(deleteGraphNode("n_a").ok, false);
+	assert.equal(deleteGraphNode("n_a", ["n_new"]).ok, false);
+	assert.equal(deleteGraphNode(graphView().chains[0]!.id).ok, true);
+	assert.equal(graphView().chains.length, 0);
+	assert.equal(deleteGraphNode("n_a", ["n_b"]).ok, true);
+	assert.equal((await POST(request({ action: "undo", id: next }))).status, 200);
+	assert.deepEqual(graphView().propositions.map(n => n.id), ["n_c", "n_d", "n_new"]);
+});
+
+it("limits deep evidence to tutor text, blocks duplicate starts and discards late results after cancellation", async () => {
+	const chat = chatStore.createChat("Review");
+	chatStore.saveMessages(chat.id, [
+		{ role: "user", id: "u", content: "private", timestamp: 0 },
+		{ role: "assistant", id: "m", content: [{ type: "thinking", thinking: "hidden" }, { type: "text", text: "visible" }], timestamp: 1 },
+	] as never);
+	graphStore.appendNode(node("n_tutor", chat.id));
+	graphStore.appendNode({ ...node("n_user"), provenance: [{ chatId: chat.id, messageId: "u" }] });
+	let evidence: (string | undefined)[] = [];
+	const pending = Promise.withResolvers<ReviewSuggestion[]>();
+	const start = { action: "start", level: "deep" };
+	let cancelled = false;
+	await graphReviewRequest(request(start), async ({ signal, excerpt }) => {
+		signal.addEventListener("abort", () => { cancelled = true; });
+		evidence = [excerpt("n_tutor"), excerpt("n_user"), excerpt("n_a")];
+		return pending.promise;
+	});
+	assert.deepEqual(evidence, ["TEACHER [m] visible", undefined, undefined]);
+	assert.equal((await POST(request(start))).status, 409);
+	const id = (await state()).job!.id;
+	await POST(request({ action: "cancel", id }));
+	assert.ok(cancelled);
+	pending.resolve(suggestions);
+	assert.deepEqual(await state(), {});
+});

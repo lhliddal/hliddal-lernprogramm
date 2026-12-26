@@ -12,6 +12,7 @@ import { stripModelValueDebris } from "./value-debris.ts";
  *  all edges into one conclusion, as premises → that conclusion. Singleton
  *  chains (premises: []) carry edge-less nodes. */
 export interface ReasoningChain {
+	inferred?: true;
 	/** The chain's identity — the CONCLUSION node's id (chains group by
 	 *  conclusion, so the two are one). */
 	id: string;
@@ -33,7 +34,7 @@ export interface ReasoningChain {
  *  sorted by id, premises sorted. */
 export function chainsForSelection(
 	nodes: ReadonlyArray<Pick<{ id: string }, "id">>,
-	chains: ReadonlyArray<Pick<{ id: string; premises: string[]; conclusion: string }, "id" | "premises" | "conclusion">>,
+	chains: readonly ReasoningChain[],
 ): ReasoningChain[] {
 	const selected = new Set(nodes.map((n) => n.id));
 	const chained = new Set<string>();
@@ -41,7 +42,7 @@ export function chainsForSelection(
 	for (const chain of chains) {
 		if (!selected.has(chain.conclusion)) continue;
 		if (!chain.premises.every((premise) => selected.has(premise))) continue;
-		included.push({ id: chain.id, premises: [...chain.premises].sort(), conclusion: chain.conclusion });
+		included.push({ id: chain.id, premises: [...chain.premises].sort(), conclusion: chain.conclusion, ...(chain.inferred && { inferred: true as const }) });
 		chained.add(chain.conclusion);
 		for (const premise of chain.premises) chained.add(premise);
 	}

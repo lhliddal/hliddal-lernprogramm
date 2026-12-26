@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { GraphChain, GraphNode } from "../src/core/contracts/graph.ts";
+import { inferredChainId, projectReviews, validSuggestions } from "../src/core/graph-review.ts";
+import type { ReviewOperation, ReviewRun, ReviewSuggestion } from "../src/core/graph-review-types.ts";
+
+const createdAt = "2026-12-26T00:00:00Z";
+const provenance = (id: string) => [{ chatId: id, messageId: "m" }];
+const node = (id: string): GraphNode => ({
+	id, name: id, statement: id + " statement", aliases: [id + " alias"], createdAt, provenance: provenance(id),
+});
+const chain = (id: string, premises: string[], conclusion: string): GraphChain => ({
+	id, premises, conclusion, createdAt, provenance: provenance(id),
+});
+const run = (...operations: ReviewOperation[]): ReviewRun => ({ id: "run", level: "normal", createdAt, operations });
+
+test("review merges retain target wording, aliases and source evidence without editing either ledger", () => {
+	const graph = {
+		nodes: ["a", "b", "c", "x", "y"].map(node),
+		chains: [chain("first", ["a", "b"], "x"), chain("second", ["c"], "x"), chain("independent", ["y"], "x")],
+	};
+	const original = structuredClone(graph);
+	const first = run({ kind: "merge", from: "a", into: "b" });
+	const second = run({ kind: "merge", from: "b", into: "c" });
+	const reviewed = projectReviews(graph, [first, second]);
+	const target = reviewed.nodes.find(n => n.id === "c")!;
+	assert.equal(target.statement, "c statement");
+	assert.deepEqual(target.mergedIds, ["a", "b"]);
+	assert.deepEqual(target.aliases, ["c alias", "a statement", "a alias", "b statement", "b alias"]);
+	assert.deepEqual(target.provenance.map(p => p.chatId), ["c", "a", "b"]);
+	assert.deepEqual(reviewed.chains.map(c => c.premises), [["c"], ["y"]]);
+	assert.deepEqual(reviewed.chains[0]!.provenance.map(p => p.chatId), ["first", "second"]);
+	assert.deepEqual(projectReviews(graph, [first]).nodes.map(n => n.id), ["b", "c", "x", "y"]);
+	assert.deepEqual(graph, original);
+});
+
+test("preview rejects cycles, malformed proposals, missing ids and provable links, respecting joint premises", () => {
+	const graph = {
+		nodes: ["a", "b", "x", "y"].map(node),
+		chains: [chain("first", ["a", "b"], "x"), chain("second", ["x"], "y")],
+	};
+	const valid: ReviewSuggestion = { kind: "derive", premises: ["a"], conclusion: "y", reason: "independent" };
+	const suggestions: ReviewSuggestion[] = [
+		{ kind: "merge", from: "a", into: "y", reason: "cycle" },
+		{ kind: "derive", premises: ["y"], conclusion: "a", reason: "cycle" },
+		{ kind: "derive", premises: ["a", "b"], conclusion: "y", reason: "transitive" },
+		{ kind: "derive", premises: ["y"], conclusion: "y", reason: "self" },
+		{ kind: "derive", premises: [], conclusion: "a", reason: "empty" },
+		{ kind: "derive", premises: ["a", "a"], conclusion: "y", reason: "repeated" },
+		{ kind: "derive", premises: ["z"], conclusion: "a", reason: "unknown" },
+		{ kind: "derive", premises: ["a"], conclusion: "y", reason: "  " },
+		valid, valid,
+	];
+	assert.deepEqual(validSuggestions(graph, suggestions), [valid]);
+});
+
+test("inference has its own stable identity, yields to a source and disappears if an endpoint is deleted", () => {
+	const graph = { nodes: ["a", "b", "c", "x"].map(node), chains: [chain("original", ["a", "b", "c"], "x")] };
+	const derive = { kind: "derive" as const, premises: ["a", "b"], conclusion: "x" };
+	const review = run(derive);
+	const inferred = projectReviews(graph, [review]).chains;
+	assert.deepEqual(inferred, [graph.chains[0], {
+		...chain(inferredChainId(review.id, derive), ["a", "b"], "x"), inferred: true, provenance: [],
+	}]);
+	const backed = { ...graph, chains: [chain("source", ["b", "a"], "x")] };
+	assert.deepEqual(projectReviews(backed, [review]), backed);
+	const removed = { nodes: graph.nodes.slice(1), chains: [] };
+	assert.deepEqual(projectReviews(removed, [review]), removed);
+	const merge: ReviewSuggestion = { kind: "merge", from: "b", into: "a", reason: "duplicate" };
+	assert.deepEqual(validSuggestions({ ...graph, chains: inferred }, [merge]), []);
+	assert.deepEqual(validSuggestions(graph, [{ ...derive, reason: "inference" }, merge]), [merge]);
+});

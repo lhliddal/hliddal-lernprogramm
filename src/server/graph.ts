@@ -1,10 +1,11 @@
 import { readSubjectCatalog } from "../agent/subjects.ts";
 import * as fs from "node:fs";
-import { LEDGER_FILES, POSITIONS_FILE } from "../../config.ts";
+import { GRAPH_REVIEWS_FILE, LEDGER_FILES, POSITIONS_FILE } from "../../config.ts";
 import type { GraphSnapshot } from "../core/contracts.ts";
 import type { GraphCostSummary } from "../core/cost-summary.ts";
 import { graphCostSummary } from "../core/cost-summary.ts";
-import { graphSnapshot } from "../core/graph.ts";
+import { inferredChainId, projectReviews } from "../core/graph-review.ts";
+import { getGraph, graphSnapshot } from "../core/graph.ts";
 import { birthSessionPartition } from "../core/session-clusters.ts";
 import {
 	deleteNodeTraces,
@@ -54,29 +55,17 @@ export function graphCosts(): GraphCostSummary {
 	return graphCostSummary({ chats, sources }, callCost);
 }
 
-/** The graph's version stamp (session-deletion wave 6): the max mtime
- * across every graph data file — ledgers, positions. Moves on ANY
- * graph write (merge append, settle, or a deletion's atomic rewrite),
- * never moves on reads, and needs no bookkeeping of its own: the fs
- * IS the counter. Consumers poll it (the activity feed
- *  carries it; the DELETE response returns it) to know clusters/layout
- *  must refetch — the "graph changed underneath me" signal. */
+// A drag changes the canvas revision without invalidating a review.
+function modified(file: string) {
+	return fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+}
+
+export function graphContentRevision(): number {
+	return Math.max(modified(LEDGER_FILES.nodes), modified(LEDGER_FILES.chains), modified(GRAPH_REVIEWS_FILE));
+}
+
 export function graphRevision(): number {
-	let revision = 0;
-	for (const file of [
-		LEDGER_FILES.nodes,
-		LEDGER_FILES.chains,
-		LEDGER_FILES.sessions,
-		LEDGER_FILES.coverage,
-		POSITIONS_FILE,
-	]) {
-		try {
-			revision = Math.max(revision, fs.statSync(file).mtimeMs);
-		} catch {
-			/* absent — nothing has ever written it */
-		}
-	}
-	return revision;
+	return Math.max(graphContentRevision(), modified(LEDGER_FILES.sessions), modified(LEDGER_FILES.coverage), modified(POSITIONS_FILE));
 }
 
 // ─── single-node deletion (node interlude, owner-locked full-death) ──────────
@@ -84,7 +73,7 @@ export function graphRevision(): number {
 /** What deleteGraphNode did — the route maps it straight to HTTP. */
 export type NodeDeleteOutcome =
 	| { ok: false; status: 404; code: "not_found"; error: string }
-	| { ok: false; status: 409; code: "extraction_running"; error: string }
+	| { ok: false; status: 409; code: "extraction_running" | "changed_group"; error: string }
 	| { ok: true; stats: NodeDeletionStats; graphRevision: number };
 
 /**
@@ -110,7 +99,7 @@ export type NodeDeleteOutcome =
  *     mergeFindings ignores linkTo ids that no longer exist (the
  *     existingIds guard) — no dangling edges, no resurrection.
  */
-export function deleteGraphNode(nodeId: string): NodeDeleteOutcome {
+export function deleteGraphNode(nodeId: string, mergedIds: string[] = []): NodeDeleteOutcome {
 	if (extractionStatuses().length > 0) {
 		return {
 			ok: false,
@@ -121,7 +110,26 @@ export function deleteGraphNode(nodeId: string): NodeDeleteOutcome {
 	}
 	// THE SYNC BLOCK — no awaits below (the doc above): the gate and the
 	// rewrite are one atomic stretch of the event loop.
-	const stats = deleteNodeTraces(stores.graphStore, nodeId);
+	const { graphStore } = stores;
+	const runs = graphStore.readReviews();
+	if (nodeId.startsWith("arg_")) {
+		for (const run of runs) {
+			const index = run.operations.findIndex(op => op.kind === "derive" && inferredChainId(run.id, op) === nodeId);
+			if (index < 0) continue;
+			run.operations.splice(index, 1);
+			graphStore.writeReviews(runs.filter(r => r.operations.length));
+			return { ok: true, stats: { chainsRemoved: 1 }, graphRevision: graphRevision() };
+		}
+	} else if (runs.length || mergedIds.length) {
+		// Expanding a delete to multiple raw ids requires the exact group
+		// confirmed in the dialog, even if another window applied a review.
+		const graph = projectReviews(getGraph(graphStore), runs);
+		const group = graph.nodes.find(n => n.id === nodeId)?.mergedIds ?? [];
+		if (group.length !== mergedIds.length || !group.every(id => mergedIds.includes(id))) {
+			return { ok: false, status: 409, code: "changed_group", error: "Die Gruppe hat sich geändert. Wähle die Knoten erneut aus." };
+		}
+	}
+	const stats = deleteNodeTraces(graphStore, nodeId, mergedIds);
 	if (stats === null) {
 		return { ok: false, status: 404, code: "not_found", error: "No such node" };
 	}

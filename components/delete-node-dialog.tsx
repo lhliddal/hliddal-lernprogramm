@@ -2,6 +2,9 @@
 
 import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { HostDialog } from "@/components/host-dialog";
+import type { GraphNode } from "@/src/core";
+
+type DeleteTarget = Pick<GraphNode, "id" | "name" | "mergedIds">;
 
 /** The 409 extraction_running line (owner phrasing, node interlude):
  *  the server's error names the extraction; the ACTIVITY DOCK is the
@@ -40,7 +43,7 @@ export function DeleteNodeBody({
 	/** One node (the canvas context menu) or many (the chain table's
 	 *  selection). One names it alone; many pluralize the title and
 	 *  list the names. */
-	nodes: { id: string; name: string }[];
+	nodes: DeleteTarget[];
 	folders?: { id: string; name: string }[];
 	busy: boolean;
 	failure: { code: string; error: string } | null;
@@ -48,6 +51,7 @@ export function DeleteNodeBody({
 	onRun: () => void;
 	renderFrame?: (frame: ReactElement<{ children: ReactNode }>) => ReactNode;
 }) {
+	const total = nodes.reduce((sum, node) => sum + 1 + (node.mergedIds?.length ?? 0), 0);
 	const frame = (
 		<div
 			role="dialog"
@@ -83,7 +87,9 @@ export function DeleteNodeBody({
 			</div>
 			{folders.length > 0 && <p className="mt-2 text-sm" data-testid="folder-removal-names">Leere Ordner: {folders.map((f) => f.name).join(", ")}</p>}
 			{nodes.length > 0 && <p className="mt-2 text-sm text-muted-foreground" data-testid="node-permanence-line">
-				{nodes.length === 1
+				{total > nodes.length
+					? `Du löschst alle ${total} Knoten unwiderruflich, auch die zusammengeführten.`
+					: nodes.length === 1
 					? "Der Knoten wird unwiderruflich gelöscht."
 					: `Alle ${nodes.length} Knoten werden unwiderruflich gelöscht.`}
 			</p>}
@@ -150,7 +156,7 @@ export function DeleteNodeDialog({
 	 *  context menu) or many (the chain table's selection). Names from
 	 *  the client's snapshot — what the user sees is what the dialog
 	 *  names. */
-	nodes: { id: string; name: string }[] | null;
+	nodes: DeleteTarget[] | null;
 	folders?: { id: string; name: string }[];
 	onRemoveFolder?: (id: string) => Promise<void>;
 	onFoldersDeleted?: (ids: string[]) => void;
@@ -186,7 +192,13 @@ export function DeleteNodeDialog({
 		let revision = 0;
 		try {
 			for (const n of nodes ?? []) {
-				const res = await fetch(`/api/graph/nodes/${encodeURIComponent(n.id)}`, { method: "DELETE" });
+				const res = await fetch(`/api/graph/nodes/${encodeURIComponent(n.id)}`, {
+					method: "DELETE",
+					...(n.mergedIds?.length ? {
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ mergedIds: n.mergedIds }),
+					} : {}),
+				});
 				const body = (await res.json()) as {
 					error?: string;
 					code?: string;

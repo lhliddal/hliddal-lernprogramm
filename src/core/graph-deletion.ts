@@ -281,21 +281,13 @@ export interface NodeDeletionStats {
 	chainsRemoved: number;
 }
 
-function nodeLinesOf(graphStore: GraphStore, nodeId: string): GraphNode[] {
-	return graphStore.readNodes().filter((line) => line.id === nodeId);
-}
-
-function chainLinesOf(graphStore: GraphStore, chainId: string): GraphChain[] {
-	return graphStore.readChains().filter((line) => line.id === chainId);
-}
-
 /**
  * Full-death one node (or one argument, by its arg_ id). Returns null
  * when no such node/chain exists (the orchestration maps that to 404);
  * rewrites only the ledgers that changed (unchanged files keep their
  * mtimes — the version stamp moves only when something really did).
  */
-export function deleteNodeTraces(graphStore: GraphStore, nodeId: string): NodeDeletionStats | null {
+export function deleteNodeTraces(graphStore: GraphStore, nodeId: string, mergedIds: string[] = []): NodeDeletionStats | null {
 	const chainLines = graphStore.readChains();
 
 	// The argument branch: an arg_ id names a CHAIN, not a proposition —
@@ -313,16 +305,17 @@ export function deleteNodeTraces(graphStore: GraphStore, nodeId: string): NodeDe
 		return { chainsRemoved: chainLines.length - outChains.length };
 	}
 
-	const nodeLines = nodeLinesOf(graphStore, nodeId);
-	if (nodeLines.length === 0) return null;
+	const removed = new Set([nodeId, ...mergedIds]);
+	const nodeLines = graphStore.readNodes();
+	if (!nodeLines.some(line => line.id === nodeId)) return null;
 
 	const outChains = chainLines.filter(
-		(line) => line.conclusion !== nodeId && !line.premises.includes(nodeId),
+		(line) => !removed.has(line.conclusion) && !line.premises.some(id => removed.has(id)),
 	);
 
 	// Only the touched ledgers: the node's own lines always die (its file
 	// must move), everything else rewrites only when rows actually drop.
-	const outNodes = graphStore.readNodes().filter((line) => line.id !== nodeId);
+	const outNodes = nodeLines.filter((line) => !removed.has(line.id));
 	graphStore.rewriteLedgers({
 		nodes: outNodes,
 		...(outChains.length !== chainLines.length ? { chains: outChains } : {}),
@@ -333,7 +326,7 @@ export function deleteNodeTraces(graphStore: GraphStore, nodeId: string): NodeDe
 	const deadChainIds = new Set(chainLines.filter((line) => !liveChainIds.has(line.id)).map((line) => line.id));
 	const positions = graphStore.readPositions();
 	const prunedPositions = Object.fromEntries(
-		Object.entries(positions).filter(([id]) => id !== nodeId && !deadChainIds.has(id)),
+		Object.entries(positions).filter(([id]) => !removed.has(id) && !deadChainIds.has(id)),
 	);
 	if (Object.keys(prunedPositions).length !== Object.keys(positions).length) {
 		graphStore.writePositions(prunedPositions);

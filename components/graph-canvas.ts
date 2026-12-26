@@ -55,7 +55,7 @@ import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from "d3-zoom";
 import type { Simulation, SimulationLinkDatum } from "d3-force";
 import { clusterHue, type Pt } from "./cluster-geometry.ts";
-import type { RenderedMode } from "@/src/core";
+import type { GraphEdge, RenderedMode } from "@/src/core";
 import {
 	CHARGE_STRENGTH,
 	CLUSTER_PULL_STRENGTH,
@@ -94,10 +94,7 @@ export interface CanvasNode {
  *  as its geometry: co-premise lines converge HEADLESS onto the
  *  implication point, one arrowed line leaves it; a single-premise
  *  argument is one ordinary arrow (see deriveView). */
-export interface CanvasEdge {
-	from: string;
-	to: string;
-}
+export type CanvasEdge = GraphEdge;
 
 /** Implication-node ids (the mint law: newGraphChainId in core/graph.ts).
  *  On the canvas an imp node is PURE GEOMETRY (owner, rendering arc
@@ -676,6 +673,7 @@ export class GraphCanvasRenderer {
 	private builtVersion = -1; // version the cache was built at
 	private nodesPath: Path2D | null = null;
 	private shaftsPath: Path2D = new Path2D();
+	private inferredPath: Path2D | null = null;
 	private headsPath: Path2D = new Path2D();
 	private regionCanvas: HTMLCanvasElement | null = null;
 	/** World rect the bitmap covers (drawImage target coords). */
@@ -1299,7 +1297,8 @@ export class GraphCanvasRenderer {
 		// edge. Single-premise arguments arrive here as ordinary
 		// proposition→proposition edges and draw exactly like any arrow.
 		const arrowLen = settings.arrowLength;
-		const shafts = new Path2D();
+		const solid = new Path2D();
+		let inferred: Path2D | null = null;
 		const heads = new Path2D();
 		for (const e of data.edges) {
 			if (!isVisible(e.from) || !isVisible(e.to)) continue;
@@ -1310,6 +1309,7 @@ export class GraphCanvasRenderer {
 			const outOfImp = isImpNodeId(e.from);
 			const g = arrowGeometry(a, b, outOfImp ? 0 : nodeR, intoImp ? 0 : nodeR, arrowLen);
 			if (!g) continue;
+			const shafts = e.inferred ? (inferred ??= new Path2D()) : solid;
 			shafts.moveTo(g.shaftFrom.x, g.shaftFrom.y);
 			if (intoImp) {
 				// toRadius 0 put the tip AT the imp node's center: the
@@ -1323,7 +1323,8 @@ export class GraphCanvasRenderer {
 				heads.closePath();
 			}
 		}
-		this.shaftsPath = shafts;
+		this.shaftsPath = solid;
+		this.inferredPath = inferred;
 		this.headsPath = heads;
 
 		// Cluster regions are NOT built here: they rasterize into their own
@@ -1693,16 +1694,18 @@ export class GraphCanvasRenderer {
 
 		// 3. Edges: shafts + arrowheads from cached paths; width constant on
 		// screen (÷ k), geometry in world units (scales with the graph).
-		// Supports shafts: a second, thinner stroke (owner, 2026-09-29) —
-		// heads share the one fill at full geometry (shaft-only ruling).
-		// A true 0-width stroke is undefined on canvas: the ratio's 0 end
-		// floors to a hairline (0.5px on screen — hiding is the toggle's).
+		// Dashed shafts distinguish later inferences from sourced arguments.
 		if (settings.edgeWidth > 0) {
 			ctx.strokeStyle = data.colors.edge;
 			ctx.fillStyle = data.colors.edge;
 			ctx.lineWidth = settings.edgeWidth / k;
 			ctx.lineCap = "round";
 			ctx.stroke(this.shaftsPath);
+			if (this.inferredPath) {
+				ctx.setLineDash([5 / k, 4 / k]);
+				ctx.stroke(this.inferredPath);
+				ctx.setLineDash([]);
+			}
 			ctx.fill(this.headsPath);
 		}
 

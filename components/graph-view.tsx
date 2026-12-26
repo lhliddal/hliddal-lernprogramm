@@ -85,6 +85,7 @@ import { MenuShell } from "@/components/menu-shell.tsx";
 import { useInteractionLayers } from "@/components/interaction-layers";
 import { isInteractionScopeEligible } from "@/components/plugin-input-focus";
 import { DeleteNodeDialog } from "@/components/delete-node-dialog.tsx";
+import { GraphReviewControl } from "@/components/graph-review";
 import { ChainTableOverlay } from "@/components/chain-table.tsx";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { Hint } from "@/components/ui/hint";
@@ -334,7 +335,7 @@ export function GraphCostControl({ costs }: { costs: GraphCostSummary }) {
 		<div ref={rootRef} className="relative">
 			<Hint
 				// Trimmed (owner, subtlety round 2026-09-25).
-				label="Kosten des Wissensgraphen · Details anzeigen"
+				label="Kosten der Extraktion · Details anzeigen"
 				side="bottom"
 			>
 				<button
@@ -379,7 +380,7 @@ function GraphCostPanel({ costs }: { costs: GraphCostSummary }) {
 		<div className="w-80 max-w-[calc(100vw-1.5rem)] rounded-xl border bg-card/95 p-3 text-xs shadow-lg backdrop-blur">
 			<div className="mb-2 flex items-baseline justify-between">
 				<span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-					Kosten der Graphverarbeitung
+					Kosten der Extraktion
 				</span>
 				<span className="text-foreground tabular-nums">
 					{graphUsageLabel(costs)}
@@ -798,6 +799,7 @@ function GraphSettingsControl({
  *  the empty/populated SSR pins (the DeleteNodeBody pattern). */
 export function GraphChromeRow({
 	isEmpty,
+	nodes,
 	query,
 	onQuery,
 	noMatch,
@@ -809,6 +811,7 @@ export function GraphChromeRow({
 	onOpenChains,
 }: {
 	isEmpty: boolean;
+	nodes?: GraphNode[];
 	query: string;
 	onQuery: (v: string) => void;
 	/** The search panel's "No matching nodes." note (computed by the
@@ -851,21 +854,16 @@ export function GraphChromeRow({
 					)}
 				</div>
 			)}
-			{/* The chain table (chains overlay, owner plan 2026-09-29). Own
-			    container (36px band), between the search and Import. */}
-			<div className="graph-chrome-fade-in shrink-0 rounded-xl border bg-card/85 px-1 py-[3px] shadow-lg backdrop-blur">
-					<Hint label="Alle Herleitungen" side="bottom">
-						<button
-							type="button"
-							onClick={onOpenChains}
-							data-testid="open-chain-table"
-							className="flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent"
-						>
-							<ListTreeIcon className="size-3" />
-							Herleitungen
-						</button>
-					</Hint>
-				</div>
+			<div className="graph-chrome-fade-in flex shrink-0 items-center rounded-xl border bg-card/85 px-1 py-[3px] shadow-lg backdrop-blur">
+				<Hint label="Alle Herleitungen" side="bottom">
+					<button type="button" onClick={onOpenChains} data-testid="open-chain-table" aria-label="Herleitungen"
+						className="flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent">
+						<ListTreeIcon className="size-3.5" />
+						<span className="@max-[32rem]/graph:sr-only">Herleitungen</span>
+					</button>
+				</Hint>
+				{nodes && nodes.length > 0 && <GraphReviewControl nodes={nodes} />}
+			</div>
 			{/* Import notes — its own container (36px, header band); ALWAYS
 			    rendered (the empty-graph ruling above — the entry point). */}
 			<NotesImportControl importing={importing} onImportFiles={onImportFiles} />
@@ -1269,9 +1267,9 @@ export function GraphView({
 	// canvas container — MenuShell's placement machine measures it like
 	// any element. Camera moves close the menu (it would float stale);
 	// the dismissal contract is the sidebar's (wave 6).
-	const [ctxNode, setCtxNode] = useState<{ id: string; name: string; x: number; y: number } | null>(null);
+	const [ctxNode, setCtxNode] = useState<{ id: string; x: number; y: number } | null>(null);
 	const ctxAnchorRef = useRef<HTMLDivElement | null>(null);
-	const [deletingNode, setDeletingNode] = useState<{ id: string; name: string } | null>(null);
+	const [deletingNode, setDeletingNode] = useState<GraphNode | null>(null);
 	useEffect(() => {
 		if (ctxNode === null) return;
 		const onPointerDown = (e: PointerEvent) => {
@@ -1391,7 +1389,7 @@ export function GraphView({
 					}
 					const node = snapshotRef.current?.nodes.find((n) => n.id === nodeId);
 					if (!node) return;
-					setCtxNode({ id: node.id, name: node.name, x: pos.x, y: pos.y });
+					setCtxNode({ id: node.id, x: pos.x, y: pos.y });
 				},
 				// Any camera move detaches the card from its node — close
 				// it, and (debounced) remember where the camera stands. The
@@ -1450,7 +1448,7 @@ export function GraphView({
 				y: positions.get(n.id)?.y ?? 0,
 				label: n.name,
 			})),
-			edges: snapshot.edges.map((e) => ({ from: e.from, to: e.to })),
+			edges: snapshot.edges,
 			logicalEdges: snapshot.logicalEdges.map((e) => ({ from: e.from, to: e.to })),
 			impLinks: snapshot.impLinks,
 			clusters: snapshot.clusters.map(c => ({ ...c })),
@@ -1478,8 +1476,12 @@ export function GraphView({
 	useEffect(() => {
 		rendererRef.current?.setVisible(filtering ? visibleIds : null);
 		// The open detail card cannot outlive its node's visibility.
-		setSelected((sel) => (sel && visibleIds.has(sel.node.id) ? sel : null));
-	}, [visibleIds, filtering, isEmpty]);
+		setSelected(sel => {
+			if (!sel || !visibleIds.has(sel.node.id)) return null;
+			const node = snapshot?.propositions.find(n => n.id === sel.node.id);
+			return node && snapshot ? { ...sel, node, sourceIds: snapshot.nodeSessions[node.id] ?? [] } : null;
+		});
+	}, [visibleIds, filtering, isEmpty, snapshot]);
 
 	// Feed #4 — region tuning. `isEmpty` in the deps (same as Feed #2):
 	// the settings fetch resolves BEFORE the snapshot creates the renderer,
@@ -1520,7 +1522,7 @@ export function GraphView({
 	) : null;
 
 	return (
-		<div className="relative h-full w-full">
+		<div className="@container/graph relative h-full w-full">
 			{loading ? (
 				// Not loaded yet: the empty-graph prompt would flash over a graph that has nodes.
 				<div className="h-full w-full" aria-busy="true" />
@@ -1563,7 +1565,7 @@ export function GraphView({
 						type="button"
 						data-testid="ctx-node-delete"
 						onClick={() => {
-							setDeletingNode({ id: ctxNode.id, name: ctxNode.name });
+							setDeletingNode(snapshot?.propositions.find(n => n.id === ctxNode.id) ?? null);
 							setCtxNode(null);
 						}}
 						className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-muted-foreground/80 transition-colors hover:bg-accent hover:text-foreground"
@@ -1633,6 +1635,7 @@ export function GraphView({
 				{folderFilter}
 				<GraphChromeRow
 					isEmpty={isEmpty}
+					nodes={snapshot?.propositions}
 					query={query}
 					onQuery={setQuery}
 					noMatch={snapshot !== null && visibleIds.size === 0 && query.trim() !== ""}
@@ -1676,9 +1679,21 @@ export function GraphView({
 					// lh-no-drag: the card is placed anywhere on the canvas —
 					// when it lands in the top strip it must stay interactive
 					// over home.tsx's drag surface (2026-09-17).
-					className="lh-no-drag absolute z-10 w-80 max-w-[calc(100%-1rem)] rounded-xl border bg-card p-4 text-left shadow-lg"
+					className="lh-no-drag absolute z-10 max-h-[85%] w-80 max-w-[calc(100%-1rem)] overflow-y-auto rounded-xl border bg-card p-4 text-left shadow-lg"
 				>
 					<NodeCardText name={selected.node.name} statement={selected.node.statement} />
+					{selected.node.mergedIds?.length ? (
+						<p className="mt-2 text-xs text-muted-foreground">{selected.node.mergedIds.length + 1} Knoten zusammengeführt</p>
+					) : null}
+					{snapshot?.chains.filter(c => c.inferred && (c.conclusion === selected.node.id || c.premises.includes(selected.node.id))).map(c => {
+						const name = (id: string) => snapshot.propositions.find(p => p.id === id)?.name;
+						return (
+							<div key={c.id} className="mt-3 border-t border-dashed pt-2 text-xs">
+								<div className="text-muted-foreground">Nachträglich abgeleitet</div>
+								{c.premises.map(name).join(" ∧ ")} ⟹ {name(c.conclusion)}
+							</div>
+						);
+					})}
 					{selected.sourceIds.length > 0 ? (
 						<div className="mt-3 flex flex-col gap-1">
 							<div className="text-xs text-muted-foreground">Sitzungen</div>

@@ -10,6 +10,8 @@ export * from "./chats.ts";
 export { readChatDrafts, patchChatDrafts } from "../store/chat-drafts.ts";
 export { projectNativePoseMessages } from "./antigravity-pose.ts";
 export * from "./graph.ts";
+export { reviewedGraph } from "../core/graph.ts";
+export { graphReviewRequest } from "./graph-review.ts";
 export * from "./source-organization.ts";
 export * from "./source-deletion.ts";
 export { NotesImportError } from "../agent/subagents/extraction.ts";

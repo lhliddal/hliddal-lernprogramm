@@ -1,6 +1,6 @@
 import { chainsForSelection, formatChainLine, subjectLabel } from "@/src/core";
 import { newGraphContextMessage, type GraphContextPick } from "@/src/core";
-import { compactionInFlight, prepareSession, isTurnRunning, listChats, readSettingsRecord, stores, subjects, titleFromPrompt } from "@/src/server";
+import { compactionInFlight, prepareSession, isTurnRunning, listChats, readSettingsRecord, reviewedGraph, stores, subjects, titleFromPrompt } from "@/src/server";
 import type { ChatListItem } from "@/src/core";
 import { DEFAULT_HYBRID, parseHybridPreferences } from "@/src/core";
 
@@ -70,10 +70,12 @@ export async function POST(req: Request) {
 					.slice(0, 64)
 			: [];
 	if (picks.length > 0) {
-		const byId = new Map(stores.graphStore.readNodes().map((n) => [n.id, n]));
+		const graph = reviewedGraph(stores.graphStore);
+		const byId = new Map(graph.nodes.map((n) => [n.id, n]));
 		const pickedNodes = picks.map((p) => byId.get(p.id)).filter((n) => n !== undefined);
-		const chainLines = chainsForSelection(pickedNodes, stores.graphStore.readChains()).map((c) =>
-			formatChainLine(c, Object.fromEntries(byId)),
+		const names = Object.fromEntries(byId);
+		const chainLines = chainsForSelection(pickedNodes, graph.chains).map((c) =>
+			(c.inferred ? "[Nachträglich abgeleitet] " : "") + formatChainLine(c, names),
 		);
 		stores.chatStore.saveMessages(chat.id, [newGraphContextMessage(picks, chainLines)]);
 	}

@@ -8,6 +8,7 @@ import { InteractionLayersProvider, useInteractionLayers, type InteractionLayers
 import { DeleteSourceDialog } from "../components/delete-source-dialog.tsx";
 import { DeleteSessionDialog } from "../components/delete-session-dialog.tsx";
 import { DeleteNodeDialog } from "../components/delete-node-dialog.tsx";
+import { GraphReviewControl } from "../components/graph-review.tsx";
 import { AbortTurnDialog } from "../components/abort-turn-dialog.tsx";
 import { SetupDialog } from "../components/setup-dialog.tsx";
 import { createPluginUiStore, PluginUiHost } from "../components/plugin-ui-host.tsx";
@@ -49,6 +50,45 @@ afterEach(async () => {
 	await act(async () => root?.unmount()); root = undefined;
 	await new Promise(resolve => setTimeout(resolve, 5));
 	restore?.(); restore = undefined; globalThis.fetch = originalFetch;
+});
+
+it("graph review starts explicitly and applies only confirmed suggestions, with undo on reopen", async () => {
+	const f = fixture();
+	const calls: unknown[] = [];
+	let last: unknown;
+	globalThis.fetch = async (url, init) => {
+		assert.equal(url, "/api/graph/review");
+		if (!init?.body) return Response.json({ last });
+		const body = JSON.parse(String(init.body));
+		calls.push(body);
+		if (body.action === "start") return Response.json({ job: {
+			phase: "ready", id: "job", level: "normal", done: 1, total: 1, tokens: 80,
+			suggestions: [{ kind: "derive", premises: ["a"], conclusion: "b", reason: "Rechenweg" }],
+		} });
+		last = body.action === "apply" ? { id: "saved", count: 1, level: "normal", createdAt: "2026-02-01" } : undefined;
+		return Response.json({ last });
+	};
+	let revisions = 0;
+	window.addEventListener("lh:graph-revision", () => { revisions++; });
+	const button = (text: string) => [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
+	await f.render(<GraphReviewControl nodes={["a", "b"].map(id => ({ id, name: id, statement: id, aliases: [], provenance: [], createdAt: "" }))} />);
+	await click(byTest("graph-review"));
+	assert.equal(calls.length, 0);
+	assert.equal(document.querySelectorAll("input[type=radio]").length, 3);
+	await click(button("Prüfung starten"));
+	assert.equal(button("Auswahl übernehmen").disabled, true);
+	assert.match(document.body.textContent!, /Rechenweg/);
+	await click(button("Alle auswählen"));
+	await click(button("Auswahl übernehmen"));
+	await f.escape();
+	await click(byTest("graph-review"));
+	await click(button("Rückgängig"));
+	assert.deepEqual(calls, [
+		{ action: "start", level: "normal" },
+		{ action: "apply", id: "job", indices: [0] },
+		{ action: "undo", id: "saved" },
+	]);
+	assert.equal(revisions, 2);
 });
 
 for (const kind of ["source", "session", "node"] as const) it(`${kind} deletion blocks and consumes Escape/return-to while accepted deletion is busy`, async () => {

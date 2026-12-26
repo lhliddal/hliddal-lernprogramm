@@ -1,0 +1,195 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BrushCleaningIcon, Loader2Icon, Undo2Icon } from "lucide-react";
+import type { GraphNode, ReviewLevel, ReviewStatus, ReviewSuggestion } from "@/src/core";
+import { ToolContentResponse } from "./ai-elements/message";
+import { HostCloseButton } from "./host-close-button";
+import { HostDialog } from "./host-dialog";
+import { Button } from "./ui/button";
+import { Hint } from "./ui/hint";
+
+const levels = {
+	quick: ["Zügig", "Auffällige Knoten und naheliegende Verbindungen"],
+	normal: ["Normal", "Alle Aussagen in thematischen Gruppen"],
+	deep: ["Ausführlich", "Gesamter Graph, auch über Quellen hinweg und mit verfügbaren Chatstellen · hoher Tokenverbrauch"],
+} satisfies Record<ReviewLevel, string[]>;
+
+type Action =
+	| { action: "start"; level: ReviewLevel }
+	| { action: "apply"; id: string; indices: number[] }
+	| { action: "cancel" | "dismiss" | "undo"; id: string };
+
+export function GraphReviewControl({ nodes }: { nodes: GraphNode[] }) {
+	const [open, setOpen] = useState(false);
+	const [level, setLevel] = useState<ReviewLevel>("normal");
+	const [status, setStatus] = useState<ReviewStatus>();
+	const [selection, setSelection] = useState<number[]>([]);
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState("");
+	const [notice, setNotice] = useState("");
+	const request = useRef(0);
+	const { job, last } = status ?? {};
+	const running = job?.phase === "running";
+
+	// A GET in flight must never replace a newer cancellation or decision.
+	const load = useCallback(async (action?: Action) => {
+		const ticket = ++request.current;
+		if (action) setBusy(true);
+		setError("");
+		try {
+			const res = await fetch("/api/graph/review", action && {
+				method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(action),
+			});
+			const data = await res.json();
+			if (ticket !== request.current) return;
+			if (!res.ok) {
+				setError(data.error || "Die Anfrage ist fehlgeschlagen.");
+				return;
+			}
+			const next: ReviewStatus = data;
+			setStatus(next);
+			if (next.job?.id !== job?.id) setSelection([]);
+			const change = action?.action;
+			if (change === "apply" || change === "undo") {
+				window.dispatchEvent(new CustomEvent("lh:graph-revision"));
+			}
+			setNotice(change === "apply" ? "Auswahl übernommen." : change === "undo" ? "Durchlauf rückgängig gemacht." : "");
+		} catch {
+			if (ticket === request.current) setError("Der Server ist nicht erreichbar. Lade den Stand erneut.");
+		} finally {
+			if (action) setBusy(false);
+		}
+	}, [job?.id]);
+
+	useEffect(() => {
+		if (!running || busy || error) return;
+		const timer = setTimeout(() => void load(), 1500);
+		return () => clearTimeout(timer);
+	}, [running, busy, error, load, status]);
+
+	const title = "Wissensgraph aufräumen";
+	const hasPreview = job?.phase === "ready" && job.suggestions.length > 0;
+	const byId = useMemo(() => new Map(hasPreview ? nodes.map(n => [n.id, n] as const) : []), [nodes, hasPreview]);
+	const missing = job?.suggestions.some(s => idsFor(s).some(id => !byId.has(id)));
+	return (
+		<>
+			<span className="mx-0.5 h-4 border-l" />
+			<Hint label={running ? "Prüfung läuft" : hasPreview ? "Vorschläge prüfen" : title} side="bottom">
+				<button type="button" aria-label={title} aria-haspopup="dialog" data-testid="graph-review"
+					className="relative flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent"
+					onClick={() => { setOpen(true); void load(); }}>
+					{running ? <Loader2Icon className="size-3.5 animate-spin" /> : <BrushCleaningIcon className="size-3.5" />}
+					<span className="@max-[44rem]/graph:sr-only">{hasPreview ? "Vorschläge" : "Aufräumen"}</span>
+					{hasPreview && <span className="absolute top-0 right-0 size-1.5 rounded-full bg-primary" />}
+				</button>
+			</Hint>
+			{open && <HostDialog open aria-label={title} onClose={() => {
+				if (busy) return "blocked";
+				setOpen(false);
+				return "closed";
+			}} backdropProps={{ className: "lh-no-drag fixed inset-0 flex items-center justify-center bg-background/80 p-4" }}
+				frame={<div className="flex max-h-full w-[34rem] max-w-full flex-col gap-4 rounded-xl border bg-card p-5 text-sm shadow-xl" />}>
+				<header className="flex items-center justify-between gap-2">
+					<h2 className="font-semibold">{title}</h2>
+					<HostCloseButton disabled={busy} onClick={() => setOpen(false)} />
+				</header>
+				{error && <div role="alert" className="text-xs text-destructive">
+					{error} <button type="button" className="underline" onClick={() => void load()}>Neu laden</button>
+				</div>}
+				{notice && <p role="status" className="text-xs">{notice}</p>}
+				{!status && !error && <p role="status">Laden…</p>}
+				{status && !job && <>
+					<div className="min-h-0 space-y-3 overflow-y-auto">
+						<p className="text-muted-foreground">{nodes.length < 2 ? "Für eine Prüfung brauchst du mindestens zwei Aussagen."
+							: "Die KI sucht unabhängig von deinen Filtern nach doppelten Aussagen und fehlenden Herleitungen. Du entscheidest, welche Vorschläge du übernimmst."}</p>
+						<fieldset disabled={busy || nodes.length < 2} className="space-y-1 disabled:opacity-50">
+							<legend className="sr-only">Prüftiefe</legend>
+							{(Object.keys(levels) as ReviewLevel[]).map(key => (
+								<label key={key} className="flex cursor-pointer items-start gap-3 rounded-lg border border-transparent p-2.5 hover:bg-accent has-checked:border-primary/40 has-checked:bg-primary/5">
+									<input type="radio" name="review-level" value={key} checked={level === key} onChange={() => setLevel(key)} className="mt-1 accent-primary" />
+									<span>{levels[key][0]}<span className="block text-xs text-muted-foreground">{levels[key][1]}</span></span>
+								</label>
+							))}
+						</fieldset>
+						{last && <div className="flex flex-wrap items-center justify-between gap-1 border-t pt-3 text-xs">
+							<span className="text-muted-foreground">Zuletzt übernommen · {new Date(last.createdAt).toLocaleDateString("de-CH")} · {last.count} {last.count === 1 ? "Änderung" : "Änderungen"}</span>
+							<Button size="sm" variant="ghost" disabled={busy} onClick={() => void load({ action: "undo", id: last.id })}>
+								<Undo2Icon /> Rückgängig
+							</Button>
+						</div>}
+					</div>
+					<footer className="flex justify-end">
+						<Button size="sm" disabled={busy || nodes.length < 2} onClick={() => void load({ action: "start", level })}>Prüfung starten</Button>
+					</footer>
+				</>}
+				{job && <>
+					<div role="status" className="text-xs text-muted-foreground">
+						{levels[job.level][0]}{job.total > 0 && ` · ${job.done} von ${job.total} Abschnitten geprüft`}
+						{job.tokens > 0 && ` · ${job.tokens.toLocaleString("de-CH")} Tokens`}
+					</div>
+					{running && <div className="space-y-2">
+						<progress aria-label="Prüffortschritt" value={job.total ? job.done : undefined} max={job.total || 1} className="h-1 w-full accent-primary" />
+						<p>Du kannst das Fenster schliessen. Die Prüfung läuft weiter.</p>
+					</div>}
+					{job.phase === "failed" && <p role="alert">{job.error || "Prüfung fehlgeschlagen."}</p>}
+					{job.phase === "ready" && !hasPreview && <p>Keine Änderungen vorgeschlagen.</p>}
+					{hasPreview && (missing ? <p role="alert">Der Graph hat sich geändert. Verwirf die Vorschläge und prüfe erneut.</p> : <>
+						{job.suggestions.some(s => s.kind === "derive") && <p className="text-xs text-muted-foreground">Neue Herleitungen erscheinen im Graphen als gestrichelte Pfeile.</p>}
+						<div className="flex items-center justify-between text-xs">
+							<span>{selection.length} von {job.suggestions.length} ausgewählt</span>
+							<Button size="xs" variant="ghost" disabled={busy} onClick={() => setSelection(selection.length ? [] : job.suggestions.map((_, i) => i))}>
+								{selection.length ? "Auswahl aufheben" : "Alle auswählen"}
+							</Button>
+						</div>
+						<div className="min-h-0 divide-y overflow-y-auto border-y">
+							{job.suggestions.map((s, index) => (
+								<ReviewItem key={index} suggestion={s} nodes={byId} checked={selection.includes(index)} disabled={busy}
+									onToggle={checked => setSelection(prev => checked ? [...prev, index] : prev.filter(i => i !== index))} />
+							))}
+						</div>
+					</>)}
+					<footer className="flex flex-wrap justify-end gap-2">
+						<Button size="sm" variant="ghost" disabled={busy} onClick={() => void load({ action: running ? "cancel" : "dismiss", id: job.id })}>
+							{running ? "Prüfung abbrechen" : hasPreview ? "Vorschläge verwerfen" : "Zurück"}
+						</Button>
+						{hasPreview && !missing && <Button size="sm" disabled={busy || !selection.length}
+							onClick={() => void load({ action: "apply", id: job.id, indices: selection })}>Auswahl übernehmen</Button>}
+					</footer>
+				</>}
+			</HostDialog>}
+		</>
+	);
+}
+
+function idsFor(s: ReviewSuggestion) {
+	return s.kind === "merge" ? [s.from, s.into] : [...s.premises, s.conclusion];
+}
+
+function ReviewItem({ suggestion: s, nodes, checked, disabled, onToggle }: {
+	suggestion: ReviewSuggestion; nodes: Map<string, GraphNode>; checked: boolean; disabled: boolean; onToggle: (checked: boolean) => void;
+}) {
+	const name = (id: string) => nodes.get(id)?.name;
+	const [expanded, setExpanded] = useState(false);
+	return (
+		<div className="space-y-1 py-3 pr-2 wrap-anywhere">
+			<label className="flex cursor-pointer items-start gap-2">
+				<input type="checkbox" checked={checked} disabled={disabled} onChange={e => onToggle(e.target.checked)} className="mt-1 accent-primary" />
+				<span className="font-medium">{s.kind === "merge"
+					? `«${name(s.from)}» mit «${name(s.into)}» zusammenführen`
+					: `${s.premises.map(name).join(" ∧ ")} ⟹ ${name(s.conclusion)}`}</span>
+			</label>
+			<p className="ml-5 text-xs text-muted-foreground">{s.reason}</p>
+			<details className="ml-5 text-xs" onToggle={event => setExpanded(event.currentTarget.open)}>
+				<summary className="cursor-pointer">Aussagen vergleichen</summary>
+				{expanded && idsFor(s).map(id => <div key={id} className="mt-2">
+					<div className="font-medium">{name(id)}{s.kind === "merge" && s.into === id && " · bleibt sichtbar"}</div>
+					<ToolContentResponse mode="static" skipHtml controls={false} components={{ a: "span", img: () => null }}
+						className="overflow-x-auto text-muted-foreground [--font-prose:var(--font-ui)] [--lh-prose-size:var(--text-xs)]">
+						{nodes.get(id)?.statement}
+					</ToolContentResponse>
+				</div>)}
+			</details>
+		</div>
+	);
+}

@@ -132,6 +132,8 @@ export interface GraphStore {
 	 *  (premises, conclusion) appends another line; readers merge). */
 	appendChain(assertion: GraphChain): void;
 	readChains(): GraphChain[];
+	/** Optional on raw graph readers (e.g. extraction fixtures). */
+	readReviews?(): import("./graph-review-types.ts").ReviewRun[];
 
 	/** Append one emission checkpoint. */
 	appendCheckpoint(checkpoint: SessionCheckpoint): void;

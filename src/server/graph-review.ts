@@ -1,0 +1,168 @@
+import { randomUUID } from "node:crypto";
+import { piEngineForSpec } from "../agent/models.ts";
+import { reviewGraph } from "../agent/subagents/graph-review.ts";
+import { connectionBackgroundAllowed } from "../agent/subscription-connections.ts";
+import { messageViewLines, teachingEvidenceMessages } from "../core/coverage.ts";
+import { failedOutputCallIds } from "../core/native-messages.ts";
+import { reviewedGraph, type DerivedGraph } from "../core/graph.ts";
+import { validSuggestions } from "../core/graph-review.ts";
+import type { ReviewRun, ReviewStatus } from "../core/graph-review-types.ts";
+import { settleGraphLayout } from "../core/layout-settle.ts";
+import { resolveRoleSpec } from "../core/settings-resolution.ts";
+import { providerKeyPresent } from "./keys.ts";
+import { refreshConnectionCatalog } from "./model-catalog.ts";
+import { stores } from "./stores.ts";
+import { graphContentRevision } from "./graph.ts";
+
+type Job = NonNullable<ReviewStatus["job"]>;
+interface Review {
+	job: Job;
+	controller: AbortController;
+	revision: number;
+}
+
+// One review per local graph. Survives switching views and separate Next route bundles.
+const registry = globalThis as typeof globalThis & { __lhGraphReview?: Review };
+const { graphStore, chatStore, settingsStore } = stores;
+
+class ReviewError extends Error {}
+
+// Only use anchored tutor prose. Import paths are labels, not file access grants.
+function excerptReader(graph: DerivedGraph) {
+	const nodes = new Map(graph.nodes.map(node => [node.id, node]));
+	const texts = new Map<string, Map<string, string>>();
+	return (id: string) => {
+		for (const { chatId, messageId } of nodes.get(id)?.provenance ?? []) {
+			if (!messageId || chatId.startsWith("src_")) continue;
+			if (!texts.has(chatId)) {
+				const record = chatStore.getChat(chatId);
+				const messages = record ? teachingEvidenceMessages(record) : [];
+				const failed = failedOutputCallIds(messages);
+				const byId = new Map<string, string>();
+				for (const m of messages) {
+					const text = messageViewLines(m, m.id, failed).join("\n");
+					if (text) byId.set(m.id, text);
+				}
+				texts.set(chatId, byId);
+			}
+			const text = texts.get(chatId)?.get(messageId);
+			if (text) return text;
+		}
+	};
+}
+
+type Analysis = Omit<Parameters<typeof reviewGraph>[0], "engine">;
+async function analyze(options: Analysis) {
+	const settings = settingsStore.readSettings();
+	const spec = resolveRoleSpec("auditor", settings);
+	if (!spec) throw new ReviewError("Wähle in den Einstellungen ein Modell für den Auditor.");
+	await refreshConnectionCatalog(spec.provider);
+	options.signal.throwIfAborted();
+	if (!providerKeyPresent(spec.provider)) throw new ReviewError("Prüfe die Verbindung zum Auditor-Modell.");
+	if (!connectionBackgroundAllowed(spec.provider)) throw new ReviewError("Aktiviere für diese Verbindung die Hintergrundnutzung.");
+	const engine = piEngineForSpec(spec, true, undefined, () => settings?.models?.cheap?.cacheRetention);
+	return reviewGraph({ ...options, engine });
+}
+
+async function run(review: Review, graph: DerivedGraph, execute: typeof analyze) {
+	const { job, controller: { signal } } = review;
+	try {
+		const proposals = await execute({
+			graph, level: job.level, signal,
+			excerpt: job.level === "deep" ? excerptReader(graph) : () => undefined,
+			onProgress(done, total) {
+				job.done = done;
+				job.total = total;
+				if (review.revision !== graphContentRevision()) throw new ReviewError(stale);
+			},
+			onUsage(usage) {
+				job.tokens += (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0)
+					+ (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0);
+			},
+		});
+		if (signal.aborted) return;
+		job.suggestions = validSuggestions(graph, proposals);
+		job.phase = "ready";
+	} catch (error) {
+		if (signal.aborted) return;
+		job.phase = "failed";
+		job.error = error instanceof ReviewError ? error.message
+			: "Prüfung fehlgeschlagen. Prüfe das Auditor-Modell und die Verbindung und versuche es erneut.";
+	}
+}
+
+const stale = "Der Graph hat sich geändert. Starte die Prüfung erneut.";
+const problem = (error: string, status = 409) => Response.json({ error }, { status });
+
+function status(runs: ReviewRun[]) {
+	const last = runs.at(-1);
+	const review = registry.__lhGraphReview;
+	if (review?.job.phase === "ready" && review.revision !== graphContentRevision()) {
+		review.job = { ...review.job, phase: "failed", error: stale, suggestions: [] };
+	}
+	const result: ReviewStatus = { job: review?.job };
+	if (last) result.last = { id: last.id, createdAt: last.createdAt, level: last.level, count: last.operations.length };
+	return Response.json(result);
+}
+
+function commit(runs: ReviewRun[]) {
+	// Only the confirmed ids persist. Undo removes one run, never replaces
+	// the graph with an old snapshot or touches later source contributions.
+	graphStore.writeReviews(runs);
+	delete registry.__lhGraphReview;
+	try { settleGraphLayout(graphStore); }
+	catch (err) { console.warn("Graph layout could not be refreshed", err); }
+	return status(runs);
+}
+
+export async function graphReviewRequest(request: Request, execute = analyze) {
+	const body = request.method === "GET" ? null : await request.json().catch(() => null);
+	try {
+		// All decisions after body parsing, including revision checks and the
+		// atomic write, are synchronous with respect to extraction and deletion.
+		const runs = graphStore.readReviews();
+		const current = registry.__lhGraphReview;
+		if (request.method === "GET") return status(runs);
+		if (!body || typeof body !== "object") return problem("Ungültige Anfrage.", 400);
+		const { action, level, id, indices } = body;
+		if (action === "start") {
+			if (level !== "quick" && level !== "normal" && level !== "deep") return problem("Ungültige Prüftiefe.", 400);
+			if (current) return problem("Es gibt bereits eine Prüfung. Lade den Stand erneut.");
+			const graph = reviewedGraph(graphStore);
+			if (graph.nodes.length < 2) return problem("Die Prüfung braucht mindestens zwei Aussagen.");
+			const review: Review = {
+				job: { id: randomUUID(), level, phase: "running", done: 0, total: 0, tokens: 0, suggestions: [] },
+				controller: new AbortController(), revision: graphContentRevision(),
+			};
+			registry.__lhGraphReview = review;
+			void run(review, graph, execute);
+			return status(runs);
+		}
+		if (typeof id !== "string") return problem("Prüfung fehlt.", 400);
+		if (action === "undo") {
+			if (current || id !== runs.at(-1)?.id) return problem("Lade den aktuellen Stand, bevor du den Durchlauf rückgängig machst.");
+			return commit(runs.slice(0, -1));
+		}
+		if (!current || current.job.id !== id) return problem("Prüfung nicht mehr verfügbar. Lade den Stand erneut.");
+		if (action === "cancel" || action === "dismiss") {
+			current.controller.abort();
+			delete registry.__lhGraphReview;
+			return status(runs);
+		}
+		if (action !== "apply") return problem("Unbekannte Aktion.", 400);
+		const { job } = current;
+		if (job.phase !== "ready") return problem("Keine Vorschau verfügbar.");
+		if (current.revision !== graphContentRevision()) return problem(stale);
+		if (!Array.isArray(indices) || !indices.length || indices.some(i => !Number.isInteger(i) || i < 0 || i >= job.suggestions.length)) {
+			return problem("Ungültige Auswahl.", 400);
+		}
+		const selected = new Set(indices);
+		const proposals = job.suggestions.filter((_, i) => selected.has(i));
+		const valid = validSuggestions(reviewedGraph(graphStore), proposals);
+		if (valid.length !== proposals.length) return problem("Diese Auswahl ist nicht mehr anwendbar. Prüfe die Vorschläge erneut.");
+		const operations = valid.map(({ reason: _reason, ...op }) => op);
+		return commit([...runs, { id, level: job.level, createdAt: new Date().toISOString(), operations }]);
+	} catch {
+		return problem("Die Graphprüfung konnte nicht gelesen oder gespeichert werden.", 500);
+	}
+}

@@ -34,7 +34,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { LEDGER_FILES, POSITIONS_FILE, SOURCES_FILE } from "../../config.ts";
+import { GRAPH_REVIEWS_FILE, LEDGER_FILES, POSITIONS_FILE, SOURCES_FILE } from "../../config.ts";
 import { assertGraphFormat, ensureGraphFormat } from "./graph-format.ts";
 import { removeLeftoverTemps, writeFileAtomicSync } from "./atomic-write.ts";
 import type {
@@ -47,6 +47,7 @@ import type {
 	CoverageEntry,
 	SessionCheckpoint,
 } from "../core/contracts.ts";
+import type { ReviewRun } from "../core/graph-review-types.ts";
 import type { GraphStore } from "../core/ports.ts";
 
 // ─── JSONL primitives ────────────────────────────────────────────────────────
@@ -129,7 +130,37 @@ const isCoverageEntry = (v: unknown): v is CoverageEntry =>
 
 // ─── the port implementation ────────────────────────────────────────────────
 
-export const graphStore: GraphStore = {
+function isRun(value: unknown): value is ReviewRun {
+	if (!isRecord(value) || !isString(value.id) || !isString(value.createdAt)
+		|| (value.level !== "quick" && value.level !== "normal" && value.level !== "deep") || !Array.isArray(value.operations)) return false;
+	return value.operations.every(op => isRecord(op) && (
+		(op.kind === "merge" && isString(op.from) && isString(op.into)) ||
+		(op.kind === "derive" && isString(op.conclusion) && Array.isArray(op.premises) && op.premises.every(isString))
+	));
+}
+
+export const graphStore: GraphStore & {
+	readReviews(): ReviewRun[];
+	writeReviews(runs: ReviewRun[]): void;
+} = {
+	readReviews() {
+		assertGraphFormat();
+		let raw: string;
+		try { raw = fs.readFileSync(GRAPH_REVIEWS_FILE, "utf8"); }
+		catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+			throw error;
+		}
+		const runs: unknown = JSON.parse(raw);
+		if (!Array.isArray(runs) || !runs.every(isRun)) throw new Error("Invalid graph reviews");
+		return runs;
+	},
+	writeReviews(runs) {
+		assertGraphFormat();
+		ensureGraphFormat();
+		writeFileAtomicSync(GRAPH_REVIEWS_FILE, JSON.stringify(runs) + "\n");
+		removeLeftoverTemps(GRAPH_REVIEWS_FILE);
+	},
 	appendNode(node: GraphNode): void {
 		appendLine(LEDGER_FILES.nodes, node);
 	},

@@ -17,9 +17,13 @@ import { deleteGraphNode } from "@/src/server";
  * synchronous end to end — nothing interleaves. The response carries what
  * was removed plus the new graphRevision (the refetch signal).
  */
-export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const { id } = await params;
-	const outcome = deleteGraphNode(id);
+	const body = req.body ? await req.json().catch(() => null) : { mergedIds: [] };
+	if (!Array.isArray(body?.mergedIds) || !body.mergedIds.every((item: unknown) => typeof item === "string")) {
+		return Response.json({ error: "Ungültige Knotenauswahl." }, { status: 400 });
+	}
+	const outcome = deleteGraphNode(id, body.mergedIds);
 	if (!outcome.ok) {
 		return Response.json({ error: outcome.error, code: outcome.code }, { status: outcome.status });
 	}

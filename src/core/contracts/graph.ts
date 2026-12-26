@@ -27,6 +27,7 @@ import { filePathLabel } from "../file-paths.ts";
  * conclusion, or multiple premises through a derived implication node.
  * Logical edges connect proposition premises directly to conclusions. */
 export interface GraphEdge {
+	inferred?: true;
 	from: string;
 	to: string;
 }
@@ -37,6 +38,8 @@ export interface GraphEdge {
  * arg_ ID; single-premise chains render as direct arrows. Removing a
  * proposition cascades to chains referencing it. */
 export interface GraphChain {
+	/** Manually accepted inference. Never attributed to a source. */
+	inferred?: true;
 	/** "arg_" + nanoid-like (store-assigned, the node-minting pattern). */
 	id: string;
 	/** Node ids of the argument's premises — at least one, jointly
@@ -113,6 +116,8 @@ export const CURRENT_GRAPH_FORMAT_VERSION = 1;
 
 
 export interface GraphNode {
+	/** Additional node ids grouped under this proposition in the reviewed view. */
+	mergedIds?: string[];
 	/** Opaque stable id, store-assigned: "n_" + nanoid-like. */
 	id: string;
 	/** A very short label for the node — a compact handle like a glossary
@@ -290,9 +295,7 @@ export interface GraphSnapshot {
 	/** Canvas nodes: propositions plus derived implication nodes for multi-premise
 	 * chains. Each implication node uses its chain's ID. */
 	nodes: GraphNode[];
-	/** The STORED proposition nodes alone (no derived implication nodes)
-	 *  — the stored truth, like `chains`: consumers that read the world
-	 *  (the chain table) take this list, never the canvas image. */
+	/** Propositions after confirmed merges, without geometric junctions. */
 	propositions: GraphNode[];
 	/** Derived canvas arrows: direct premise → conclusion for single-premise
 	 * chains, or premise → implication node → conclusion for multi-premise chains.
@@ -304,9 +307,7 @@ export interface GraphSnapshot {
 	/** Derived junction linkage for each live multi-premise chain. Layout uses
 	 * premise/conclusion rows to position its implication node between them. */
 	impLinks: Array<{ id: string; premises: string[]; conclusion: string }>;
-	/** The STORED reasoning chains (merged by (premises, conclusion) at
-	 *  read): the chain table's and the practice pipeline's input — they
-	 * read the truth, never the derived fan-out. */
+	/** Source arguments and explicitly marked, accepted inferences. */
 	chains: GraphChain[];
 	/** chatId → title, for every chat that touched the graph. */
 	sessions: Record<string, string>;

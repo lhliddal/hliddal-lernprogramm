@@ -22,7 +22,7 @@ import { createElement } from "react";
 import { DeleteNodeBody, DeleteNodeDialog, EXTRACTION_RETRY_LINE } from "../components/delete-node-dialog.tsx";
 
 /** The body — pure, so SSR pins everything the live dialog shows. */
-function bodyAt(nodes: { id: string; name: string }[], extra?: { failure?: { code: string; error: string } | null; busy?: boolean }) {
+function bodyAt(nodes: { id: string; name: string; mergedIds?: string[] }[], extra?: { failure?: { code: string; error: string } | null; busy?: boolean }) {
 	return renderToStaticMarkup(
 		createElement(DeleteNodeBody, {
 			nodes,
@@ -52,6 +52,11 @@ describe("DeleteNodeDialog (thin SSR)", () => {
 });
 
 describe("DeleteNodeBody — the minimal screen (owner, 2026-09-30)", () => {
+	it("warns that deleting a grouped node removes all its originals", () => {
+		const html = bodyAt([{ id: "a", name: "Group", mergedIds: ["b", "c"] }]);
+		assert.match(html, /alle 3 Knoten unwiderruflich.*zusammengeführten/);
+	});
+
 	it("single: 'Delete node?' title, the name alone in mono, the one permanence line", () => {
 		const html = bodyAt([{ id: "kepler", name: "Kepler's three laws" }]);
 		assert.match(html, /data-testid="delete-node-dialog"/);

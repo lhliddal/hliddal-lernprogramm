@@ -157,6 +157,12 @@ Source identity hashes the original path/name; safe folder-relative paths can be
 
 Deleting sources removes their graph contributions while preserving knowledge supported elsewhere. Deleting conversations too is an explicit, unchecked-by-default option. Extraction/live-work preflights prevent conflicting deletion; filesystem failures can leave reported partial progress. Source organization uses validated operation-based updates. These guarantees are not a transaction across all graph/session files.
 
+### Manual graph review
+
+**Aufräumen** starts a [bounded review](../src/agent/subagents/graph-review.ts) with the configured auditor model. Quick samples likely duplicates and isolated propositions. Normal visits all propositions in thematic batches. Deep adds cross-source overlap and short, available tutor excerpts from the anchored messages. Imported files are represented by their extracted statements. The reviewer has only a proposal tool. Its token count appears during review, separately from extraction costs.
+
+[The server](../src/server/graph-review.ts) keeps one cancellable job and preview in memory. Only selected, revalidated operations are atomically saved to `graph/reviews.json`. [The projection](../src/core/graph-review.ts) folds accepted ids over the latest source records for the canvas, chain table and explicit practice selections. Dashed inferences have no source provenance. The native extractor and auditor still see the original evidence. Undo removes the latest accepted run without restoring deleted content or losing subsequent extractions.
+
 ### Read model and other writers
 
 [`graphSnapshot`](../src/core/graph.ts) derives the presentation without starting extraction. Single-premise arguments draw direct arrows; joint premises produce geometry junctions, not extra stored propositions. Clusters derive from birth-source provenance, not embeddings, Louvain, or LLM naming. Layout/render settings are server-persisted; camera state is device-local.

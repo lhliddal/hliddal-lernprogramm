@@ -49,6 +49,7 @@ describe("GraphChromeRow — the empty-graph ruling (owner, 2026-09-25)", () => 
 		// the settings gear is the lucide-settings svg (tooltip wave: its old
 		// native title is gone — the styled tooltip carries the label now)
 		assert.ok(!html.includes("lucide-settings"), "settings is a lie on an empty graph");
+		assert.ok(!html.includes('data-testid="graph-review"'));
 		assert.ok(html.includes('data-testid="open-chain-table"'), "source inventory includes chats/files without graph nodes");
 		assert.equal(html.split("graph-chrome-fade-in").length - 1, 1, "only the inventory button has the appearance animation");
 	});
@@ -138,12 +139,14 @@ describe("GraphChromeRow — the empty-graph ruling (owner, 2026-09-25)", () => 
 		}
 	});
 
-	it("POPULATED graph: all four render, the gated trio carries the fade", () => {
-		const html = renderToStaticMarkup(createElement(GraphChromeRow, { ...PROPS, isEmpty: false }));
+	it("POPULATED graph: review sits with the chain table inside the same fading group", () => {
+		const nodes = ["a", "b"].map(id => ({ id, name: id, statement: id, aliases: [], provenance: [], createdAt: "" }));
+		const html = renderToStaticMarkup(createElement(GraphChromeRow, { ...PROPS, isEmpty: false, nodes }));
 		assert.ok(html.includes('data-testid="import-notes"'));
 		assert.ok(html.includes("Knoten suchen…"));
 		assert.ok(html.includes("lucide-settings"), "the settings gear renders");
 		assert.ok(html.includes('data-testid="open-chain-table"'), "the chains entry renders");
+		assert.ok(html.includes('data-testid="graph-review"'));
 		// the appear-once fade rides exactly the three gated controls, never Import Notes
 		assert.equal(html.split("graph-chrome-fade-in").length - 1, 3, "three fade carriers: search + chains + settings");
 	});

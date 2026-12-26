@@ -1,0 +1,29 @@
+export type ReviewLevel = "quick" | "normal" | "deep";
+
+// A review can only refer to existing ids. The preview explanation is transient.
+export type ReviewOperation =
+	| { kind: "merge"; from: string; into: string }
+	| { kind: "derive"; premises: string[]; conclusion: string };
+
+export type ReviewSuggestion = ReviewOperation & { reason: string };
+
+export interface ReviewRun {
+	id: string;
+	createdAt: string;
+	level: ReviewLevel;
+	operations: ReviewOperation[];
+}
+
+export interface ReviewStatus {
+	last?: Pick<ReviewRun, "id" | "createdAt" | "level"> & { count: number };
+	job?: {
+		id: string;
+		level: ReviewLevel;
+		phase: "running" | "ready" | "failed";
+		done: number;
+		total: number;
+		suggestions: ReviewSuggestion[];
+		error?: string;
+		tokens: number;
+	};
+}
