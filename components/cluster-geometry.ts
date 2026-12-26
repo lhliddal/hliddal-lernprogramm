@@ -105,6 +105,17 @@ export function graphHeadings(clusters: Cluster[], nodes: ReadonlyMap<string, Pt
 
 export type LabelBox = { x: number; y: number; w: number; h: number };
 
+export function overlapsLabel(a: LabelBox, b: LabelBox) {
+	return Math.abs(a.x - b.x) * 2 < a.w + b.w && Math.abs(a.y - b.y) * 2 < a.h + b.h;
+}
+
+/** Prefer the normal baseline. A hover preview can use the space above
+ * its node instead, without displacing any persistent label. */
+export function preferAbove(below: LabelBox, above: LabelBox, titles: LabelBox[], height: number) {
+	const clashes = (box: LabelBox) => titles.some(p => overlapsLabel(p, box));
+	return above.y >= above.h / 2 && (below.y + below.h / 2 > height || (clashes(below) && !clashes(above)));
+}
+
 /** A small vertical nudge preserves the anchor's x coordinate. Lower
  * priority headings wait until more space opens up on zoom. */
 export function placeLabel(placed: LabelBox[], box: LabelBox, width: number, height: number, nudge = false): LabelBox | undefined {
@@ -118,8 +129,8 @@ export function placeLabel(placed: LabelBox[], box: LabelBox, width: number, hei
 	for (const offset of nudge ? [0, 20, -20, 40, -40, 60, -60] : [0]) {
 		const candidate = y + offset;
 		if (nudge && (candidate < top || candidate > bottom)) continue;
-		if (placed.some(p => Math.abs(x - p.x) < half + p.w / 2 && Math.abs(candidate - p.y) < top + p.h / 2)) continue;
 		const result = { x, y: candidate, w: box.w, h: box.h };
+		if (placed.some(p => overlapsLabel(p, result))) continue;
 		placed.push(result);
 		return result;
 	}

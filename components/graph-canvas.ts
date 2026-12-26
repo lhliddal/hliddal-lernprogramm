@@ -44,7 +44,7 @@
 import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from "d3-zoom";
 import type { Simulation, SimulationLinkDatum } from "d3-force";
-import { clusterHue, graphFocus, graphHeadings, placeLabel, type Heading, type LabelBox, type Pt } from "./cluster-geometry.ts";
+import { clusterHue, graphFocus, graphHeadings, overlapsLabel, preferAbove, placeLabel, type Heading, type LabelBox, type Pt } from "./cluster-geometry.ts";
 import type { Cluster, GraphEdge, RenderedMode } from "@/src/core";
 import {
 	CHARGE_STRENGTH,
@@ -1145,14 +1145,16 @@ export class GraphCanvasRenderer {
 	}
 
 	private updateFocus(): void {
-		const nodeId = this.selectedId ?? this.hoverId;
+		const requested = this.selectedId ?? this.hoverId;
+		// Finish the outgoing fade before lighting a different node. Use
+		// the latest pointer target when it ends, never queue old targets.
+		const switching = this.focusId && requested !== this.focusId && this.focusFade > 0;
+		const nodeId = switching && !this.reducedMotion?.matches ? null : requested;
 		if (nodeId === (this.focusTarget ? this.focusId : null)) return;
-		if (nodeId !== null) {
+		if (nodeId && nodeId !== this.focusId) {
 			this.focusId = nodeId;
-			this.builtVersion = -1; // split paths again, keep the relief bitmap
+			this.builtVersion = -1;
 		}
-		// Rebase the animation from the CURRENT fade: rapid hover toggles
-		// glide instead of snapping (ported from the sigma-era behavior).
 		this.focusFrom = this.focusFade;
 		this.focusTarget = nodeId ? 1 : 0;
 		this.focusStart = performance.now();
@@ -1246,13 +1248,15 @@ export class GraphCanvasRenderer {
 	/** Hover fade step; returns true while still moving. */
 	private advanceFocus(): boolean {
 		if (!this.focusId || (this.focusTarget === 1 && this.focusFade === 1)) return false;
-		const t = this.reducedMotion?.matches ? 1 : Math.min((performance.now() - this.focusStart) / FOCUS_FADE_MS, 1);
+		const duration = this.focusTarget ? FOCUS_FADE_MS : 85;
+		const t = this.reducedMotion?.matches ? 1 : Math.min((performance.now() - this.focusStart) / duration, 1);
 		this.focusFade = this.focusTarget + (this.focusFrom - this.focusTarget) * (1 - t) ** 2;
 		// Outgoing fade finished — release the glow node.
 		if (!this.focusTarget && this.focusFade === 0) {
 			this.focusId = null;
 			this.builtVersion = -1;
-			return false;
+			this.updateFocus();
+			return this.focusId !== null;
 		}
 		return t < 1;
 	}
@@ -1764,64 +1768,14 @@ export class GraphCanvasRenderer {
 			ctx.stroke();
 		}
 
-		// All text uses the same screen-space collision pass. Active names
-		// get first choice. Measure once on demand, even during regrouping.
-		const placed: LabelBox[] = [];
 		ctx.save();
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 		ctx.textAlign = "center";
-		ctx.textBaseline = "top";
 		ctx.lineJoin = "round";
-		ctx.lineWidth = 3;
 		if (data.colors.background) ctx.strokeStyle = data.colors.background;
-		if (nodeAlpha > 0.01 || active) {
-			const size = Math.min(24, Math.max(12, settings.labelSize * k));
-			const pitch = size * LABEL_LINE_HEIGHT;
-			ctx.font = `${LABEL_WEIGHT} ${size}px ${data.fontFamily}`;
-			const drawName = (node: CanvasNode) => {
-				let x = tx + k * node.x;
-				const y = ty + k * (node.y + nodeR) + Math.max(4, LABEL_GAP * k) + (node === active ? 4 * focus : 0);
-				if (x < 0 || x > w || y < 0 || y > h || isImpNodeId(node.id) || (this.visible && !this.visible.has(node.id))) return;
-				let name = this.labelLines.get(node.id);
-				if (!name) {
-					ctx.save();
-					ctx.font = `${LABEL_WEIGHT} ${LABEL_SIZE}px ${data.fontFamily}`;
-					const lines = wrapLabel(ctx, node.label, LABEL_MAX_WIDTH);
-					name = { lines, width: Math.max(0, ...lines.map(line => ctx.measureText(line).width)) };
-					this.labelLines.set(node.id, name);
-					ctx.restore();
-				}
-				const height = pitch * name.lines.length;
-				const width = name.width * size / LABEL_SIZE + 8;
-				if (node === active) x = Math.max(width / 2, Math.min(w - width / 2, x));
-				if (!placeLabel(placed, { x, y: y + height / 2, w: width, h: height + 4 }, w, h)) return;
-				for (const [i, line] of name.lines.entries()) {
-					if (data.colors.background) ctx.strokeText(line, x, y + i * pitch);
-					ctx.fillText(line, x, y + i * pitch);
-				}
-			};
-			if (active) {
-				ctx.globalAlpha = Math.max(nodeAlpha, focus);
-				ctx.fillStyle = data.colors.hoverText;
-				drawName(active);
-			}
-			if (nodeAlpha > 0.01) {
-				if (this.front) {
-					ctx.globalAlpha = nodeAlpha;
-					ctx.fillStyle = data.colors.hoverText;
-					for (const id of this.front.members) {
-						const node = this.nodeById.get(id);
-						if (node && node !== active) drawName(node);
-					}
-				}
-				ctx.globalAlpha = nodeAlpha * (1 - 0.22 * focus);
-				ctx.fillStyle = data.colors.label;
-				for (const n of data.nodes) if (!this.front?.members.has(n.id)) drawName(n);
-			}
-		}
-
-		// Topmost, screen-sized headings. Reproject cached centroids and
-		// resolve collisions in CSS pixels, never by moving graph nodes.
+		// Reserve headings first. Neither hover nor a fading node label
+		// can change the position of a title or its neighbours.
+		const titles: LabelBox[] = [];
 		if (headings.length && nodeAlpha < 0.99) {
 			ctx.textBaseline = "middle";
 			ctx.lineWidth = 4;
@@ -1841,7 +1795,7 @@ export class GraphCanvasRenderer {
 				const lineH = fontSize * REGION_LABEL_LINE_HEIGHT;
 				ctx.font = `${rm.level === "leaf" ? LABEL_WEIGHT : "600"} ${fontSize}px ${data.fontFamily}`;
 				rm.width ??= Math.max(...lines.map(line => ctx.measureText(line).width));
-				const pos = placeLabel(placed, {
+				const pos = placeLabel(titles, {
 					x, y: cy, w: rm.width + 16, h: lineH * lines.length + 8,
 				}, w, h, true);
 				if (!pos) continue;
@@ -1858,6 +1812,61 @@ export class GraphCanvasRenderer {
 					ctx.fillText(line, pos.x, y + i * lineH);
 					ctx.restore();
 				}
+			}
+		}
+
+		if (nodeAlpha > 0.01 || active) {
+			const size = Math.min(24, Math.max(12, settings.labelSize * k));
+			const pitch = size * LABEL_LINE_HEIGHT;
+			ctx.font = `${LABEL_WEIGHT} ${size}px ${data.fontFamily}`;
+			ctx.textBaseline = "top";
+			ctx.lineWidth = 3;
+			const placed: LabelBox[] = [];
+			const drawName = (node: CanvasNode) => {
+				let x = tx + k * node.x;
+				const center = ty + k * node.y;
+				const gap = k * nodeR + Math.max(7, LABEL_GAP * k);
+				let y = center + gap;
+				if (x < 0 || x > w || center < 0 || center > h || isImpNodeId(node.id) || (this.visible && !this.visible.has(node.id))) return;
+				let name = this.labelLines.get(node.id);
+				if (!name) {
+					ctx.save();
+					ctx.font = `${LABEL_WEIGHT} ${LABEL_SIZE}px ${data.fontFamily}`;
+					const lines = wrapLabel(ctx, node.label, LABEL_MAX_WIDTH);
+					name = { lines, width: Math.max(0, ...lines.map(line => ctx.measureText(line).width)) };
+					this.labelLines.set(node.id, name);
+					ctx.restore();
+				}
+				const height = pitch * name.lines.length;
+				const width = name.width * size / LABEL_SIZE + 8;
+				const isActive = node === active;
+				if (isActive) x = Math.max(width / 2, Math.min(w - width / 2, x));
+				const box = { x, y: y + height / 2, w: width, h: height + 4 };
+				// Only the transient name may change sides. Keep detailed
+				// labels on their usual baseline even when they gain focus.
+				if (isActive && nodeAlpha < 0.01) {
+					const above = { ...box, y: 2 * center - box.y };
+					if (preferAbove(box, above, titles, h)) {
+						box.y = above.y;
+						y = box.y - height / 2;
+					}
+				}
+				// Where titles and names share space, delay the incoming
+				// text smoothly instead of switching on at a threshold.
+				const alpha = !isActive && titles.some(title => overlapsLabel(title, box))
+					? nodeAlpha ** 3 : nodeAlpha;
+				if (!placeLabel(placed, box, w, h)) return;
+				const related = this.front?.members.has(node.id);
+				ctx.globalAlpha = isActive ? Math.max(alpha, focus) : alpha * (related ? 1 : 1 - 0.22 * focus);
+				ctx.fillStyle = related ? data.colors.hoverText : data.colors.label;
+				for (const [i, line] of name.lines.entries()) {
+					if (data.colors.background) ctx.strokeText(line, x, y + i * pitch);
+					ctx.fillText(line, x, y + i * pitch);
+				}
+			};
+			if (active) drawName(active);
+			if (nodeAlpha > 0.01) {
+				for (const node of data.nodes) if (node !== active) drawName(node);
 			}
 		}
 		ctx.restore();

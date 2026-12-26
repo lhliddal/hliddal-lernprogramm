@@ -26,7 +26,7 @@ import {
 	zoomRatioOf,
 	LABELS_FADE_RATIO,
 } from "../components/graph-canvas.ts";
-import { graphFocus, graphHeadings, placeLabel, type LabelBox } from "../components/cluster-geometry.ts";
+import { graphFocus, graphHeadings, placeLabel, preferAbove, type LabelBox } from "../components/cluster-geometry.ts";
 import {
 	sanitizePhysicsTuning,
 	sanitizeRegionTuning,
@@ -90,6 +90,16 @@ describe("semantic graph zoom", () => {
 		const tiny = headings.find(r => r.label === "Signale");
 		assert.ok(tiny && !tiny.hasTopics);
 		assert.deepEqual(regionLines("Bode", subject.subjectTitle, 220, 3, s => s.length * 6, "Frequenzanalyse"), ["Frequenzanalyse", "Bode"]);
+	});
+
+	it("fits a hover name above its node without displacing the topic heading", () => {
+		const below = { x: 100, y: 120, w: 70, h: 20 };
+		const above = { ...below, y: 80 };
+		const title = { ...below, y: 130 };
+		assert.equal(preferAbove(below, above, [title], 200), true);
+		assert.equal(preferAbove(below, above, [], 200), false);
+		assert.equal(preferAbove(below, { ...above, y: 2 }, [title], 200), false);
+		assert.equal(title.y, 130);
 	});
 
 	it("reserves label space and moves colliding headings without moving a node name", () => {
