@@ -38,13 +38,13 @@ export async function resumePendingNotes() {
 				clearPendingNotes(id);
 				continue;
 			}
-			const { importedAt, chunks, comment, settings } = readPendingNotes(id);
+			const { importedAt, chunks, pdf, comment, settings } = readPendingNotes(id);
 			if (source.importedAt !== importedAt) {
 				clearPendingNotes(id);
 				continue;
 			}
 			await extractionForImport(settings).importNotes({
-				filePath: source.filePath, subject: source.subject, comment, text: "", resume: { importedAt, chunks },
+				filePath: source.filePath, subject: source.subject, comment, text: "", pdf, resume: { importedAt, chunks },
 			});
 			emit("sources-changed", {});
 		} catch (error) {

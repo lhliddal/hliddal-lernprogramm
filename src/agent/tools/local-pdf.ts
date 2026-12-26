@@ -2,6 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import { basename } from "node:path";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { Tool } from "@earendil-works/pi-ai";
+import type { PDFPageProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { Type, type Static } from "typebox";
 import { pdfPageRanges, type PdfAccess } from "../../core/contracts/jobs.ts";
 import { IMAGE_BYTE_BUDGET, pdfTokenBudget } from "../../core/pdf-history.ts";
@@ -11,7 +12,7 @@ import { serverExecute } from "../tool-execute.ts";
 import { digest } from "../subjects.ts";
 import { headlessOverride, renderOpenPdfPage, type HeadlessApi } from "../subagents/headless.ts";
 import type { TypstSection } from "../subagents/pdf-index.ts";
-import { literalKey, openPdfBytes, pageTextsFor, parsePageSpec, pdfExtractWithPages, pdfPageInfo, pdfSearch } from "../subagents/pdf-ops.ts";
+import { literalKey, openPdfBytes, pageTextsFor, parsePageSpec, pdfExtractWithPages, pdfPageInfo, pdfPageNeedsImage, pdfSearch } from "../subagents/pdf-ops.ts";
 import { distributed, pdfSource } from "../subagents/pdf-source.ts";
 import { resolveSourcePath } from "./fs-shared.ts";
 import type { ReadModel } from "./read.ts";
@@ -56,6 +57,31 @@ export function pdfImageBudget(model?: PdfModel) {
 		// Allow framing and text in models with a serialized request limit.
 		bytes: Math.min(IMAGE_BYTE_BUDGET, Math.floor((limits?.maxRequestBytes ?? Infinity) * 0.9)),
 	};
+}
+
+function pageRenderOptions(model: PdfModel | undefined, dpi: number, crop?: PdfArgs["crop"]) {
+	const resize = model?.inputLimits?.images?.resize;
+	const rawFit = Math.max(resize?.maxWidth ?? 2000, resize?.maxHeight ?? 2000);
+	const fitLongSide = Number.isFinite(rawFit) && rawFit > 0 ? Math.min(2048, rawFit) : 2000;
+	return { dpi, fitLongSide, ...(crop ? { crop } : {}) };
+}
+
+async function preparePageImage(png: Buffer, model?: PdfModel) {
+	const image = await processImage(png, "image/png", { resizeOptions: model?.inputLimits?.images?.resize });
+	if (!image.ok) throw new Error(image.message);
+	return { ...image, cost: estimateImageTokens(image, model) };
+}
+
+/** Render and prepare a single original page within the same limits as chat. */
+export async function readPdfPageImage(page: PDFPageProxy, model: PdfModel, signal?: AbortSignal): Promise<RenderedPage> {
+	const budget = pdfImageBudget(model);
+	if (!model.input.includes("image") || Math.min(budget.count, model.inputLimits?.images?.maxPerMessage ?? Infinity) < 1) {
+		throw new Error("Das gewählte Extraktionsmodell unterstützt keine Seitenbilder.");
+	}
+	const image = await preparePageImage(await renderOpenPdfPage(page, pageRenderOptions(model, 200), signal), model);
+	signal?.throwIfAborted();
+	if (image.cost > budget.tokens || image.data.length > budget.bytes) throw new Error("Das Seitenbild überschreitet das Bildlimit des Extraktionsmodells.");
+	return { page: page.pageNumber, data: image.data, mimeType: image.mimeType };
 }
 
 /** The fallback reader already has a fixed source. Both providers use the same operations. */
@@ -189,8 +215,7 @@ export async function openLocalPdf(path: string, model: PdfModel | undefined, op
 
 	async function needsImage(n: number) {
 		if (source.kind === "tables" || source.kind === "typst" || typst.has(n) || !cache.text.get(n)?.trim()) return true;
-		const p = await pdfPageInfo(await doc.getPage(n));
-		return !p.text_length || p.image_count > 0 || p.vector_graphics || p.layout_sensitive || p.math_density >= 0.03;
+		return pdfPageNeedsImage(await pdfPageInfo(await doc.getPage(n)));
 	}
 
 	async function render(wanted: number[], { dpi = 200, crop }: PdfArgs, lines: string[], images: RenderedPage[]) {
@@ -223,10 +248,7 @@ export async function openLocalPdf(path: string, model: PdfModel | undefined, op
 		let remaining = opts.remainingImageBytes?.() ?? budget.bytes;
 		let tokens = opts.remainingImageTokens?.() ?? budget.tokens;
 		opts.onActivity?.(`pdf_render: ${wanted.join(",")} @${dpi}dpi`);
-		const resize = limits?.resize;
-		const rawFit = Math.max(resize?.maxWidth ?? 2000, resize?.maxHeight ?? 2000);
-		const fitLongSide = Number.isFinite(rawFit) && rawFit > 0 ? Math.min(2048, rawFit) : 2000;
-		const options = { dpi, fitLongSide, ...(crop ? { crop } : {}) };
+		const options = pageRenderOptions(model, dpi, crop);
 		const renderer = opts.headless ?? headlessOverride.current;
 		const supplied = await renderer?.renderPdfPages(path, wanted, options).catch(error => {
 			lines.push(String(error));
@@ -238,10 +260,9 @@ export async function openLocalPdf(path: string, model: PdfModel | undefined, op
 			try {
 				const png = supplied ? supplied.find(p => p.page === n)?.png : await renderOpenPdfPage(await doc.getPage(n), options, signal);
 				if (!png) throw new Error("no page image");
-				const image = await processImage(png, "image/png", { resizeOptions: resize });
+				const image = await preparePageImage(png, model);
 				signal?.throwIfAborted();
-				if (!image.ok) throw new Error(image.message);
-				const cost = estimateImageTokens(image, model);
+				const { cost } = image;
 				if (cost > tokens || image.data.length > remaining) {
 					if (cost > budget.tokens || image.data.length > budget.bytes) throw new Error("Image exceeds request budget. Use lower dpi or crop.");
 					if (stats) stats[cost > tokens ? "tokensDeferred" : "bytesDeferred"] = wanted.length - index;

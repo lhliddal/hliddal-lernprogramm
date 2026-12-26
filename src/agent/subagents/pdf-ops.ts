@@ -175,6 +175,11 @@ export async function pdfPageInfo(page: PDFPageProxy): Promise<PdfPageInfo> {
 	};
 }
 
+export function pdfPageNeedsImage(page: PdfPageInfo): boolean {
+	return !page.text_length || page.image_count > 0 || !!page.vector_graphics ||
+		!!page.layout_sensitive || page.math_density >= 0.03;
+}
+
 /** pdf_info: page count + per-page triage signals. */
 export async function pdfInfo(filePath: string): Promise<PdfInfo> {
 	const { doc, task } = await openDocument(filePath);
@@ -221,7 +226,7 @@ export function parsePageSpec(spec: string, total: number, ignored: string[] = [
 }
 
 export type PdfConversion =
-	| { kind: "converted"; pages: PdfPage[] }
+	| { kind: "converted"; pages: PdfPage[]; visualPages?: number[] }
 	| { kind: "too-long"; pageCount: number }
 	/** Broken, encrypted, or not a PDF at all: pdfjs could not read it. */
 	| { kind: "unreadable" };
@@ -233,7 +238,7 @@ function isAbortError(error: unknown): boolean {
 /** Server-internal loading-task seam for lifecycle tests, not a plugin capability.
  * Both injected and default loaders use the same conversion and cleanup path. */
 export function createPdfConverter(loadTask: PdfTaskLoader = loadBytes) {
-	return async (data: Uint8Array, maxPages: number, options?: { signal?: AbortSignal }): Promise<PdfConversion> => {
+	return async (data: Uint8Array, maxPages: number, options?: { signal?: AbortSignal; visuals?: boolean }): Promise<PdfConversion> => {
 		const signal = options?.signal;
 		let opened: Awaited<ReturnType<typeof openPdfBytes>> | undefined;
 		let result: PdfConversion | undefined;
@@ -244,6 +249,17 @@ export function createPdfConverter(loadTask: PdfTaskLoader = loadBytes) {
 			result = opened.doc.numPages > maxPages
 				? { kind: "too-long", pageCount: opened.doc.numPages }
 				: { kind: "converted", pages: await documentToMarkdown(opened.doc, undefined, signal) };
+			if (result.kind === "converted" && options?.visuals) {
+				const visualPages: number[] = [];
+				for (const { number, kind } of result.pages) {
+					signal?.throwIfAborted();
+					const info = await pdfPageInfo(await opened.doc.getPage(number));
+					// A page can contain drawn outlines without any text or bitmap.
+					if (kind === "image-only" || info.vector_graphics || info.image_count > 0 ||
+						(kind === "text" && pdfPageNeedsImage(info))) visualPages.push(number);
+				}
+				result.visualPages = visualPages;
+			}
 		} catch (error) {
 			failure = error;
 		} finally {
@@ -267,7 +283,7 @@ const defaultPdfConverter = createPdfConverter();
  * cap is checked before any page is read. Cancellation is cooperative: pdfjs's
  * Node fake worker cannot interrupt synchronous parsing/formatting. The promise
  * waits for opening/conversion and best-effort destruction, not a hard deadline. */
-export async function convertPdf(data: Uint8Array, maxPages: number, options?: { signal?: AbortSignal }): Promise<PdfConversion> {
+export async function convertPdf(data: Uint8Array, maxPages: number, options?: { signal?: AbortSignal; visuals?: boolean }): Promise<PdfConversion> {
 	return defaultPdfConverter(data, maxPages, options);
 }
 

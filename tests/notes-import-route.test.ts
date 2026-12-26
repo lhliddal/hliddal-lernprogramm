@@ -87,11 +87,18 @@ it("real route plus in-memory ledgers and faux stages reprocess identical import
 		readPositions: () => ({}), writePositions: () => {}, rewriteLedgers: () => {},
 	};
 	let calls = 0;
+	const imagePagePrompts: string[] = [];
 	const pipeline = createExtractionPipeline({ chatStore: stores.chatStore, graphStore,
 		engineFor: (role) => {
-			const faux = createFauxCore({});
-			faux.setResponses([() => {
-				if (role === "extractor") calls++;
+			const faux = createFauxCore({ models: [{ id: "vision", input: ["text", "image"] }] });
+			faux.setResponses([(context) => {
+				if (role === "extractor") {
+					calls++;
+					const user = context.messages.find(message => message.role === "user");
+					if (user && Array.isArray(user.content) && user.content.some(part => part.type === "image" && part.data.length > 0)) {
+						imagePagePrompts.push(user.content.filter(part => part.type === "text").map(part => part.text).join("\n"));
+					}
+				}
 				return fauxAssistantMessage([fauxToolCall(role === "extractor" ? "submit_findings" : "submit_review", role === "extractor" ? {
 					propositions: [{ id: "p1", name: "Synthetic import", statement: "Explicit notes imports process the whole file.", aliases: [] }], chains: [],
 				} : { links: [] })], { stopReason: "toolUse" });
@@ -111,6 +118,15 @@ it("real route plus in-memory ledgers and faux stages reprocess identical import
 	assert.equal(nodes.length, 8);
 	assert.equal(sources.size, 4);
 	assert.ok([...sources.values()].every((source) => source.extractions?.length === 2 && source.contentFp === undefined));
+
+	const scan = await POST(upload([{ name: "vision.pdf", bytes: tinyPdf([{ image: true }, { image: true }]) }]));
+	const { results } = await scan.json();
+	assert.equal(results[0].outcome, "completed", JSON.stringify(results));
+	assert.equal(imagePagePrompts.length, 2, "one original page image per extraction request");
+	assert.match(imagePagePrompts[0]!, /original image for PDF page 1/);
+	assert.match(imagePagePrompts[1]!, /original image for PDF page 2/);
+	const source = [...sources.values()].find(s => s.filePath === "vision.pdf");
+	assert.deepEqual(source?.sections?.visualPages, [1, 2]);
 });
 
 it("route returns 400 without files", async () => {
@@ -125,17 +141,21 @@ function upload(files: { name: string; bytes: Uint8Array<ArrayBuffer> | string }
 	return new Request("http://localhost/api/graph/import", { method: "POST", body: form });
 }
 
-it("a PDF reaches the pipeline as page-marked Markdown and reports skipped image-only pages", async () => {
-	const received: string[] = [];
-	extraction.importNotes = async ({ text }) => { received.push(text); return { nodes: 1, chains: 0 }; };
+it("adds original-page evidence for scans and leaves text notes alone", async () => {
+	const received = new Map<string, { text: string; visual?: number[]; original?: string }>();
+	extraction.importNotes = async ({ filePath, text, pdf }) => {
+		received.set(filePath, { text, visual: pdf?.visualPages, original: pdf?.data });
+		return { nodes: 1, chains: 0 };
+	};
 	const pdf = tinyPdf([{ image: true }, { runs: [{ text: "Week 3", x: 72, y: 700, size: 20 }, { text: "Plants make sugar.", x: 72, y: 660 }] }]);
 	const response = await POST(upload([{ name: "lecture.pdf", bytes: pdf }, { name: "notes.md", bytes: "# plain notes" }]));
 	const { results } = await response.json();
-	assert.deepEqual(received.sort(), ["# plain notes", "--- Page 2 ---\n\n# Week 3\n\nPlants make sugar."]);
-	const byName = (name: string) => results.find((r: { filePath: string }) => r.filePath === name);
-	assert.equal(byName("lecture.pdf").outcome, "completed");
-	assert.equal(byName("lecture.pdf").notice, "Scans können Lesefehler enthalten. 1 Seite ohne Text wurde übersprungen.");
-	assert.equal(byName("notes.md").notice, undefined, "text files carry no notice");
+	assert.deepEqual(received.get("lecture.pdf"), {
+		text: "--- Page 1 ---\n\n[Read the original page image.]\n\n--- Page 2 ---\n\n# Week 3\n\nPlants make sugar.",
+		visual: [1], original: Buffer.from(pdf).toString("base64"),
+	});
+	assert.equal(received.get("notes.md")?.text, "# plain notes");
+	assert.ok(results.every((r: { notice?: string }) => r.notice === undefined));
 });
 
 it("PDFs are known by their bytes, not their names", async () => {
@@ -203,42 +223,37 @@ it("PDFs with nothing to import are refused before any model call", async () => 
 	let calls = 0;
 	extraction.importNotes = async () => { calls++; return { nodes: 0, chains: 0 }; };
 	const response = await POST(upload([
-		{ name: "scan.pdf", bytes: tinyPdf([{ image: true }, {}]) },
+		{ name: "blank.pdf", bytes: tinyPdf([{}]) },
 		{ name: "broken.pdf", bytes: "%PDF-1.4\nnot really a pdf" },
 		{ name: "huge.pdf", bytes: tinyPdf(Array.from({ length: 1001 }, () => ({}))) },
 	]));
 	const { results } = await response.json();
 	assert.equal(calls, 0);
 	const errorOf = (name: string) => results.find((r: { filePath: string }) => r.filePath === name);
-	for (const [name, error] of [["scan.pdf", "Kein Text im PDF gefunden. Führe zuerst eine Texterkennung (OCR) durch."], ["broken.pdf", "PDF konnte nicht geöffnet werden. Prüfe, ob es beschädigt oder geschützt ist."], ["huge.pdf", "Teile das PDF in Dateien mit höchstens 1000 Seiten auf."]] as const) {
+	for (const [name, error] of [["blank.pdf", "Keine auswertbaren Inhalte im PDF gefunden."], ["broken.pdf", "PDF konnte nicht geöffnet werden. Prüfe, ob es beschädigt oder geschützt ist."], ["huge.pdf", "Teile das PDF in Dateien mit höchstens 1000 Seiten auf."]] as const) {
 		assert.equal(errorOf(name).ok, false);
 		assert.equal(errorOf(name).outcome, "failed");
 		assert.equal(errorOf(name).error, error);
 	}
 });
 
-it("PDF notices count only image-only pages, not blanks, and preserve the scanner caveat for text-only PDFs", async () => {
-	extraction.importNotes = async () => ({ nodes: 0, chains: 0 });
+it("selects mixed and scanned pages, and ignores blanks and plain text", async () => {
+	const evidence = new Map<string, number[] | undefined>();
+	extraction.importNotes = async ({ filePath, pdf }) => {
+		evidence.set(filePath, pdf?.visualPages);
+		return { nodes: 0, chains: 0 };
+	};
 	const text = { runs: [{ text: "Text page", x: 72, y: 600 }] };
 	const response = await POST(upload([
-		{ name: "mixed.pdf", bytes: tinyPdf([{ image: true }, {}, text, { image: true }]) },
+		{ name: "mixed.pdf", bytes: tinyPdf([{ image: true }, {}, text, { ...text, image: true }]) },
 		{ name: "text.pdf", bytes: tinyPdf([text]) },
+		{ name: "scan.pdf", bytes: tinyPdf([{ image: "mask" }, { image: "inline" }]) },
 	]));
 	const { results } = await response.json();
-	assert.equal(results.find((r: { filePath: string }) => r.filePath === "mixed.pdf").notice,
-		"Scans können Lesefehler enthalten. 2 Seiten ohne Text wurden übersprungen.");
-	assert.equal(results.find((r: { filePath: string }) => r.filePath === "text.pdf").notice, "Scans können Lesefehler enthalten.");
-	assert.ok(results.every((r: { ok: boolean }) => r.ok));
-});
-
-for (const image of ["mask", "inline"] as const) it(`mixed PDF notices include textless ${image} image pages`, async () => {
-	extraction.importNotes = async () => ({ nodes: 0, chains: 0 });
-	const response = await POST(upload([{ name: "mixed.pdf", bytes: tinyPdf([
-		{ runs: [{ text: "Readable text", x: 72, y: 600 }] }, { image },
-	]) }]));
-	const { results } = await response.json();
-	assert.equal(results[0].outcome, "completed");
-	assert.equal(results[0].notice, "Scans können Lesefehler enthalten. 1 Seite ohne Text wurde übersprungen.");
+	assert.deepEqual(evidence.get("mixed.pdf"), [1, 4]);
+	assert.deepEqual(evidence.get("scan.pdf"), [1, 2]);
+	assert.equal(evidence.get("text.pdf"), undefined);
+	assert.ok(results.every((r: { ok: boolean; notice?: string }) => r.ok && !r.notice));
 });
 
 for (const split of [false, true]) it(`server refuses actual file bytes over 25 MiB (${split ? "aggregate" : "single file"}) before the pipeline`, async () => {

@@ -1,7 +1,9 @@
 import { callUsage } from "../../core/prices.ts";
 import { transformMathDelimiters } from "../../core/math-delims.ts";
-import { chunkNotes, committedNoteParts, noteSections, noteSourceId } from "./note-sections.ts";
-import type { Usage } from "@earendil-works/pi-ai";
+import { chunkNotes, committedNoteParts, notesChunkVisualPage, noteSections, noteSourceId, type NotesPdf } from "./note-sections.ts";
+import type { Usage, UserMessage } from "@earendil-works/pi-ai";
+import { openPdfBytes } from "./pdf-ops.ts";
+import { readPdfPageImage, type RenderedPage } from "../tools/local-pdf.ts";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type, type Static, type TSchema } from "typebox";
 import { toToolResult } from "../tool-execute.ts";
@@ -535,7 +537,7 @@ function runExtractor(
 function runNotesExtractor(
 	engine: PiEngine | undefined,
 	sourceId: string,
-	prompt: string,
+	prompt: UserMessage["content"],
 	existingIds: ReadonlySet<string>,
 	signal: AbortSignal | undefined,
 	onStep: (usage: Usage, model: string, step: number, finishReason: string, tools: string) => void,
@@ -836,7 +838,7 @@ export interface ExtractionModels {
 }
 
 export interface ExtractionPipelineDeps extends GraphDeps, ExtractionModels {
-	saveNotes?: (id: string, input: { importedAt: string; chunks: string[]; comment?: string }) => void;
+	saveNotes?: (id: string, input: { importedAt: string; chunks: string[]; pdf?: NotesPdf; comment?: string }) => void;
 	clearNotes?: (id: string) => void;
 	captureImportExcerpts?: (id: string, importedAt: string, part: number, chunk: string,
 		propositions: SessionFindings["propositions"], resolved: ReadonlyMap<string, string>) => void;
@@ -866,6 +868,7 @@ export type StartChatExtractionResult =
 export interface NotesImportInput {
 	/** Full SHA-256 of PDF bytes before conversion, supplied by the local reader. */
 	pdfDigest?: string;
+	pdf?: NotesPdf;
 	/** Explicit re-selection of a previously interrupted source. */
 	continueAt?: string;
 	/** Internal restart only. The HTTP route never accepts a cursor. */
@@ -1480,6 +1483,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 	async function notesExtract(
 		jobKey: string,
 		input: NotesImportInput & { id: string; part?: { i: number; n: number } },
+		pageImage?: (engine: PiEngine, signal?: AbortSignal) => Promise<RenderedPage>,
 	): Promise<NotesFindings> {
 		// jobKey (per-chunk jobs, owner 2026-09-28): the registry key —
 		// "src#i" for chunk jobs — so the abort signal reaches the call.
@@ -1492,15 +1496,25 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 		const graph = getGraph(graphStore);
 		const digest = sourceDigest(graph, input.id);
 		const prompt = digest === "" ? view : `${digest}\n\n${view}`;
+		const engine = stageEngine("extractor", deps.extractor);
+		let content: UserMessage["content"] = prompt;
+		if (pageImage) {
+			if (!engine) throw new ModelsNotConfiguredError([ROLE_SLOT.extractor]);
+			const { page, data, mimeType } = await pageImage(engine, signal);
+			content = [
+				{ type: "text", text: `${prompt}\n\nThe original image for PDF page ${page} follows. Use it as source evidence alongside the extracted text. Read its diagrams, tables, notation and handwriting where legible. Never guess unreadable content.` },
+				{ type: "image", data, mimeType },
+			];
+		}
 		console.info(
 			`[extraction ${jobKey}] notes extractor starting (${view.split("\n").length} source lines` +
 				`${digest === "" ? "" : `, digest ${digest.split("\n").length} lines`})`,
 		);
 		const t0 = performance.now();
 		const findings = await runNotesExtractor(
-			stageEngine("extractor", deps.extractor),
+			engine,
 			input.id,
-			prompt,
+			content,
 			new Set(graph.nodes.map((n) => n.id)),
 			signal,
 			(usage, model, step, finishReason, tools) => {
@@ -1520,13 +1534,14 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 		// importNotes owns the source exclusion, including metadata and cleanup.
 		const t0 = performance.now();
 		const mergedStats: EmissionStats = { nodes: 0, chains: 0 };
+		let opened: Awaited<ReturnType<typeof openPdfBytes>> | undefined;
 		try {
 			// CHUNKED like the chat path (owner, 2026-09-28): each chunk is a
 			// standalone extract → audit → merge, so no single call carries a
 			// whole large file. Abort mid-run keeps earlier chunks merged
 			// (same doctrine as chat batches).
 			const { chunks, done } = input;
-			if (!input.resume) deps.saveNotes?.(id, { importedAt: input.importedAt, chunks, comment: input.comment });
+			if (!input.resume) deps.saveNotes?.(id, { importedAt: input.importedAt, chunks, ...(input.pdf && { pdf: input.pdf }), comment: input.comment });
 			console.info(
 				`[extraction ${id}] notes pipeline start (${input.filePath}) — ${chunks.length} chunk(s)`,
 			);
@@ -1561,7 +1576,17 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 						value: await runJob({ id, kind: "notes", label: input.filePath, part }, async (jobKey) => {
 							setPhase(jobKey, "extracting", "notes", input.filePath, part);
 							chunkSignal = runningExtractions.get(jobKey)?.controller.signal;
-							const findings = await notesExtract(jobKey, { ...input, text: chunk, part });
+							const pdf = input.pdf;
+							const page = pdf && notesChunkVisualPage(chunk, pdf.visualPages);
+							const findings = await notesExtract(jobKey, { ...input, text: chunk, part }, pdf && page ? async (engine, signal) => {
+								try {
+									opened ??= await openPdfBytes(Uint8Array.from(Buffer.from(pdf.data, "base64")));
+									return await readPdfPageImage(await opened.doc.getPage(page), engine.model, signal);
+								} catch (error) {
+									signal?.throwIfAborted();
+									throw new Error(`PDF-Seite ${page} konnte nicht als Bild ausgewertet werden. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+								}
+							} : undefined);
 							// SERIALIZED AUDIT (owner, 2026-09-28): audit + merge one
 							// at a time, process-wide — the auditor explores the graph
 							// as it stands AFTER every earlier job's merge. Reacquired
@@ -1634,6 +1659,8 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			if (err instanceof NotesImportError || err instanceof ModelsNotConfiguredError || err instanceof ProviderKeyMissingError) throw err;
 			throw new NotesImportError(err instanceof Error && err.name === "AbortError" ? "aborted" : "failed", mergedStats,
 				err instanceof Error ? err.message : String(err), { cause: err });
+		} finally {
+			await opened?.task.destroy().catch(() => undefined);
 		}
 	}
 
@@ -1682,11 +1709,13 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			const continuing = input.resume?.importedAt ?? input.continueAt;
 			const budget = (continuing ? source?.sections?.budget : undefined)
 				?? deps.getChunkTokens?.() ?? FACTORY_SETTINGS.graph.extractionChunkTokens;
-			const chunks = input.resume?.chunks ?? chunkNotes(input.text, budget);
-			const sections = { ...noteSections(chunks), budget, ...(input.pdfDigest && { pdfDigest: input.pdfDigest }) };
+			const chunks = input.resume?.chunks ?? chunkNotes(input.text, budget, input.pdf?.visualPages);
+			const sections = { ...noteSections(chunks), budget, ...(input.pdfDigest && { pdfDigest: input.pdfDigest }),
+				...(input.pdf && { visualPages: input.pdf.visualPages }) };
 			if ((input.continueAt && (source?.importedAt !== input.continueAt || !source.sections
 				|| (source.sections.pdfDigest && source.sections.pdfDigest !== input.pdfDigest)))
-				|| (continuing && source?.sections && source.sections.digest !== sections.digest)) {
+				|| (continuing && source?.sections && (source.sections.digest !== sections.digest
+					|| (source.sections.visualPages ?? []).join(",") !== (sections.visualPages ?? []).join(",")))) {
 				throw new Error("Die Datei, ihre Aufteilung oder der Importstand hat sich geändert. Prüfe den Importverlauf.");
 			}
 			const importedAt = continuing ?? new Date().toISOString();

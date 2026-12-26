@@ -5,11 +5,12 @@
  * (field "files"); the pipeline mints a deterministic source id per file
  * path, persists the source record (the file's provenance + the run's usage),
  * and runs
- * extractor → auditor → merger over the raw text.
+ * extractor → auditor → merger over Markdown and original page images.
  *
  * Only filename extensions listed in lib/notes-import-limits.ts are taken.
  * Among those files, a PDF (spotted by its %PDF- header) is converted to
- * Markdown first. Other files are decoded as UTF-8 unless a zero byte in
+ * Markdown first. The shared reader selects pages that also need images.
+ * Other files are decoded as UTF-8 unless a zero byte in
  * their first 8 KiB causes refusal. This is a binary-file heuristic, not
  * complete text or encoding validation. These refusals, and PDFs with
  * nothing to extract, occur before any source record or model call.
@@ -23,6 +24,7 @@
 import { stores, extractionStatuses, readNoteDocument, extractionForImport, committedNoteParts, NotesImportError, parseSettingsBody, sourceDirectory, subjects } from "@/src/server";
 import { type NotesImportProgress, IMPORT_EXTENSIONS, MAX_IMPORT_BODY_BYTES, MAX_IMPORT_BYTES, UNSUPPORTED_TYPE_MESSAGE, TOO_LARGE, notesPathError } from "@/lib/notes-import-limits.ts";
 import { FormBodyLimitError, readBoundedFormData } from "@/lib/bounded-form-data.ts";
+import { noteSourceId } from "@/src/agent/subagents/note-sections.ts";
 import {
 	ANTIGRAVITY_PROVIDER,
 	THINKING_LEVELS,
@@ -124,14 +126,16 @@ export async function POST(request: Request) {
 			if (!next) return;
 			const { file, requestIndex, filePath } = next;
 			try {
+				const source = continueAt ? stores.graphStore.readSources().find(s => s.id === noteSourceId(filePath)) : undefined;
 				const notes = IMPORT_EXTENSIONS.test(file.name)
-					? await readNoteDocument(new Uint8Array(await file.arrayBuffer()))
+					? await readNoteDocument(new Uint8Array(await file.arrayBuffer()), request.signal, source, true)
 					: { kind: "refused" as const, error: UNSUPPORTED_TYPE_MESSAGE };
 				if (notes.kind === "refused") {
 					results.push({ filePath, requestIndex, outcome: "failed", ok: false, error: notes.error });
 					continue;
 				}
-				const stats = await extraction.importNotes({ filePath, text: notes.text, ...(notes.pdfDigest && { pdfDigest: notes.pdfDigest }), subject, ...(continueAt && { continueAt }), comment: comment?.trim() }, () => sourceDirectory.registerImport(filePath));
+				const stats = await extraction.importNotes({ filePath, text: notes.text, ...(notes.pdfDigest && { pdfDigest: notes.pdfDigest }),
+					...(notes.pdf && { pdf: notes.pdf }), subject, ...(continueAt && { continueAt }), comment: comment?.trim() }, () => sourceDirectory.registerImport(filePath));
 				results.push({ filePath, requestIndex, outcome: "completed", ok: true, stats, ...(notes.notice ? { notice: notes.notice } : {}) });
 			} catch (err) {
 				if (err instanceof ModelsNotConfiguredError) {

@@ -89,7 +89,7 @@ export interface ProvenancePoint {
  * hash, so re-importing the same path uses the same source identity. */
 export interface NotesSource {
 	/** Identifies the exact converted sections eligible for manual continuation. */
-	sections?: { count: number; digest: string; budget?: number; pdfDigest?: string };
+	sections?: { count: number; digest: string; budget?: number; pdfDigest?: string; visualPages?: number[] };
 	id: string;
 	filePath: string;
 	subject?: string;

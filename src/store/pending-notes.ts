@@ -2,10 +2,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:f
 import { join } from "node:path";
 import { PATHS } from "../../config.ts";
 import type { ChatSettings } from "../core/contracts/chat.ts";
+import type { NotesPdf } from "../agent/subagents/note-sections.ts";
 import { removeLeftoverTemps, writeFileAtomicSync } from "./atomic-write.ts";
 
-// The source ledger stays small. Keep the converted input only while a
-// file is running, so a restart never needs access to the original path.
+// The source ledger stays small. Retain the converted input and any PDF
+// needed for pending page images only while an import is running.
 const directory = join(PATHS.graph, "pending-notes");
 const sourceId = /^src_[a-f0-9]{12}$/;
 function file(id: string) {
@@ -16,6 +17,7 @@ function file(id: string) {
 interface PendingNotes {
 	importedAt: string;
 	chunks: string[];
+	pdf?: NotesPdf;
 	comment?: string;
 	settings: ChatSettings;
 }
