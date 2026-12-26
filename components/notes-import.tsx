@@ -5,9 +5,10 @@ import { WaypointsIcon } from "lucide-react";
 import { Hint } from "@/components/ui/hint";
 import { IMPORT_ACCEPT } from "@/lib/notes-import-limits.ts";
 import { useInteractionLayer, useInteractionLayers } from "@/components/interaction-layers";
-import type { ChatSettings, ModelCatalogEntry } from "@/src/core";
+import type { ChatSettings, ModelCatalogEntry, SubjectCatalog } from "@/src/core";
 import { GraphModelPicker } from "./graph-model-picker";
-import { SubjectPicker, useSubjects } from "./hybrid-controls";
+import { SUBJECTS_CHANGED } from "./subject-catalog-ui";
+import { useSubjects } from "./hybrid-controls";
 import { Button } from "./ui/button";
 import { HostCloseButton } from "./host-close-button";
 import { HostDialog, INTERACTION_LAYER_Z_BASE } from "@/components/host-dialog";
@@ -142,32 +143,96 @@ export function NotesImportControl({ importing, onImportFiles }: { importing: bo
 	);
 }
 
+const subjectKey = (name: string) => name.trim().normalize().replace(/\s+/gu, " ").toLowerCase();
+
+// Resolve again on confirmation in case another window just created this subject.
+async function createImportSubject(title: string, archived: boolean) {
+	const endpoint = "/api/subjects/catalog";
+	const response = await fetch(endpoint, { cache: "no-store" });
+	if (!response.ok) throw new Error("Fachliste nicht lesbar.");
+	const { revision, subjects }: SubjectCatalog = await response.json();
+	const existing = subjects.filter(s => subjectKey(s.title) === subjectKey(title));
+	if (existing.length > 1) throw new Error("Mehrere Fächer haben diesen Namen. Wähle das passende Fach aus.");
+	if (existing.length) return existing[0]!.id;
+	const subject = { id: crypto.randomUUID(), title, semester: "", sources: [], archived };
+	const saved = await fetch(endpoint, {
+		method: "PUT", headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ revision, subjects: [...subjects, subject] }),
+	});
+	if (!saved.ok) throw new Error((await saved.json()).error || "Fach konnte nicht gespeichert werden.");
+	window.dispatchEvent(new window.Event(SUBJECTS_CHANGED));
+	return subject.id;
+}
+
 function ImportDialog({ files, close, start }: {
 	files: File[];
 	close: () => void;
 	start: (options: NotesImportOptions) => void;
 }) {
-	const [subject, setSubject] = useState("");
-	const catalog = useSubjects(subject);
+	const listId = useId();
+	const { subjects, failed } = useSubjects();
+	const [name, setName] = useState("");
+	const [choice, setChoice] = useState<string>();
+	const [archived, setArchived] = useState(false);
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState("");
+	const title = name.trim();
+	const matches = subjects.filter(s => subjectKey(s.title) === subjectKey(title));
+	const selected = matches.length === 1 ? matches[0] : matches.find(s => s.id === choice);
+	const creating = !!title && !matches.length;
 	const [model, setModel] = useState<ModelCatalogEntry>();
 	const [thinkingLevel, setThinkingLevel] = useState<ChatSettings["thinkingLevel"]>();
 	const [comment, setComment] = useState("");
 
-	return <HostDialog open aria-label="Dateien auswerten" onClose={close}
+	async function confirm() {
+		setBusy(true);
+		try {
+			const subject = creating ? await createImportSubject(title, archived) : selected?.id;
+			start({ subject, comment: comment.trim() || undefined,
+				model: model && { provider: model.provider, id: model.id }, thinkingLevel });
+		} catch (err) {
+			setBusy(false);
+			setError(err instanceof Error ? err.message : "Fach konnte nicht gespeichert werden.");
+		}
+	}
+
+	return <HostDialog open aria-label="Dateien auswerten" onClose={() => {
+		if (busy) return "blocked";
+		close();
+		return "closed";
+	}}
 		backdropProps={{ className: "lh-no-drag fixed inset-0 flex items-center justify-center bg-background/80 p-4" }}
 		frame={<div className="flex max-h-full w-[34rem] max-w-full flex-col gap-4 rounded-xl border bg-card p-5 text-sm shadow-xl" />}>
 		<header className="flex items-center justify-between gap-2">
 			<h2 className="font-semibold">Dateien auswerten</h2>
-			<HostCloseButton onClick={close} />
+			<HostCloseButton disabled={busy} onClick={close} />
 		</header>
-		<div className="min-h-0 space-y-3 overflow-y-auto">
+		<fieldset disabled={busy} className="min-h-0 min-w-0 space-y-3 overflow-y-auto">
 			<p className="wrap-anywhere text-muted-foreground">{files.length === 1 ? notesPath(files[0]!) :
 				`${files.length} Dateien · ${files[0]!.webkitRelativePath?.split("/")[0] || files[0]!.name} …`}</p>
-			<div className="flex items-center justify-between gap-3">
-				<span className="font-medium">Fach</span>
-				<SubjectPicker forImport catalog={catalog} disabled={false} onChange={setSubject} />
-			</div>
-			<GraphModelPicker task="import" model={model} onModelChange={setModel} disabled={false}
+			<label className="block font-medium">Fach (optional)
+				<input list={listId} value={name} placeholder="Fach auswählen oder neuen Namen eingeben"
+					className="mt-1.5 block w-full rounded-lg border bg-background px-2.5 py-2 font-normal placeholder:text-muted-foreground focus-visible:outline-ring"
+					onInput={e => { setName(e.currentTarget.value); setChoice(undefined); setArchived(false); setError(""); }} />
+			</label>
+			<datalist id={listId}>
+				{subjects.map(s => <option key={s.id} value={s.title}>{[s.semester, s.archived && "Archiviert"].filter(Boolean).join(" · ")}</option>)}
+			</datalist>
+			{failed && <p className="text-xs text-destructive">Fachliste konnte nicht geladen werden.</p>}
+			{matches.length > 1 && <div className="space-y-1">
+				{matches.map(s => <label key={s.id} className="flex items-center gap-2">
+					<input type="radio" name={listId} checked={choice === s.id} onChange={() => setChoice(s.id)} />
+					{s.title} · {s.semester || s.id}{s.archived && " (archiviert)"}
+				</label>)}
+			</div>}
+			{creating && <label className="flex items-start gap-2">
+				<input type="checkbox" className="mt-1 accent-primary" checked={archived} onChange={e => setArchived(e.target.checked)} />
+				<span>Früheres Fach<span className="block text-xs text-muted-foreground">
+					{archived ? "Wird direkt archiviert und bleibt im Graphen sichtbar." : "Ohne Häkchen wird das neue Fach als aktiv angelegt."}
+				</span></span>
+			</label>}
+			{matches.length === 1 && <p className="text-xs text-muted-foreground">{selected?.archived ? "Archiviertes Fach" : "Bestehendes Fach"}</p>}
+			<GraphModelPicker task="import" model={model} onModelChange={setModel} disabled={busy}
 				thinkingLevel={thinkingLevel} onThinkingChange={setThinkingLevel} />
 			<label className="block border-t pt-3 font-medium">Zusatzhinweise (optional)
 				<textarea value={comment} onChange={event => setComment(event.target.value)} rows={3}
@@ -175,13 +240,13 @@ function ImportDialog({ files, close, start }: {
 					className="mt-2 block w-full resize-y rounded-lg border bg-background p-2.5 font-normal placeholder:text-muted-foreground focus-visible:outline-ring" />
 			</label>
 			<p className="text-xs text-muted-foreground">Modell und Hinweise gelten für die Extraktion und den Abgleich mit dem Graphen bei diesem Import.</p>
-		</div>
+		</fieldset>
+		{error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 		<footer className="flex justify-end gap-2">
-			<Button size="sm" variant="ghost" onClick={close}>Abbrechen</Button>
-			<Button size="sm" disabled={!!subject && !catalog.current} onClick={() => start({
-				subject: subject || undefined, comment: comment.trim() || undefined,
-				model: model && { provider: model.provider, id: model.id }, thinkingLevel,
-			})}>Auswertung starten</Button>
+			<Button size="sm" variant="ghost" disabled={busy} onClick={close}>Abbrechen</Button>
+			<Button size="sm" disabled={busy || (matches.length > 1 && !selected)} onClick={confirm}>
+				{busy ? "Wird vorbereitet…" : "Auswertung starten"}
+			</Button>
 		</footer>
 	</HostDialog>;
 }

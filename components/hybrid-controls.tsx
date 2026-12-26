@@ -65,8 +65,7 @@ function LearningMenu({ title, hint, label, children, closeOnChange }: { closeOn
 	</>;
 }
 
-export function SubjectPicker({ subjectHost, catalog, disabled, onChange, forImport = false }: {
-	forImport?: boolean;
+export function SubjectPicker({ subjectHost, catalog, disabled, onChange }: {
 	subjectHost?: HTMLElement | null;
 	catalog: ReturnType<typeof useSubjects>;
 	disabled: boolean;
@@ -83,11 +82,11 @@ export function SubjectPicker({ subjectHost, catalog, disabled, onChange, forImp
 			onChange={e => {
 				if (e.target.value === NEW_SUBJECT) return settings.open("subjects", NEW_SUBJECT);
 				onChange(e.target.value);
-				if (!forImport) restoreWritingFocus(e.currentTarget);
+				restoreWritingFocus(e.currentTarget);
 			}}>
 			<option value="">{failed ? "Fächer nicht ladbar" : "Ohne Fach"}</option>
 			{subject && !current && <option value={subject}>Fach nicht verfügbar</option>}
-			{subjects.filter(s => forImport || !s.archived || s.id === subject).map(s => <option key={s.id} value={s.id}>{!forImport && s.sources.some(item => !item.available) ? "⚠ " : ""}{s.title}{s.semester && subjects.some(other => other.id !== s.id && other.title === s.title) && ` · ${s.semester}`}{s.archived && " (archiviert)"}</option>)}
+			{subjects.filter(s => !s.archived || s.id === subject).map(s => <option key={s.id} value={s.id}>{s.sources.some(item => !item.available) ? "⚠ " : ""}{s.title}{s.semester && subjects.some(other => other.id !== s.id && other.title === s.title) && ` · ${s.semester}`}{s.archived && " (archiviert)"}</option>)}
 			<option value={NEW_SUBJECT}>＋ Fach hinzufügen…</option>
 		</select>
 			<ChevronDown size={13} className="pointer-events-none absolute right-2 text-muted-foreground"/>
@@ -95,7 +94,7 @@ export function SubjectPicker({ subjectHost, catalog, disabled, onChange, forImp
 	);
 	return <>
 		{subjectHost ? createPortal(select, subjectHost) : subjectHost === undefined && select}
-		{!forImport && current && <LearningMenu title="Hilfsmittel" hint="Hilfsmittel anzeigen" label={`Hilfsmittel (${current.sources.length})`}>
+		{current && <LearningMenu title="Hilfsmittel" hint="Hilfsmittel anzeigen" label={`Hilfsmittel (${current.sources.length})`}>
 			<strong>{current.title}</strong>
 			<ul className="grid gap-1">
 				{current.sources.map((s, index) => <li key={index}>

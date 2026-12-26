@@ -182,8 +182,11 @@ it("graph menu clearly distinguishes extraction from lesson material, above unch
 });
 it("chooses an archived subject and optional model for one confirmed selection only", async () => {
 	const calls: unknown[] = [];
-	globalThis.fetch = async url => url === "/api/subjects"
-		? Response.json([{ id: "mat", title: "Mathematik", archived: true, sources: [] }])
+	const existing = { id: "mat", title: "Mathematik", archived: true, sources: [] };
+	const writes: { subjects: { id: string; title: string; archived: boolean }[] }[] = [];
+	globalThis.fetch = async (url, init) => url === "/api/subjects/catalog"
+		? init?.method === "PUT" ? Response.json(writes.push(JSON.parse(String(init.body)))) : Response.json({ revision: "1", subjects: [existing] })
+		: url === "/api/subjects" ? Response.json([existing])
 		: Response.json({ providers: [{ id: "fixture", keyPresent: true }], models: [{
 			provider: "fixture", id: "m", name: "Testmodell", input: ["text"], supportedLevels: ["medium", "high"],
 			reasoning: true, cost: null, contextWindow: 8192, maxTokens: 1024,
@@ -197,10 +200,14 @@ it("chooses an archived subject and optional model for one confirmed selection o
 	const click = (text: string) => act(async () => { [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!.click(); });
 	await pick();
 	assert.equal(calls.length, 0);
-	assert.match(document.body.textContent!, /Mathematik \(archiviert\)/);
-	const subject = document.querySelector("select")!;
-	Object.defineProperty(subject, "value", { value: "mat", configurable: true });
-	await act(async () => { subject.dispatchEvent(new dom.window.Event("change", { bubbles: true })); });
+	const enter = async (title: string) => {
+		const subject = document.querySelector<HTMLInputElement>("input[list]")!;
+		assert.equal(subject.value, "");
+		subject.value = title;
+		await act(async () => { subject.dispatchEvent(new dom.window.Event("input", { bubbles: true })); });
+	};
+	await enter(" mathematik ");
+	assert.match(document.body.textContent!, /Archiviertes Fach/);
 	await click("Modell auswählen");
 	await act(async () => document.querySelector<HTMLElement>('[data-testid="model-option-m"]')!.click());
 	await click("Standard · Mittel");
@@ -208,7 +215,18 @@ it("chooses an archived subject and optional model for one confirmed selection o
 	await click("Auswertung starten");
 	await pick();
 	await click("Auswertung starten");
-	assert.deepEqual(calls, [{ subject: "mat", model: { provider: "fixture", id: "m" }, thinkingLevel: "high" }, {}]);
+	assert.equal(writes.length, 0);
+	await pick();
+	await enter("Mechanik I");
+	const box = document.querySelector<HTMLInputElement>('input[type=checkbox]')!;
+	assert.ok(box);
+	await act(async () => { box.checked = true; box.click(); });
+	assert.equal(writes.length, 0);
+	await click("Auswertung starten");
+	const created = writes.at(0)?.subjects[1];
+	assert.equal(created?.title, "Mechanik I");
+	assert.equal(created?.archived, true);
+	assert.deepEqual(calls, [{ subject: "mat", model: { provider: "fixture", id: "m" }, thinkingLevel: "high" }, {}, { subject: created?.id }]);
 });
 
 it("busy graph action names extraction, and preserves the enabled queue picker", () => {
