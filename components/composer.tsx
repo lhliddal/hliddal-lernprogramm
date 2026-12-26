@@ -309,7 +309,7 @@ export function Composer({
 											: "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40",
 									)}
 								>
-									<SendIcon className={stop ? "size-4" : "size-5"} />
+									<SendIcon className={cn(stop ? "size-4" : "size-5", SendIcon === SendHorizontalIcon && "translate-x-px")} />
 									{followUp && !modifier && <span className="text-sm font-medium @max-[20rem]:hidden">Einreihen</span>}
 								</button>
 							</Hint>

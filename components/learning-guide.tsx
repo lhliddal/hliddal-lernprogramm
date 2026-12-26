@@ -204,7 +204,7 @@ function LearningGuide({ close, openSettings, closeSettings }: GuideActions & { 
 		<header className="flex min-h-15 shrink-0 items-center gap-3 border-b border-border/70 px-4 md:min-h-17 md:px-6">
 			<h2 className="flex-1 font-title text-xl tracking-tight">{title}</h2>
 			<Hint label="Schliessen" binding="escape" side="left">
-				<button type="button" className={iconButton} aria-label="Hilfe schliessen" onClick={close}><X size={18} /></button>
+				<button type="button" className={iconButton} aria-label="Hilfe schliessen" onClick={close}><X className="size-5" aria-hidden="true" /></button>
 			</Hint>
 		</header>
 		<div className="flex min-h-0 flex-1">

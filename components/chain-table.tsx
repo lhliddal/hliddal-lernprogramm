@@ -322,7 +322,7 @@ export function ChainTableBody({
 				{onOrganizationChange && <button title="Ordner für Quellen erstellen" type="button" aria-label="Ordner hinzufügen" data-testid="add-source-folder"
 					onClick={() => setCreatingFolder(true)} className="lh-no-drag rounded-lg p-2 text-muted-foreground hover:bg-accent"><FolderPlusIcon className="size-4" /></button>}
 				<div className="relative shrink-0">
-					<SearchIcon className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+					<SearchIcon className="pointer-events-none absolute left-2 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
 					<input
 						ref={searchRef}
 						value={query}

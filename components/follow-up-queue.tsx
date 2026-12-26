@@ -187,7 +187,7 @@ export function FollowUps({ queue, busy, blocked, failed, send, steer, compact, 
 						{deliver && <button type="button" title={action} aria-label={busy ? "Steer · Jetzt eingreifen" : action}
 							className="flex items-center gap-1 text-xs font-medium text-primary" disabled={locked || blocked}
 							onClick={() => void queue.deliver(entry, deliver)}>
-							<SendHorizontalIcon />{busy && "Steer"}
+							<SendHorizontalIcon className={busy ? undefined : "translate-x-[0.5px]"} />{busy && "Steer"}
 						</button>}
 						<button type="button" className="danger-action" title="Nachricht entfernen" disabled={locked} onClick={() => queue.remove(entry)}><XIcon /></button>
 					</>}

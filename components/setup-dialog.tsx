@@ -37,6 +37,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { XIcon } from "lucide-react";
 import { HostDialog } from "@/components/host-dialog";
 import { useInteractionLayers } from "@/components/interaction-layers";
 import type React from "react";
@@ -442,16 +443,12 @@ function OpenSetupDialog({ onClose, onDone }: SetupDialogProps) {
 				<header className="flex h-15 shrink-0 items-center gap-3 border-b border-border px-5">
 					<h2 className="font-title text-2xl tracking-tight">Modelle einrichten</h2>
 					<Hint label="Schliessen" binding="escape" side="left">
-<button
-						type="button"
-						aria-label="Einrichtung schliessen"
-						data-testid="setup-close"
-						onClick={onClose}
-						className="ml-auto text-muted-foreground transition-colors hover:text-foreground"
-					>
-						✕
-					</button>
-</Hint>
+						<button type="button" aria-label="Einrichtung schliessen" data-testid="setup-close"
+							className="ml-auto grid size-9 shrink-0 place-items-center rounded-lg text-foreground/75 transition-colors hover:bg-accent hover:text-foreground"
+							onClick={onClose}>
+							<XIcon className="size-5" aria-hidden="true" />
+						</button>
+					</Hint>
 				</header>
 
 				{catalogFailure && (

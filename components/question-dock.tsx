@@ -338,7 +338,7 @@ export function QuestionDockBar({
 				className="dock-variant flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-accent/40"
 			>
 				<span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
-					<PlayIcon className="size-3.5" />
+					<PlayIcon className="size-3.5 translate-x-[0.5px]" />
 				</span>
 				<span className="min-w-0 flex-1">
 					<span className="block text-sm font-medium">Teste dein Verständnis</span>
