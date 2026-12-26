@@ -853,7 +853,7 @@ function SessionsSidebar() {
 			</div>
 			{/* Preserve search, scroll position and activity state without focusable offscreen rows. */}
 			<div id="sidebar-sessions" inert={!open} data-visible={open} className={cn("lh-sidebar-content lh-sidebar-fade flex w-72 flex-1 flex-col overflow-hidden pr-px", open ? "min-h-40" : "min-h-9")}>
-				<div className="mx-2 mb-2 flex shrink-0 items-center gap-2">
+				<div className="mx-3 mb-2 flex shrink-0 items-center gap-2">
 					<Hint label="Im aktuellen Filter nach Sitzungen suchen" action="sessions-search" side="bottom">
 					<span className="relative flex-1">
 						<Input
