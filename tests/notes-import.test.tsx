@@ -159,28 +159,24 @@ it("the Files picker's accept lists only types the queue takes, in any letter ca
 	for (const extension of accepted) assert.ok(IMPORT_EXTENSIONS.test(`NOTES${extension.toUpperCase()}`), extension);
 	assert.ok(!IMPORT_EXTENSIONS.test("README") && !IMPORT_EXTENSIONS.test("notes.md.bak") && !IMPORT_EXTENSIONS.test("notes.docx"));
 });
-it("graph menu clearly distinguishes extraction from lesson material, above unchanged Files/Folder choices", async () => {
+it("graph panel distinguishes extraction from lesson material and offers files, folder and history", async () => {
 	const selected: unknown[] = [];
 	host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
 	await act(async () => { root!.render(<InteractionLayersProvider><NotesImportControl importing={false} onImportFiles={(files) => selected.push(files)} /></InteractionLayersProvider>); });
 	const trigger = host.querySelector<HTMLButtonElement>('[data-testid="import-notes"]')!;
-	assert.equal(trigger.textContent, "Dateien auswerten…");
+	assert.equal(trigger.textContent, "Neue Daten");
 	assert.ok(trigger.querySelector(".lucide-waypoints"));
 	await act(async () => { trigger.click(); });
-	const menu = host.querySelector('[role="menu"]')!;
-	assert.equal(menu.getAttribute("aria-label"), "Wissen aus Dateien in den Graphen übernehmen");
-	assert.equal(menu.querySelector("p")!.textContent, "Für eine Lektion kannst du Unterlagen direkt im Chat anhängen.");
-	assert.equal(menu.getAttribute("aria-describedby"), menu.querySelector("p")!.id);
-	assert.ok(menu.className.includes("w-52"), "compact width wraps the short hint");
-	assert.deepEqual(Array.from(menu.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent), ["Dateien", "Ordner", "Importverlauf"]);
-	assert.equal(menu.firstElementChild!.textContent, "Für eine Lektion kannst du Unterlagen direkt im Chat anhängen.");
+	const panel = host.querySelector('[data-right-panel-entry]')!;
+	assert.match(panel.textContent!, /Für eine Lektion kannst du Unterlagen direkt im Chat anhängen/);
+	assert.deepEqual(Array.from(panel.querySelectorAll("button")).map(item => item.textContent), ["Dateien auswählen", "Ordner auswählen", "Importverlauf"]);
 	const inputs = host.querySelectorAll<HTMLInputElement>('input[type="file"]');
 	let filesClicks = 0, folderClicks = 0;
 	inputs[0]!.click = () => { filesClicks++; }; inputs[1]!.click = () => { folderClicks++; };
-	await act(async () => { menu.querySelector<HTMLButtonElement>("button")!.click(); });
+	await act(async () => { panel.querySelector<HTMLButtonElement>("button")!.click(); });
 	assert.equal(filesClicks, 1);
 	await act(async () => { trigger.click(); });
-	await act(async () => { host!.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[1]!.click(); });
+	await act(async () => { panel.querySelectorAll<HTMLButtonElement>("button")[1]!.click(); });
 	assert.equal(folderClicks, 1);
 	assert.deepEqual(selected, [], "opening either picker itself never enqueues work");
 });
@@ -233,9 +229,9 @@ it("chooses an archived subject and optional model for one confirmed selection o
 	assert.deepEqual(calls, [{ subject: "mat", model: { provider: "fixture", id: "m" }, thinkingLevel: "high" }, {}, { subject: created?.id }]);
 });
 
-it("busy graph action names extraction, and preserves the enabled queue picker", () => {
+it("busy graph action keeps its name and enabled queue picker", () => {
 	const html = renderToStaticMarkup(<NotesImportControl importing onImportFiles={() => {}} />);
-	assert.match(html, /Wird ausgewertet…/);
+	assert.match(html, /Neue Daten/);
 	assert.doesNotMatch(html, /Import notes|Importing…|disabled/);
 });
 
@@ -263,7 +259,7 @@ it("continues from history with the original folder path and no new subject", as
 	await act(async () => root!.render(<InteractionLayersProvider><NotesImportControl importing={false}
 		onImportFiles={(files, options) => { void postNotesImport(Array.from(files!), options); }} /></InteractionLayersProvider>));
 	const click = (text: string) => act(async () => { [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!.click(); });
-	await click("Dateien auswerten…");
+	await click("Neue Daten");
 	await click("Importverlauf");
 	assert.match(document.body.textContent!, /2\/3 Abschnitte/);
 	const input = document.querySelector<HTMLInputElement>("li input[type=file]")!;

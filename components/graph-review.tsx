@@ -1,11 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpIcon, BrushCleaningIcon, Loader2Icon, MessageSquareIcon, Undo2Icon } from "lucide-react";
+import { ArrowUpIcon, ArrowUpLeftIcon, BrushCleaningIcon, Loader2Icon, MessageSquareIcon, Undo2Icon } from "lucide-react";
 import { reviewLabel, type ChatSettings, type Cluster, type GraphNode, type ModelCatalogEntry, type ReviewLevel, type ReviewStatus, type ReviewSuggestion } from "@/src/core";
 import { ToolContentResponse } from "./ai-elements/message";
-import { HostCloseButton } from "./host-close-button";
-import { HostDialog } from "./host-dialog";
+import { useGraphPanel } from "./graph-panel";
 import { SUBJECTS_CHANGED } from "./subject-catalog-ui";
 import { GraphModelPicker } from "./graph-model-picker";
 import { Button } from "./ui/button";
@@ -22,9 +21,8 @@ type Action =
 	| { action: "apply"; id: string; indices: number[] }
 	| { action: "cancel" | "dismiss" | "undo"; id: string };
 
-export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; clusters: Cluster[] }) {
-	const [open, setOpen] = useState(false);
-	const [chatMode, setChatMode] = useState(false);
+export function GraphReviewControl({ nodes, clusters, onRearrange }: { onRearrange?: () => void; nodes: GraphNode[]; clusters: Cluster[] }) {
+	const [chat, setChatMode] = useState(false);
 	const [draft, setDraft] = useState("");
 	const [history, setHistory] = useState<string[]>([]);
 	const [level, setLevel] = useState<ReviewLevel>("normal");
@@ -38,13 +36,15 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 	const request = useRef(0);
 	const { job, last } = status ?? {};
 	const running = job?.phase === "running";
-	const chat = job ? !!job.chat : chatMode;
+	const { close, open: openPanel, active: open, render } = useGraphPanel(chat ? "Graph-Chat" : "Aufräumen");
+	const otherJob = job && !!job.chat !== chat;
 	const changes = job?.phase === "ready" && job.chat?.changes;
 	const input = useRef<HTMLTextAreaElement>(null);
 	const conversation = useRef<HTMLDivElement>(null);
 	useEffect(() => {
 		const el = conversation.current;
-		if (el) el.scrollTop = el.scrollHeight;
+		const transcript = el?.querySelector<HTMLElement>("[data-transcript]");
+		if (el && transcript) el.scrollTop = Math.max(0, transcript.offsetHeight - el.clientHeight + 48);
 	}, [history, job?.phase, open, chat]);
 
 	// A GET in flight must never replace a newer cancellation or decision.
@@ -68,7 +68,6 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 				setSelection(next.job?.suggestions.flatMap((op, i) => op.clear ? [i] : []) ?? []);
 			}
 			const change = action?.action;
-			if (next.job?.chat) setChatMode(true);
 			if (action?.action === "start" && action.messages) {
 				setDraft("");
 				setHistory(prev => job?.chat ? [...prev, ...action.messages!.slice(-3, -1)] : prev);
@@ -83,7 +82,7 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 					...(job.chat!.changes ?? []), outcome].filter(Boolean).join("\n").slice(0, 2400) || job.error || "Keine Änderung"]);
 				if (change === "apply" && job.chat.changes) window.dispatchEvent(new Event(SUBJECTS_CHANGED));
 			} else if (change === "apply" || change === "undo") {
-				setOpen(false);
+				close();
 			}
 			if (change === "apply" || change === "undo" || (next.job?.applied?.length && !job?.applied?.length)) {
 				window.dispatchEvent(new CustomEvent("lh:graph-revision", { detail: { review: true } }));
@@ -96,7 +95,7 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 		} finally {
 			if (action) setBusy(false);
 		}
-	}, [job]);
+	}, [job, close]);
 
 	useEffect(() => {
 		if (!notice) return;
@@ -118,7 +117,11 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 		void load({ action: "start", id: job?.id, level, messages: [...prior.slice(-8), draft.trim()],
 			model: model && { provider: model.provider, id: model.id }, thinkingLevel });
 	}
-	const title = "Wissensgraph aufräumen";
+	function show(asChat: boolean) {
+		setChatMode(asChat);
+		openPanel();
+		if (!busy) void load();
+	}
 	const applied = job?.applied?.length ?? 0;
 	const hasPreview = job?.phase === "ready" && job.suggestions.length > 0;
 	const byId = useMemo(() => new Map(hasPreview ? nodes.map(n => [n.id, n] as const) : []), [nodes, hasPreview]);
@@ -133,48 +136,37 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 		<>
 			<span className="sr-only" role="status">{notice}</span>
 			<span className="mx-0.5 h-4 border-l" />
-			<Hint label={notice || (running ? "Prüfung läuft" : hasPreview ? "Vorschläge prüfen" : title)} side="bottom">
-				<button type="button" aria-label={title} aria-haspopup="dialog" data-testid="graph-review"
-					className="relative flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent"
-					onClick={() => { setOpen(true); void load(); }}>
-					{running ? <Loader2Icon className="size-3.5 animate-spin" /> : <BrushCleaningIcon className="size-3.5" />}
-					<span className="@max-[48rem]/graph:sr-only">{hasPreview || changes ? "Vorschläge" : job?.chat ? "Graph-Chat" : applied ? "Änderungen" : "Aufräumen"}</span>
-					{(hasPreview || applied > 0) && <span className="absolute top-0 right-0 size-1.5 rounded-full bg-primary" />}
-				</button>
-			</Hint>
-			{open && <HostDialog open aria-label={title} onClose={() => {
-				if (busy) return "blocked";
-				setOpen(false);
-				return "closed";
-			}} backdropProps={{ className: "lh-no-drag fixed inset-0 flex items-center justify-center bg-background/80 p-4" }}
-				frame={<div className="flex max-h-full w-[37rem] max-w-full flex-col overflow-y-auto rounded-2xl border bg-card text-sm shadow-xl" />}>
-				<header className="flex shrink-0 items-center gap-3 border-b px-4 sm:px-6">
-					{job ? <h2 className="py-4 font-semibold">{chat ? "Graph-Chat" : running ? "Prüfung läuft" : job.phase === "failed" ? "Prüfung fehlgeschlagen" : "Ergebnis der Prüfung"}</h2> :
-						<div role="group" aria-label="Modus" className="flex gap-4 sm:gap-6">
-							{["Aufräumen", "Graph-Chat"].map((label, i) => (
-								<button type="button" key={label} aria-pressed={chat === !!i} disabled={busy}
-									className="flex items-center gap-2 py-4 font-medium text-muted-foreground transition-colors hover:text-foreground aria-pressed:shadow-[inset_0_-2px_currentColor] aria-pressed:text-foreground"
-									onClick={() => setChatMode(!!i)}>
-									{i ? <MessageSquareIcon className="hidden size-4 sm:block" /> : <BrushCleaningIcon className="hidden size-4 sm:block" />}
-									{label}
-								</button>
-							))}
-						</div>}
-					<div className="ml-auto"><HostCloseButton disabled={busy} onClick={() => setOpen(false)} /></div>
-				</header>
-				<div className="min-h-24 space-y-4 overflow-y-auto p-4 sm:px-6 sm:py-5">
+			{[false, true].map(asChat => {
+				const label = asChat ? "Graph-Chat" : "Aufräumen";
+				const Icon = asChat ? MessageSquareIcon : BrushCleaningIcon;
+				const owns = job && !!job.chat === asChat;
+				return <Hint key={label} label={owns && running ? "Prüfung läuft" : owns && (hasPreview || changes) ? "Vorschläge prüfen" : label} side="bottom">
+					<button type="button" aria-label={label} aria-pressed={open && chat === asChat} data-testid={asChat ? "graph-chat" : "graph-review"}
+						className="relative flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent aria-pressed:bg-accent aria-pressed:text-foreground"
+						onClick={() => show(asChat)}>
+						{owns && running ? <Loader2Icon className="size-3.5 animate-spin" /> : <Icon className="size-3.5" />}
+						<span className="@max-[48rem]/graph:sr-only">{label}</span>
+						{owns && (hasPreview || changes || applied > 0) && <span className="absolute top-0 right-0 size-1.5 rounded-full bg-primary" />}
+					</button>
+				</Hint>;
+			})}
+			{render(otherJob ? <div className="space-y-4 p-4">
+				<p>{job.chat ? "Im Graph-Chat" : "Beim Aufräumen"} {running ? "läuft noch eine Prüfung." : "liegt noch ein Ergebnis vor."}</p>
+				<Button size="sm" onClick={() => show(!chat)}>{job.chat ? "Zum Graph-Chat" : "Zum Aufräumen"}</Button>
+			</div> : <>
+				<div ref={chat ? conversation : undefined} className="min-h-24 flex-1 space-y-4 overflow-y-auto p-4">
 					{error && <div role="alert" className="text-xs text-destructive">
 						{error} <button type="button" className="underline" onClick={() => void load()}>Neu laden</button>
 					</div>}
 					{!status && !error && <p role="status">Laden…</p>}
 					{chat && history.length > 0 && !job && <Button className="ml-auto flex" size="xs" variant="ghost"
 						onClick={() => { setHistory([]); setDraft(""); }}>Neuer Chat</Button>}
-					{chat && <div ref={conversation} aria-live="polite" className="max-h-[38vh] space-y-4 overflow-y-auto font-sans text-base whitespace-pre-wrap wrap-anywhere">
+					{chat && <div data-transcript="" aria-live="polite" className="space-y-4 font-sans text-base whitespace-pre-wrap wrap-anywhere">
 						{!history.length && !job && <div className="space-y-2 py-2">
 							<h2 className="mb-3 text-xl font-semibold">Was möchtest du im Graphen ändern?</h2>
 							{["Ordne eine Datei einem früheren Fach zu.", "Welche Themen überschneiden sich?", "Finde doppelte Knoten und fasse sie zusammen."].map(example =>
-								<button type="button" key={example} disabled={busy || draft.length + example.length + 1 > 2400} className="block text-left text-foreground/75 hover:text-foreground hover:underline"
-									onClick={() => { setDraft(draft ? draft + "\n" + example : example); input.current?.focus(); }}>{example}</button>)}
+								<button type="button" key={example} disabled={busy || draft.length + example.length + 1 > 2400} className="flex w-full items-center justify-between gap-3 border-b py-2 text-left text-foreground/80 hover:text-foreground"
+									onClick={() => { setDraft(draft ? draft + "\n" + example : example); input.current?.focus(); }}>{example}<ArrowUpLeftIcon className="size-4 shrink-0 text-muted-foreground" /></button>)}
 						</div>}
 						{[...history, ...(job?.chat ? [job.chat.question, job.phase === "ready" ? job.chat.answer : undefined] : [])].map((line, i) =>
 							line && <p key={i} className={i % 2 ? "pr-4" : "ml-auto w-fit max-w-[88%] rounded-xl bg-accent px-3 py-2"}>{line}</p>)}
@@ -185,12 +177,13 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 					</div>}
 					{status && !job && <>
 						{!chat && <>
-							<h2 className="font-sans text-xl font-semibold">Themen ordnen und Duplikate zusammenführen</h2>
+							<h2 className="font-sans text-xl font-semibold">Wissensgraph aufräumen</h2>
+							<p className="font-sans text-base text-foreground/75">Ordnet Themen, vereinheitlicht Namen, führt Duplikate zusammen und prüft Verbindungen.</p>
 							<fieldset disabled={busy} className="min-w-0 disabled:opacity-50">
 								<legend className="mb-2 font-medium">Prüftiefe</legend>
-								<div className="grid grid-cols-3 rounded-lg bg-background p-1">
+								<div className="grid grid-cols-[1fr_1fr_1.5fr] rounded-lg bg-card p-1">
 									{(Object.keys(levels) as ReviewLevel[]).map(key => (
-										<label key={key} className="cursor-pointer rounded-md py-2 text-center text-xs text-foreground/70 transition-colors hover:text-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring has-checked:bg-primary has-checked:font-medium has-checked:text-primary-foreground sm:text-sm">
+										<label key={key} className="cursor-pointer rounded-md py-2 text-center text-xs text-foreground/70 transition-colors hover:text-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring has-checked:bg-primary has-checked:font-medium has-checked:text-primary-foreground">
 											<input type="radio" name="review-level" value={key} checked={level === key} onChange={() => setLevel(key)} className="sr-only" />
 											{levels[key][0]}
 										</label>
@@ -199,13 +192,10 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 								<p aria-live="polite" className="mt-2 font-sans text-base text-foreground/75">{levels[level][1]}</p>
 							</fieldset>
 						</>}
-						{chat && <label className="flex items-center justify-between border-t pt-3 text-xs">Prüftiefe
-							<select disabled={busy} value={level} onChange={e => setLevel(e.target.value as ReviewLevel)} className="rounded border bg-card px-2 py-1">
-								{Object.entries(levels).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}
-							</select></label>}
-						<GraphModelPicker task="review" model={model} onModelChange={setModel} disabled={busy}
-							thinkingLevel={thinkingLevel} onThinkingChange={setThinkingLevel} />
-						{last && <div className="flex flex-wrap items-center justify-between gap-1 border-t pt-3 text-xs">
+						{!chat && <GraphModelPicker task="review" model={model} onModelChange={setModel} disabled={busy}
+							thinkingLevel={thinkingLevel} onThinkingChange={setThinkingLevel} />}
+						{!chat && onRearrange && <Button variant="outline" className="w-full text-xs" onClick={onRearrange}>Graph nach Themen neu anordnen</Button>}
+						{!chat && last && <div className="flex flex-wrap items-center justify-between gap-1 border-t pt-3 text-xs">
 							<span className="text-muted-foreground">Letzter Lauf · {new Date(last.createdAt).toLocaleDateString("de-CH")} · {last.count} {last.count === 1 ? "Änderung" : "Änderungen"}</span>
 							<Button size="sm" variant="ghost" disabled={busy} onClick={() => void load({ action: "undo", id: last.id })}>
 								<Undo2Icon /> Rückgängig
@@ -250,14 +240,23 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 							</div>
 						</>)}
 					</>}
+					{chat && !running && <details className="space-y-3">
+						<summary className="cursor-pointer text-xs text-foreground/80">Modell, Denkstufe und Prüftiefe · {levels[level][0]}</summary>
+						<label className="flex items-center justify-between text-xs">Prüftiefe
+							<select disabled={busy} value={level} onChange={e => setLevel(e.target.value as ReviewLevel)} className="rounded border bg-card px-2 py-1">
+								{Object.entries(levels).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}
+							</select></label>
+						<GraphModelPicker task="review" model={model} onModelChange={setModel} disabled={busy}
+							thinkingLevel={thinkingLevel} onThinkingChange={setThinkingLevel} />
+					</details>}
 				</div>
-				{status && !job && !chat && <footer className="flex shrink-0 flex-wrap items-center justify-end gap-4 border-t bg-background/40 p-4 sm:px-6">
-					<p className="flex-[1_1_15rem] font-sans text-sm text-foreground/80">Eindeutige Änderungen gelten sofort. Bei Unsicherheit entscheidest du. Du kannst den Lauf rückgängig machen.</p>
+				{status && !job && !chat && <footer className="flex shrink-0 flex-col gap-3 border-t p-4">
+					<p className="font-sans text-sm text-foreground/80">Eindeutige Änderungen gelten sofort. Bei Unsicherheit entscheidest du. Du kannst den Lauf rückgängig machen.</p>
 					<Button disabled={busy} onClick={() => void load({
 						action: "start", level, model: model && { provider: model.provider, id: model.id }, thinkingLevel,
 					})}>Prüfung starten</Button>
 				</footer>}
-				{job && <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-4 py-3 sm:px-6">
+				{job && <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-4 py-3">
 					{applied > 0 && last?.id === job.id && <Button size="sm" variant="ghost" disabled={busy}
 						onClick={() => void load({ action: "undo", id: job.id })}><Undo2Icon /> Durchlauf rückgängig</Button>}
 					<Button size="sm" variant="ghost" disabled={busy} onClick={() => void load({ action: running ? "cancel" : "dismiss", id: job.id })}>
@@ -266,9 +265,9 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 					{(hasPreview || changes) && !missing && <Button size="sm" disabled={busy || (!changes && !selection.length)}
 						onClick={() => void load({ action: "apply", id: job.id, indices: selection })}>{changes ? "Fächer & Auswahl übernehmen" : "Auswahl übernehmen"}</Button>}
 				</footer>}
-				{chat && !running && <div className="shrink-0 space-y-2 border-t p-4 sm:px-6">
+				{chat && !running && <div className="shrink-0 space-y-2 border-t p-4">
 					<p className="text-xs text-muted-foreground">{changes || hasPreview ? "Eine neue Nachricht ersetzt offene Vorschläge." : "Eindeutige Graphänderungen gelten sofort. Fachänderungen bestätigst du."}</p>
-					<div className="flex items-end gap-2 rounded-xl border bg-background p-2 focus-within:ring-1 focus-within:ring-ring">
+					<div className="flex items-end gap-2 rounded-xl border bg-card p-2 focus-within:ring-1 focus-within:ring-ring">
 						<textarea ref={input} rows={2} maxLength={2400} aria-label="Nachricht an den Graph-Chat"
 							className="min-w-0 flex-1 resize-none bg-transparent px-1 font-sans text-base outline-none"
 							placeholder="Nachricht an den Graph-Chat …"
@@ -279,7 +278,7 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 						<Button size="icon-sm" aria-label="Senden" disabled={busy || !draft.trim()} onClick={send}><ArrowUpIcon /></Button>
 					</div>
 				</div>}
-			</HostDialog>}
+			</>)}
 		</>
 	);
 }

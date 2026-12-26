@@ -306,7 +306,7 @@ function createRightPanelState(region: HTMLElement, interaction: InteractionLaye
 		publish(snapshot.entries, id, true, animate);
 		retire(retirement, null, true, focusTab ? id : undefined);
 	};
-	const attach = (entry: RightPanelEntry, explicit: boolean) => {
+	const attach = (entry: RightPanelEntry, explicit: boolean, animate = false) => {
 		if (!currentPage()) return;
 		const key = entryKey(entry);
 		if (!order.includes(key)) order.push(key);
@@ -322,7 +322,7 @@ function createRightPanelState(region: HTMLElement, interaction: InteractionLaye
 		const entries = [...snapshot.entries.filter(item => item.id !== entry.id), entry];
 		const active = explicit ? activeFor(entries) : passiveActiveFor(entries);
 		const retirement = active !== snapshot.active ? captureRetirement(snapshot.entries.find(item => item.id === snapshot.active), { chromeChanges: true, includeReveal: !snapshot.visible, includeHeader: true, retireTabsExcept: active }) : undefined;
-		publish(entries, active, wantsVisible);
+		publish(entries, active, wantsVisible, animate);
 		// A move owns its own focus handoff. Retire the other tab's
 		// popups, but don't jump focus ahead of the moved content.
 		if (retirement) retire(retirement, null, explicit && !entry.unpin);
@@ -499,8 +499,8 @@ function createRightPanelState(region: HTMLElement, interaction: InteractionLaye
 		},
 		select,
 		/** Explicit Open from a page widget can reveal its already-open tab. */
-		revealEntry(id: string) {
-			select(id);
+		revealEntry(id: string, animate = false) {
+			select(id, false, animate);
 			if (narrow) expandWindow?.();
 		},
 		finishMotion,
@@ -564,7 +564,7 @@ function createRightPanelState(region: HTMLElement, interaction: InteractionLaye
 				(active.root.contains(focused) || !!focused?.closest("[data-right-panel-tab-strip]"));
 		},
 		closeActive() { snapshot.entries.find(entry => entry.id === snapshot.active)?.close(); },
-		add(entry: RightPanelEntry) { attach(entry, true); },
+		add(entry: RightPanelEntry, animate = false) { attach(entry, true, animate); },
 		canPresentPin,
 		attachPin(entry: RightPanelEntry & { unpin(): void }, signal: AbortSignal, move: () => boolean, intent?: PanelIntent) {
 			if (!canPresentPin(signal) || !region.contains(entry.root)) return false;

@@ -1,7 +1,7 @@
 /**
  * Empty-graph chrome pins (empty-graph chrome wave, owner 2026-09-25):
  * Import Notes renders ALWAYS — the one action that works on an empty
- * graph, the entry point itself; search + settings render only when the
+ * graph, the entry point itself; search renders only when the
  * snapshot has nodes (dead controls are lies — the honesty principle).
  * GraphChromeRow is the pure seam (the DeleteNodeBody pattern): SSR of
  * both states pins the ruling. A mounted GraphView additionally checks the
@@ -18,7 +18,6 @@ import { createElement } from "react";
 import { parseHTML } from "linkedom";
 import { renderWithInteractionLayers as renderToStaticMarkup } from "./interaction-layer-render.tsx";
 import { GraphChromeRow, GraphEmptyState, GraphView, NodeCardText, observeNodeCardPosition } from "../components/graph-view.tsx";
-import type { GraphRenderSettings } from "../components/graph-canvas.ts";
 import { ServerEventsProvider } from "../components/server-events.tsx";
 import { InteractionLayersProvider } from "../components/interaction-layers.tsx";
 import type { GraphSnapshot } from "../src/core/index.ts";
@@ -33,8 +32,6 @@ const PROPS = {
 	importing: false,
 	searchInputRef: ref,
 	onImportFiles: () => {},
-	settings: {} as GraphRenderSettings,
-	changeSettings: () => {},
 	onOpenChains: () => {},
 };
 
@@ -42,7 +39,7 @@ describe("GraphChromeRow — the empty-graph ruling (owner, 2026-09-25)", () => 
 	it("EMPTY graph: Import and source inventory render; canvas search/settings stay absent", () => {
 		const html = renderToStaticMarkup(createElement(GraphChromeRow, { ...PROPS, isEmpty: true }));
 		assert.ok(html.includes('data-testid="import-notes"'));
-		assert.ok(html.includes("Dateien auswerten…"));
+		assert.ok(html.includes("Neue Daten"));
 		assert.ok(html.includes("lucide-waypoints"));
 		assert.ok(!html.includes("lucide-upload"));
 		assert.ok(!html.includes("Knoten und Themen…"), "search is a lie on an empty graph");
@@ -144,11 +141,12 @@ describe("GraphChromeRow — the empty-graph ruling (owner, 2026-09-25)", () => 
 		const html = renderToStaticMarkup(createElement(GraphChromeRow, { ...PROPS, isEmpty: false, nodes }));
 		assert.ok(html.includes('data-testid="import-notes"'));
 		assert.ok(html.includes("Knoten und Themen…"));
-		assert.ok(html.includes("lucide-settings"), "the settings gear renders");
+		assert.ok(!html.includes("lucide-settings"));
+		assert.ok(html.includes('data-testid="graph-chat"'));
 		assert.ok(html.includes('data-testid="open-chain-table"'), "the chains entry renders");
 		assert.ok(html.includes('data-testid="graph-review"'));
-		// the appear-once fade rides exactly the three gated controls, never Import Notes
-		assert.equal(html.split("graph-chrome-fade-in").length - 1, 3, "three fade carriers: search + chains + settings");
+		// the appear-once fade rides exactly the gated controls, never Import Notes
+		assert.equal(html.split("graph-chrome-fade-in").length - 1, 2, "search and actions fade in");
 	});
 
 	it("the no-match note renders only when the wrapper says so (its truth stays upstream)", () => {

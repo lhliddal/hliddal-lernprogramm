@@ -26,16 +26,16 @@ import { GraphFolderFilterControl, useGraphFolderSelection } from "@/components/
 import { useSourceDirectory } from "@/components/source-directory";
 import { NotesImportControl, NotesImportErrors, NotesImportNotices, useNotesImport } from "@/components/notes-import.tsx";
 import { PluginGraphActions } from "@/components/plugin-chrome";
-import { SettingsSlider as SettingSlider, ThinSelect } from "@/components/settings/controls";
+import { useGraphDisplay } from "./settings/graph-display";
 import Link from "next/link";
 import { BrandWordmark } from "@/components/brand-wordmark";
-import { FileTextIcon, ListTreeIcon, Loader2Icon, MaximizeIcon, SearchIcon, SettingsIcon } from "lucide-react";
+import { FileTextIcon, ListTreeIcon, Loader2Icon, MaximizeIcon, SearchIcon } from "lucide-react";
 import {
 	filePathLabel, graphFolderIds, graphFolderVisibleIds, incrementalLayout, propositionSessionHref,
 	type GraphCostSummary, type GraphNode, type GraphSnapshot, type SourceOrganization,
 } from "@/src/core";
 import { planCostLabel } from "@/components/usage-format";
-import { CLUSTER_LIGHTNESS, GraphCanvasRenderer, type GraphRenderSettings } from "./graph-canvas.ts";
+import { CLUSTER_LIGHTNESS, GraphCanvasRenderer } from "./graph-canvas.ts";
 import { useAppearance } from "@/components/settings/appearance";
 import { usePopoverDismiss } from "@/components/popover-dismiss";
 import { INTERACTION_LAYER_Z_BASE } from "@/components/host-dialog";
@@ -49,36 +49,7 @@ import { GraphReviewControl } from "@/components/graph-review";
 import { ChainTableOverlay } from "@/components/chain-table.tsx";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { Hint } from "@/components/ui/hint";
-import {
-	ARROW_LENGTH_LADDER,
-	CHARGE_RANGE,
-	CLUSTER_LABEL_SIZE_LADDER,
-	CLUSTER_PULL_RANGE,
-	DEPTH_BASE_RADIUS_RANGE,
-	DEPTH_SPACING_RANGE,
-	DEPTH_STRENGTH_RANGE,
-	DEFAULT_RENDER_SETTINGS,
-	EDGE_WIDTH_LADDER,
-	GRAVITY_RANGE,
-	LABEL_SIZE_LADDER,
-	LABEL_ZOOM_LADDER,
-	LINK_DISTANCE_RANGE,
-	LINK_STRENGTH_RANGE,
-	NODE_SIZE_LADDER,
-	REGION_BITMAP_OPTIONS,
-	REGION_BLUR_LADDER,
-	fromLadderPosition,
-	toLadderPosition,
-	REGION_DILATION_LADDER,
-	REGION_EDGE_ALPHA_LADDER,
-	VELOCITY_DECAY_RANGE,
-	fromOffSliderPosition,
-	fromSliderPosition,
-	labelZoomDisplay,
-	sanitizeRenderSettings,
-	toOffSliderPosition,
-	toSliderPosition,
-} from "@/src/core";
+import { DEFAULT_RENDER_SETTINGS } from "@/src/core";
 
 /** The uniform node look (no state classes — canvas wants hex, not oklch):
  *  the accent color, until the state model lands. */
@@ -87,13 +58,6 @@ const NODE_COLOR_TOKEN = "--primary";
 /** Per-device graph camera persistence (zoom+pan view state). v1 in the
  *  key: the stored shape is the renderer's d3 transform {k, x, y}. */
 const CAMERA_STORAGE_KEY = "lh.graph.camera.v1";
-
-// ---- Render settings (the settings-panel controls) ------------------------
-//
-// The shape, defaults, sanitizer, and slider mappings live in
-// src/core/render-settings.ts (shared with the server store + tests).
-
-type RenderSettings = GraphRenderSettings;
 
 /**
  * Pure filter predicate for the search panel: a node is visible when the
@@ -229,11 +193,6 @@ interface Selection {
 	/** Node position in container pixels (at click time; camera moves
 	 *  dismiss the card, so it never needs re-anchoring). */
 	anchor: { x: number; y: number };
-}
-
-/** Compact size display for the log sliders: "2", "1.6", "0.75". */
-function sizeDisplay(v: number): string {
-	return `${v >= 1 ? Math.round(v * 10) / 10 : Math.round(v * 100) / 100}`;
 }
 
 /** Compact token display: 45231 → "45.2k"; absent → "—". */
@@ -403,147 +362,6 @@ function GraphCostPanel({ costs }: { costs: GraphCostSummary }) {
 	);
 }
 
-function GraphSettingsControl({
-	onRearrange,
-	settings,
-	changeSettings,
-}: {
-	onRearrange?: () => void;
-	settings: GraphRenderSettings;
-	changeSettings: (update: (cur: RenderSettings) => RenderSettings) => void;
-}) {
-	const [open, setOpen] = useState(false);
-	const rootRef = useRef<HTMLDivElement>(null);
-	const panelRef = useRef<HTMLDivElement>(null);
-	const popupLayer = usePopoverDismiss(rootRef, open, () => setOpen(false), { layerRootRef: panelRef });
-	const { regions, physics } = settings;
-
-	function physicsSlider(
-		key: Exclude<keyof typeof physics, "depthMode" | "chargeStrength" | "clusterPull">,
-		label: string,
-		{ min, max }: { min: number; max: number },
-	) {
-		return <SettingSlider label={label} min={0} max={100} step={5}
-			value={toSliderPosition(physics[key], min, max)} display={sizeDisplay(physics[key])}
-			onChange={p => changeSettings(cur => ({ ...cur, physics: { ...cur.physics, [key]: fromSliderPosition(p, min, max) } }))} />;
-	}
-
-	return (
-		<div ref={rootRef} className="relative">
-			<Hint label="Darstellung des Graphen" side="bottom">
-				<button type="button" aria-label="Darstellung des Graphen" aria-expanded={open} onClick={() => setOpen(o => !o)}
-					className={`flex size-9 items-center justify-center rounded-xl border bg-card/85 shadow-lg backdrop-blur transition-colors hover:bg-accent ${
-						open ? "text-foreground" : "text-muted-foreground hover:text-foreground"
-					}`}>
-					<SettingsIcon className="size-4" />
-				</button>
-			</Hint>
-			{open && (
-				<div ref={panelRef} style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }} className="absolute right-0 top-full mt-2 flex max-h-[60vh] w-72 flex-col rounded-xl border bg-card/85 p-2.5 shadow-lg backdrop-blur">
-					<div className="flex flex-col gap-2 overflow-y-auto pr-2.5">
-						{onRearrange && (
-							<button type="button" className="rounded-lg border px-3 py-2 text-xs hover:bg-accent"
-								onClick={() => { setOpen(false); onRearrange(); }}>
-								Graph nach Themen neu anordnen
-							</button>
-						)}
-						{([
-							["nodeSize", "Knotengrösse", NODE_SIZE_LADDER],
-							["edgeWidth", "Linienbreite", EDGE_WIDTH_LADDER],
-							["arrowLength", "Pfeilgrösse", ARROW_LENGTH_LADDER],
-							["labelSize", "Schriftgrösse", LABEL_SIZE_LADDER],
-							["labelZoom", "Beschriftung bis Zoomstufe", LABEL_ZOOM_LADDER],
-						] as const).map(([key, label, ladder]) => (
-							<SettingSlider key={key} label={label} min={0} max={100} step={10}
-								value={toLadderPosition(settings[key], ladder)}
-								display={key === "labelZoom" ? labelZoomDisplay(settings[key]) : sizeDisplay(settings[key])}
-								onChange={p => changeSettings(cur => ({ ...cur, [key]: fromLadderPosition(p, ladder) }))} />
-						))}
-						<div className="flex flex-col gap-2 border-t pt-2">
-							<label className="flex cursor-pointer items-center justify-between text-xs">
-								Gruppennamen
-								<input type="checkbox" className="accent-primary" checked={settings.clusterLabels}
-									onChange={e => changeSettings(cur => ({ ...cur, clusterLabels: e.target.checked }))} />
-							</label>
-							<SettingSlider label="Schriftgrösse der Gruppennamen" disabled={!settings.clusterLabels} min={0} max={100} step={10}
-								value={toLadderPosition(settings.clusterLabelSize, CLUSTER_LABEL_SIZE_LADDER)}
-								display={sizeDisplay(settings.clusterLabelSize)}
-								onChange={p => changeSettings(cur => ({ ...cur, clusterLabelSize: fromLadderPosition(p, CLUSTER_LABEL_SIZE_LADDER) }))} />
-							<label className="flex cursor-pointer items-center justify-between text-xs">
-								Hintergrundfarben
-								<input type="checkbox" className="accent-primary" checked={regions.enabled}
-									onChange={e => changeSettings(cur => ({ ...cur, regions: { ...cur.regions, enabled: e.target.checked } }))} />
-							</label>
-							{regions.enabled && (
-								<details>
-									<summary className="cursor-pointer rounded text-xs text-muted-foreground hover:text-foreground">Hintergrund anpassen</summary>
-									<div className="mt-2 flex flex-col gap-2">
-										{([
-											["dilation", "Ausdehnung", REGION_DILATION_LADDER],
-											["blur", "Weichzeichnung", REGION_BLUR_LADDER],
-											["edgeAlpha", "Deckkraft der Flächen", REGION_EDGE_ALPHA_LADDER],
-										] as const).map(([key, label, ladder]) => (
-											<SettingSlider key={key} label={label} min={0} max={100} step={10}
-												value={toLadderPosition(regions[key], ladder)} display={sizeDisplay(regions[key])}
-												onChange={p => changeSettings(cur => ({ ...cur, regions: { ...cur.regions, [key]: fromLadderPosition(p, ladder) } }))} />
-										))}
-										<div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-											Bildauflösung
-											<ThinSelect ariaLabel="Bildauflösung" value={String(regions.bitmap)}
-												options={REGION_BITMAP_OPTIONS.map(o => ({ value: String(o), label: String(o) }))}
-												onChange={value => changeSettings(cur => ({ ...cur, regions: { ...cur.regions, bitmap: Number(value) } }))} />
-										</div>
-									</div>
-								</details>
-							)}
-						</div>
-						<details className="border-t pt-2">
-							<summary className="cursor-pointer rounded text-xs text-muted-foreground hover:text-foreground">Kräfte anpassen</summary>
-							<div className="mt-2 flex flex-col gap-2">
-								<SettingSlider label="Abstossung der Knoten" min={0} max={100} step={5}
-									value={toSliderPosition(-physics.chargeStrength, -CHARGE_RANGE.max, -CHARGE_RANGE.min)}
-									display={`-${Math.round(-physics.chargeStrength)}`}
-									onChange={p => changeSettings(cur => ({
-										...cur, physics: { ...cur.physics, chargeStrength: -fromSliderPosition(p, -CHARGE_RANGE.max, -CHARGE_RANGE.min) },
-									}))} />
-								{physicsSlider("linkStrength", "Anziehung der Kanten", LINK_STRENGTH_RANGE)}
-								{physicsSlider("linkDistance", "Kantenlänge", LINK_DISTANCE_RANGE)}
-								{physicsSlider("gravity", "Zug zur Mitte", GRAVITY_RANGE)}
-								<SettingSlider label="Zug zur Gruppe" min={0} max={100} step={5}
-									value={toOffSliderPosition(physics.clusterPull, CLUSTER_PULL_RANGE.min, CLUSTER_PULL_RANGE.max)}
-									display={physics.clusterPull <= 0 ? "Aus" : sizeDisplay(physics.clusterPull)}
-									onChange={p => changeSettings(cur => ({
-										...cur, physics: { ...cur.physics, clusterPull: fromOffSliderPosition(p, CLUSTER_PULL_RANGE.min, CLUSTER_PULL_RANGE.max) },
-									}))} />
-								{physicsSlider("velocityDecay", "Reibung", VELOCITY_DECAY_RANGE)}
-							</div>
-						</details>
-						<div className="flex items-center justify-between gap-2 text-xs">
-							Tiefenanker
-							<ThinSelect ariaLabel="Tiefenanker" value={physics.depthMode}
-								options={[{ value: "off", label: "Aus" }, { value: "vertical", label: "Vertikal (nach oben)" }, { value: "radial", label: "Radial (nach aussen)" }]}
-								onChange={depthMode => changeSettings(cur => ({ ...cur, physics: { ...cur.physics, depthMode } }))} />
-						</div>
-						{physics.depthMode !== "off" && <>
-							{physicsSlider("depthStrength", "Tiefenwirkung", DEPTH_STRENGTH_RANGE)}
-							{physicsSlider("depthSpacing", "Tiefenabstand", DEPTH_SPACING_RANGE)}
-							{physics.depthMode === "radial" && physicsSlider("depthBaseRadius", "Radius des inneren Rings", DEPTH_BASE_RADIUS_RANGE)}
-						</>}
-					</div>
-				</div>
-			)}
-		</div>
-	);
-}
-
-/** The top-chrome actions row's body (empty-graph chrome wave, owner
- *  2026-09-25): Import Notes renders ALWAYS (graph enabled) — it's the
- *  one action that works on an empty graph, the entry point itself;
- *  search + settings render only when the snapshot has nodes (dead
- *  controls are lies — the honesty principle). The two gated controls
- *  fade in on their mount (graph-chrome-fade-in, globals.css — the
- *  appear-once transition as the first nodes land). Exported pure for
- *  the empty/populated SSR pins (the DeleteNodeBody pattern). */
 export function GraphChromeRow({
 	isEmpty,
 	nodes,
@@ -554,8 +372,6 @@ export function GraphChromeRow({
 	importing,
 	searchInputRef,
 	onImportFiles,
-	settings,
-	changeSettings,
 	onOpenChains,
 	onFit,
 	onRearrange,
@@ -573,8 +389,6 @@ export function GraphChromeRow({
 	importing: boolean;
 	searchInputRef: React.RefObject<HTMLInputElement | null>;
 	onImportFiles: ReturnType<typeof useNotesImport>["onImportFiles"];
-	settings: GraphRenderSettings;
-	changeSettings: (update: (cur: RenderSettings) => RenderSettings) => void;
 	/** Opens the chain table overlay (the chains-overlay plan,
 	 *  2026-09-29). */
 	onOpenChains: () => void;
@@ -621,21 +435,11 @@ export function GraphChromeRow({
 						<span className="@max-[37rem]/graph:sr-only">Herleitungen</span>
 					</button>
 				</Hint>
-				{nodes && nodes.length > 0 && <GraphReviewControl nodes={nodes} clusters={clusters ?? []} />}
+				{nodes && nodes.length > 0 && <GraphReviewControl nodes={nodes} clusters={clusters ?? []} onRearrange={onRearrange} />}
 			</div>
 			{/* Import notes — its own container (36px, header band); ALWAYS
 			    rendered (the empty-graph ruling above — the entry point). */}
 			<NotesImportControl importing={importing} onImportFiles={onImportFiles} />
-			{!isEmpty && (
-				// Rendering settings — own component; the gear toggles it. The
-				// gear sits at the far right (owner, round 3) so its panel drops
-				// at the very right edge, over less of the graph. The fade wrapper
-				// is a plain shrink-0 flex child — the panel itself positions
-				// within GraphSettingsControl's own relative root, unaffected.
-				<div className="graph-chrome-fade-in shrink-0">
-					<GraphSettingsControl onRearrange={onRearrange} settings={settings} changeSettings={changeSettings} />
-				</div>
-			)}
 		</>
 	);
 }
@@ -748,71 +552,13 @@ export function GraphView({
 	const [query, setQuery] = useState("");
 	// Surface-scoped Find: the chains overlay owns it while open.
 	const searchInputRef = useRef<HTMLInputElement>(null);
-	// Render settings: SERVER-persisted (data/render-settings.json via
-	// /api/graph/render-settings) — sizes AND the region/physics sections
-	// (user-facing since 2026-09-13; the dev-session era is over). Loaded
-	// once after mount; every user change saves back, debounced. Defaults
-	// render until the load resolves — a fraction of a second at worst.
-	const [settings, setSettings] = useState<GraphRenderSettings>(DEFAULT_RENDER_SETTINGS);
-	// The two nested sections, unpacked for the renderer feed effects
-	// below (same names the old session state had).
+	const { settings = DEFAULT_RENDER_SETTINGS } = useGraphDisplay();
 	const regionTuning = settings.regions;
-	const physicsTuning = settings.physics;
-	const settingsRef = useRef(settings);
-	settingsRef.current = settings;
-	// True once the user has moved a control this mount: the server copy
-	// must never clobber a (possibly newer) local change.
-	const userTouched = useRef(false);
-	// True once the initial GET settled — saves are held back until then,
-	// so merely mounting never PUTs defaults over the server copy.
-	const serverLoaded = useRef(false);
-	const savePending = useRef(false);
-	const changeSettings = (update: (cur: RenderSettings) => RenderSettings) => {
-		userTouched.current = true;
-		setSettings(update);
-	};
-	const saveToServer = (s: RenderSettings) => {
-		fetch("/api/graph/render-settings", {
-			method: "PUT",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify(s),
-		}).catch((err) => console.error("[graph] settings save failed:", err));
-	};
-	useEffect(() => {
-		fetch("/api/graph/render-settings")
-			.then((res) => (res.ok ? (res.json() as Promise<unknown>) : null))
-			.then((raw) => {
-				// Apply only if the user hasn't already moved a slider —
-				// if they outran the network, their change wins.
-				if (raw !== null && !userTouched.current) setSettings(sanitizeRenderSettings(raw));
-			})
-			.catch(() => {
-				// server unreachable → in-memory defaults keep working
-			})
-			.finally(() => {
-				serverLoaded.current = true;
-				// A change made during the fetch was held back — send now.
-				if (savePending.current) {
-					savePending.current = false;
-					saveToServer(settingsRef.current);
-				}
-			});
-	}, []);
-	useEffect(() => {
-		if (!userTouched.current) return; // mount-run / server-apply: no save
-		if (!serverLoaded.current) {
-			savePending.current = true; // hold until the GET settles
-			return;
-		}
-		const id = setTimeout(() => saveToServer(settings), 400);
-		return () => clearTimeout(id);
-	}, [settings]);
 
 	// The renderer instance lives across snapshot refetches and settings
 	// changes (its camera is never reset by either); `posRef` carries the
 	// frozen layout out of the layout effect.
 	const rendererRef = useRef<GraphCanvasRenderer | null>(null);
-	const physicsRendererRef = useRef<GraphCanvasRenderer | null>(null);
 	const posRef = useRef<Map<string, { x: number; y: number }> | null>(null);
 
 	// FOLDER FILTER (approved plan): view only. The shared organization's
@@ -1165,7 +911,6 @@ export function GraphView({
 		rendererRef.current = renderer;
 		return () => {
 			rendererRef.current = null;
-			physicsRendererRef.current = null;
 			// Flush a pending camera write so an unmount <250ms after a
 			// move still persists the user's last standpoint.
 			if (cameraTimer && lastCamera) {
@@ -1246,20 +991,6 @@ export function GraphView({
 	useEffect(() => {
 		rendererRef.current?.setRegionTuning(regionTuning);
 	}, [regionTuning, isEmpty]);
-
-	// Feed #5 — physics tuning: rebuilds the live sim in place (drag pins
-	// survive; a mid-settle change re-anneals, the honest response). Same
-	// isEmpty dep as Feed #4 — see there. The initial feed to each renderer
-	// applies tuning without moving the layout, even if controls were touched
-	// before an empty/non-empty transition recreated the canvas. Subsequent
-	// user changes re-anneal; saved tuning arriving on load does not.
-	useEffect(() => {
-		const renderer = rendererRef.current;
-		if (!renderer) return;
-		const reheat = physicsRendererRef.current === renderer && userTouched.current;
-		renderer.setPhysicsTuning(physicsTuning, reheat);
-		physicsRendererRef.current = renderer;
-	}, [physicsTuning, isEmpty]);
 
 	// Position the detail card: below the clicked node, flipped above near
 	// the bottom edge, clamped horizontally. Measure before paint, then keep
@@ -1399,11 +1130,9 @@ export function GraphView({
 					importing={importing}
 					searchInputRef={searchInputRef}
 					onImportFiles={onImportFiles}
-					settings={settings}
-					changeSettings={changeSettings}
 					onOpenChains={() => setChainsOpen(true)}
 					onFit={() => rendererRef.current?.fit()}
-					onRearrange={settings.physics.clusterPull > 0 && snapshot?.clusters.some(c => c.topic || c.subjectId) ? () => {
+					onRearrange={snapshot?.clusters.some(c => c.topic || c.subjectId) ? () => {
 						setSelected(null);
 						rendererRef.current?.rearrange();
 					} : undefined}

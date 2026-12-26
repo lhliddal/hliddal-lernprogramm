@@ -54,6 +54,7 @@ import { Hint } from "@/components/ui/hint";
 import { BUNDLED_READING_FONTS, useAppearance } from "./appearance.tsx";
 import { FontMenuList } from "./model-menu";
 import { ThemeCards } from "./theme-cards.tsx";
+import { GraphDisplay } from "./graph-display";
 import { CommitInput, SettingsMenuTrigger, SettingsRow, Toggle } from "./controls.tsx";
 
 /** The slider position past the last width step: Full (no cap). */
@@ -619,6 +620,7 @@ export function GraphSection({
 					}}
 				/>
 			</SettingsRow>
+			{resolved.rendering && <GraphDisplay />}
 		</>
 	);
 }

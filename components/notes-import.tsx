@@ -1,17 +1,15 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
-import { WaypointsIcon } from "lucide-react";
+import { FilePlus2Icon, FolderPlusIcon, HistoryIcon, WaypointsIcon } from "lucide-react";
 import { Hint } from "@/components/ui/hint";
 import { IMPORT_ACCEPT, type NotesImportProgress } from "@/lib/notes-import-limits.ts";
-import { useInteractionLayer, useInteractionLayers } from "@/components/interaction-layers";
+import { useGraphPanel } from "./graph-panel";
 import type { ChatSettings, ModelCatalogEntry, SubjectCatalog } from "@/src/core";
 import { GraphModelPicker } from "./graph-model-picker";
 import { SUBJECTS_CHANGED } from "./subject-catalog-ui";
 import { useSubjects } from "./hybrid-controls";
 import { Button } from "./ui/button";
-import { HostCloseButton } from "./host-close-button";
-import { HostDialog, INTERACTION_LAYER_Z_BASE } from "@/components/host-dialog";
 import { createNotesImportQueue, EMPTY_IMPORT_QUEUE, inspectNotesFiles, notesPath } from "./notes-import-queue";
 
 export { MAX_IMPORT_BYTES } from "@/lib/notes-import-limits.ts";
@@ -107,49 +105,45 @@ export function useNotesImport(callbacks: { onStart?: () => void; onFinish?: () 
 export function NotesImportControl({ importing, onImportFiles }: { importing: boolean; onImportFiles: ReturnType<typeof useNotesImport>["onImportFiles"] }) {
 	const filesRef = useRef<HTMLInputElement>(null);
 	const folderRef = useRef<HTMLInputElement>(null);
-	const [open, setOpen] = useState(false);
+	const panel = useGraphPanel("Neue Daten");
 	const [selection, setSelection] = useState<{ files: File[]; resume?: NotesImportProgress }>();
 	const [history, setHistory] = useState(false);
-	const hintId = useId();
 	const onChange = (event: ChangeEvent<HTMLInputElement>) => {
 		if (event.target.files?.length) {
+			panel.open();
 			setSelection({ files: Array.from(event.target.files) });
 		}
 		event.target.value = "";
 	};
-	const rootRef = useRef<HTMLDivElement>(null);
-	const panelRef = useRef<HTMLDivElement>(null);
-	const interactions = useInteractionLayers();
-	const popupLayer = useInteractionLayer({ kind: "popup", enabled: open, rootRef: panelRef, anchorRef: rootRef,
-		onClose: () => { setOpen(false); return "closed"; } });
-	const choices = [["Dateien", filesRef], ["Ordner", folderRef]] as const;
 	return (
-		<div ref={rootRef} className="relative shrink-0 rounded-xl border bg-card/85 px-1 py-[3px] shadow-lg backdrop-blur"
-			onBlur={(event) => { if (interactions.isElementEligible(panelRef.current) && !event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
-			{history && <ImportHistory close={() => setHistory(false)} choose={(row, file) => {
-				setHistory(false);
-				setSelection({ files: [file], resume: row });
-			}} />}
-			{selection && <ImportDialog files={selection.files} resume={selection.resume} close={() => setSelection(undefined)}
-				start={options => { onImportFiles(selection.files, options); setSelection(undefined); }} />}
+		<div className="shrink-0 rounded-xl border bg-card/85 px-1 py-[3px] shadow-lg backdrop-blur">
 			<input ref={filesRef} type="file" multiple accept={IMPORT_ACCEPT} className="hidden" onChange={onChange} />
 			<input ref={folderRef} type="file" {...{ webkitdirectory: "" }} className="hidden" onChange={onChange} />
-			<Hint label="Wissen aus Dateien in den Graphen übernehmen" side="bottom">
-				<button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="menu" data-testid="import-notes"
-					className="flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent">
-					<WaypointsIcon className="size-3" />
-					<span className="@max-[42rem]/graph:sr-only">{importing ? "Wird ausgewertet…" : "Dateien auswerten…"}</span>
+			<Hint label={importing ? "Auswertung läuft · Weitere Daten hinzufügen" : "Wissen aus Dateien in den Graphen übernehmen"} side="bottom">
+				<button type="button" onClick={panel.open} aria-pressed={panel.active} data-testid="import-notes"
+					className="flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent aria-pressed:bg-accent aria-pressed:text-foreground">
+					<WaypointsIcon className={importing ? "size-3.5 motion-safe:animate-pulse" : "size-3.5"} />
+					<span className="@max-[42rem]/graph:sr-only">Neue Daten</span>
 				</button>
 			</Hint>
-			{open && (
-				<div ref={panelRef} role="menu" aria-label="Wissen aus Dateien in den Graphen übernehmen" aria-describedby={hintId} style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }} className="absolute right-0 top-full mt-1 w-52 rounded-lg border bg-card p-1 shadow-lg">
-					<div role="none"><p id={hintId} className="px-2 py-1.5 text-xs leading-relaxed text-muted-foreground">Für eine Lektion kannst du Unterlagen direkt im Chat anhängen.</p></div>
-					{choices.map(([label, input]) => <button title={`${label} für den Wissensgraphen auswählen`} key={label} type="button" role="menuitem" className="block w-full rounded px-2 py-1 text-left text-xs hover:bg-accent"
-						onClick={() => { setOpen(false); input.current?.click(); }}>{label}</button>)}
-					<button type="button" role="menuitem" className="block w-full rounded border-t px-2 py-1 text-left text-xs hover:bg-accent"
-						onClick={() => { setOpen(false); setHistory(true); }}>Importverlauf</button>
-				</div>
-			)}
+			{panel.render(history ? <ImportHistory close={() => setHistory(false)} choose={(row, file) => {
+				setHistory(false);
+				setSelection({ files: [file], resume: row });
+			}} /> : selection ? <ImportSelection files={selection.files} resume={selection.resume} close={() => setSelection(undefined)}
+				start={options => { onImportFiles(selection.files, options); setSelection(undefined); }} /> :
+				<div className="space-y-4 p-4">
+					<h2 className="font-sans text-xl font-semibold">Wissen hinzufügen</h2>
+					<p className="font-sans text-base text-foreground/75">Wähle Unterlagen für den Wissensgraphen. Du kannst sie vor der Auswertung einem Fach zuordnen.</p>
+					<div className="grid gap-2">
+						<Button onClick={() => filesRef.current?.click()}><FilePlus2Icon />Dateien auswählen</Button>
+						<Button variant="outline" onClick={() => folderRef.current?.click()}><FolderPlusIcon />Ordner auswählen</Button>
+					</div>
+					<p className="font-sans text-sm text-muted-foreground">Für eine Lektion kannst du Unterlagen direkt im Chat anhängen.</p>
+					<div className="border-t pt-3">
+						<Button size="sm" variant="ghost" onClick={() => setHistory(true)}><HistoryIcon />Importverlauf</Button>
+						{importing && <p role="status" className="mt-2 text-xs">Auswertung läuft. Du kannst weitere Dateien hinzufügen.</p>}
+					</div>
+				</div>)}
 		</div>
 	);
 }
@@ -172,10 +166,8 @@ function ImportHistory({ close, choose }: { close: () => void; choose: (row: Not
 		void read();
 		return () => controller.abort();
 	}, []);
-	return <HostDialog open aria-label="Importverlauf" onClose={() => { close(); return "closed"; }}
-		backdropProps={{ className: "lh-no-drag fixed inset-0 flex items-center justify-center bg-background/80 p-4" }}
-		frame={<div className="flex max-h-full w-[34rem] max-w-full flex-col gap-3 rounded-xl border bg-card p-5 text-sm shadow-xl" />}>
-		<header className="flex items-center justify-between"><h2 className="font-semibold">Importverlauf</h2><HostCloseButton onClick={close} /></header>
+	return <div className="flex min-h-0 flex-col gap-3 p-4">
+		<header className="flex items-center justify-between"><h2 className="font-semibold">Importverlauf</h2><Button size="sm" variant="ghost" onClick={close}>Zurück</Button></header>
 		<p className="text-xs text-muted-foreground">Letzter Stand je Quelle. Zum Fortsetzen wähle dieselbe Datei erneut aus.</p>
 		{error && <p role="alert" className="text-destructive">{error}</p>}
 		{!rows && !error && <p>Wird geladen…</p>}
@@ -203,7 +195,7 @@ function ImportHistory({ close, choose }: { close: () => void; choose: (row: Not
 				</label>}
 			</li>;
 		})}</ul>
-	</HostDialog>;
+	</div>;
 }
 
 const subjectKey = (name: string) => name.trim().normalize().replace(/\s+/gu, " ").toLowerCase();
@@ -227,7 +219,7 @@ async function createImportSubject(title: string, archived: boolean) {
 	return subject.id;
 }
 
-function ImportDialog({ files, resume, close, start }: {
+function ImportSelection({ files, resume, close, start }: {
 	resume?: NotesImportProgress;
 	files: File[];
 	close: () => void;
@@ -261,17 +253,8 @@ function ImportDialog({ files, resume, close, start }: {
 		}
 	}
 
-	return <HostDialog open aria-label="Dateien auswerten" onClose={() => {
-		if (busy) return "blocked";
-		close();
-		return "closed";
-	}}
-		backdropProps={{ className: "lh-no-drag fixed inset-0 flex items-center justify-center bg-background/80 p-4" }}
-		frame={<div className="flex max-h-full w-[34rem] max-w-full flex-col gap-4 rounded-xl border bg-card p-5 text-sm shadow-xl" />}>
-		<header className="flex items-center justify-between gap-2">
-			<h2 className="font-semibold">Dateien auswerten</h2>
-			<HostCloseButton disabled={busy} onClick={close} />
-		</header>
+	return <div className="flex min-h-0 flex-1 flex-col gap-4 p-4">
+		<h2 className="font-sans text-xl font-semibold">Auswertung vorbereiten</h2>
 		<fieldset disabled={busy} className="min-h-0 min-w-0 space-y-3 overflow-y-auto">
 			<p className="wrap-anywhere text-muted-foreground">{files.length === 1 ? resume?.filePath ?? notesPath(files[0]!) :
 				`${files.length} Dateien · ${files[0]!.webkitRelativePath?.split("/")[0] || files[0]!.name} …`}</p>
@@ -312,13 +295,13 @@ function ImportDialog({ files, resume, close, start }: {
 			<p className="text-xs text-muted-foreground">Modell und Hinweise gelten für die Extraktion und den Abgleich mit dem Graphen bei diesem Import.</p>
 		</fieldset>
 		{error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-		<footer className="flex justify-end gap-2">
+		<footer className="flex flex-wrap justify-end gap-2">
 			<Button size="sm" variant="ghost" disabled={busy} onClick={close}>Abbrechen</Button>
 			<Button size="sm" disabled={busy || !accepted.length || (matches.length > 1 && !selected)} onClick={confirm}>
 				{busy ? "Wird vorbereitet…" : resume ? "Fortsetzen" : "Auswertung starten"}
 			</Button>
 		</footer>
-	</HostDialog>;
+	</div>;
 }
 
 export function NotesImportErrors({ errors }: { errors: readonly string[] }) {

@@ -83,7 +83,7 @@ it("graph review starts explicitly and applies only confirmed suggestions, with 
 	};
 	let revisions = 0;
 	window.addEventListener("lh:graph-revision", () => { revisions++; });
-	const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(b => b.textContent?.trim() === text)!;
+	const button = (text: string) => [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
 	const members = ["a", "b", "c"];
 	await f.render(<GraphReviewControl clusters={[{ id: "topic", label: "Skript", members }]}
 		nodes={members.map(id => ({ id, name: id, statement: id, aliases: [], provenance: [], createdAt: "" }))} />);

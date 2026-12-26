@@ -1254,8 +1254,8 @@ blockquote[data-streamdown="blockquote"] { padding-left: var(--lh-md-quote-inset
 	   padding and feed back into the measured header width. */
 	padding-right: calc(0.75rem + min(var(--lh-wco-right, 0px), max(0px, calc(var(--lh-header-right, 100vw) - 100vw + var(--lh-wco-right, 0px)))));
 }
-/* Panel intent/eligibility changes synchronously. Only explicit Hide/Show
-   enables the 200ms width/opacity transition; X, initial
+/* Panel intent/eligibility changes synchronously. Explicit Hide/Show and graph tools
+   enable the 200ms width/opacity transition; X, other initial
    opens, resizing, view expiration and desktop suppression never animate.
    The inner pane stays at its real width, right-anchored and clipped only
    during motion, so text does not reflow and WCO chrome stays at the edge. */
@@ -1283,6 +1283,12 @@ blockquote[data-streamdown="blockquote"] { padding-left: var(--lh-md-quote-inset
 	transition-property: width, opacity;
 	transition-duration: 200ms;
 	transition-timing-function: var(--default-transition-timing-function);
+}
+@starting-style {
+	.lh-right-panel[data-right-panel-motion]:not([hidden]) {
+		width: 0;
+		opacity: 0;
+	}
 }
 .lh-right-panel[hidden]:not([data-right-panel-motion]), [data-right-panel-reveal][hidden]:not([data-right-panel-motion]) {
 	visibility: hidden;

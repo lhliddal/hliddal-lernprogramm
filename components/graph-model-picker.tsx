@@ -43,7 +43,7 @@ export function GraphModelPicker({ task, model, onModelChange, thinkingLevel, on
 	};
 
 	const review = task === "review";
-	return <div className={review ? "grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" : "space-y-2 border-t pt-3"}>
+	return <div className={review ? "grid grid-cols-1 gap-3" : "space-y-2 border-t pt-3"}>
 		<div className={review ? "flex min-w-0 flex-col gap-1.5 text-xs" : "flex flex-wrap items-center justify-between gap-2"}>
 			<span className="font-medium">{review ? "Modell" : "Modell für diesen Import"}</span>
 			<Button ref={trigger} size="sm" variant="outline" className={review ? "justify-between text-xs" : undefined} aria-expanded={menu === "model"} disabled={disabled}
