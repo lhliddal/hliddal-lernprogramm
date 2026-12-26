@@ -1,5 +1,5 @@
 import { smooth, type MapLink, type MapNode, type Position } from "@/src/core";
-import type { ScreenNode } from "./graph-scene.ts";
+import type { Frame, ScreenNode } from "./graph-scene.ts";
 
 // Only knowledge points have a screen projection that can separate from their
 // parent on zoom. Forks are geometry, never extra nodes in the knowledge map.
@@ -14,7 +14,7 @@ export type RoadSegment = {
 	links: RoadLink[];
 	count: number;
 };
-export type RoadView = { u: number; v: number; z: number; zoom: number };
+export type RoadView = { u: number; v: number; z: number };
 export type PreparedRoads = {
 	segments: RoadSegment[];
 	routes: Map<MapLink, RoadLink>;
@@ -238,7 +238,7 @@ function ribbon(
 }
 
 type DrawOptions = {
-	view: RoadView;
+	view: Frame;
 	get: ReadonlyMap<string, ScreenNode>;
 	roads: PreparedRoads;
 	highlights: ReadonlyMap<ScreenNode, number>;
@@ -248,12 +248,11 @@ type DrawOptions = {
 	reduced: boolean;
 	dark: boolean;
 	edge: string;
-	width: number;
 };
 
 export function drawConnections(
 	scene: CanvasRenderingContext2D,
-	{ view, get, roads, highlights, focusFor, pointer, delta, reduced, dark, edge, width }: DrawOptions,
+	{ view, get, roads, highlights, focusFor, pointer, delta, reduced, dark, edge }: DrawOptions,
 ) {
 	const lit = new Map<ScreenNode, number>();
 	const active = new Map<RoadSegment, number>();
@@ -288,8 +287,8 @@ export function drawConnections(
 
 	const { x: X, y: Y } = projection(view);
 	const W = layer.canvas.width / transform.a, H = layer.canvas.height / transform.d;
+	const width = view.scale.edgeWidth;
 	const margin = Math.max(5, 2 * width);
-	const detail = smooth(Math.log(view.zoom) / Math.log(6));
 	// Local lines inherit the theme's muted text colour. The opaque layer
 	// starts at black for screen and white for multiply.
 	const muted = parseInt(edge.slice(1), 16);
@@ -302,15 +301,13 @@ export function drawConnections(
 	function style(count: number) {
 		let pen = styles.get(count);
 		if (!pen) {
-			const load = Math.min(1, Math.log2(count / 2) / 3);
-			pen = count === 1
-				? { width: width * (0.8 + 0.2 * detail), color: ink(muted, 0.14 + 0.28 * detail) }
-				: { width: width * (1.65 + 1.5 * load), color: ink(shared, 0.49 + 0.21 * load - 0.1 * detail) };
+			const { width, opacity } = view.scale.road(count);
+			pen = { width, color: ink(count === 1 ? muted : shared, opacity) };
 			styles.set(count, pen);
 		}
 		return pen;
 	}
-	const localColor = ink(muted, 0.21 + 0.28 * detail);
+	const localColor = ink(muted, view.scale.localOpacity);
 	let hovered: RoadSegment | undefined, tolerance = 5;
 	function stroke(ctx: CanvasRenderingContext2D, part: RoadSegment, intensity = 0) {
 		const { a, b, control, exit, count } = part;

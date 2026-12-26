@@ -1,5 +1,5 @@
-import { graphBounds, graphLayout, smooth, type GraphRenderSettings, type GraphSnapshot, type Position } from "@/src/core";
-import { GraphScene, MAX_ZOOM, type ScreenNode } from "./graph-scene.ts";
+import { graphBounds, graphLayout, mapScale, MAP_ZOOM, type GraphRenderSettings, type GraphSnapshot, type Position } from "@/src/core";
+import { GraphScene, type ScreenNode } from "./graph-scene.ts";
 
 export const CLUSTER_LIGHTNESS = {
 	dark: { region: 51, label: 78 },
@@ -111,7 +111,7 @@ export class GraphCanvasRenderer {
 		const node = this.scene?.get.get(id);
 		if (!node || !this.camera) return;
 		this.pointer = undefined;
-		this.move({ x: node.x, y: node.y, k: Math.max(this.camera.k, this.fitZoom * 3.2) });
+		this.move({ x: node.x, y: node.y, k: Math.max(this.camera.k, this.fitZoom * MAP_ZOOM.focus) });
 		this.revealed = id;
 		this.setSelected(id);
 		this.events.onSelect(id, this.w / 2, this.scene?.regionInk(id));
@@ -160,7 +160,7 @@ export class GraphCanvasRenderer {
 		}
 		const target = this.selected ? this.scene.get.get(this.selected) : undefined;
 		const { x, y } = target ?? this.camera;
-		this.move({ x, y, k: this.fitZoom * (level === 1 ? 2 : 5) });
+		this.move({ x, y, k: this.fitZoom * (level === 1 ? MAP_ZOOM.topics : MAP_ZOOM.statements) });
 	}
 
 	private move(camera: MapCamera) {
@@ -179,12 +179,11 @@ export class GraphCanvasRenderer {
 			const camera = this.camera;
 			if (!this.scene || !camera || !this.w || !this.h) return;
 			const { x, y, k } = camera;
-			const zoom = k / this.fitZoom;
-			const level = smooth(0.5 + Math.log(zoom / 1.3) / 0.42) + smooth(0.5 + Math.log(zoom / 3.2) / 0.42);
-			if (Math.round(level) !== this.level) this.events.onLevel?.(this.level = Math.round(level));
+			const scale = mapScale(k / this.fitZoom, this.data!.settings);
+			if (scale.level !== this.level) this.events.onLevel?.(this.level = scale.level);
 			try {
 				const more = this.scene.paint(time, {
-					u: this.w / 2 - x * k, v: this.centerY - y * k, z: k, zoom, level, w: this.w, h: this.h,
+					u: this.w / 2 - x * k, v: this.centerY - y * k, z: k, scale, w: this.w, h: this.h,
 					inspectorLeft: this.inspectorLeft,
 				}, this.drag ? undefined : this.pointer, this.selected, this.drag?.moved ? this.drag.point : undefined, this.revealed);
 				if (more) this.schedule();
@@ -264,7 +263,7 @@ export class GraphCanvasRenderer {
 			} else if (!moved) {
 				const heading = scene.labels.headingAt(local(e));
 				if (heading && !point) {
-					const k = Math.min(this.fitZoom * MAX_ZOOM, camera.k * 1.65);
+					const k = Math.min(this.fitZoom * MAP_ZOOM.max, camera.k * 1.65);
 					this.move({ x: camera.x + (heading.x - this.w / 2) / camera.k, y: camera.y + (heading.y - this.centerY) / camera.k, k });
 				} else this.events.onStageClick();
 			}
@@ -285,7 +284,7 @@ export class GraphCanvasRenderer {
 			e.preventDefault();
 			if (!this.camera || this.drag) return;
 			const { x, y, k } = this.camera, p = this.pointer = local(e);
-			const next = Math.max(this.fitZoom * 0.65, Math.min(this.fitZoom * MAX_ZOOM, k * Math.exp(-e.deltaY * (e.ctrlKey ? 0.012 : 0.002))));
+			const next = Math.max(this.fitZoom * MAP_ZOOM.min, Math.min(this.fitZoom * MAP_ZOOM.max, k * Math.exp(-e.deltaY * (e.ctrlKey ? 0.012 : 0.002))));
 			this.move({ x: x + (p.x - this.w / 2) * (1 / k - 1 / next), y: y + (p.y - this.centerY) * (1 / k - 1 / next), k: next });
 		}, { passive: false });
 		window.addEventListener("keydown", this.escape);

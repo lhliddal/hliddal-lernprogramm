@@ -1,5 +1,5 @@
 import {
-	graphMap, prepareSplits, smooth, type GraphMap, type MapNode, type Position,
+	graphMap, prepareSplits, smooth, SPLIT_OWNER, type mapScale, type GraphMap, type MapNode, type Position,
 } from "@/src/core";
 import { drawConnections, prepareRoads, type RoadLink, type RoadView } from "./graph-roads.ts";
 import { regions } from "./graph-regions.ts";
@@ -21,8 +21,7 @@ export interface ScreenNode extends MapNode, Position {
 }
 
 export type Neighbors = Map<ScreenNode, { link: RoadLink; source: ScreenNode }>;
-export type Frame = RoadView & { w: number; h: number; level: number; inspectorLeft?: number };
-export const MAX_ZOOM = 128;
+export type Frame = RoadView & { w: number; h: number; scale: ReturnType<typeof mapScale>; inspectorLeft?: number };
 
 function screenNode(node: MapNode, p: Position): ScreenNode {
 	const n = {
@@ -78,12 +77,11 @@ export class GraphScene {
 			const a = n.parent;
 			if (a && n !== dragged && n.id !== revealed) {
 				const distance = Math.hypot(n.x - a.x, n.y - a.y) * view.z;
-				const spacing = 1.6 - 0.9 * n.data.weight;
-				n.split = smooth((Math.max(distance / spacing, 27 * view.zoom / MAX_ZOOM) - 12) / 15);
+				n.split = view.scale.split(n.data, distance);
 				n.u = a.u + (n.u - a.u) * n.split;
 				n.v = a.v + (n.v - a.v) * n.split;
 			}
-			n.owner = a && n.split <= 0.25 ? a.owner : n;
+			n.owner = a && n.split <= SPLIT_OWNER ? a.owner : n;
 			n.owner.ids.add(n.id);
 			n.hit = n.owner === n && n.u >= -12 && n.v >= -12 && n.u <= view.w + 12 && n.v <= view.h + 12;
 		}
@@ -111,7 +109,7 @@ export class GraphScene {
 	}
 
 	paint(time: number, view: Frame, pointer: Position | undefined, selected: string | null, dragged?: ScreenNode, revealed?: string) {
-		const { ctx, data: { colors, settings }, highlights, get, roads } = this;
+		const { ctx, data: { colors }, highlights, get, roads } = this;
 		const delta = time - this.last > 60 ? 16 : Math.max(1, time - this.last);
 		this.last = time;
 		this.project(view, dragged, revealed);
@@ -147,27 +145,20 @@ export class GraphScene {
 		ctx.globalAlpha = 1;
 		ctx.fillStyle = colors.background;
 		ctx.fillRect(0, 0, view.w, view.h);
-		this.areas.paint(ctx, view, 0.74 * (settings.regions.edgeAlpha / 0.2) ** 0.65);
+		this.areas.paint(ctx, view);
 		const dark = colors.clusterLightness.label > 50;
 		const { lit, animate: roadsAnimating } = drawConnections(ctx, {
 			view, get, roads, highlights, focusFor: n => focuses.get(n)!, pointer: point ? undefined : pointer,
 			delta, reduced: this.reduced,
-			dark, edge: colors.edge, width: settings.edgeWidth,
+			dark, edge: colors.edge,
 		});
-		// In the close-up, the smaller concepts need less of a visual penalty.
-		// Condensed points still use their mass and split to show aggregation.
-		const detail = smooth(Math.log(view.zoom / 5) / Math.log(11 / 5));
 		for (const n of this.nodes) {
 			if (!n.split || n.u < -90 || n.v < -90 || n.u > view.w + 90 || n.v > view.h + 90) continue;
-			const weight = n.data.weight, emphasis = lit.get(n) ?? 0;
-			const sizeWeight = weight + (1 - weight) * 0.55 * detail;
-			const r = n.radius = (1.18 + sizeWeight * 2.2 + 0.49 * Math.log2(n.mass) + Math.min(view.zoom - 1, 9) * 0.22)
-				* Math.sqrt(n.split) * settings.nodeSize / 2;
-			const baseOpacity = (0.62 + 0.38 * weight) * n.split;
-			// Keep the fade for points still separating from their parent.
-			const opacity = baseOpacity + (1 - baseOpacity) * detail * smooth((n.split - 0.25) / 0.5);
+			const emphasis = lit.get(n) ?? 0;
+			const { radius: r, opacity, glow } = view.scale.point(n);
+			n.radius = r;
 			if (dark) {
-				ctx.globalAlpha = baseOpacity * 0.28;
+				ctx.globalAlpha = glow;
 				const halo = r * 4.8;
 				ctx.drawImage(this.glow, n.u - halo, n.v - halo, 2 * halo, 2 * halo);
 			}

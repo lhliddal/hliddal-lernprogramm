@@ -44,14 +44,14 @@ test("older imports require a registered, version-matched original and one commi
 	const { noteSourceId, noteSections } = await import("../src/agent/subagents/note-sections.ts");
 	const { digest, subjectCatalogPath } = await import("../src/agent/subjects.ts");
 	const { writeCopy } = await import("../src/agent/subagents/pdf-index.ts");
-	const { joinPages } = await import("../src/agent/subagents/pdf-markdown.ts");
-	const { convertPdf } = await import("../src/agent/subagents/pdf-ops.ts");
+	const { readNoteDocument } = await import("../src/server/note-document.ts");
 	const path = join(root, "lecture.pdf");
 	const bytes = tinyPdf([{ runs: [{ x: 45, y: 460, text: "Unique passage with repeated term and repeated term." }] }]);
 	writeFileSync(path, bytes);
-	const pdf = await convertPdf(bytes.slice(), 10);
-	assert.equal(pdf.kind, "converted");
-	const text = joinPages(pdf.pages);
+	const pdf = await readNoteDocument(bytes.slice());
+	assert.equal(pdf.kind, "notes");
+	assert.equal(pdf.pdfDigest, digest(bytes));
+	const text = pdf.text;
 	const filePath = "course/lecture.pdf";
 	const source = { id: noteSourceId(filePath), importedAt: "2025-01-02T00:00:00Z", filePath, subject: "math", sections: noteSections([text]) };
 	stores.graphStore.upsertSource(source);
@@ -72,6 +72,10 @@ test("older imports require a registered, version-matched original and one commi
 	const reader = importExcerptReader(graph);
 	assert.match((await reader(id))!, /Abschnitt 1 .*Unique passage/);
 	assert.equal(await reader(graph.nodes.find(n => n.name === "Other")!.id), undefined);
+	// A PDF with unchanged extracted text but changed graphics is a different edition.
+	const versioned = { ...source, sections: { ...source.sections, pdfDigest: pdf.pdfDigest } };
+	const changed = new Uint8Array([...bytes, 10]);
+	assert.equal((await readNoteDocument(changed, undefined, versioned)).kind, "refused");
 	// A stale copy must not substitute a different version for the registered original.
 	await writeCopy(digest(bytes), { text: new Map([[1, "Unique passage with wrong evidence."]]), headings: [], tables: [], outline: [] });
 	assert.match((await importExcerptReader(graph)(id))!, /Unique passage with repeated/);
@@ -80,4 +84,17 @@ test("older imports require a registered, version-matched original and one commi
 	writeFileSync(path, bytes);
 	stores.graphStore.upsertSource({ ...source, importedAt: "2025-01-03T00:00:00Z" });
 	assert.equal(await importExcerptReader(graph)(id), undefined);
+});
+
+test("recovery uses the original chunk budget and verifies exact section boundaries", async () => {
+	const { noteSections } = await import("../src/agent/subagents/note-sections.ts");
+	const { readNoteDocument } = await import("../src/server/note-document.ts");
+	const chunks = ["First block", "Second block"];
+	const source = { id: "src_123456789abc", importedAt: "2026-01-01", filePath: "file.md", sections: { ...noteSections(chunks), budget: 3 } };
+	const bytes = new TextEncoder().encode(chunks.join("\n"));
+	const recovered = await readNoteDocument(bytes, undefined, source);
+	assert.equal(recovered.kind, "notes");
+	assert.deepEqual(recovered.chunks, chunks);
+	source.sections.budget = 100;
+	assert.equal((await readNoteDocument(bytes, undefined, source)).kind, "refused");
 });

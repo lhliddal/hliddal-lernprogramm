@@ -1,22 +1,19 @@
 import type { ChatStore, GraphStore } from "./ports.ts";
-import { graphLayout } from "./graph-layout.ts";
+import { graphLayout, reviewedLayout, type LayoutInput } from "./graph-layout.ts";
 import { isDeepStrictEqual } from "node:util";
 import { birthSessionOf } from "./session-clusters.ts";
 import { applySubjectPlacements, topicPartition } from "./graph-topics.ts";
 import { deriveView, reviewedGraph } from "./graph.ts";
 
-/** Extraction extends the saved map. Explicit regrouping recomputes it.
- * Never overwrite newer coordinates or decisions during an async layout. */
-export async function settleGraphLayout(
-	graphStore: Pick<GraphStore, "readNodes" | "readChains" | "readPositions" | "writePositions" | "readReviews"> & Partial<Pick<GraphStore, "readSources">>,
+type LayoutStore = Pick<GraphStore, "readNodes" | "readChains" | "readPositions" | "writePositions" | "readReviews"> & Partial<Pick<GraphStore, "readSources">>;
+
+export function layoutInputs(
+	graphStore: LayoutStore,
 	chatStore?: Pick<ChatStore, "getChat">,
-	regroup = false,
-): Promise<void> {
+) {
 	const reviews = graphStore.readReviews?.() ?? [];
 	const graph = reviewedGraph(graphStore, reviews);
-	if (graph.nodes.length === 0) return;
 	const view = deriveView(graph);
-	const before = graphStore.readPositions();
 	const subjects: Record<string, string> = {};
 	for (const source of graphStore.readSources?.() ?? []) {
 		if (source.subject) subjects[source.id] = source.subject;
@@ -28,8 +25,24 @@ export async function settleGraphLayout(
 	}
 	for (const run of reviews) applySubjectPlacements(subjects, run.operations);
 	const communities = topicPartition(graph, reviews, subjects);
+	return { reviews, input: { ...view, clusters: communities } };
+}
+
+/** Growth extends the saved map. Reviews compare the whole batch against the
+ * previous geometry. Explicit regrouping always releases the old coordinates. */
+export async function settleGraphLayout(
+	graphStore: LayoutStore,
+	chatStore?: Pick<ChatStore, "getChat">,
+	regroup: boolean | LayoutInput = false,
+): Promise<void> {
+	const { input, reviews } = layoutInputs(graphStore, chatStore);
+	if (!input.nodes.length) return;
+	const before = graphStore.readPositions();
 	const saved = new Map(Object.entries(before));
-	const next = await graphLayout({ ...view, clusters: communities }, regroup ? undefined : saved, saved);
+	const next = typeof regroup === "boolean"
+		? await graphLayout(input, regroup ? undefined : saved, saved)
+		: await reviewedLayout(regroup, input, saved);
+	if (typeof regroup !== "boolean" && isDeepStrictEqual(next, saved)) return;
 	if (!isDeepStrictEqual(before, graphStore.readPositions()) ||
 		!isDeepStrictEqual(reviews, graphStore.readReviews?.() ?? [])) return;
 	graphStore.writePositions(Object.fromEntries(next));

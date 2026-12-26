@@ -20,7 +20,7 @@
  * healthy. The dock's chips + graph refetch track progress live through
  * /api/graph/status, as with session runs.
  */
-import { stores, extractionStatuses, convertPdf, extractionForImport, joinPages, NotesImportError, parseSettingsBody, sourceDirectory, subjects } from "@/src/server";
+import { stores, extractionStatuses, readNoteDocument, extractionForImport, committedNoteParts, NotesImportError, parseSettingsBody, sourceDirectory, subjects } from "@/src/server";
 import { type NotesImportProgress, IMPORT_EXTENSIONS, MAX_IMPORT_BODY_BYTES, MAX_IMPORT_BYTES, UNSUPPORTED_TYPE_MESSAGE, TOO_LARGE, notesPathError } from "@/lib/notes-import-limits.ts";
 import { FormBodyLimitError, readBoundedFormData } from "@/lib/bounded-form-data.ts";
 import {
@@ -54,46 +54,10 @@ interface ImportResult {
 	notice?: string;
 }
 
-const MAX_PDF_PAGES = 1000;
-const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d]; // "%PDF-"
-
-type NotesFile = { kind: "notes"; text: string; notice?: string } | { kind: "refused"; error: string };
-
-/** A PDF becomes page-marked Markdown; any other accepted file is read as text. */
-async function readNotesFile(file: File): Promise<NotesFile> {
-	if (!IMPORT_EXTENSIONS.test(file.name)) return { kind: "refused", error: UNSUPPORTED_TYPE_MESSAGE };
-	const bytes = new Uint8Array(await file.arrayBuffer());
-	if (!PDF_MAGIC.every((byte, i) => bytes[i] === byte)) {
-		if (bytes.subarray(0, 8192).includes(0)) return { kind: "refused", error: "Keine lesbare Textdatei. Exportiere die Datei als PDF oder UTF-8-Text." };
-		return { kind: "notes", text: new TextDecoder().decode(bytes) };
-	}
-	const pdf = await convertPdf(bytes, MAX_PDF_PAGES);
-	switch (pdf.kind) {
-		case "unreadable":
-			return { kind: "refused", error: "PDF konnte nicht geöffnet werden. Prüfe, ob es beschädigt oder geschützt ist." };
-		case "too-long":
-			return { kind: "refused", error: "Teile das PDF in Dateien mit höchstens 1000 Seiten auf." };
-		case "converted": {
-			const text = joinPages(pdf.pages);
-			if (!text) return { kind: "refused", error: "Kein Text im PDF gefunden. Führe zuerst eine Texterkennung (OCR) durch." };
-			const skipped = pdf.pages.filter((page) => page.kind === "image-only").length;
-			const omission = skipped ? ` ${skipped} ${skipped === 1 ? "Seite ohne Text wurde" : "Seiten ohne Text wurden"} übersprungen.` : "";
-			return { kind: "notes", text, notice: `Scans können Lesefehler enthalten.${omission}` };
-		}
-	}
-}
-
 // The latest run per source, including progress committed before a restart.
 export async function GET() {
 	const sources = stores.graphStore.readSources();
-	const current = new Map(sources.map(s => [s.id, s.importedAt]));
-	const parts = new Map<string, Set<number>>();
-	for (const row of stores.graphStore.readCheckpoints()) {
-		if (!row.notesPart || current.get(row.chatId) !== row.foldedAt) continue;
-		const set = parts.get(row.chatId) ?? new Set<number>();
-		set.add(row.notesPart);
-		parts.set(row.chatId, set);
-	}
+	const parts = committedNoteParts(sources, stores.graphStore.readCheckpoints());
 	const active = new Set(extractionStatuses().map(run => run.chatId));
 	const history: NotesImportProgress[] = sources.map(s => ({
 		filePath: s.filePath, importedAt: s.importedAt, subject: s.subject,
@@ -160,12 +124,14 @@ export async function POST(request: Request) {
 			if (!next) return;
 			const { file, requestIndex, filePath } = next;
 			try {
-				const notes = await readNotesFile(file);
+				const notes = IMPORT_EXTENSIONS.test(file.name)
+					? await readNoteDocument(new Uint8Array(await file.arrayBuffer()))
+					: { kind: "refused" as const, error: UNSUPPORTED_TYPE_MESSAGE };
 				if (notes.kind === "refused") {
 					results.push({ filePath, requestIndex, outcome: "failed", ok: false, error: notes.error });
 					continue;
 				}
-				const stats = await extraction.importNotes({ filePath, text: notes.text, subject, ...(continueAt && { continueAt }), comment: comment?.trim() }, () => sourceDirectory.registerImport(filePath));
+				const stats = await extraction.importNotes({ filePath, text: notes.text, ...(notes.pdfDigest && { pdfDigest: notes.pdfDigest }), subject, ...(continueAt && { continueAt }), comment: comment?.trim() }, () => sourceDirectory.registerImport(filePath));
 				results.push({ filePath, requestIndex, outcome: "completed", ok: true, stats, ...(notes.notice ? { notice: notes.notice } : {}) });
 			} catch (err) {
 				if (err instanceof ModelsNotConfiguredError) {

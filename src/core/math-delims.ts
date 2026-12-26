@@ -35,8 +35,10 @@ function replaceEscapedDollars(content: string): string {
 }
 
 /** Read old \(...\)/\[...\] syntax without touching literal content or
- * reparsing native math as Markdown. Dollar authoring remains native. */
-export function transformMathDelimiters(markdown: string): string {
+ * reparsing native math as Markdown. New statements can request native
+ * single dollars while existing display paths retain their compatibility syntax. */
+export function transformMathDelimiters(markdown: string, inline: "$" | "$$" = "$$"): string {
+	if (!markdown.includes("\\")) return markdown;
 	let offset = 0;
 	return readContentSpans(markdown).map(span => {
 		const start = offset; offset += span.raw.length;
@@ -45,8 +47,11 @@ export function transformMathDelimiters(markdown: string): string {
 		if (span.open !== "\\(" && span.open !== "\\[") return span.raw;
 		const body = span.body.trim();
 		if (!body) return span.raw;
-		if (span.open === "\\(") return `$$${body}$$`;
-		if (indented(markdown, start)) return `$$${body.replace(/\s*\n\s*/g, " ")}$$`;
+		if (span.open === "\\(" || indented(markdown, start)) {
+			const value = span.display ? body.replace(/\s*\n\s*/g, " ") : body;
+			const delimiter = value.includes("$") ? "$$" : inline;
+			return delimiter + value + delimiter;
+		}
 		const before = blockPosition(markdown, start) ? "" : "\n\n";
 		const end = start + span.raw.length;
 		const after = end === markdown.length || markdown[end] === "\n" ? "" : "\n\n";

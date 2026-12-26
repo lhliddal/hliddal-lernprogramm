@@ -1,3 +1,4 @@
+import { DEFAULT_RENDER_SETTINGS } from "./render-settings.ts";
 import type { Cluster, GraphEdge } from "./contracts/graph.ts";
 import { graphHierarchy, type GraphCombo } from "./graph-hierarchy.ts";
 import { graphConnections, type GraphUnit } from "./graph-connections.ts";
@@ -118,13 +119,54 @@ export function smooth(t: number) {
 	return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
 }
 
-/** Zoom changes which names are legible, never the underlying hierarchy. */
-export function labelOpacity(data: GraphCombo["data"] | { weight: number }, level: number, density: number, z: number) {
-	if ("members" in data) {
-		if (data.labelDepth === undefined) return 0;
-		if (data.labelDepth === 0) return 1 - 0.32 * smooth(level - 1);
-		return Math.min(1, level) * (1 - 0.15 * smooth(level - 1));
-	}
-	const start = 2 + (1 - data.weight) ** 2 * (5.5 - 3 * density);
-	return smooth((z - start) / 1.3);
+export const MAP_ZOOM = { min: 0.65, topics: 2, focus: 3.2, statements: 5, max: 128 };
+export const SPLIT_OWNER = 0.25;
+
+/** One fit-relative scale per frame. Screen distance controls separation;
+ * dependency weight stays independent of zoom, filters and folded mass.
+ * Roads show local detail before points and labels reach their full size. */
+export function mapScale(zoom: number, settings = DEFAULT_RENDER_SETTINGS) {
+	const transition = (at: number) => smooth(0.5 + Math.log(zoom / at) / 0.42);
+	const topics = transition(1.3), statements = transition(MAP_ZOOM.focus);
+	const local = smooth(Math.log(zoom) / Math.log(6));
+	const detail = smooth(Math.log(zoom / MAP_ZOOM.statements) / Math.log(11 / MAP_ZOOM.statements));
+	const growth = Math.min(zoom - 1, 9) * 0.22;
+	const density = 1 / (1 + 3 * settings.labelZoom);
+	const labelZoom = zoom * DEFAULT_RENDER_SETTINGS.labelZoom / settings.labelZoom;
+	const edgeWidth = settings.edgeWidth;
+	const regionOpacity = 0.74 * (settings.regions.edgeAlpha / DEFAULT_RENDER_SETTINGS.regions.edgeAlpha) ** 0.65;
+	const mix = smooth((zoom - 1.05) / 2.25);
+	return {
+		level: Math.round(topics + statements),
+		broadRegion: regionOpacity * (0.39 - 0.23 * mix),
+		detailRegion: regionOpacity * 0.38 * mix,
+		labelGap: 8 + 32 * (1 - density) * (1 - smooth((zoom - 6) / 12)),
+		labelOpacity(data: GraphCombo["data"] | MapNode["data"]) {
+			if ("members" in data) {
+				if (data.labelDepth === undefined) return 0;
+				const fade = smooth(statements);
+				return data.labelDepth === 0 ? 1 - 0.32 * fade : topics * (1 - 0.15 * fade);
+			}
+			const start = MAP_ZOOM.topics + (1 - data.weight) ** 2 * (5.5 - 3 * density);
+			return smooth((labelZoom - start) / 1.3);
+		},
+		split({ weight }: MapNode["data"], distance: number) {
+			const spacing = 1.6 - 0.9 * weight;
+			return smooth((Math.max(distance / spacing, 27 * zoom / MAP_ZOOM.max) - 12) / 15);
+		},
+		point({ data: { weight }, mass, split }: Pick<MapNode, "data"> & { mass: number; split: number }) {
+			const size = weight + (1 - weight) * 0.55 * detail;
+			const radius = (1.18 + size * 2.2 + 0.49 * Math.log2(mass) + growth) * Math.sqrt(split) * settings.nodeSize / 2;
+			const base = (0.62 + 0.38 * weight) * split;
+			const opacity = base + (1 - base) * detail * smooth((split - SPLIT_OWNER) / 0.5);
+			return { radius, opacity, glow: base * 0.28 };
+		},
+		edgeWidth,
+		localOpacity: 0.21 + 0.28 * local,
+		road(count: number) {
+			if (count === 1) return { width: edgeWidth * (0.8 + 0.2 * local), opacity: 0.14 + 0.28 * local };
+			const load = Math.min(1, Math.log2(count / 2) / 3);
+			return { width: edgeWidth * (1.65 + 1.5 * load), opacity: 0.49 + 0.21 * load - 0.1 * local };
+		},
+	};
 }

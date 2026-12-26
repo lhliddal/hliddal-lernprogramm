@@ -14,9 +14,10 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { createExtractionPipeline } from "../src/agent/subagents/extraction.ts";
+import { extraction } from "../src/server/chat-handler.ts";
 import { getGraph } from "../src/core/graph.ts";
-import { effectiveSettings, stores } from "../src/server/stores.ts";
+import { readNoteDocument } from "../src/server/note-document.ts";
+import { stores } from "../src/server/stores.ts";
 
 async function main() {
 	const dir = process.argv[2] ?? "real-data-extraction/learn-sessions";
@@ -27,11 +28,6 @@ async function main() {
 		.sort();
 	console.log(`[import-notes] ${files.length} note files from ${dir} (concurrency ${limit})`);
 
-	const pipeline = createExtractionPipeline({
-		...stores,
-		// Live budget: the graph section's setting, same as the app's trigger
-		getChunkTokens: () => effectiveSettings().graph.extractionChunkTokens,
-	});
 	const queue = [...files];
 	const totals = { nodes: 0, chains: 0, failed: 0 };
 	const workers = Array.from({ length: Math.min(limit, files.length) }, async () => {
@@ -41,7 +37,9 @@ async function main() {
 			const filePath = path.join(dir, file);
 			const t0 = Date.now();
 			try {
-				const stats = await pipeline.importNotes({ filePath, text: fs.readFileSync(filePath, "utf-8") });
+				const notes = await readNoteDocument(new Uint8Array(await fs.promises.readFile(filePath)));
+				if (notes.kind === "refused") throw new Error(notes.error);
+				const stats = await extraction.importNotes({ filePath, text: notes.text, pdfDigest: notes.pdfDigest });
 				totals.nodes += stats.nodes;
 				totals.chains += stats.chains ?? 0;
 				console.log(

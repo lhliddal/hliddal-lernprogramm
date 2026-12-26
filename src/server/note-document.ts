@@ -1,0 +1,66 @@
+import { digest } from "../agent/subjects.ts";
+import { cachedCopy } from "../agent/subagents/pdf-index.ts";
+import { chunkNotes, noteSections } from "../agent/subagents/note-sections.ts";
+import { FACTORY_SETTINGS } from "../core/settings.ts";
+import type { NotesSource } from "../core/contracts/graph.ts";
+import { effectiveSettings } from "./stores.ts";
+import { joinPages } from "../agent/subagents/pdf-markdown.ts";
+import { convertPdf } from "../agent/subagents/pdf-ops.ts";
+
+const MAX_PDF_PAGES = 1000;
+const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d]; // "%PDF-"
+
+type NotesFile = { kind: "notes"; text: string; chunks?: string[]; pdfDigest?: string; notice?: string } | { kind: "refused"; error: string };
+
+// Earlier imports lack the budget. Accept a reconstructed split only when
+// the entire ordered array, including its boundaries, matches the old digest.
+function verifiedChunks(text: string, source: NotesSource) {
+	const { sections } = source;
+	if (!sections) return source.contentFp === digest(text).slice(0, 16) ? [text] : undefined;
+	const budgets = sections.budget ? [sections.budget] : new Set([
+		effectiveSettings().graph.extractionChunkTokens, FACTORY_SETTINGS.graph.extractionChunkTokens,
+	]);
+	for (const budget of budgets) {
+		const chunks = chunkNotes(text, budget);
+		if (chunks.length === sections.count && noteSections(chunks).digest === sections.digest) return chunks;
+	}
+}
+
+/** Same decoding and PDF conversion for uploads and registered originals.
+ * Only reuse a reading copy after checking BOTH the PDF and the imported text. */
+export async function readNoteDocument(bytes: Uint8Array, signal?: AbortSignal, source?: NotesSource): Promise<NotesFile> {
+	const pdfDigest = PDF_MAGIC.every((byte, i) => bytes[i] === byte) ? digest(bytes) : undefined;
+	const mismatch = { kind: "refused" as const, error: "Die Quelle entspricht nicht dem Importstand." };
+	if (source?.sections?.pdfDigest && source.sections.pdfDigest !== pdfDigest) return mismatch;
+	function accepted(text: string, notice?: string): NotesFile {
+		const chunks = source && verifiedChunks(text, source);
+		if (source && !chunks) return mismatch;
+		return { kind: "notes", text, chunks, pdfDigest, notice };
+	}
+	if (!pdfDigest) {
+		if (bytes.subarray(0, 8192).includes(0)) return { kind: "refused", error: "Keine lesbare Textdatei. Exportiere die Datei als PDF oder UTF-8-Text." };
+		return accepted(new TextDecoder().decode(bytes));
+	}
+	if (source) {
+		const copy = await cachedCopy(pdfDigest);
+		if (copy && copy.text.size <= MAX_PDF_PAGES) {
+			const cached = accepted(joinPages([...copy.text].flatMap(([number, markdown]) =>
+				markdown ? [{ kind: "text" as const, number, markdown }] : [])));
+			if (cached.kind === "notes") return cached;
+		}
+	}
+	const pdf = await convertPdf(bytes, MAX_PDF_PAGES, { signal });
+	switch (pdf.kind) {
+		case "unreadable":
+			return { kind: "refused", error: "PDF konnte nicht geöffnet werden. Prüfe, ob es beschädigt oder geschützt ist." };
+		case "too-long":
+			return { kind: "refused", error: "Teile das PDF in Dateien mit höchstens 1000 Seiten auf." };
+		case "converted": {
+			const text = joinPages(pdf.pages);
+			if (!text) return { kind: "refused", error: "Kein Text im PDF gefunden. Führe zuerst eine Texterkennung (OCR) durch." };
+			const skipped = pdf.pages.filter((page) => page.kind === "image-only").length;
+			const omission = skipped ? ` ${skipped} ${skipped === 1 ? "Seite ohne Text wurde" : "Seiten ohne Text wurden"} übersprungen.` : "";
+			return accepted(text, `Scans können Lesefehler enthalten.${omission}`);
+		}
+	}
+}

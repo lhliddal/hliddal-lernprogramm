@@ -1,19 +1,16 @@
 import { readFile, stat } from "node:fs/promises";
 import { basename } from "node:path";
 import { MAX_IMPORT_BYTES } from "../../lib/notes-import-limits.ts";
-import { digest, readSubjectCatalog } from "../agent/subjects.ts";
-import { chunkNotes, noteSections, noteSourceId } from "../agent/subagents/note-sections.ts";
-import { readCopy } from "../agent/subagents/pdf-index.ts";
-import { documentToMarkdown, joinPages } from "../agent/subagents/pdf-markdown.ts";
-import { openPdfBytes } from "../agent/subagents/pdf-ops.ts";
+import { readSubjectCatalog } from "../agent/subjects.ts";
+import { committedNoteParts, noteSourceId } from "../agent/subagents/note-sections.ts";
+import { readNoteDocument } from "./note-document.ts";
 import { resolvePolicy } from "../agent/tools/file-access.ts";
 import { resolveSourcePath } from "../agent/tools/fs-shared.ts";
 import type { DerivedGraph } from "../core/graph.ts";
 import type { ExtractedProposition, GraphNode, NotesSource } from "../core/contracts/graph.ts";
-import { FACTORY_SETTINGS } from "../core/settings.ts";
 import { readNoteExcerpts, saveNoteExcerpts } from "../store/note-excerpts.ts";
 import { fileAccessPolicy } from "./file-access.ts";
-import { effectiveSettings, stores } from "./stores.ts";
+import { stores } from "./stores.ts";
 
 type Passage = { part: number; text: string };
 const normalize = (text: string) => text.replace(/\s+/gu, " ").trim();
@@ -52,7 +49,7 @@ export function captureImportExcerpts(
 
 // A filename only selects candidates in the trusted subject catalogue. Never
 // open a path from the graph. The exact converted import must match as well.
-async function legacyParts(source: NotesSource, signal?: AbortSignal): Promise<Passage[] | undefined> {
+async function legacyParts(source: NotesSource, committed: Set<number> | undefined, signal?: AbortSignal): Promise<Passage[] | undefined> {
 	if ((!source.sections && !source.contentFp) || source.id !== noteSourceId(source.filePath)) return;
 	const name = basename(source.filePath).normalize();
 	const paths = new Set(readSubjectCatalog().subjects
@@ -62,39 +59,16 @@ async function legacyParts(source: NotesSource, signal?: AbortSignal): Promise<P
 	const path = resolveSourcePath([...paths][0]!, resolvePolicy(fileAccessPolicy()));
 	const info = await stat(path);
 	if (!info.isFile() || info.size > MAX_IMPORT_BYTES) return;
-	const bytes = await readFile(path, { signal });
-	const verify = (text: string) => {
-		if (!source.sections) {
-			// Pre-section imports used the first 16 hex digits of the text SHA-256.
-			if (source.contentFp === digest(text).slice(0, 16)) return [{ part: 0, text: normalize(text) }];
-			return;
-		}
-		for (const budget of new Set([effectiveSettings().graph.extractionChunkTokens, FACTORY_SETTINGS.graph.extractionChunkTokens])) {
-			const chunks = chunkNotes(text, budget);
-			if (chunks.length !== source.sections.count || noteSections(chunks).digest !== source.sections.digest) continue;
-			const committed = new Set(stores.graphStore.readCheckpoints()
-				.filter(row => row.chatId === source.id && row.foldedAt === source.importedAt).map(row => row.notesPart));
-			return chunks.flatMap((chunk, i) => committed.has(i + 1) ? [{ part: i + 1, text: normalize(chunk) }] : []);
-		}
-	};
-	if (bytes.toString("utf8", 0, 5) !== "%PDF-") return verify(new TextDecoder().decode(bytes));
-	const key = digest(bytes);
-	const { doc, task } = await openPdfBytes(new Uint8Array(bytes), signal);
-	try {
-		if (doc.numPages > 1000) return;
-		const copy = await readCopy(key, doc.numPages);
-		if (copy) {
-			const parts = verify(joinPages([...copy.text].flatMap(([number, markdown]) =>
-				markdown ? [{ kind: "text" as const, number, markdown }] : [])));
-			if (parts) return parts;
-		}
-		return verify(joinPages(await documentToMarkdown(doc, undefined, signal)));
-	} finally { await task.destroy(); }
+	const document = await readNoteDocument(new Uint8Array(await readFile(path, { signal })), signal, source);
+	if (document.kind !== "notes" || !document.chunks) return;
+	if (!source.sections) return [{ part: 0, text: normalize(document.text) }];
+	return document.chunks.flatMap((chunk, i) => committed?.has(i + 1) ? [{ part: i + 1, text: normalize(chunk) }] : []);
 }
 
 export function importExcerptReader(graph: DerivedGraph, signal?: AbortSignal) {
 	const nodes = new Map(graph.nodes.map(node => [node.id, node]));
 	const sources = new Map(stores.graphStore.readSources().map(source => [source.id, source]));
+	let committed: ReturnType<typeof committedNoteParts> | undefined;
 	const cache = new Map<string, Map<string, string>>();
 	const parts = new Map<string, Promise<Passage[] | undefined>>();
 	let assertions: Map<string, GraphNode[]> | undefined;
@@ -111,7 +85,9 @@ export function importExcerptReader(graph: DerivedGraph, signal?: AbortSignal) {
 				const text = excerpts.get(key);
 				if (text) return text;
 			}
-			if (!parts.has(chatId)) parts.set(chatId, legacyParts(source, signal).catch(() => {
+			committed ??= committedNoteParts([...sources.values()], stores.graphStore.readCheckpoints());
+			if (source.sections && !committed.has(chatId)) continue;
+			if (!parts.has(chatId)) parts.set(chatId, legacyParts(source, committed.get(chatId), signal).catch(() => {
 				signal?.throwIfAborted(); // Missing or inaccessible originals provide no evidence.
 				return undefined;
 			}));

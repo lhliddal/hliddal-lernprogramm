@@ -18,7 +18,7 @@ import type { DerivedGraph } from "../core/graph.ts";
 import { applySubjectPlacements } from "../core/graph-topics.ts";
 import { validSuggestions } from "../core/graph-review.ts";
 import { reviewLabel, type ReviewRun, type ReviewStatus, type ReviewSuggestion } from "../core/graph-review-types.ts";
-import { settleGraphLayout } from "../core/layout-settle.ts";
+import { layoutInputs, settleGraphLayout } from "../core/layout-settle.ts";
 import { THINKING_LEVELS } from "../core/settings.ts";
 import { resolveRoleSpec } from "../core/settings-resolution.ts";
 import { providerKeyPresent } from "./keys.ts";
@@ -228,12 +228,12 @@ function status(runs: ReviewRun[]) {
 }
 
 function write(runs: ReviewRun[], changed: ReviewRun["operations"]) {
+	// A rename can change an implicit topic match. Only a source heading
+	// is guaranteed to have no spatial effect.
+	const before = changed.some(op => op.kind !== "title") ? layoutInputs(graphStore, chatStore).input : undefined;
 	graphStore.writeReviews(runs);
-	// Every structural edit changes the layout inputs, including links and
-	// derivations. Use the saved map for orientation only, once per batch.
-	if (changed.some(op => op.kind !== "title" && op.kind !== "rename")) {
-		return settleGraphLayout(graphStore, chatStore, true).catch(err => console.warn("Graph layout could not be refreshed", err));
-	}
+	if (before) return settleGraphLayout(graphStore, chatStore, before)
+		.catch(err => console.warn("Graph layout could not be refreshed", err));
 }
 
 // Both decisions belong to one undo step. Persist only graph operations.

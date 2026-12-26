@@ -1,6 +1,6 @@
-import { DEFAULT_REGION_TUNING, graphBounds, graphCenter, smooth, type GraphMap, type Position, type RegionTuning } from "@/src/core";
+import { DEFAULT_REGION_TUNING, graphBounds, graphCenter, type GraphMap, type Position, type RegionTuning } from "@/src/core";
 import type { CanvasData } from "./graph-canvas.ts";
-import type { RoadView } from "./graph-roads.ts";
+import type { Frame } from "./graph-scene.ts";
 
 // Retain the map's established subject colours. New subjects use their own
 // stable hue. Each family offers a narrow range for neighbouring main topics.
@@ -103,16 +103,16 @@ export function regions(
 	}
 
 	const broad = texture(52, 51), detail = texture(37.5, 22);
-	function paint(ctx: CanvasRenderingContext2D, view: RoadView, opacity = 0.74) {
-		if (!broad || !detail || !opacity) return;
-		const mix = smooth((view.zoom - 1.05) / 2.25);
+	function paint(ctx: CanvasRenderingContext2D, view: Frame) {
+		if (!broad || !detail) return;
+		const { broadRegion, detailRegion } = view.scale;
 		ctx.save();
 		ctx.translate(view.u, view.v);
 		ctx.scale(view.z, view.z);
-		ctx.globalAlpha = opacity * (0.39 - 0.23 * mix);
+		ctx.globalAlpha = broadRegion;
 		ctx.drawImage(broad.image, broad.x, broad.y, broad.width, broad.height);
-		if (mix) {
-			ctx.globalAlpha = opacity * 0.38 * mix;
+		if (detailRegion) {
+			ctx.globalAlpha = detailRegion;
 			ctx.drawImage(detail.image, detail.x, detail.y, detail.width, detail.height);
 		}
 		ctx.restore();

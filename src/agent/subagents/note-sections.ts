@@ -1,13 +1,12 @@
-import { createHash } from "node:crypto";
-
-const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+import type { NotesSource, SessionCheckpoint } from "../../core/contracts/graph.ts";
+import { digest } from "../subjects.ts";
 
 export function noteSourceId(filePath: string) {
-	return `src_${hash(filePath).slice(0, 12)}`;
+	return `src_${digest(filePath).slice(0, 12)}`;
 }
 
 export function noteSections(chunks: string[]) {
-	return { count: chunks.length, digest: hash(JSON.stringify(chunks)) };
+	return { count: chunks.length, digest: digest(JSON.stringify(chunks)) };
 }
 
 /** Chunk the notes text under the same budget the chat path uses
@@ -30,4 +29,18 @@ export function chunkNotes(text: string, budget: number): string[] {
 	}
 	if (current.trim().length > 0) out.push(current);
 	return out;
+}
+
+/** A restart, review and the progress display must agree on which parts of
+ * a source were committed during this particular import. */
+export function committedNoteParts(sources: Pick<NotesSource, "id" | "importedAt">[], checkpoints: readonly SessionCheckpoint[]) {
+	const current = new Map(sources.map(source => [source.id, source.importedAt]));
+	const parts = new Map<string, Set<number>>();
+	for (const row of checkpoints) {
+		if (!row.notesPart || current.get(row.chatId) !== row.foldedAt) continue;
+		const set = parts.get(row.chatId) ?? new Set<number>();
+		set.add(row.notesPart);
+		parts.set(row.chatId, set);
+	}
+	return parts;
 }

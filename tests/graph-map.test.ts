@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { graphMap, labelOpacity, prepareSplits } from "../src/core/graph-map.ts";
+import { graphMap, mapScale, MAP_ZOOM, prepareSplits } from "../src/core/graph-map.ts";
 
 const nodes = (...ids: string[]) => ids.map(id => ({ id, name: id }));
 const subject = { subjectId: "s", subjectTitle: "Regelung", topic: true as const };
@@ -22,7 +22,8 @@ test("all nested groups guide placement but only subjects and main topics have h
 	assert.equal(parents("c")[0], parents("e")[0]);
 	assert.equal(parents("f").length, 0);
 	assert.equal(map.nodes.some(n => n.id === "arg_a"), false);
-	assert.deepEqual(map.combos.filter(c => labelOpacity(c.data, 2, 0.4, 10)).map(c => c.data.label),
+	const close = mapScale(10);
+	assert.deepEqual(map.combos.filter(c => close.labelOpacity(c.data)).map(c => c.data.label),
 		["Regelung", "Analyse", "Signale"]);
 });
 
@@ -67,8 +68,27 @@ test("prerequisites receive downstream credit independently of filters, comparis
 	assert.ok(weights.e! > 0 && weights.e! < 1);
 	assert.equal(weights.e, weights.f);
 	assert.equal(graphMap(graph, new Set(["a"])).nodes[0]!.data.weight, weights.a);
-	assert.ok(labelOpacity({ weight: weights.a! }, 2, 0.4, 4.5) > labelOpacity({ weight: 0 }, 2, 0.4, 4.5));
-	assert.equal(labelOpacity({ weight: 0 }, 2, 0.4, 8), 1);
+	const scale = mapScale(4.5);
+	const basis = map.nodes[0]!.data, detail = map.nodes[2]!.data;
+	assert.ok(scale.labelOpacity(basis) > scale.labelOpacity(detail));
+	assert.equal(mapScale(8).labelOpacity(detail), 1);
+	assert.ok(scale.split(basis, 20) > scale.split(detail, 20));
+	const point = (data: typeof basis) => scale.point({ data, mass: 1, split: 1 });
+	assert.ok(point(basis).radius > point(detail).radius);
+	assert.ok(point(basis).opacity > point(detail).opacity);
+});
+
+test("roads reveal local detail before close-up points, including coincident points at maximum zoom", () => {
+	const far = mapScale(1), close = mapScale(MAP_ZOOM.statements), near = mapScale(MAP_ZOOM.max);
+	assert.deepEqual([far.level, mapScale(MAP_ZOOM.topics).level, close.level], [0, 1, 2]);
+	assert.ok(far.road(4).opacity > far.road(1).opacity);
+	assert.ok(far.road(4).width > far.road(1).width);
+	assert.ok(close.road(1).opacity > far.road(1).opacity);
+	const data = { label: "Detail", weight: 0 };
+	assert.equal(far.split(data, 0), 0);
+	assert.equal(near.split(data, 0), 1);
+	assert.equal(near.point({ data, split: 1, mass: 1 }).opacity, 1);
+	assert.equal(near.labelOpacity(data), 1);
 });
 
 test("folding prefers the named general case, requires the same leaf and resolves parents before children", () => {

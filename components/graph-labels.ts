@@ -1,4 +1,4 @@
-import { labelOpacity, smooth, type GraphCombo, type Position } from "@/src/core";
+import type { GraphCombo, Position } from "@/src/core";
 import { routeExit } from "./graph-roads.ts";
 import type { CanvasData } from "./graph-canvas.ts";
 import type { Frame, Neighbors, ScreenNode } from "./graph-scene.ts";
@@ -51,7 +51,7 @@ export class MapLabels {
 
 	paint(view: Frame, point: ScreenNode | undefined, neighbors: Neighbors, lit: Map<ScreenNode, number>, delta: number, locked: ScreenNode | undefined, focusInk: string) {
 		const { ctx, captions, data: { settings, colors } } = this;
-		const { zoom, level } = view;
+		const { scale } = view;
 		const adjacent = [...neighbors.keys()];
 		const visible = this.nodes.filter(n => n.hit);
 		const boxes: Box[] = [];
@@ -63,8 +63,6 @@ export class MapLabels {
 		if (locked && locked !== point) boxes.push([locked.u - 11, locked.v - 11, locked.u + 11, locked.v + 11]);
 
 		const sparse = this.nodes.length <= 8;
-		const density = 1 / (1 + 3 * settings.labelZoom);
-		const gap = 8 + 32 * (1 - density) * (1 - smooth((zoom - 6) / 12));
 		const labels: Candidate[] = [];
 		for (const [n, { link, source }] of neighbors) {
 			if (n === locked) continue;
@@ -87,13 +85,13 @@ export class MapLabels {
 					continue;
 				}
 				if (!n.hit || neighbors.has(n)) continue;
-				const opacity = sparse ? 1 : labelOpacity(n.data, level, density, zoom * 0.5 / settings.labelZoom);
+				const opacity = sparse ? 1 : scale.labelOpacity(n.data);
 				if (opacity > 0.01) labels.push({ anchor: a, opacity, rank: (sparse ? 30 : kept ? 10 : 0) + n.data.weight });
 			} else if (g) {
 				const center = this.centers.get(a.id)!;
 				a.x = view.u + view.z * center.x;
 				a.y = view.v + view.z * center.y;
-				const opacity = labelOpacity(g, level, density, zoom);
+				const opacity = scale.labelOpacity(g);
 				const rank = (g.labelDepth === 0 ? 24 : kept ? 13 : 3) + g.members.length / this.nodes.length;
 				if (opacity > 0.01) labels.push({ anchor: a, opacity, rank });
 			}
@@ -160,7 +158,7 @@ export class MapLabels {
 				u = n.u + options[slot]![0];
 				v = n.v + options[slot]![1];
 			} else {
-				const pad = prev || a.group?.data.labelDepth === 0 ? 0 : n ? gap : 5;
+				const pad = prev || a.group?.data.labelDepth === 0 ? 0 : n ? scale.labelGap : 5;
 				if (!inside(u - w, v - h) || !inside(u + w, v + h) || !free(u, v, w, h, pad)) continue;
 				if (n && visible.some(p => p !== n && Math.abs(p.u - u) < w + (prev ? 0 : 6) && Math.abs(p.v - v) < (prev ? 9 : 13))) continue;
 			}

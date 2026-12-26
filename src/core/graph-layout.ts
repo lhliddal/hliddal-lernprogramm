@@ -2,7 +2,7 @@ import { forceCollide, forceLink, forceSimulation, forceX, forceY } from "d3-for
 import type { GraphSnapshot, Position } from "./contracts/graph.ts";
 import { graphMap, type GraphMap } from "./graph-map.ts";
 
-type LayoutInput = Pick<GraphSnapshot, "nodes" | "edges" | "clusters" | "impLinks">;
+export type LayoutInput = Pick<GraphSnapshot, "nodes" | "edges" | "clusters" | "impLinks">;
 type Coordinates = ReadonlyMap<string, Position>;
 
 function valid(p?: Position): p is Position {
@@ -42,6 +42,10 @@ export async function graphLayout(
 		for (const [id, p] of arrange(map, seed)) positions.set(id, p);
 	}
 
+	return withJunctions(graph, positions, previous);
+}
+
+function withJunctions(graph: LayoutInput, positions: Map<string, Position>, previous?: Coordinates) {
 	// Keep the ledger compatible with the complete argument view. Technical
 	// junctions never enter the simulations or stand in for a statement.
 	for (const { id, premises, conclusion } of graph.impLinks) {
@@ -55,11 +59,12 @@ export async function graphLayout(
 
 type Region = Position & { parent?: string; root?: string; origin: Position; r: number };
 type Point = Position & { home: Position };
+const points = 0.94;
 
 /** Project the same dependencies at each depth. Children inherit the
  * displacement of their parent and shorter branches keep their last topic. */
 function arrange(map: GraphMap, seed?: Coordinates) {
-	const subjects = 0.45, topics = 0.82, points = 0.94;
+	const subjects = 0.45, topics = 0.82;
 	const initial = new Map<string, Position>();
 	for (const [index, { id }] of map.nodes.entries()) {
 		const p = seed?.get(id);
@@ -119,7 +124,11 @@ function arrange(map: GraphMap, seed?: Coordinates) {
 		const origin = region?.origin ?? p;
 		bodies.set(id, { home, x: home.x + (p.x - origin.x) * points, y: home.y + (p.y - origin.y) * points });
 	}
-	const links = map.edges.map(({ from, to }) => ({ source: bodies.get(from)!, target: bodies.get(to)! }));
+	return relaxPoints(bodies, map.edges);
+}
+
+function relaxPoints(bodies: Map<string, Point>, edges: GraphMap["edges"]) {
+	const links = edges.map(({ from, to }) => ({ source: bodies.get(from)!, target: bodies.get(to)! }));
 	type Link = typeof links[number];
 	forceSimulation<Point, Link>([...bodies.values()]).stop()
 		.force("x", forceX<Point>(p => p.home.x).strength(0.24))
@@ -216,4 +225,46 @@ function spiral(i: number, phase = 0) {
 	const r = 20 * Math.sqrt(i);
 	const angle = (i + phase) * 2.39996323;
 	return { x: r * Math.cos(angle), y: r * Math.sin(angle) };
+}
+
+/** Compare the inputs the force solver actually sees, after projecting complete
+ * arguments. A different relation label need not move a single point. */
+export function reviewedLayout(before: LayoutInput, after: LayoutInput, saved: Coordinates) {
+	const old = graphMap(before), next = graphMap(after);
+	const previous = new Map(old.nodes.map(n => [n.id, n.combo]));
+	const regroup = () => graphLayout(after, undefined, saved);
+	if (previous.size !== next.nodes.length || next.nodes.some(n => !previous.has(n.id) || previous.get(n.id) !== n.combo)) return regroup();
+
+	const pairs = (map: GraphMap) => new Map(map.edges.map(e => [JSON.stringify([e.from, e.to]), e]));
+	const a = pairs(old), b = pairs(next);
+	const local = new Set<string>();
+	for (const key of new Set([...a.keys(), ...b.keys()])) {
+		if (a.get(key)?.count === b.get(key)?.count) continue;
+		const { from, to } = (a.get(key) ?? b.get(key))!;
+		const region = previous.get(from);
+		// Inter-region ties affect the parent simulation. Within a region
+		// the point solver uses one spring per pair, independent of count.
+		if (!region || region !== previous.get(to)) return regroup();
+		if (!a.has(key) || !b.has(key)) local.add(region);
+	}
+	if (!local.size) {
+		// Metadata alone must not trigger placement of unrelated missing points.
+		const junctions = new Set(before.impLinks.map(link => link.id));
+		if (after.impLinks.length === junctions.size && after.impLinks.every(link => junctions.has(link.id))) return saved;
+		return graphLayout(after, saved);
+	}
+	if (next.nodes.some(n => !valid(saved.get(n.id)))) return regroup();
+
+	const positions = new Map(next.nodes.map(n => [n.id, saved.get(n.id)!]));
+	const bodies = new Map<string, Point>();
+	for (const { id, data } of next.combos) {
+		if (!local.has(id)) continue;
+		const home = graphCenter(data.members, positions)!;
+		for (const member of data.members) {
+			if (previous.get(member) === id) bodies.set(member, { ...positions.get(member)!, home });
+		}
+	}
+	const links = next.edges.filter(e => bodies.has(e.from) && bodies.has(e.to));
+	for (const [id, point] of relaxPoints(bodies, links)) positions.set(id, point);
+	return withJunctions(after, positions);
 }

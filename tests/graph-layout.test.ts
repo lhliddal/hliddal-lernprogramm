@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { GraphNode, Position } from "../src/core/contracts.ts";
-import { graphLayout } from "../src/core/graph-layout.ts";
+import { graphLayout, reviewedLayout } from "../src/core/graph-layout.ts";
 import { settleGraphLayout } from "../src/core/layout-settle.ts";
 
 const createdAt = "2026-09-13T00:00:00.000Z";
@@ -114,4 +114,21 @@ test("server settles only live nodes and multi-premise junctions, rejecting a st
 	previous = { a: { x: 1, y: 20 } };
 	await pending;
 	assert.equal(written.length, 1);
+});
+
+test("review batches compare projected geometry and only rerun the level that changed", async () => {
+	const graph = {
+		nodes: ["a", "b", "c", "d", "e"].map(node), impLinks: [],
+		clusters: [topic("left", "s", ["a", "b", "c"]), topic("right", "t", ["d", "e"])],
+		edges: [edge("a", "b"), edge("d", "e")],
+	};
+	const saved = await graphLayout(graph);
+	const equivalent = { ...graph, edges: [edge("b", "a"), edge("d", "e")] };
+	assert.deepEqual(await reviewedLayout(graph, equivalent, saved), saved);
+	const local = { ...graph, edges: [...graph.edges, edge("b", "c")] };
+	const points = await reviewedLayout(graph, local, saved);
+	assert.notDeepEqual(points.get("c"), saved.get("c"));
+	assert.deepEqual(points.get("d"), saved.get("d"));
+	const global = { ...local, edges: [...local.edges, edge("a", "e")] };
+	assert.deepEqual(await reviewedLayout(local, global, points), await graphLayout(global, undefined, points));
 });

@@ -1,5 +1,6 @@
 import { callUsage } from "../../core/prices.ts";
-import { chunkNotes, noteSections, noteSourceId } from "./note-sections.ts";
+import { transformMathDelimiters } from "../../core/math-delims.ts";
+import { chunkNotes, committedNoteParts, noteSections, noteSourceId } from "./note-sections.ts";
 import type { Usage } from "@earendil-works/pi-ai";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type, type Static, type TSchema } from "typebox";
@@ -29,7 +30,7 @@ import type {
 import { getGraph, mergeFindings, type DerivedGraph, type EmissionStats, type GraphDeps } from "../../core/graph.ts";
 import type { GraphStore } from "../../core/ports.ts";
 import { emit } from "../../core/events.ts";
-import { settleGraphLayout } from "../../core/layout-settle.ts";
+import { layoutInputs, settleGraphLayout } from "../../core/layout-settle.ts";
 import { batchRuns, coverageOf, messageViewLines, teachingEvidenceMessages } from "../../core/coverage.ts";
 import { failedOutputCallIds, type LhMessage } from "../../core/native-messages.ts";
 import { prepareAuditorReview } from "../tools/graph.ts";
@@ -153,13 +154,15 @@ const propositionProps = {
 		description:
 			"A very short label — established terminology, the term the discipline itself uses, a glossary " +
 			"headword a textbook would print ('Will to power', 'Divine command theory'). Not a sentence, " +
-			"needn't be unique or self-contained: this becomes the node's global label in the graph.",
+			"needn't be unique or self-contained: this becomes the node's plain-text label in the graph. Put formulas in the statement.",
 	}),
 	statement: Type.String({
 		description:
 			"One true, self-contained, world-facing core idea at full precision. Never about the " +
 			'learner, the teacher, or the reading: not "the learner understands X" but "X". A misconception ' +
-			"enters as its TRUE correction.",
+			"enters as its TRUE correction. Write formulas, symbols and variables in KaTeX-compatible LaTeX. " +
+			"Use $...$ for inline math and $$ on separate lines for display math. " +
+			"Escape backslashes in JSON, e.g. \"For $x>0$, $f(x)=\\\\sqrt{x}$.\" Keep the source's notation.",
 	}),
 	aliases: Type.Optional(
 		Type.Array(Type.String(), {
@@ -350,19 +353,18 @@ function validateSessionAnchors(value: SessionFindingsSubmit, batchIds: Readonly
 	return null;
 }
 
-/** (chains-primary, owner 2026-09-30) the wire IS the pipeline shape
- *  now: propositions + chains, no translation — the stores keep the
- *  chains and the derived edge view is recomputed on read. The fill
- *  already ran inside runSubmitAgent; this only re-asserts the
- *  aliases-filled type (and preserves the session submit's messageId
- *  anchor, 2026-10-13 — both doors lift through here). */
+/** Normalize explicitly delimited math once for both extraction paths.
+ *  Only the newly authored statement changes. Keep verbatim aliases,
+ *  passage anchors, original notes and existing ledger entries intact. */
 const asSessionFindings = (
 	raw: {
 		propositions: Array<{ id: string; name: string; statement: string; aliases?: string[]; messageId?: string }>;
 		chains: Array<{ premises: string[]; conclusion: string }>;
 	},
 ): SessionFindings => ({
-	propositions: raw.propositions.map((p) => ({ ...p, aliases: p.aliases ?? [] })),
+	propositions: raw.propositions.map((p) => ({
+		...p, aliases: p.aliases ?? [], statement: transformMathDelimiters(p.statement, "$"),
+	})),
 	chains: raw.chains,
 });
 
@@ -862,6 +864,8 @@ export type StartChatExtractionResult =
 	| { status: "not_found" };
 
 export interface NotesImportInput {
+	/** Full SHA-256 of PDF bytes before conversion, supplied by the local reader. */
+	pdfDigest?: string;
 	/** Explicit re-selection of a previously interrupted source. */
 	continueAt?: string;
 	/** Internal restart only. The HTTP route never accepts a cursor. */
@@ -1261,6 +1265,26 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 		return stats;
 	}
 
+	// One layout per source, including committed parts of interrupted runs.
+	// An argument between existing statements changes forces even when every
+	// point already has coordinates. Growth uses the existing extension path.
+	function sourceLayout() {
+		let before: ReturnType<typeof layoutInputs>["input"] | undefined;
+		let growth = false, changed = false;
+		return {
+			prepare(findings: SessionFindings) {
+				if (!growth && findings.chains.length) before ??= layoutInputs(graphStore, chatStore).input;
+			},
+			merged(stats: EmissionStats) {
+				growth ||= stats.nodes > 0;
+				changed ||= growth || !!stats.chains || !!stats.droppedChains;
+			},
+			async settle() {
+				if (changed) await settleGraphLayout(graphStore, chatStore, growth ? false : before);
+			},
+		};
+	}
+
 	async function executeChatBatches(params: {
 		chatId: string;
 		title: string | undefined;
@@ -1279,6 +1303,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			// Per-source batches stay serial so each extractor sees the digest
 			// of earlier merges. Cross-source runs remain parallel. Isolated
 			// failures leave only their own batch uncovered.
+			const layout = sourceLayout();
 			const settled: PromiseSettledResult<EmissionStats>[] = [];
 			for (const [batchIndex, batch] of batches.entries()) {
 				const part = batches.length > 1 ? { i: batchIndex + 1, n: batches.length } : undefined;
@@ -1309,13 +1334,14 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 								// Checkpoint the snapshotted messages. A later mutation changes
 								// the fingerprint and honestly makes the prose uncovered again.
 								const foldedAt = new Date().toISOString();
+								layout.prepare(findings);
 								const batchStats = mergeFindings(chatId, findings, auditResult, { chatStore, graphStore }, {
 									foldedAt,
 									coverage: batch
 										.filter((slot) => slot.tokens > 0)
 										.map((slot) => ({ chatId, fp: slot.fp, tokens: slot.tokens, foldedAt })),
 								});
-								await settleGraphLayout(graphStore, chatStore);
+								layout.merged(batchStats);
 								console.info(
 									`[extraction ${jobKey}] merged: ${batchStats.nodes} nodes, ${batchStats.chains ?? 0} chains`,
 								);
@@ -1330,6 +1356,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 				}
 			}
 			const stats = aggregateJobs(chatId, settled);
+			await layout.settle();
 			const nonAbortFailures = settled.filter(
 				(r): r is PromiseRejectedResult =>
 					r.status === "rejected" && !(r.reason instanceof Error && r.reason.name === "AbortError"),
@@ -1519,6 +1546,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			// while audits serialize through the consistency gate. The
 			// part rides the registry entry (feed suffix "· i/N") only when
 			// the file actually chunked.
+			const layout = sourceLayout();
 			const settled: PromiseSettledResult<EmissionStats>[] = [];
 			for (const [chunkIndex, chunk] of chunks.entries()) {
 				if (done.has(chunkIndex + 1)) continue;
@@ -1550,6 +1578,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 								setPhase(jobKey, "auditing", "notes", input.filePath, part);
 								const auditResult = await audit(jobKey, input.id, findings, input.comment);
 								setPhase(jobKey, "merging", "notes", input.filePath, part);
+								layout.prepare(findings);
 								const merged = mergeFindings(
 									id,
 									findings,
@@ -1566,14 +1595,12 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 										},
 									},
 								);
+								layout.merged(merged);
 								// Capture the committed merge BEFORE layout/usage can fail.
 								mergedStats.nodes += merged.nodes;
 								mergedStats.chains! += merged.chains ?? 0;
 								if (merged.droppedChains)
 									mergedStats.droppedChains = (mergedStats.droppedChains ?? 0) + merged.droppedChains;
-								// The layout ledger evolves with each merge — the next
-								// snapshot fetch reflects every finished chunk.
-								await settleGraphLayout(graphStore, chatStore);
 								console.info(`[extraction ${jobKey}] merged: ${merged.nodes} nodes, ${merged.chains ?? 0} chains`);
 								return merged;
 							});
@@ -1595,6 +1622,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 					if (failure instanceof Error && failure.name === "AbortError") break;
 				}
 			}
+			await layout.settle();
 			const stats = aggregateJobs(id, settled);
 			// Completion is a chunk-status contract, never a node-count test.
 			// Zero findings (and an empty file after the readiness gate) are valid.
@@ -1660,17 +1688,18 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 				throw new Error("Diese Datei gehört bereits zu einem anderen Fach. Wähle einen eigenen Dateinamen oder importiere den Fachordner.");
 			}
 			const subject = input.subject ?? previous;
-			const chunks = input.resume?.chunks ?? chunkNotes(input.text, deps.getChunkTokens?.() ?? FACTORY_SETTINGS.graph.extractionChunkTokens);
-			const sections = noteSections(chunks);
 			const continuing = input.resume?.importedAt ?? input.continueAt;
-			if (input.continueAt && (source?.importedAt !== input.continueAt || source.sections?.digest !== sections.digest)) {
+			const budget = (continuing ? source?.sections?.budget : undefined)
+				?? deps.getChunkTokens?.() ?? FACTORY_SETTINGS.graph.extractionChunkTokens;
+			const chunks = input.resume?.chunks ?? chunkNotes(input.text, budget);
+			const sections = { ...noteSections(chunks), budget, ...(input.pdfDigest && { pdfDigest: input.pdfDigest }) };
+			if ((input.continueAt && (source?.importedAt !== input.continueAt || !source.sections
+				|| (source.sections.pdfDigest && source.sections.pdfDigest !== input.pdfDigest)))
+				|| (continuing && source?.sections && source.sections.digest !== sections.digest)) {
 				throw new Error("Die Datei, ihre Aufteilung oder der Importstand hat sich geändert. Prüfe den Importverlauf.");
 			}
 			const importedAt = continuing ?? new Date().toISOString();
-			const done = new Set<number>();
-			if (continuing) for (const row of graphStore.readCheckpoints()) {
-				if (row.chatId === id && row.foldedAt === importedAt && row.notesPart) done.add(row.notesPart);
-			}
+			const done = (continuing ? committedNoteParts([{ id, importedAt }], graphStore.readCheckpoints()).get(id) : undefined) ?? new Set<number>();
 			onAdmitted?.();
 			if (!continuing) graphStore.upsertSource({ id, filePath: input.filePath, importedAt, sections, ...(subject && { subject }) });
 			try {

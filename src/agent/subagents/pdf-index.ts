@@ -182,10 +182,11 @@ export function pageGuide(text: Map<number, string>, tables: PdfTable[], questio
 
 const copyFile = (key: string) => join(/* turbopackIgnore: true */ PATHS.data, "subject-copies", key + ".json");
 
-async function cachedCopy(key: string, count: number) {
+export async function cachedCopy(key: string, count?: number) {
 	try {
 		const data = await companionJson<Copy>(copyFile(key));
 		if (![1, 2, 3].includes(data.version) || data.pdf !== key) return;
+		count ??= Object.keys(data.pages).length;
 		const text = new Map<number, string>();
 		for (let n = 1; n <= count; n++) {
 			const page = data.pages[n];

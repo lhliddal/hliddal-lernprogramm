@@ -116,7 +116,7 @@ function memoryLedgers() {
 			}
 		},
 		// Cluster labelings — mirrors the real store: append dedupes by id.
-		// The layout ledger — settleGraphLayout writes it after each merge.
+		// The layout ledger — settleGraphLayout writes it once per source.
 		readPositions: () => Object.fromEntries([...positions].map(([id, p]) => [id, { ...p }])),
 		writePositions: (next) => {
 			positions.clear();
@@ -1539,6 +1539,22 @@ describe("the extractor redesign (owner, 2026-09-30): chains are the deliverable
 });
 
 describe("the notes front door (importNotes — format-agnostic)", () => {
+	it("normalizes explicit math in a generated statement and keeps quoted notation verbatim", async () => {
+		const graphStore = memoryLedgers();
+		const text = "For \\(x>0\\), $f(x)=\\sqrt{x}$. Code: `\\(x\\)`.";
+		const pipeline = createExtractionPipeline({
+			chatStore, graphStore,
+			extractor: submitModel("submit_findings", {
+				propositions: [{ id: "p1", name: "Square root", statement: text, aliases: [text] }], chains: [],
+			}),
+			auditor: submitModel("submit_review", { links: [] }),
+		});
+		await pipeline.importNotes({ filePath: "math.md", text });
+		const [node] = graphStore.readNodes();
+		assert.equal(node?.statement, "For $x>0$, $f(x)=\\sqrt{x}$. Code: `\\(x\\)`.");
+		assert.deepEqual(node?.aliases, [text]);
+	});
+
 	it("gives both notes stages temporary context and groups the source under its lasting subject", async () => {
 		const graphStore = memoryLedgers();
 		const views: string[] = [];

@@ -250,7 +250,7 @@ it("applies clear decisions immediately and undoes the mixed run together withou
 	const job = await finishedReview();
 	assert.equal(job.applied?.length, 2);
 	const settled = graphStore.readPositions();
-	assert.notDeepEqual(settled, saved);
+	assert.deepEqual(settled, saved, "replacing a direct argument by the same geometric pair does not move the map");
 	assert.deepEqual(job.suggestions, [label]);
 	assert.deepEqual(graphView().edges, [{ from: "n_a", to: "n_c", relation: "Analogie zu" }]);
 	assert.deepEqual(graphView().logicalEdges, []);

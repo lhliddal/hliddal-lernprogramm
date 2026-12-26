@@ -89,15 +89,14 @@ export interface ProvenancePoint {
  * hash, so re-importing the same path uses the same source identity. */
 export interface NotesSource {
 	/** Identifies the exact converted sections eligible for manual continuation. */
-	sections?: { count: number; digest: string };
+	sections?: { count: number; digest: string; budget?: number; pdfDigest?: string };
 	id: string;
 	filePath: string;
 	subject?: string;
 	/** ISO — when this file was imported (the checkpoint's foldedAt). */
 	importedAt: string;
-	/** Legacy content fingerprint. Accepted when reading old records, but
-	 * ignored: every explicit notes import processes the whole file. New
-	 * imports do not compute or write this field. No migration is needed. */
+	/** Legacy text fingerprint for evidence recovery only. Every explicit
+	 * import still processes the whole file. */
 	contentFp?: string;
 	/** The run's usage log — same append-only discipline as
 	 *  ChatRecord.extractions, idempotent per startedAt. */
