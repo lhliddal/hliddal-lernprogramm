@@ -149,8 +149,7 @@ export class GraphScene {
 		});
 		// In the close-up, the smaller concepts need less of a visual penalty.
 		// Condensed points still use their mass and split to show aggregation.
-		const detail = smooth(Math.log(view.zoom / 2) / Math.log(4));
-		const solid = smooth(2 * (view.level - 1));
+		const detail = smooth(Math.log(view.zoom / 4) / Math.log(2.5));
 		for (const n of this.nodes) {
 			if (!n.split || n.u < -90 || n.v < -90 || n.u > view.w + 90 || n.v > view.h + 90) continue;
 			const weight = n.data.weight, emphasis = lit.get(n) ?? 0;
@@ -158,9 +157,8 @@ export class GraphScene {
 			const r = n.radius = (1.18 + sizeWeight * 2.2 + 0.49 * Math.log2(n.mass) + Math.min(view.zoom - 1, 9) * 0.22)
 				* Math.sqrt(n.split) * settings.nodeSize / 2;
 			const baseOpacity = (0.62 + 0.38 * weight) * n.split;
-			// Reach full opacity at the knowledge-node level while keeping the
-			// fade for points that are still separating from their parent.
-			const opacity = baseOpacity + (1 - baseOpacity) * solid * smooth((n.split - 0.25) / 0.5);
+			// Keep the fade for points still separating from their parent.
+			const opacity = baseOpacity + (1 - baseOpacity) * detail * smooth((n.split - 0.25) / 0.5);
 			if (dark) {
 				ctx.globalAlpha = baseOpacity * 0.28;
 				const halo = r * 4.8;
