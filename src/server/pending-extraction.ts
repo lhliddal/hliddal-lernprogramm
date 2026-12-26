@@ -1,3 +1,5 @@
+import { emit } from "../core/events.ts";
+import { pendingNoteIds, readPendingNotes, clearPendingNotes } from "../store/pending-notes.ts";
 import { constants } from "node:buffer";
 import { connectionBackgroundAllowed } from "../agent/subscription-connections.ts";
 import { extractionError, isChatExtractionRunning } from "../agent/subagents/extraction.ts";
@@ -9,6 +11,7 @@ import { isTurnRunning } from "./turn-liveness.ts";
 
 /** Start after boot and let each pass settle before scheduling another. */
 export function schedulePendingExtraction() {
+	void resumePendingNotes().catch(error => console.error("[extraction] Cannot restore notes imports:", error));
 	const attempted = new Map<string, string>();
 	async function sweep() {
 		try {
@@ -20,6 +23,34 @@ export function schedulePendingExtraction() {
 		}
 	}
 	setTimeout(sweep, 5_000).unref();
+}
+
+// Only work already admitted before this boot is eligible. A repeated timer
+// would mistake currently running imports for interrupted ones.
+export async function resumePendingNotes() {
+	const ids = pendingNoteIds();
+	if (!ids.length) return;
+	const { extractionForImport } = await import("./chat-handler.ts");
+	for (const id of ids) {
+		try {
+			const source = stores.graphStore.readSources().find(s => s.id === id);
+			if (!source) {
+				clearPendingNotes(id);
+				continue;
+			}
+			const { importedAt, chunks, comment, settings } = readPendingNotes(id);
+			if (source.importedAt !== importedAt) {
+				clearPendingNotes(id);
+				continue;
+			}
+			await extractionForImport(settings).importNotes({
+				filePath: source.filePath, subject: source.subject, comment, text: "", resume: { importedAt, chunks },
+			});
+			emit("sources-changed", {});
+		} catch (error) {
+			console.error(`[extraction ${id}] Cannot resume notes import:`, error);
+		}
+	}
 }
 
 function automaticBudget() {

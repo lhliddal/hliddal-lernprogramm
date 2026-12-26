@@ -89,18 +89,10 @@ function newGraphChainId(): string {
 	return `arg_${randomBytes(6).toString("hex")}`;
 }
 
-/** What one merge run merges FROM (the caller supplies it — the merger never
- *  reads the chat store): the coverage checkpoint for a session batch, or —
- *  for the format-agnostic notes front door (2026-09-13) — no coverage at
- *  all: the whole-file checkpoint stamps the import.
- *
- *  Coverage (vision-extraction-coverage.md, settled 2026-09-15): a chat merge
- *  passes the BATCH it extracted — the caller computed the fingerprints
- *  before the run, from the same snapshot the merger sees — and the final
- *  step appends one CoverageEntry per message on success ("covered" means
- *  exactly this merge happened). The notes path passes neither and keeps
- *  the whole-file checkpoint. */
+/** Chat batches mark individual messages as covered. Notes batches
+ * checkpoint the part number under the source id and import timestamp. */
 export interface MergeSource {
+	notesPart?: number;
 	foldedAt: string;
 	/** The batch being merged (chat path): one entry per message in the
 	 *  extracted batch — undefined (notes path / coverage-less callers) →
@@ -264,12 +256,11 @@ export function mergeFindings(
 	//    only now, after every append succeeded, is the batch covered. The
 	//    chat path appends one CoverageEntry per message (per-batch atomic —
 	//    an abort or failure mid-run leaves earlier batches covered, this
-	//    batch's messages uncovered); the notes path keeps the whole-file
-	//    checkpoint (a file is one shot).
+	//    batch's messages uncovered); notes imports record each merged part.
 	if (source.coverage !== undefined) {
 		for (const entry of source.coverage) ledgers.appendCoverage(entry);
 	} else {
-		ledgers.appendCheckpoint({ chatId, foldedAt: source.foldedAt });
+		ledgers.appendCheckpoint({ chatId, foldedAt: source.foldedAt, ...(source.notesPart && { notesPart: source.notesPart }) });
 	}
 	return stats;
 }

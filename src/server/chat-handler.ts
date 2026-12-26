@@ -1,3 +1,4 @@
+import { savePendingNotes, clearPendingNotes } from "../store/pending-notes.ts";
 import { callUsage } from "../core/prices.ts";
 import { newMessageId, newUserMessage, activeProblemCallOf, practiceConclusionPair } from "../core/native-messages.ts";
 import { activeLearningMode } from "../core/hybrid-settings.ts";
@@ -199,6 +200,8 @@ const jobRunner = createJobRunner({
 	searchProvider,
 });
 const extractionDeps: ExtractionPipelineDeps = {
+	saveNotes: (id, input) => savePendingNotes(id, { ...input, settings: {} }),
+	clearNotes: clearPendingNotes,
 	...stores,
 	getChunkTokens: () => effectiveSettings().graph.extractionChunkTokens,
 	stageProvider: (role) => resolveStageProvider(role),
@@ -239,6 +242,7 @@ export function extractionForImport({ model, thinkingLevel }: ChatSettings) {
 	if (!model && !thinkingLevel) return extraction;
 	return createExtractionPipeline({
 		...extractionDeps,
+		saveNotes: (id, input) => savePendingNotes(id, { ...input, settings: { model, thinkingLevel } }),
 		stageProvider: role => model?.provider ?? resolveStageProvider(role),
 		prepareStages: model ? async () => {
 			await refreshConnectionCatalog(model.provider);

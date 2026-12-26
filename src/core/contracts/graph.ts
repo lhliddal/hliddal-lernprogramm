@@ -146,11 +146,12 @@ export interface GraphNode {
 	provenance: ProvenancePoint[];
 }
 
-/** sessions.jsonl line — the emission checkpoint for one chat (which chats
- *  have been folded, and through which updatedAt — never fold twice). */
+/** sessions.jsonl line for an imported notes part or a legacy chat. */
 export interface SessionCheckpoint {
+	/** One-based index within a notes import, scoped by source and foldedAt. */
+	notesPart?: number;
 	chatId: string;
-	/** The chat record's `updatedAt` at the time of the fold. */
+	/** Import timestamp or the chat record's `updatedAt` at the time of the fold. */
 	foldedAt: string;
 }
 

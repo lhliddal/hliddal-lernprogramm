@@ -834,6 +834,8 @@ export interface ExtractionModels {
 }
 
 export interface ExtractionPipelineDeps extends GraphDeps, ExtractionModels {
+	saveNotes?: (id: string, input: { importedAt: string; chunks: string[]; comment?: string }) => void;
+	clearNotes?: (id: string) => void;
 	/** The chunk budget — the transcript-token share of the extractor's
 	 *  context; batches fill to it (the trigger fires on the same number,
 	 *  read fresh per turn by the composition root). OPTIONAL with the
@@ -858,6 +860,8 @@ export type StartChatExtractionResult =
 	| { status: "not_found" };
 
 export interface NotesImportInput {
+	/** Internal restart only. The HTTP route never accepts a cursor. */
+	resume?: { importedAt: string; chunks: string[] };
 	subject?: string;
 	/** Per-import context for both model stages. Never source material. */
 	comment?: string;
@@ -1521,7 +1525,11 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			// whole large file. Abort mid-run keeps earlier chunks merged
 			// (same doctrine as chat batches).
 			const chunkTokens = deps.getChunkTokens?.() ?? FACTORY_SETTINGS.graph.extractionChunkTokens;
-			const chunks = chunkNotes(input.text, chunkTokens);
+			const chunks = input.resume?.chunks ?? chunkNotes(input.text, chunkTokens);
+			const done = new Set(input.resume ? graphStore.readCheckpoints()
+				.filter(row => row.chatId === id && row.foldedAt === input.importedAt)
+				.map(row => row.notesPart) : []);
+			if (!input.resume) deps.saveNotes?.(id, { importedAt: input.importedAt, chunks, comment: input.comment });
 			console.info(
 				`[extraction ${id}] notes pipeline start (${input.filePath}) — ${chunks.length} chunk(s) of ≤${chunkTokens} tok`,
 			);
@@ -1535,14 +1543,15 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			// the file actually chunked.
 			const settled: PromiseSettledResult<EmissionStats>[] = [];
 			for (const [chunkIndex, chunk] of chunks.entries()) {
+				if (done.has(chunkIndex + 1)) continue;
 				const part = chunks.length > 1 ? { i: chunkIndex + 1, n: chunks.length } : undefined;
 				// The preparation row becomes the first real chunk, retaining
 				// its controller/start time without a separate usage record.
-				if (chunkIndex === 0 && part) {
+				if (!settled.length && part) {
 					const preparing = runningExtractions.get(id);
 					if (preparing) {
 						runningExtractions.delete(id);
-						runningExtractions.set(`${id}#1`, preparing);
+						runningExtractions.set(`${id}#${part.i}`, preparing);
 					}
 				}
 				// Keep the actual signal after runJob tears down its registry row:
@@ -1568,7 +1577,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 									findings,
 									auditResult,
 									{ chatStore, graphStore },
-									{ foldedAt: input.importedAt },
+									{ foldedAt: input.importedAt, notesPart: chunkIndex + 1 },
 								);
 								// Capture the committed merge BEFORE layout/usage can fail.
 								mergedStats.nodes += merged.nodes;
@@ -1603,7 +1612,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			// Completion is a chunk-status contract, never a node-count test.
 			// Zero findings (and an empty file after the readiness gate) are valid.
 			const rejected = settled.filter((r) => r.status === "rejected");
-			if (rejected.length > 0 || settled.length !== chunks.length) {
+			if (rejected.length > 0) {
 				const aborted = rejected.some((r) => r.reason instanceof Error && r.reason.name === "AbortError");
 				const outcome = aborted ? "aborted" : settled.some((r) => r.status === "fulfilled") ? "partial" : "failed";
 				const details = rejected.map((r) => r.reason instanceof Error ? r.reason.message : String(r.reason)).join("; ");
@@ -1611,7 +1620,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			}
 			console.info(
 				`[extraction ${id}] merged: ${stats.nodes} nodes, ${stats.chains ?? 0} chains ` +
-					`(${Math.round(performance.now() - t0)}ms total, ${chunks.length} chunk job(s))`,
+					`(${Math.round(performance.now() - t0)}ms total, ${settled.length} chunk job(s))`,
 			);
 			return stats;
 		} catch (err) {
@@ -1648,21 +1657,32 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 				}
 			}
 			if (preparing?.controller.signal.aborted) {
+				if (input.resume) deps.clearNotes?.(id);
 				throw new NotesImportError("aborted", { nodes: 0, chains: 0 }, "Notes import cancelled before admission.");
 			}
 			// Both readiness refusals and busy refusals precede persistent writes.
 			refuseIfStagesUnready();
 			// A path identifies one source across imports. Never silently move
 			// earlier findings when two subjects use the same filename.
-			const previous = graphStore.readSources().find(s => s.id === id)?.subject;
+			const source = graphStore.readSources().find(s => s.id === id);
+			if (input.resume && source?.importedAt !== input.resume.importedAt) {
+				throw new Error("Die Importquelle wurde entfernt oder ersetzt.");
+			}
+			const previous = source?.subject;
 			if (previous && input.subject && previous !== input.subject) {
 				throw new Error("Diese Datei gehört bereits zu einem anderen Fach. Wähle einen eigenen Dateinamen oder importiere den Fachordner.");
 			}
 			const subject = input.subject ?? previous;
 			onAdmitted?.();
-			const importedAt = new Date().toISOString();
-			graphStore.upsertSource({ id, filePath: input.filePath, importedAt, ...(subject && { subject }) });
-			return await runNotesExtraction({ id, ...input, importedAt });
+			const importedAt = input.resume?.importedAt ?? new Date().toISOString();
+			if (!input.resume) graphStore.upsertSource({ id, filePath: input.filePath, importedAt, ...(subject && { subject }) });
+			try {
+				return await runNotesExtraction({ id, ...input, importedAt });
+			} finally {
+				// Only process interruption leaves a recovery file. A handled
+				// failure or explicit cancellation must not trigger paid retries.
+				deps.clearNotes?.(id);
+			}
 		} catch (err) {
 			if (err instanceof NotesImportError || err instanceof ModelsNotConfiguredError || err instanceof ProviderKeyMissingError) throw err;
 			throw new NotesImportError("failed", { nodes: 0, chains: 0 }, err instanceof Error ? err.message : String(err), { cause: err });

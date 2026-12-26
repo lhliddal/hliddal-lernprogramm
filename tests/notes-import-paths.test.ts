@@ -289,3 +289,52 @@ it("a legacy source without an organization record stays at root when reimported
 	assert.equal(organization.placements[source.id]!.folderId, null);
 	assert.ok(!organization.folders.some((folder) => folder.importPath?.startsWith("Legacy")));
 });
+
+it("on restart resumes just the missing source parts and discards the saved input after confirmation", async () => {
+	const { pendingNoteIds, savePendingNotes, clearPendingNotes } = await import("../src/store/pending-notes.ts");
+	const { resumePendingNotes } = await import("../src/server/pending-extraction.ts");
+	const filePath = "Old courses/analysis.md";
+	const id = sourceId(filePath);
+	const importedAt = "2026-10-30T00:00:00Z";
+	const { graphStore } = stores;
+	graphStore.upsertSource({ id, filePath, importedAt, subject: "analysis" });
+	for (const notesPart of [1, 3]) graphStore.appendCheckpoint({ chatId: id, foldedAt: importedAt, notesPart });
+	graphStore.appendCheckpoint({ chatId: id, foldedAt: "older", notesPart: 2 });
+	savePendingNotes(id, { importedAt, chunks: ["one", "two", "three", "four"], comment: "context", settings: {} });
+	const parts = new Set<number>();
+	extraction.importNotes = createExtractionPipeline({
+		...stores, clearNotes: clearPendingNotes, prepareStages: () => Promise.resolve(),
+		engineFor: fauxStages(() => {
+			const run = extractionStatuses().find(row => row.chatId === id);
+			assert.equal(run?.part?.n, 4);
+			parts.add(run!.part!.i);
+		}),
+	}).importNotes;
+	await resumePendingNotes();
+	await resumePendingNotes();
+	assert.deepEqual([...parts], [2, 4]);
+	assert.deepEqual(pendingNoteIds(), []);
+	assert.equal(graphStore.readSources().find(s => s.id === id)?.extractions?.length, 2);
+	assert.deepEqual(graphStore.readCheckpoints().filter(c => c.chatId === id && c.foldedAt === importedAt)
+		.map(c => c.notesPart), [1, 3, 2, 4]);
+});
+
+it("persists converted chunks during extraction and honours an intentional stop", async () => {
+	const { pendingNoteIds, readPendingNotes, savePendingNotes, clearPendingNotes } = await import("../src/store/pending-notes.ts");
+	const { abortExtraction } = await import("../src/agent/subagents/extraction.ts");
+	const filePath = "Old courses/stop.md";
+	const id = sourceId(filePath);
+	let saved: string[] | undefined;
+	const pipeline = createExtractionPipeline({
+		...stores, getChunkTokens: () => 1,
+		saveNotes: (key, input) => savePendingNotes(key, { ...input, settings: {} }),
+		clearNotes: clearPendingNotes,
+		engineFor: fauxStages(() => {
+			saved = readPendingNotes(id).chunks;
+			abortExtraction(id);
+		}),
+	});
+	await assert.rejects(pipeline.importNotes({ filePath, text: "one\ntwo" }), { outcome: "aborted" });
+	assert.deepEqual(saved, ["one", "two"]);
+	assert.deepEqual(pendingNoteIds(), []);
+});

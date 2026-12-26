@@ -1,3 +1,4 @@
+import { clearPendingNotes } from "../store/pending-notes.ts";
 import { deleteSourcesTraces, type ChatDeleteMode } from "../core/graph-deletion.ts";
 import { folderIsEmpty, type SourceDirectory } from "../core/source-organization.ts";
 import { folderDeletionScope, type FolderDeletionScope } from "../core/session-folders.ts";
@@ -39,7 +40,9 @@ export function deleteSources(raw: unknown): SourceDirectory & { graphRevision: 
 	// Clear the whole selected batch in one graph rewrite. Kept chats lose
 	// coverage/checkpoints too, so their unchanged messages can be re-extracted.
 	deleteSourcesTraces(stores.graphStore, new Set(targets.map((s) => s.id)), "delete-nodes");
-	stores.graphStore.deleteSources(new Set(targets.filter((s) => s.kind === "notes").map((s) => s.id)));
+	const notes = new Set(targets.filter(s => s.kind === "notes").map(s => s.id));
+	for (const id of notes) clearPendingNotes(id);
+	stores.graphStore.deleteSources(notes);
 	const removed = new Set(request.sourceIds.filter((id) => !directory.sources.some((s) => s.id === id)));
 	for (const entry of targets) {
 		if (entry.kind === "chat" && request.deleteSessions) {
