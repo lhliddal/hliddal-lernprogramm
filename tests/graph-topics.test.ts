@@ -60,7 +60,7 @@ test("neighbour votes require two agreeing direct neighbours, respect subjects a
 	}
 });
 
-test("two agreeing neighbours in the subject take precedence over a foreign vote and a title match", () => {
+test("a unique local title takes precedence over derivation neighbours", () => {
 	const nodes = [node("a"), node("b"), node("c"), node("foreign", "B"), node("Spur")];
 	const reviews = [run(
 		{ kind: "group", name: "Eigenwerte", members: ["a", "b"] },
@@ -69,7 +69,7 @@ test("two agreeing neighbours in the subject take precedence over a foreign vote
 	)];
 	const chains = [chain(["a", "b", "foreign"], "Spur")];
 	const local = topicPartition({ nodes, chains }, reviews, { A: "algebra", B: "mechanics" });
-	assert.deepEqual(local.find(c => c.label === "Eigenwerte")?.members, ["Spur", "a", "b"]);
+	assert.deepEqual(local.find(c => c.label === "Spur")?.members, ["Spur", "c"]);
 	const noSubject = topicPartition({ nodes, chains }, reviews, { B: "mechanics" });
 	assert.deepEqual(noSubject.find(c => c.id === "A")?.members, ["Spur"]);
 });

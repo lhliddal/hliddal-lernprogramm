@@ -147,6 +147,7 @@ it("reviews a large topic once, resolves only visible connection numbers and kee
 		if (!batch.clusters.length) return submit();
 		assert.equal(batch.clusters[0].topic, true);
 		assert.equal(batch.links[0].number, 1);
+		assert.equal(batch.chains[0].number, 2);
 		return submit([], [], {
 			remove: [{ number: 1, reason, clear: true }],
 			links: [{ from: "n_0", to: "n_1", relation: "Spezialfall von", reason }],
@@ -154,10 +155,10 @@ it("reviews a large topic once, resolves only visible connection numbers and kee
 		});
 	};
 	const proposals = await reviewGraph({
-		graph: { nodes, chains: [], relations: [{ from: "n_0", to: "n_1", relation: "Analogie zu" }] },
+		graph: { nodes, chains: [{ id: "arg", premises: ["n_0"], conclusion: "n_1", createdAt: "", provenance: [] }], relations: [{ from: "n_0", to: "n_1", relation: "Analogie zu" }] },
 		clusters: [{ id: "topic_a", topic: true, label: "Alt", members }],
 		level: "normal", signal: new AbortController().signal,
-		engine: engine([() => submit([], [], { remove: [{ number: 2, reason }] }), step, step]),
+		engine: engine([() => submit([], [], { remove: [{ number: 3, reason }] }), step, step]),
 		excerpt: () => undefined, onProgress: () => {},
 	});
 	assert.deepEqual(proposals, [

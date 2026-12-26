@@ -81,14 +81,7 @@ export function topicPartition(
 			consider(conclusion, premise);
 		}
 	}
-	for (const [id, evidence] of neighbours) {
-		if (evidence.size < 2) continue;
-		const candidates = new Set([...evidence].map(neighbour => assigned.get(neighbour)!));
-		const [topic] = candidates;
-		if (candidates.size === 1 && topic && topic.subjectId === subjects.get(id)) assigned.set(id, topic);
-	}
-
-	// Fall back to an exact title in the same subject. Ignore empty topics
+	// Prefer an exact title in the same subject. Ignore empty topics
 	// and leave duplicate titles under different parents ambiguous.
 	const titles = new Map<string, Cluster | null>();
 	const titleKey = (subject: string, name: string) => JSON.stringify([subject, normalizedTitle(name)]);
@@ -103,6 +96,14 @@ export function topicPartition(
 		const match = titles.get(titleKey(subject, name));
 		if (match) assigned.set(id, match);
 	}
+
+	for (const [id, evidence] of neighbours) {
+		if (assigned.has(id) || evidence.size < 2) continue;
+		const candidates = new Set([...evidence].map(neighbour => assigned.get(neighbour)!));
+		const [topic] = candidates;
+		if (candidates.size === 1 && topic && topic.subjectId === subjects.get(id)) assigned.set(id, topic);
+	}
+
 	for (const [id, topic] of assigned) topic.members.push(id);
 	const regions = [...topics.values()].filter(topic => topic.members.length > 0);
 	for (const region of regions) region.members.sort();
