@@ -2,4 +2,4 @@
 import { settleGraphLayout } from "../src/core/layout-settle.ts";
 import { stores } from "../src/server/stores.ts";
 
-await settleGraphLayout(stores.graphStore, stores.chatStore, true);
+await settleGraphLayout(stores.graphStore, stores.chatStore);
