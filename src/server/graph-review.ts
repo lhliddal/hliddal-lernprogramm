@@ -206,9 +206,10 @@ function status(runs: ReviewRun[]) {
 
 function write(runs: ReviewRun[], changed: ReviewRun["operations"]) {
 	graphStore.writeReviews(runs);
-	const regroup = changed.some(op => op.kind === "group" || op.kind === "ungroup" || op.kind === "assign" || op.kind === "hide" || op.kind === "split");
+	// Every structural edit changes the layout inputs, including links and
+	// derivations. Use the saved map for orientation only, once per batch.
 	if (changed.some(op => op.kind !== "title" && op.kind !== "rename")) {
-		return settleGraphLayout(graphStore, chatStore, regroup).catch(err => console.warn("Graph layout could not be refreshed", err));
+		return settleGraphLayout(graphStore, chatStore, true).catch(err => console.warn("Graph layout could not be refreshed", err));
 	}
 }
 

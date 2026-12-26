@@ -238,6 +238,8 @@ async function finishedReview() {
 it("applies clear decisions immediately and undoes the mixed run together without touching the source", async () => {
 	const chain = { id: "arg_source", premises: ["n_a"], conclusion: "n_c", provenance: [], createdAt: "now" };
 	graphStore.rewriteLedgers({ chains: [chain] });
+	const saved = Object.fromEntries(["n_a", "n_b", "n_c", "n_d"].map((id, i) => [id, { x: 10000 * i, y: 0 }]));
+	graphStore.writePositions(saved);
 	const label = { kind: "rename", id: "n_d", name: "Dynamik", reason: "Mehrdeutig" } as const;
 	await graphReviewRequest(request({ action: "start", level: "normal" }), async () => [
 		{ kind: "remove", premises: ["n_a"], conclusion: "n_c", reason: "Keine Folgerung", clear: true },
@@ -246,6 +248,8 @@ it("applies clear decisions immediately and undoes the mixed run together withou
 	]);
 	const job = await finishedReview();
 	assert.equal(job.applied?.length, 2);
+	const settled = graphStore.readPositions();
+	assert.notDeepEqual(settled, saved);
 	assert.deepEqual(job.suggestions, [label]);
 	assert.deepEqual(graphView().edges, [{ from: "n_a", to: "n_c", relation: "Analogie zu" }]);
 	assert.deepEqual(graphView().logicalEdges, []);
@@ -254,6 +258,7 @@ it("applies clear decisions immediately and undoes the mixed run together withou
 	assert.equal((await POST(request({ action: "apply", id: job.id, indices: [0] }))).status, 200);
 	assert.equal(graphStore.readReviews().length, 1);
 	assert.equal((await state()).last?.count, 3);
+	assert.deepEqual(graphStore.readPositions(), settled);
 	assert.equal(graphView().propositions.find(n => n.id === "n_d")?.name, "Dynamik");
 	assert.equal((await POST(request({ action: "undo", id: job.id }))).status, 200);
 	assert.deepEqual(graphView().chains, [chain]);

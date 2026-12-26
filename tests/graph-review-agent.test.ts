@@ -212,7 +212,7 @@ it("keeps a dispersed topic intact, exposes disconnected ideas and assesses path
 			assert.equal(data.overview.length, 3);
 			assert.equal(data.nodes, undefined);
 			return fauxAssistantMessage([fauxToolCall("submit_review", {
-				groups: [{ name: "Mechanik", members: ["1", "2"], reason: "Fachstruktur" }],
+				groups: [{ name: "Mechanik", members: ["1", "2"], reason: "Fachstruktur", clear: true }],
 				assign: [{ source: 1, subject: "A", reason: "Einordnung prüfen" }],
 			})], { stopReason: "toolUse" });
 		}]),
