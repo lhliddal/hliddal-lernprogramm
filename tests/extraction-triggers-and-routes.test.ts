@@ -228,7 +228,7 @@ it("catches up at 3000 tokens or after 24 idle hours with 850 total tutor tokens
 	try {
 		stores.settingsStore.writeSettings({ version: 1, graph: { enabled: false }, models });
 		await extractPendingChats(attempts, now);
-		assert.deepEqual(started, []);
+		assert.equal(started.length, 0);
 		stores.settingsStore.writeSettings({ version: 1, models });
 		await extractPendingChats(attempts, now + 23 * 3600_000);
 		assert.deepEqual(started, [large]);
