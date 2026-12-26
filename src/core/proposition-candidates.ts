@@ -6,11 +6,14 @@ export interface CandidateProposition {
 	name: string;
 	statement: string;
 	aliases: readonly string[];
+	/** Temporary search terms for a concept used by this claim. Never aliases. */
+	basis?: readonly string[];
 }
 
 export interface CandidateRequest {
 	id: string;
 	hints?: readonly string[];
+	basis?: readonly string[];
 	offset?: number;
 }
 
@@ -33,19 +36,33 @@ export interface CandidateBatch {
 }
 
 export const CANDIDATE_PAGE_SIZE = 5;
+const BASIS_PAGE_SIZE = 2;
 
-// Keep negation and domain vocabulary. These are only common English function
-// words; Unicode words (including mathematical symbols expressed as letters)
-// remain searchable, with no English-only stemming or glob syntax.
+// Ignore common function words while keeping negations and domain terms.
 const STOP_WORDS = new Set((
 	"a an the and or of to in on at by for from with as is are was were be been being " +
 	"it its this that these those which who whose their them they we our you your " +
 	"can could may might must will would should has have had does do did " +
-	"such than then when where each every any all also into through"
+	"such than then when where each every any all also into through " +
+	"der die das den dem des ein eine einer eines einem einen und oder ist sind von für mit im am zu zum zur wird werden"
 ).split(" "));
 
+// Match common Unicode and TeX spellings in the index only. The reviewer
+// still sees the original notation, including case, operators and scope.
+const mathNames: Record<string, string> = {
+	α: "alpha", β: "beta", γ: "gamma", δ: "delta", ε: "epsilon", ζ: "zeta", η: "eta", θ: "theta",
+	ι: "iota", κ: "kappa", λ: "lambda", μ: "mu", ν: "nu", ξ: "xi", ο: "omicron", π: "pi",
+	ρ: "rho", σ: "sigma", τ: "tau", υ: "upsilon", φ: "phi", χ: "chi", ψ: "psi", ω: "omega",
+	"∂": "partial", "∇": "nabla", "∫": "int", "∑": "sum", "∏": "prod", "∞": "infty", "√": "sqrt",
+};
+
 function words(text: string): string[] {
-	return (text.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
+	const normalized = text.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹₀-₉]+/gu, " $& ")
+		.normalize("NFKC").toLowerCase()
+		.replace(/\\(?:left|right|mathrm|mathbf|mathcal|mathbb|operatorname|text)\b/g, " ")
+		.replace(/(?<!\p{Script=Greek})[α-ω](?!\p{Script=Greek})|[∂∇∫∑∏∞√]/gu,
+			symbol => mathNames[symbol] ? " " + mathNames[symbol] + " " : symbol);
+	return (normalized.match(/[\p{L}\p{N}]+/gu) ?? [])
 		.filter((word) => !STOP_WORDS.has(word));
 }
 
@@ -72,8 +89,9 @@ const MIN_COMPOUND_WORD = 7;
  * inflate a term's frequency or produce duplicate candidates.
  *
  * BM25 uses the standard k1=1.2, b=0.75. Query words are a union (not an exact
- * phrase or an AND condition). Hints add vocabulary to the actual proposition;
- * they never replace it. There is no network, embedding model, persistent cache,
+ * phrase or an AND condition). Hints add vocabulary to the actual proposition.
+ * A basis lookup below makes an independent query for the underlying concept.
+ * There is no network, embedding model, persistent cache,
  * equivalence threshold, or cross-call "already seen" filtering.
  */
 export function createPropositionCandidateSearch(nodes: readonly GraphNode[]) {
@@ -85,7 +103,8 @@ export function createPropositionCandidateSearch(nodes: readonly GraphNode[]) {
 				.map((alias) => indexText(`${node.name} ${alias}`, alias)),
 		],
 	}));
-	const frequency = new Map<string, number>();
+	// A targeted follow-up should only score records that share a search term.
+	const postings = new Map<string, typeof indexed>();
 	let totalLength = 0;
 	let textCount = 0;
 	for (const entry of indexed) {
@@ -95,11 +114,15 @@ export function createPropositionCandidateSearch(nodes: readonly GraphNode[]) {
 			textCount++;
 			for (const term of text.terms.keys()) nodeTerms.add(term);
 		}
-		for (const term of nodeTerms) frequency.set(term, (frequency.get(term) ?? 0) + 1);
+		for (const term of nodeTerms) {
+			const list = postings.get(term);
+			if (list) list.push(entry);
+			else postings.set(term, [entry]);
+		}
 	}
 	const averageLength = totalLength / textCount || 1;
 	const byPrefix = new Map<string, string[]>();
-	for (const word of frequency.keys()) {
+	for (const word of postings.keys()) {
 		if (word.length < MIN_COMPOUND_WORD) continue;
 		const key = word.slice(0, MIN_COMPOUND_WORD);
 		const group = byPrefix.get(key);
@@ -107,7 +130,7 @@ export function createPropositionCandidateSearch(nodes: readonly GraphNode[]) {
 		else byPrefix.set(key, [word]);
 	}
 	function idf(term: string) {
-		const df = frequency.get(term) ?? 0;
+		const df = postings.get(term)?.length ?? 0;
 		return Math.log(1 + (indexed.length - df + 0.5) / (df + 0.5));
 	}
 
@@ -127,7 +150,9 @@ export function createPropositionCandidateSearch(nodes: readonly GraphNode[]) {
 			}
 		}
 		const hits: Array<{ node: GraphNode; score: number; matchedAlias?: string }> = [];
-		for (const { node, texts } of indexed) {
+		const matches = new Set<typeof indexed[number]>();
+		for (const term of weights.keys()) for (const entry of postings.get(term) ?? []) matches.add(entry);
+		for (const { node, texts } of matches) {
 			let bestScore = 0;
 			let matchedAlias: string | undefined;
 			for (const text of texts) {
@@ -156,6 +181,7 @@ export function propositionCandidateBatch(
 	search: ReturnType<typeof createPropositionCandidateSearch>,
 	propositions: readonly CandidateProposition[],
 	requests: readonly CandidateRequest[],
+	exclude?: ReadonlySet<string>,
 ): CandidateBatch {
 	// Match mergeFindings: accepted repeated ids refer to their FIRST finding.
 	// Searching the last occurrence could return a verdict for another claim.
@@ -168,13 +194,20 @@ export function propositionCandidateBatch(
 		if (!byId.has(request.id)) throw new Error(`Unknown proposition id "${request.id}". Use an id from the proposed findings.`);
 		if (seen.has(request.id)) throw new Error(`Repeated proposition id "${request.id}". Combine its hints in one request.`);
 		if (!Number.isSafeInteger(request.offset ?? 0) || (request.offset ?? 0) < 0) throw new Error("offset must be a nonnegative safe integer.");
+		if (request.basis && (request.hints || !request.basis.some(term => term.trim()))) throw new Error("Use nonempty basis terms without hints.");
 		seen.add(request.id);
 	}
 	const candidates = new Map<string, CandidateBatch["candidates"][number]>();
 	const matches = requests.map((request) => {
-		const hits = search(byId.get(request.id)!, request.hints);
+		// Rare words from a particular application can swamp every result
+		// for its prerequisite. Keep their rankings and pagination separate.
+		const target = request.basis
+			? { id: request.id, name: "", statement: request.basis.join(" "), aliases: [] }
+			: byId.get(request.id)!;
+		const ranked = search(target, request.hints);
+		const hits = exclude ? ranked.filter(hit => !exclude.has(hit.node.id)) : ranked;
 		const offset = request.offset ?? 0;
-		const page = hits.slice(offset, offset + CANDIDATE_PAGE_SIZE);
+		const page = hits.slice(offset, offset + (request.basis ? BASIS_PAGE_SIZE : CANDIDATE_PAGE_SIZE));
 		for (const { node, matchedAlias } of page) {
 			let candidate = candidates.get(node.id);
 			if (!candidate) {

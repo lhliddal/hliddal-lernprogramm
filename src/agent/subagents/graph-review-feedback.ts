@@ -6,6 +6,7 @@ import { topicId } from "../../core/graph-topics.ts";
 import { birthSessionOf } from "../../core/session-clusters.ts";
 
 function affected(op: Change) {
+	if (op.kind === "foundation") return op.dependents;
 	if ("members" in op) return op.members;
 	if ("premises" in op) return [...op.premises, op.conclusion];
 	if ("from" in op) return [op.from, "into" in op ? op.into : op.to];
@@ -15,6 +16,8 @@ function affected(op: Change) {
 // Only compare proposals which share an endpoint. Run before validSuggestions:
 // that guard intentionally drops competing paths and opposite links.
 function conflict(a: Change, b: Change, id: string) {
+	if (a.kind === "foundation" && b.kind === "foundation")
+		return a.id === b.id && (a.statement !== b.statement || a.name !== b.name);
 	if ("members" in a && "members" in b) return a.kind !== b.kind ||
 		(a.kind === "group" && b.kind === "group" && topicId(undefined, a.name, a.parent) !== topicId(undefined, b.name, b.parent));
 	if ("name" in a && "name" in b && a.kind === b.kind) return a.name !== b.name;

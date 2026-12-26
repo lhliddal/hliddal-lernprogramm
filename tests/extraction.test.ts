@@ -2497,6 +2497,45 @@ describe("subject connections during extraction", () => {
 		reason: "Die Wahl g(t) = sin(t) ist stetig differenzierbar und liefert dx = cos(t) dt.",
 	} as const;
 
+	it("finds a prerequisite across languages without turning search terms into evidence", async () => {
+		const graphStore = memoryLedgers();
+		const mean = {
+			...rule, id: "n_mean", name: "Arithmetic mean",
+			statement: "The arithmetic mean equals the sum of all observations divided by their count.",
+		};
+		graphStore.appendNode(mean);
+		const variance = {
+			id: "p1", name: "Empirische Varianz", aliases: [],
+			statement: "Die empirische Varianz ist das Mittel der quadrierten Abweichungen vom Stichprobenmittel.",
+		};
+		const basis = ["arithmetisches Mittel", "arithmetic mean", "x̄"];
+		const relation = {
+			from: mean.id, to: variance.id, relation: "Voraussetzung für",
+			reason: "Die Abweichungen beziehen sich auf das arithmetische Mittel der Stichprobe.",
+		};
+		let cached: SessionFindings["propositions"] | undefined;
+		const pipeline = createExtractionPipeline({
+			chatStore, graphStore,
+			captureImportExcerpts: (_id, _date, _part, _text, propositions) => { cached = propositions; },
+			extractor: submitModel("submit_findings", { propositions: [{ ...variance, basis }], chains: [], relations: [] }),
+			auditor: fauxEngine([context => {
+				const input = JSON.parse(capturedView(context));
+				assert.deepEqual(input.propositions, [variance]);
+				assert.deepEqual(input.matches[0].candidateIds, []);
+				assert.equal(input.foundations.matches[0].propositionId, variance.id);
+				assert.deepEqual(input.foundations.matches[0].candidateIds, [mean.id]);
+				assert.equal(input.foundations.candidates[0].statement, mean.statement);
+				return fauxAssistantMessage([fauxToolCall("submit_review", { links: [], relations: [relation] })], { stopReason: "toolUse" });
+			}]),
+		});
+		const input = { filePath: "Statistik.md", text: variance.statement };
+		assert.deepEqual(await pipeline.importNotes(input), { nodes: 1, chains: 0, relations: 1 });
+		assert.deepEqual(cached, [variance]);
+		const node = graphStore.readNodes().find(n => n.id !== mean.id)!;
+		assert.deepEqual(node.aliases, []);
+		assert.deepEqual(graphStore.readRelations(), [{ ...relation, to: node.id, sourceId: graphStore.readSources()[0]!.id, inferred: true }]);
+	});
+
 	it("connects a new case to an existing rule without merging it, inventing source evidence or a proof", async () => {
 		const graphStore = memoryLedgers();
 		graphStore.appendNode(rule);

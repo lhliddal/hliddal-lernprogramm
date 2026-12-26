@@ -72,78 +72,63 @@ export function proberGraphTools(ctx: GraphToolContext): Record<string, AgentToo
 	};
 }
 
-// ─── the auditor's graph tools (2026-09-27 relink) ───────────────────────────
-
-/**
- * THE AUDITOR'S TOOLSET — the extraction auditor explores the graph to
- * place new propositions instead of receiving it injected (owner ruling
- * 2026-09-27: a full-graph dump bloats context as the graph grows; the
- * auditor looks up matching and related statements itself). Auditor-specific
- * versions, deliberately different from the prober's:
- *
- *   find_candidates   batched, ranked lexical lookup using the proposed
- *                     findings themselves; five candidates per finding,
- *                     explicit pagination, full statements and matched
- *                     aliases, deduplicated within the returned batch.
- *   list_sessions     the birth-session index, no timestamps.
- *   list_propositions paged proposition text (optional exploration fallback).
- *
- * No timestamps anywhere: identity work needs content, not chronology.
- * Read-only, pure core seams, same ports the snapshot reads.
- */
+// The importer and reviewer use the same search over their own snapshot.
+// Translations and notation are retrieval hints, never source material.
+export const basisTerms = Type.Array(Type.String({ minLength: 1, maxLength: 100, pattern: "\\S" }), {
+	minItems: 1, maxItems: 5,
+	description: "Search terms for one prerequisite or method actually used. Include alternative names, translations and distinctive notation where helpful. Omit if none.",
+});
 
 export interface AuditorCandidateBatch {
 	matches: Array<{ propositionId: string; candidateIds: string[]; nextCursor: string | null }>;
 	candidates: CandidateBatch["candidates"];
 }
 
-interface CandidateLookup {
-	id: string;
-	hints?: readonly string[];
+interface CandidateLookup extends Omit<CandidateRequest, "offset"> {
 	cursor?: string;
 }
 
-/** Prepare the first page in code, and keep all continuations bound to this
- * audit's immutable queries. A new search cannot accidentally inherit an old
- * offset. Tokens are opaque, per-audit and stable when a request is repeated;
- * none of this suppresses previously returned records. */
-export function prepareAuditorReview(ctx: GraphToolContext, propositions: readonly CandidateProposition[] = []): {
-	initialCandidates: AuditorCandidateBatch;
-	/** Existing IDs whose full statements were supplied to this audit. */
-	seenNodeIds: ReadonlySet<string>;
-	tools: Record<string, AgentTool<any>>;
-} {
-	const deps = { chatStore: ctx.chatStore, graphStore: ctx.graphStore };
+const findInput = Type.Object({
+	propositions: Type.Array(Type.Object({
+		id: Type.String({ minLength: 1, description: "A finding or focus id." }),
+		basis: Type.Optional(basisTerms),
+		hints: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 100 }), {
+			maxItems: 5, description: "Add vocabulary to the entire claim. Omit when using basis.",
+		})),
+		cursor: Type.Optional(Type.String({ minLength: 1, description: "Use nextCursor with the same id and no other fields to continue that query." })),
+	}, { additionalProperties: false }), { minItems: 1, maxItems: 4, description: "Only specific gaps. Use each id once." }),
+}, { additionalProperties: false });
+
+/** Each section gets its own visible ids and cursors. Exclude only the
+ * statements already in its prompt, never a subject or a component. */
+export function createCandidateLookup(
+	search: ReturnType<typeof createPropositionCandidateSearch>,
+	propositions: readonly CandidateProposition[],
+	exclude?: ReadonlySet<string>,
+) {
 	const seenNodeIds = new Set<string>();
-	const findInput = Type.Object({
-		propositions: Type.Array(Type.Object({
-			id: Type.String({ minLength: 1, description: "An id from the proposed findings. Its name, statement and aliases are searched automatically." }),
-			hints: Type.Optional(Type.Array(Type.String({ minLength: 1 }), {
-				description: "Optional alternative words or phrases to add to the search. Plain text, not glob patterns.",
-			})),
-			cursor: Type.Optional(Type.String({ minLength: 1, description: "Continue a previous query with its nextCursor. Do not supply hints with a cursor; its query is already fixed. Omit cursor to start a new search at its first page." })),
-		}, { additionalProperties: false }), { minItems: 1, description: "Look up only findings needing a specific additional search. Include each id once." }),
-	}, { additionalProperties: false });
-	let search: ReturnType<typeof createPropositionCandidateSearch> | undefined;
+	const searchedBases = new Set<string>();
 	const continuations = new Map<string, CandidateRequest>();
 	const tokens = new Map<string, string>();
 	function lookup(requests: readonly CandidateLookup[]): AuditorCandidateBatch {
 		const queries = requests.map((request): CandidateRequest => {
-			if (request.cursor === undefined) return { id: request.id, hints: request.hints ? [...request.hints] : undefined };
-			if (request.hints !== undefined) throw new Error("A continuation already fixes its query. Omit hints, or omit cursor to start a new search.");
+			if (request.cursor === undefined) return {
+				id: request.id, hints: request.hints?.slice(), basis: request.basis?.slice(),
+			};
+			if (request.hints || request.basis) throw new Error("A continuation already fixes its query. Omit hints and basis, or omit cursor to start a new search.");
 			const query = continuations.get(request.cursor);
 			if (!query || query.id !== request.id) throw new Error("Unknown cursor for this finding and audit. Start a fresh lookup without cursor.");
 			return query;
 		});
-		search ??= createPropositionCandidateSearch(getGraph(deps.graphStore).nodes);
-		const batch = propositionCandidateBatch(search, propositions, queries);
+		const batch = propositionCandidateBatch(search, propositions, queries, exclude);
 		for (const { id } of batch.candidates) seenNodeIds.add(id);
+		for (const { id, basis } of queries) if (basis) searchedBases.add(id);
 		return {
 			matches: batch.matches.map((match, index) => {
 				let nextCursor: string | null = null;
 				if (match.nextOffset !== null) {
 					const query = { ...queries[index]!, offset: match.nextOffset };
-					const key = JSON.stringify([query.id, query.hints ?? [], query.offset]);
+					const key = JSON.stringify([query.id, query.hints ?? [], query.basis, query.offset]);
 					nextCursor = tokens.get(key) ?? randomUUID();
 					tokens.set(key, nextCursor);
 					continuations.set(nextCursor, query);
@@ -153,21 +138,48 @@ export function prepareAuditorReview(ctx: GraphToolContext, propositions: readon
 			candidates: batch.candidates,
 		};
 	}
-	const initialCandidates = lookup([...new Set(propositions.map((proposition) => proposition.id))].map((id) => ({ id })));
+	const tool: AgentTool<any> = {
+		name: "find_candidates",
+		label: "find_candidates",
+		description:
+			"Search available statements across subjects and sources by wording and aliases. " +
+			"Use basis to search ONLY for a concept used by the focus claim (two hits). " +
+			"Otherwise search the full claim and optional hints (five hits). " +
+			"Compare actual statements and conditions. Search rank alone justifies no connection. Continue only for a promising gap.",
+		parameters: findInput,
+		execute: serverExecute("find_candidates", findInput, async input => lookup(input.propositions)),
+	};
+	return { lookup, tool, seenNodeIds, searchedBases };
+}
+
+export function prepareAuditorReview(ctx: GraphToolContext, propositions: readonly CandidateProposition[] = []): {
+	initialCandidates: AuditorCandidateBatch;
+	foundations?: AuditorCandidateBatch;
+	seenNodeIds: ReadonlySet<string>;
+	tools: Record<string, AgentTool<any>>;
+} {
+	const deps = { chatStore: ctx.chatStore, graphStore: ctx.graphStore };
+	const search = createPropositionCandidateSearch(getGraph(deps.graphStore).nodes);
+	const { lookup, tool, seenNodeIds } = createCandidateLookup(search, propositions);
+	// The first finding owns each id, just as in the merger.
+	const unique = new Map<string, CandidateProposition>();
+	for (const p of propositions) if (!unique.has(p.id)) unique.set(p.id, p);
+	const initialCandidates = lookup([...unique.keys()].map(id => ({ id })));
+	const requests = [...unique.values()].flatMap(({ id, basis }) => basis?.length ? [{ id, basis }] : []);
+	const foundations = requests.length ? lookup(requests) : undefined;
+	if (foundations) {
+		// Share a full record across both rankings, preserving any additional
+		// source wording found only by the prerequisite query.
+		const shown = new Map(initialCandidates.candidates.map(c => [c.id, c]));
+		foundations.candidates = foundations.candidates.filter(c => {
+			const prior = shown.get(c.id);
+			if (!prior) return true;
+			prior.matchedAliases = [...new Set([...prior.matchedAliases, ...c.matchedAliases])];
+			return false;
+		});
+	}
 	const tools: Record<string, AgentTool<any>> = {
-		find_candidates: {
-			name: "find_candidates",
-			label: "find_candidates",
-			description:
-				"Find existing proposition candidates for a batch of proposed ids, using their full text and optional hints. " +
-				"Ranks word overlap across names, statements and aliases, with weaker matches for compound words. " +
-				"The first page is already in your input. A new search returns five ranked candidates; nextCursor continues that exact query. " +
-				"Each candidate's full statement and relevant matched aliases appear once in candidates; matches lists its ids per finding. " +
-				"An unmatched finding can remain new; a continuation is an option, not a requirement to keep searching. " +
-				"There is no cross-call suppression: repeating a request returns its full page again.",
-			parameters: findInput,
-			execute: serverExecute("find_candidates", findInput, async (input) => lookup(input.propositions)),
-		},
+		find_candidates: tool,
 		list_sessions: {
 			name: "list_sessions",
 			label: "list_sessions",
@@ -204,5 +216,5 @@ export function prepareAuditorReview(ctx: GraphToolContext, propositions: readon
 			}),
 		},
 	};
-	return { initialCandidates, seenNodeIds, tools };
+	return { initialCandidates, foundations, seenNodeIds, tools };
 }

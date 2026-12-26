@@ -348,6 +348,32 @@ it("previews changes to statement granularity, preserves raw evidence and can re
 	assert.deepEqual(graphView().propositions, raw);
 });
 
+it("keeps a recovered definition and its dependencies undoable and tied only to the quoted source", async () => {
+	const op = {
+		kind: "foundation" as const, id: "n_a", name: "Mittelwert", statement: "Das Mittel ist die Summe geteilt durch die Anzahl.",
+		source: node("n_a").provenance[0]!, dependents: ["n_a", "n_b"], reason: "Beide benötigen das Mittel.", clear: true,
+	};
+	const raw = graphStore.readNodes();
+	const start = { action: "start", level: "deep" };
+	await graphReviewRequest(request(start), async () => [op]);
+	const job = await finishedReview();
+	const view = graphView();
+	const recovered = view.propositions.find(n => n.statement === op.statement)!;
+	assert.deepEqual(recovered.provenance, [op.source]);
+	assert.deepEqual(view.edges.filter(e => e.from === recovered.id).map(e => [e.relation, e.to]),
+		[["Voraussetzung für", "n_a"], ["Voraussetzung für", "n_b"]]);
+	assert.deepEqual(view.chains, []);
+	assert.deepEqual(graphStore.readNodes(), raw);
+	assert.equal((await POST(request({ action: "undo", id: job.id }))).status, 200);
+	assert.deepEqual(graphView().propositions, raw);
+
+	await graphReviewRequest(request(start), async () => [op]);
+	await finishedReview();
+	graphStore.rewriteLedgers({ nodes: raw.map(n => node(n.id, "src_other")) });
+	assert.deepEqual(graphStore.readReviews(), []);
+	assert.ok(!graphView().propositions.some(n => n.statement === op.statement));
+});
+
 it("limits source moves to the known catalog and leaves the original import untouched", async () => {
 	const { subjectCatalogPath } = await import("../src/agent/subjects.ts");
 	fs.writeFileSync(subjectCatalogPath, JSON.stringify([{ id: "math", title: "Mathematik", semester: "", sources: [] }]));

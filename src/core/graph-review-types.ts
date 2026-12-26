@@ -1,12 +1,12 @@
-import type { GraphRelation } from "./contracts/graph.ts";
+import type { GraphRelation, ProvenancePoint } from "./contracts/graph.ts";
 
 /** The optional parent field is a breadcrumb, including legacy single names. */
 export function topicParents(parent?: string): string[] {
 	return parent ? parent.split("›").map(part => part.trim()).filter(Boolean) : [];
 }
 
-/** Part ids stay tied to the source proposition and the approved split. */
-export function partId(run: string, id: string, index: number) {
+/** Review-only passages stay tied to their source proposition and run. */
+export function partId(run: string, id: string, index: number | "basis") {
 	return `part_${run}_${id}_${index}`;
 }
 
@@ -17,6 +17,7 @@ export type ReviewOperation = { decidedBy?: "automatic" | "confirmed" | "manual"
 	| { kind: "assign"; id: string; subject: string }
 	| { kind: "hide"; id: string }
 	| { kind: "split"; id: string; parts: { name: string; statement: string }[] }
+	| { kind: "foundation"; id: string; name: string; statement: string; source: ProvenancePoint; dependents: string[] }
 	| ({ kind: "link" | "unlink" } & GraphRelation)
 	| { kind: "remove"; premises: string[]; conclusion: string }
 	| { kind: "ungroup"; members: string[] }
@@ -60,6 +61,7 @@ export function reviewLabel(op: ReviewOperation, name: (id: string) => string) {
 		case "assign": return `Fach der Quelle · ${name(op.id)} → ${name(op.subject)}`;
 		case "hide": return `«${name(op.id)}» aus der Karte nehmen`;
 		case "split": return `«${name(op.id)}» aufteilen in ${op.parts.map(p => "«" + p.name + "»").join(", ")}`;
+		case "foundation": return `«${op.name}» als Voraussetzung für ${op.dependents.map(name).join(", ")} ergänzen`;
 		case "group": return `${[op.parent, op.name].filter(Boolean).join(" › ")} · ${op.members.length} Knoten`;
 		case "ungroup": return `${op.members.length} Knoten aus Themen lösen`;
 		case "rename": return `Knoten · «${name(op.id)}» → «${op.name}»`;

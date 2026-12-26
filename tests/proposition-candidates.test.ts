@@ -48,6 +48,15 @@ describe("proposition candidate retrieval", () => {
 		assert.equal(search(proposition("p", "alpha ΑΒΓ"))[0]!.node.id, "n");
 	});
 
+	it("finds the same notation in TeX and Unicode without rewriting the statement", () => {
+		const search = createPropositionCandidateSearch([
+			node("wave", "Dispersion", "ω² = g k"),
+			node("gradient", "Gradient", "$\\nabla f$"),
+		]);
+		assert.equal(search(proposition("p", "\\omega"))[0]?.node.statement, "ω² = g k");
+		assert.equal(search(proposition("p", "∇"))[0]?.node.id, "gradient");
+	});
+
 	it("shows a relevant alias with the complete canonical statement", () => {
 		const nodes = [node("n", "Legacy label", "The original assertion remains canonical.", ["An amber canoe travels upstream."])];
 		const proposed = [proposition("p", "An amber canoe travels upstream.")];

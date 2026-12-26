@@ -270,6 +270,32 @@ describe("auditor graph tools", () => {
 		await assert.rejects(other.tools.find_candidates!.execute!("foreign", { propositions: [{ id: "p", cursor }] }), /Unknown cursor/);
 	});
 
+	it("keeps prerequisite pages independent of the claim and includes shared records once", async () => {
+		const graph = [
+			...Array.from({ length: 6 }, (_, i) => node("a" + i, "Pendulum", [pt("mechanics")])),
+			...Array.from({ length: 3 }, (_, i) => node("b" + i, "Linearization", [pt("analysis")])),
+		];
+		const basis = ["Linearisierung", "Linearization"];
+		const { initialCandidates, foundations, tools, seenNodeIds } = prepareAuditorReview(fakeStores(graph), [
+			{ id: "p", name: "Pendulum", statement: "Pendulum", aliases: [], basis },
+		]);
+		assert.deepEqual(initialCandidates.matches[0]!.candidateIds, ["a0", "a1", "a2", "a3", "a4"]);
+		assert.deepEqual(foundations?.matches[0]?.candidateIds, ["b0", "b1"]);
+		assert.ok(!seenNodeIds.has("b2"));
+		const cursor = foundations!.matches[0]!.nextCursor;
+		assert.ok(cursor);
+		const tool = tools.find_candidates!;
+		await assert.rejects(tool.execute("mixed", { propositions: [{ id: "p", cursor, basis }] }), /Omit hints and basis/);
+		const next = (await tool.execute("more", { propositions: [{ id: "p", cursor }] })).details as AuditorCandidateBatch;
+		assert.deepEqual(next.matches[0]!.candidateIds, ["b2"]);
+		assert.ok(seenNodeIds.has("b2"));
+		const shared = prepareAuditorReview(fakeStores(graph), [
+			{ id: "q", name: "Linearization", statement: "Linearization", aliases: [], basis },
+		]);
+		assert.deepEqual(shared.foundations?.matches[0]?.candidateIds, ["b0", "b1"]);
+		assert.deepEqual(shared.foundations?.candidates, []);
+	});
+
 	it("a continuation cannot be used for another finding", async () => {
 		const graph = Array.from({ length: 6 }, (_, i) => ({ ...node(`n${i}`, "Amber", [pt("c1")]), statement: "Amber canoe", aliases: [] }));
 		const review = prepareAuditorReview(fakeStores(graph), [

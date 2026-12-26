@@ -148,6 +148,8 @@ function isRun(value: unknown): value is ReviewRun {
 		(op.kind === "hide" && isString(op.id)) ||
 		(op.kind === "split" && isString(op.id) && Array.isArray(op.parts) && op.parts.length >= 2 &&
 			op.parts.every(p => isRecord(p) && isString(p.name) && isString(p.statement))) ||
+		(op.kind === "foundation" && isString(op.id) && isString(op.name) && isString(op.statement) &&
+			isProvenancePoint(op.source) && Array.isArray(op.dependents) && op.dependents.every(isString) && op.dependents.includes(op.id)) ||
 		(op.kind === "assign" && isString(op.id) && (op.subject === null || isString(op.subject))) ||
 		((op.kind === "link" || op.kind === "unlink") && isString(op.from) && isString(op.to)
 			&& RELATIONS.some(label => label === op.relation)) ||
@@ -281,10 +283,11 @@ export const graphStore: GraphStore & {
 			const runs = graphStore.readReviews();
 			if (runs.length) {
 				const nodes = new Set(next.nodes.map(n => n.id));
+				const sources = new Set(next.nodes.flatMap(n => n.provenance.map(p => p.chatId)));
 				for (const run of runs) for (const op of run.operations) {
 					if (op.kind === "split" && nodes.has(op.id)) op.parts.forEach((_, i) => nodes.add(partId(run.id, op.id, i)));
+					if (op.kind === "foundation" && nodes.has(op.id) && sources.has(op.source.chatId)) nodes.add(partId(run.id, op.id, "basis"));
 				}
-				const sources = new Set(next.nodes.flatMap(n => n.provenance.map(p => p.chatId)));
 				let changed = false;
 				for (const run of runs) {
 					const kept = run.operations.filter(op => {
@@ -295,6 +298,7 @@ export const graphStore: GraphStore & {
 							return members.length > 0;
 						}
 						if (op.kind === "rename" || op.kind === "hide" || op.kind === "split") return nodes.has(op.id);
+						if (op.kind === "foundation") return nodes.has(partId(run.id, op.id, "basis"));
 						if (op.kind === "title" || op.kind === "assign") return sources.has(op.id);
 						return true;
 					});

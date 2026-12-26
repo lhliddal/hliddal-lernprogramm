@@ -65,7 +65,28 @@ function reviewState(graph: DerivedGraph) {
 			[...links.values()].some(e => e.from === id || e.to === id);
 	}
 
+	// Only build this index when a review supplies a missing passage.
+	// Respect hidden statements too. A later source may already supply it.
+	let known: Set<string> | undefined;
 	function apply(op: ReviewOperation, run: Pick<ReviewRun, "id" | "createdAt">): boolean {
+		if (op.kind === "foundation") {
+			// A quoted passage belongs only to its verified source. Later aliases
+			// on the anchor cannot keep it alive after that source disappears.
+			const anchor = nodes.get(op.id);
+			const id = partId(run.id, op.id, "basis");
+			const name = cleanName(op.name);
+			if (!name || !anchor || !ids.has(op.id) || op.id.startsWith("part_") || nodes.has(id) ||
+				!anchor.provenance.some(p => p.chatId === op.source.chatId && p.messageId === op.source.messageId) ||
+				!op.dependents.includes(op.id) || !op.statement.trim()) return false;
+			const statement = normalize(op.statement);
+			known ??= new Set([...nodes.values()].flatMap(n => [n.statement, ...n.aliases].map(normalize)));
+			if (known.has(statement)) return false;
+			known.add(statement);
+			nodes.set(id, { id, name, statement: op.statement, createdAt: run.createdAt, aliases: [], provenance: [op.source] });
+			ids.add(id);
+			for (const to of op.dependents) setLink({ from: id, relation: "Voraussetzung für", to, inferred: true });
+			return true;
+		}
 		if (op.kind === "hide" || op.kind === "split") {
 			const node = nodes.get(op.id);
 			if (!node || !ids.has(op.id)) return false;
@@ -74,6 +95,7 @@ function reviewState(graph: DerivedGraph) {
 				if (!canSplit(graph, op) || [...redirects.values()].includes(op.id) || connected(op.id)) return false;
 				for (const [i, part] of op.parts.entries()) {
 					const id = partId(run.id, op.id, i);
+					known?.add(normalize(part.statement));
 					nodes.set(id, { ...node, id, name: part.name, statement: part.statement, aliases: [] });
 					ids.add(id);
 				}
@@ -178,9 +200,11 @@ export function projectReviews(graph: DerivedGraph, runs: readonly ReviewRun[]):
 	return { ...projected, nodes };
 }
 
+const normalize = (s: string) => s.trim().replace(/\s+/gu, " ");
+
 function cleanName(value: unknown) {
 	if (typeof value !== "string") return;
-	const name = value.trim().replace(/\s+/gu, " ");
+	const name = normalize(value);
 	if (name.length <= 80 && /[\p{L}\p{N}]/u.test(name) && !/[<>]|\]\(/u.test(name)) return name;
 }
 
@@ -188,7 +212,6 @@ function cleanName(value: unknown) {
 function canSplit(graph: DerivedGraph, op: Extract<ReviewOperation, { kind: "split" }>) {
 	const node = graph.nodes.find(n => n.id === op.id);
 	if (!node || node.mergedIds?.length || op.id.startsWith("part_") || op.parts.length < 2) return false;
-	const normalize = (s: string) => s.trim().replace(/\s+/gu, " ");
 	return op.parts.every(p => cleanName(p.name) && p.statement.trim()) &&
 		new Set(op.parts.map(p => normalize(p.name).toLowerCase())).size === op.parts.length &&
 		normalize(op.parts.map(p => p.statement.trim()).join(" ")) === normalize(node.statement);
@@ -278,9 +301,12 @@ export function validSuggestions(
 			const inverse = JSON.stringify([op.to, op.relation, op.from]);
 			if (directional.has(inverse) || state.links.has(inverse)) continue;
 		}
+		if (op.kind === "foundation" && op.dependents.some(id => !state.ids.has(id))) continue;
 		if (op.kind === "merge" && op.combine && subjects.get(op.from) !== subjects.get(op.into)) continue;
 		if (!state.apply(op, { id: "preview", createdAt: "" })) continue;
-		if (op.kind === "link" || op.kind === "unlink") {
+		if (op.kind === "foundation") {
+			accepted.push({ ...op, ...meta });
+		} else if (op.kind === "link" || op.kind === "unlink") {
 			accepted.push({ kind: op.kind, from: op.from, to: op.to, relation: op.relation, ...meta });
 		} else if (op.kind === "merge") {
 			accepted.push({ kind: op.kind, from: op.from, into: op.into,
@@ -309,6 +335,7 @@ export function validSuggestions(
 	// A proposed link or merge takes precedence over discarding a fragment.
 	const retained = new Set(accepted.flatMap(op => {
 		if (op.kind === "merge") return [op.into];
+		if (op.kind === "foundation") return op.dependents;
 		if (op.kind === "link") return [op.from, op.to];
 		if (op.kind === "derive") return [...op.premises, op.conclusion];
 		return [];

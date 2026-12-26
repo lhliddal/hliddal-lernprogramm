@@ -43,8 +43,9 @@ it("reviews quick hotspots once, covers the graph in thematic batches and uses e
 		let calls = 0;
 		const step: FauxResponseStep = context => {
 			const tools = context.messages.flatMap(m => m.role === "system" ? m.toolsAdded ?? [] : []);
-			assert.deepEqual(tools.map(tool => tool.name), ["submit_review"]);
 			const batch = prompt(context);
+			const expandable = level !== "quick" && batch.nodes.length < nodes.length;
+			assert.deepEqual(tools.map(tool => tool.name), expandable ? ["find_candidates", "submit_review"] : ["submit_review"]);
 			for (const cluster of batch.clusters) {
 				clusters++;
 				assert.equal(cluster.label, "Notiz.pdf");
@@ -94,6 +95,52 @@ it("allows only references from the batch and accounts for the retry", async () 
 	assert.deepEqual(suggestions, [{ kind: "merge", ...valid }, { kind: "derive", ...chain }]);
 });
 
+it("looks up an implicit prerequisite across languages and verifies both sources after replay", async () => {
+	const nodes = [
+		{ ...node(1), name: "Geschwindigkeit", statement: "Die Geschwindigkeit ist die zeitliche Ableitung des Orts." },
+		{ ...node(2), name: "Stromstärke", statement: "Die Stromstärke ist die zeitliche Ableitung der Ladung." },
+		{ ...node(46), name: "Derivative", statement: "A derivative is the limit of difference quotients." },
+	];
+	const links = [{ from: "n_1", to: "n_46", relation: "Anwendung von", reason: "Ableitung des Orts" }];
+	const originals: string[] = [];
+	const options = {
+		graph: { nodes, chains: [], relations: [{ from: "n_1", to: "n_2", relation: "Analogie zu" as const }] },
+		clusters: [], level: "normal" as const, tasks: new Map([["n_1", "connections" as const]]),
+		sourceSubjects: { a: "Physik", b: "Analysis" }, completed: [],
+		signal: new AbortController().signal, onProgress() {},
+		excerpt(id: string) { originals.push(id); return "Original " + id; },
+		engine: engine([context => {
+			assert.deepEqual(prompt(context).nodes.map((n: GraphNode) => n.id), ["n_1", "n_2"]);
+			return fauxAssistantMessage([
+				fauxToolCall("find_candidates", { propositions: [{ id: "n_1", basis: ["Ableitung", "derivative"] }] }),
+				fauxToolCall("submit_review", { links }),
+			], { stopReason: "toolUse" });
+		}, context => {
+			const results = context.messages.filter(m => m.role === "toolResult");
+			assert.ok(results.some(m => m.toolName === "submit_review" && m.isError));
+			assert.ok(results.some(m => m.toolName === "find_candidates" && JSON.stringify(m.content).includes(nodes[2]!.statement)));
+			// A retrieved candidate is never in focus or available as a proof premise.
+			return submit([], [{ premises: ["n_46"], conclusion: "n_1", reason: "Unbelegt" }]);
+		}, () => submit([], [], { links: [{ ...links[0], from: "n_2" }] }),
+		() => submit([], [], { links: [{ ...links[0], clear: true }] }),
+		context => {
+			const { cases, statements } = prompt(context);
+			assert.equal(cases.length, 1);
+			assert.deepEqual(statements.map((s: { excerpt: string }) => s.excerpt), ["Original n_1", "Original n_46"]);
+			return fauxAssistantMessage([fauxToolCall("verify_review", { results: [
+				{ number: 1, decision: "apply", reason: "Aus beiden Aussagen belegt" },
+			] })], { stopReason: "toolUse" });
+		}]),
+	};
+	const proposals = await reviewGraph(options);
+	assert.deepEqual(proposals, [{ ...links[0], kind: "link" }]);
+	assert.deepEqual(await reviewGraph(options), proposals);
+	assert.deepEqual(originals, []);
+	const result = await verifyReview(options, [...proposals, ...proposals], new Set());
+	assert.deepEqual(originals, ["n_1", "n_46"]);
+	assert.deepEqual(result, [{ ...links[0], kind: "link", clear: true, reason: "Aus beiden Aussagen belegt" }]);
+});
+
 it("offers one precise name for a lone node and rejects a title for an unseen cluster", async () => {
 	const rename = { id: "n_1", name: "Kinetische Energie", reason: "Präziser als die Nummer" };
 	const suggestions = await reviewGraph({
@@ -103,6 +150,39 @@ it("offers one precise name for a lone node and rejects a title for an unseen cl
 		excerpt: () => undefined, onProgress: () => {},
 	});
 	assert.deepEqual(suggestions, [{ kind: "rename", ...rename }]);
+});
+
+it("recovers a missing shared prerequisite only from its exact anchored source after checking the graph", async () => {
+	const definition = "Der Mittelwert ist die Summe der Messwerte geteilt durch ihre Anzahl.";
+	const nodes = [
+		{ ...node(1), name: "Varianz", statement: "Die Varianz mittelt quadrierte Abweichungen vom Mittelwert." },
+		{ ...node(46), name: "Sample centering", statement: "Center a sample by subtracting its arithmetic mean." },
+	];
+	const foundation = {
+		id: "n_1", name: "Mittelwert", statement: definition, dependents: ["n_1", "n_46"],
+		reason: "Beide Verfahren bilden zuerst den Mittelwert.",
+	};
+	const approve = () => fauxAssistantMessage([fauxToolCall("verify_review", { results: [
+		{ number: 1, decision: "apply", reason: foundation.reason },
+	] })], { stopReason: "toolUse" });
+	const options = {
+		graph: { nodes, chains: [] }, clusters: [], level: "normal" as const, tasks: new Map([["n_1", "knowledge" as const]]),
+		signal: new AbortController().signal, onProgress() {},
+		excerpt: (id: string) => id === "n_1" ? "TEACHER [1] " + definition : nodes[1]!.statement,
+		engine: engine([
+			() => submit([], [], { foundations: [foundation] }),
+			() => fauxAssistantMessage([fauxToolCall("find_candidates", { propositions: [
+				{ id: "n_1", basis: ["Mittelwert", "arithmetic mean"] },
+			] })], { stopReason: "toolUse" }),
+			() => submit([], [], { foundations: [{ ...foundation, statement: "Eine erfundene Definition." }] }),
+			() => submit([], [], { foundations: [foundation] }),
+			approve, approve,
+		]),
+	};
+	const proposals = await reviewGraph(options);
+	assert.deepEqual(proposals, [{ ...foundation, kind: "foundation", source: nodes[0]!.provenance[0] }]);
+	assert.deepEqual(await verifyReview(options, proposals, new Set()), [{ ...proposals[0], clear: true }]);
+	assert.deepEqual(await verifyReview({ ...options, excerpt: () => undefined }, proposals, new Set()), []);
 });
 
 it("reuses subject-specific topic paths across batches and accepts one addition from another chat", async () => {
@@ -272,8 +352,12 @@ it("checks only open proposals and reserves questions for personal choices", asy
 it("keeps all incoming links and complete premises for a changed node across batches", async () => {
 	const nodes = Array.from({ length: 62 }, (_, i) => node(i));
 	const relations = nodes.slice(1).map(n => ({ from: n.id, to: "n_0", relation: "Anwendung von" as const }));
+	nodes[0]!.statement = "Die Geschwindigkeit ist die zeitliche Ableitung des Orts.";
+	nodes.push({ ...node(90), name: "Ableitung", statement: "Grenzwert des Differenzenquotienten." });
 	const chains = [{ id: "arg_a", premises: ["n_1", "n_61"], conclusion: "n_0", provenance: [], createdAt: "" }];
 	const { batches } = reviewContext({ nodes, chains, relations }, [], new Map(), "normal", 14000, new Map([["n_0", "knowledge"]]));
+	assert.ok(batches[0]!.nodes.some(n => n.id === "n_90"), "the linked, uniquely named focus still gets a fresh comparison");
+	assert.deepEqual([...batches[0]!.focus], ["n_0"]);
 	const links = batches.flatMap(b => b.links);
 	assert.equal(links.length, relations.length);
 	assert.equal(new Set(links.map(l => l.from)).size, links.length);

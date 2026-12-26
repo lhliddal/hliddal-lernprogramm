@@ -142,7 +142,7 @@ export function reviewContext(graph: DerivedGraph, clusters: readonly Cluster[],
 		if (quick) break;
 	}
 
-	// Spend comparison space on complete arguments before lexical matches.
+	// Reserve part of the existing comparison space for fresh candidates.
 	// An argument belongs to one batch, never to separate premise slices.
 	const owners = new Map<string, Batch>();
 	const extra = quick ? 0 : deep ? 20 : 10;
@@ -164,6 +164,27 @@ export function reviewContext(graph: DerivedGraph, clusters: readonly Cluster[],
 		return true;
 	}
 	const overflow = new Set<Batch>();
+	const comparisons = new Map<Batch, GraphNode[]>();
+	for (const b of planned) {
+		if (quick) break;
+		if (b.role !== "knowledge" && b.role !== "connections") continue;
+		if (b.focus.size === nodes.length) continue;
+		const candidates = new Set<GraphNode>();
+		const seeds = [...b.nodes].sort((a, b) => sizes[component.get(a.id)!]! - sizes[component.get(b.id)!]!);
+		for (const seed of seeds) {
+			// A neighbour (even an analogy) cannot settle other dependencies.
+			// Existing neighbours enter through their complete arguments below.
+			const hits = search(seed).map(hit => hit.node).filter(n => !b.focus.has(n.id) && !neighbours.get(seed.id)?.has(n.id));
+			const other = hits.find(n => subjects.get(n.id) !== subjects.get(seed.id)) ??
+				hits.find(n => birthSessionOf(n) !== birthSessionOf(seed));
+			for (const n of [other, hits[0], hits.find(n => n.name === seed.name),
+				hits.find(n => component.get(n.id) !== component.get(seed.id))]) if (n) candidates.add(n);
+			if (candidates.size >= extra) break;
+		}
+		const remaining = [...candidates];
+		for (const n of remaining.splice(0, deep ? 4 : 2)) include(b, [n]);
+		comparisons.set(b, remaining);
+	}
 	function place(edge: Argument | GraphRelation) {
 		const ids = "from" in edge ? [edge.from, edge.to] : [edge.conclusion, ...edge.premises];
 		const members = ids.map(id => byId.get(id)!);
@@ -194,20 +215,10 @@ export function reviewContext(graph: DerivedGraph, clusters: readonly Cluster[],
 	}
 	for (const { premises, conclusion, inferred } of chains) place({ premises, conclusion, inferred });
 	for (const edge of relations) place(edge);
-	for (const b of planned) {
-		if (quick) break;
-		if (b.role !== "knowledge" && b.role !== "connections") continue;
-		const seeds = b.nodes.filter(n => b.focus.has(n.id));
-		seeds.sort((a, b) => sizes[component.get(a.id)!]! - sizes[component.get(b.id)!]!);
-		for (const seed of seeds) {
+	for (const [b, remaining] of comparisons) {
+		for (const n of remaining) {
 			if (b.nodes.length >= b.focus.size + extra) break;
-			if (!deep && !isolated(seed) && labels.get(seed.name) === 1) continue;
-			const hits = search(seed).map(hit => hit.node).filter(n => !b.focus.has(n.id));
-			const compare = (n?: GraphNode) => n && include(b, [n]);
-			compare(hits.find(n => n.name === seed.name));
-			compare(hits.find(n => component.get(n.id) !== component.get(seed.id)));
-			if (deep) compare(hits.find(n => subjects.get(n.id) !== subjects.get(seed.id)) ??
-				hits.find(n => birthSessionOf(n) !== birthSessionOf(seed)));
+			include(b, [n]);
 		}
 	}
 	planned.push(...overflow);
@@ -221,5 +232,5 @@ export function reviewContext(graph: DerivedGraph, clusters: readonly Cluster[],
 		let number = 0;
 		for (const edge of [...b.links, ...b.chains]) edge.number = ++number;
 	}
-	return { batches, component, isolated, incremental: !!tasks, overview: topology(regions, graph) };
+	return { batches, component, isolated, search, incremental: !!tasks, overview: topology(regions, graph) };
 }
