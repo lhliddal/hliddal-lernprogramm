@@ -4,9 +4,23 @@ import { extractionError, isChatExtractionRunning } from "../agent/subagents/ext
 import { coverageOf, teachingEvidenceMessages } from "../core/coverage.ts";
 import { IDLE_EXTRACTION_HOURS, IDLE_EXTRACTION_MIN_TOKENS } from "../core/settings.ts";
 import { readSavedChatsForEvidence } from "../store/chats.ts";
-import { extraction } from "./chat-handler.ts";
 import { effectiveSettings, stores } from "./stores.ts";
 import { isTurnRunning } from "./turn-liveness.ts";
+
+/** Start after boot and let each pass settle before scheduling another. */
+export function schedulePendingExtraction() {
+	const attempted = new Map<string, string>();
+	async function sweep() {
+		try {
+			await extractPendingChats(attempted);
+		} catch (error) {
+			console.error("[extraction] Could not process pending chats:", error);
+		} finally {
+			setTimeout(sweep, 30 * 60_000).unref();
+		}
+	}
+	setTimeout(sweep, 5_000).unref();
+}
 
 function automaticBudget() {
 	const { graph, agent } = effectiveSettings();
@@ -26,15 +40,15 @@ export async function extractPendingChats(attempted: Map<string, string>, now = 
 	const coverage = stores.graphStore.readCoverage();
 	for await (const chat of readSavedChatsForEvidence(constants.MAX_STRING_LENGTH, new AbortController().signal)) {
 		if (!chat || chat.learningIsolated || attempted.get(chat.id) === chat.updatedAt) continue;
-		if (isTurnRunning(chat.id) || isChatExtractionRunning(chat.id) || extractionError(chat.id)) continue;
 		const { coveredTokens, uncoveredTokens } = coverageOf(teachingEvidenceMessages(chat), coverage, chat.id);
 		if (!uncoveredTokens) continue;
-		// The file may have been replaced while reading, or settings changed
-		// while a previous chat ran. The pipeline rechecks live coverage.
+		const idle = Date.parse(chat.updatedAt) <= idleBefore;
 		const budget = automaticBudget();
 		if (!budget) return;
-		const idle = Date.parse(chat.updatedAt) <= idleBefore;
 		if (uncoveredTokens < budget && !(idle && coveredTokens + uncoveredTokens >= IDLE_EXTRACTION_MIN_TOKENS)) continue;
+		// Load the full chat runtime only for eligible work, then check live state.
+		const { extraction } = await import("./chat-handler.ts");
+		if (isTurnRunning(chat.id) || isChatExtractionRunning(chat.id) || extractionError(chat.id)) continue;
 		if (stores.chatStore.getChat(chat.id)?.updatedAt !== chat.updatedAt) continue;
 		const run = await extraction.startExtraction(chat.id);
 		if (run.status === "started" || run.status === "cancelled") attempted.set(chat.id, chat.updatedAt);
