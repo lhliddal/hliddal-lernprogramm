@@ -1,20 +1,24 @@
-import { IMPORT_EXTENSIONS, MAX_IMPORT_BYTES, validNotesPath } from "@/lib/notes-import-limits";
+import { IMPORT_EXTENSIONS, MAX_IMPORT_BYTES, notesPathError, TOO_LARGE, UNSUPPORTED_TYPE_MESSAGE } from "@/lib/notes-import-limits";
 import type { NotesImportOptions, NotesImportResult } from "./notes-import";
 
 export const notesPath = (file: File): string => file.webkitRelativePath || file.name;
 /** Folder imports silently exclude dot-prefixed files and directories below
  * the chosen root. The root is segment 0 and stays importable even when hidden. */
 const hiddenInFolder = (file: File): boolean => file.webkitRelativePath.split("/").slice(1).some((part) => part.startsWith("."));
-/** From the last dot of the file name, lower-cased. A dot that starts the name (".DS_Store") or ends it ("notes.") is not an extension. */
-const extensionLabel = (name: string): string => {
-	const dot = name.lastIndexOf(".");
-	return dot > 0 && dot < name.length - 1 ? name.slice(dot).toLowerCase() : "no extension";
-};
-/** One line per reason for a whole pick, so a big folder cannot flood the error list. */
-const unsupportedSummary = (extensions: readonly string[]): string =>
-	`Skipped ${extensions.length} ${extensions.length === 1 ? "file that isn't" : "files that aren't"} text, Markdown, or PDF (${[...new Set(extensions)].join(", ")}).`;
-const unsafeSummary = (count: number): string =>
-	`Skipped ${count} ${count === 1 ? "file with a name" : "files with names"} the import can't use (e.g. a ':' in the name).`;
+export function inspectNotesFiles(files: readonly File[]) {
+	const accepted: File[] = [], errors: string[] = [];
+	for (const file of files) {
+		if (file.webkitRelativePath && hiddenInFolder(file)) continue;
+		const path = notesPath(file);
+		const error = notesPathError(path, file.name)
+			?? (!IMPORT_EXTENSIONS.test(file.name) ? UNSUPPORTED_TYPE_MESSAGE
+				: file.size > MAX_IMPORT_BYTES ? TOO_LARGE : undefined);
+		if (error) errors.push(`${path}: ${error}`);
+		else accepted.push(file);
+	}
+	return { accepted, errors };
+}
+
 export interface ImportQueueSnapshot {
 	importing: boolean;
 	errors: string[];
@@ -69,19 +73,9 @@ export function createNotesImportQueue(post: (files: readonly File[], options?: 
 		append(files: readonly File[], options?: NotesImportOptions) {
 			if (files.length === 0) return;
 			if (!snapshot.importing) { failures.clear(); notices.clear(); sequence = 0; }
-			// Unsafe names and unsupported types are summed up per pick; each summary sits where its first file was.
-			const unsafe: number[] = [], unsupported: { index: number; extension: string }[] = [];
-			for (const file of files) {
-				const index = sequence++;
-				const path = notesPath(file);
-				if (file.webkitRelativePath && hiddenInFolder(file)) continue;
-				if (!validNotesPath(path, file.name)) unsafe.push(index);
-				else if (!IMPORT_EXTENSIONS.test(file.name)) unsupported.push({ index, extension: extensionLabel(file.name) });
-				else if (file.size > MAX_IMPORT_BYTES) failures.set(index, `${path}: Too big. Max 25 MB.`);
-				else pending.push({ file, index, options });
-			}
-			if (unsafe.length > 0) failures.set(unsafe[0]!, unsafeSummary(unsafe.length));
-			if (unsupported.length > 0) failures.set(unsupported[0]!.index, unsupportedSummary(unsupported.map(({ extension }) => extension)));
+			const { accepted, errors } = inspectNotesFiles(files);
+			for (const error of errors) failures.set(sequence++, error);
+			for (const file of accepted) pending.push({ file, index: sequence++, options });
 			const hadWork = active > 0 || pending.length > 0;
 			pump();
 			publish(!hadWork);

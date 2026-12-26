@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
 import { WaypointsIcon } from "lucide-react";
 import { Hint } from "@/components/ui/hint";
-import { IMPORT_ACCEPT } from "@/lib/notes-import-limits.ts";
+import { IMPORT_ACCEPT, type NotesImportProgress } from "@/lib/notes-import-limits.ts";
 import { useInteractionLayer, useInteractionLayers } from "@/components/interaction-layers";
 import type { ChatSettings, ModelCatalogEntry, SubjectCatalog } from "@/src/core";
 import { GraphModelPicker } from "./graph-model-picker";
@@ -12,13 +12,14 @@ import { useSubjects } from "./hybrid-controls";
 import { Button } from "./ui/button";
 import { HostCloseButton } from "./host-close-button";
 import { HostDialog, INTERACTION_LAYER_Z_BASE } from "@/components/host-dialog";
-import { createNotesImportQueue, EMPTY_IMPORT_QUEUE, notesPath } from "./notes-import-queue";
+import { createNotesImportQueue, EMPTY_IMPORT_QUEUE, inspectNotesFiles, notesPath } from "./notes-import-queue";
 
 export { MAX_IMPORT_BYTES } from "@/lib/notes-import-limits.ts";
 export { notesPath } from "./notes-import-queue";
 
 // Transport-only types: never import the server's extraction/agent module here.
 export interface NotesImportOptions extends ChatSettings {
+	resume?: Pick<NotesImportProgress, "filePath" | "importedAt">;
 	subject?: string;
 	comment?: string;
 }
@@ -39,14 +40,14 @@ export interface NotesImportResult {
 
 /** Contributor's strict attribution: validate the complete response before
  * applying any row, even when several files have identical basenames. */
-export function parseNotesImportResults(body: unknown, files: readonly File[]): NotesImportResult[] {
+export function parseNotesImportResults(body: unknown, files: readonly File[], resume?: NotesImportOptions["resume"]): NotesImportResult[] {
 	const invalid = () => new Error("Ungültige Antwort beim Import. Prüfe vor einem neuen Versuch den Graphen.");
 	if (!body || typeof body !== "object" || !("results" in body) || !Array.isArray(body.results) || body.results.length !== files.length) throw invalid();
 	const seen = new Set<number>();
 	for (const raw of body.results) {
 		if (!raw || typeof raw !== "object") throw invalid();
 		const r = raw as NotesImportResult;
-		if (!Number.isInteger(r.requestIndex) || r.requestIndex < 0 || r.requestIndex >= files.length || seen.has(r.requestIndex) || r.filePath !== notesPath(files[r.requestIndex]!)) throw invalid();
+		if (!Number.isInteger(r.requestIndex) || r.requestIndex < 0 || r.requestIndex >= files.length || seen.has(r.requestIndex) || r.filePath !== (resume?.filePath ?? notesPath(files[r.requestIndex]!))) throw invalid();
 		seen.add(r.requestIndex);
 		if (!["completed", "failed", "partial", "aborted", "busy"].includes(r.outcome) || typeof r.ok !== "boolean" || r.ok !== (r.outcome === "completed")) throw invalid();
 		if (r.stats !== undefined && (!r.stats || typeof r.stats !== "object" || !Number.isFinite(r.stats.nodes) || r.stats.nodes < 0 || (r.stats.chains !== undefined && (!Number.isFinite(r.stats.chains) || r.stats.chains < 0)))) throw invalid();
@@ -60,10 +61,11 @@ export function parseNotesImportResults(body: unknown, files: readonly File[]): 
 
 export async function postNotesImport(files: readonly File[], options?: NotesImportOptions): Promise<NotesImportResult[]> {
 	const form = new FormData();
-	if (options) form.set("options", JSON.stringify(options));
+	const { resume, ...settings } = options ?? {};
+	if (options) form.set("options", JSON.stringify({ ...settings, continueAt: resume?.importedAt }));
 	for (const file of files) {
 		form.append("files", file);
-		form.append("paths", notesPath(file));
+		form.append("paths", resume?.filePath ?? notesPath(file));
 	}
 	const response = await fetch("/api/graph/import", { method: "POST", body: form });
 	let body: unknown;
@@ -73,7 +75,7 @@ export async function postNotesImport(files: readonly File[], options?: NotesImp
 		const detail = body && typeof body === "object" && "error" in body && typeof body.error === "string" ? `: ${body.error}` : "";
 		throw new Error(`Import fehlgeschlagen (HTTP ${response.status})${detail}${/[.!?]$/.test(detail) ? "" : "."} Prüfe vor einem neuen Versuch den Graphen.`);
 	}
-	return parseNotesImportResults(body, files);
+	return parseNotesImportResults(body, files, resume);
 }
 
 // Client module singleton: shared by both home views and successive selections.
@@ -106,10 +108,13 @@ export function NotesImportControl({ importing, onImportFiles }: { importing: bo
 	const filesRef = useRef<HTMLInputElement>(null);
 	const folderRef = useRef<HTMLInputElement>(null);
 	const [open, setOpen] = useState(false);
-	const [selection, setSelection] = useState<File[]>();
+	const [selection, setSelection] = useState<{ files: File[]; resume?: NotesImportProgress }>();
+	const [history, setHistory] = useState(false);
 	const hintId = useId();
 	const onChange = (event: ChangeEvent<HTMLInputElement>) => {
-		if (event.target.files?.length) setSelection(Array.from(event.target.files));
+		if (event.target.files?.length) {
+			setSelection({ files: Array.from(event.target.files) });
+		}
 		event.target.value = "";
 	};
 	const rootRef = useRef<HTMLDivElement>(null);
@@ -121,8 +126,12 @@ export function NotesImportControl({ importing, onImportFiles }: { importing: bo
 	return (
 		<div ref={rootRef} className="relative shrink-0 rounded-xl border bg-card/85 px-1 py-[3px] shadow-lg backdrop-blur"
 			onBlur={(event) => { if (interactions.isElementEligible(panelRef.current) && !event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
-			{selection && <ImportDialog files={selection} close={() => setSelection(undefined)}
-				start={options => { onImportFiles(selection, options); setSelection(undefined); }} />}
+			{history && <ImportHistory close={() => setHistory(false)} choose={(row, file) => {
+				setHistory(false);
+				setSelection({ files: [file], resume: row });
+			}} />}
+			{selection && <ImportDialog files={selection.files} resume={selection.resume} close={() => setSelection(undefined)}
+				start={options => { onImportFiles(selection.files, options); setSelection(undefined); }} />}
 			<input ref={filesRef} type="file" multiple accept={IMPORT_ACCEPT} className="hidden" onChange={onChange} />
 			<input ref={folderRef} type="file" {...{ webkitdirectory: "" }} className="hidden" onChange={onChange} />
 			<Hint label="Wissen aus Dateien in den Graphen übernehmen" side="bottom">
@@ -137,10 +146,64 @@ export function NotesImportControl({ importing, onImportFiles }: { importing: bo
 					<div role="none"><p id={hintId} className="px-2 py-1.5 text-xs leading-relaxed text-muted-foreground">Für eine Lektion kannst du Unterlagen direkt im Chat anhängen.</p></div>
 					{choices.map(([label, input]) => <button title={`${label} für den Wissensgraphen auswählen`} key={label} type="button" role="menuitem" className="block w-full rounded px-2 py-1 text-left text-xs hover:bg-accent"
 						onClick={() => { setOpen(false); input.current?.click(); }}>{label}</button>)}
+					<button type="button" role="menuitem" className="block w-full rounded border-t px-2 py-1 text-left text-xs hover:bg-accent"
+						onClick={() => { setOpen(false); setHistory(true); }}>Importverlauf</button>
 				</div>
 			)}
 		</div>
 	);
+}
+
+function ImportHistory({ close, choose }: { close: () => void; choose: (row: NotesImportProgress, file: File) => void }) {
+	const [rows, setRows] = useState<NotesImportProgress[]>();
+	const [error, setError] = useState("");
+	const { subjects } = useSubjects();
+	useEffect(() => {
+		const controller = new AbortController();
+		async function read() {
+			try {
+				const response = await fetch("/api/graph/import", { cache: "no-store", signal: controller.signal });
+				if (!response.ok) throw new Error();
+				setRows(await response.json());
+			} catch {
+				if (!controller.signal.aborted) setError("Importverlauf konnte nicht geladen werden.");
+			}
+		}
+		void read();
+		return () => controller.abort();
+	}, []);
+	return <HostDialog open aria-label="Importverlauf" onClose={() => { close(); return "closed"; }}
+		backdropProps={{ className: "lh-no-drag fixed inset-0 flex items-center justify-center bg-background/80 p-4" }}
+		frame={<div className="flex max-h-full w-[34rem] max-w-full flex-col gap-3 rounded-xl border bg-card p-5 text-sm shadow-xl" />}>
+		<header className="flex items-center justify-between"><h2 className="font-semibold">Importverlauf</h2><HostCloseButton onClick={close} /></header>
+		<p className="text-xs text-muted-foreground">Letzter Stand je Quelle. Zum Fortsetzen wähle dieselbe Datei erneut aus.</p>
+		{error && <p role="alert" className="text-destructive">{error}</p>}
+		{!rows && !error && <p>Wird geladen…</p>}
+		{rows?.length === 0 && <p>Noch keine Dateien im Graphen.</p>}
+		<ul className="divide-y overflow-y-auto">{rows?.map(row => {
+			const pending = row.total !== undefined && row.done < row.total;
+			const status = row.running ? "Läuft" : row.total === undefined ? "Älterer Import" : pending ? "Unvollständig" : "Abgeschlossen";
+			const subject = subjects.find(s => s.id === row.subject);
+			return <li key={row.filePath} className="space-y-1 py-3">
+				<p className="wrap-anywhere font-medium">{row.filePath}</p>
+				<p className="text-xs text-muted-foreground">{[subject?.title, new Date(row.importedAt).toLocaleString("de-CH"), status,
+					row.total !== undefined && `${row.done}/${row.total} Abschnitte`].filter(Boolean).join(" · ")}</p>
+				{pending && !row.running && <label className="inline-block cursor-pointer rounded border px-2 py-1 text-xs hover:bg-accent focus-within:ring">
+					Datei zum Fortsetzen wählen
+					<input type="file" accept={IMPORT_ACCEPT} className="sr-only" onChange={event => {
+						const file = event.target.files?.[0];
+						event.target.value = "";
+						if (!file) return;
+						if (file.name !== row.filePath.split("/").at(-1)) {
+							setError(`Wähle die Originaldatei „${row.filePath}“ aus.`);
+							return;
+						}
+						choose(row, file);
+					}} />
+				</label>}
+			</li>;
+		})}</ul>
+	</HostDialog>;
 }
 
 const subjectKey = (name: string) => name.trim().normalize().replace(/\s+/gu, " ").toLowerCase();
@@ -164,12 +227,14 @@ async function createImportSubject(title: string, archived: boolean) {
 	return subject.id;
 }
 
-function ImportDialog({ files, close, start }: {
+function ImportDialog({ files, resume, close, start }: {
+	resume?: NotesImportProgress;
 	files: File[];
 	close: () => void;
 	start: (options: NotesImportOptions) => void;
 }) {
 	const listId = useId();
+	const { accepted, errors } = useMemo(() => inspectNotesFiles(files), [files]);
 	const { subjects, failed } = useSubjects();
 	const [name, setName] = useState("");
 	const [choice, setChoice] = useState<string>();
@@ -188,7 +253,7 @@ function ImportDialog({ files, close, start }: {
 		setBusy(true);
 		try {
 			const subject = creating ? await createImportSubject(title, archived) : selected?.id;
-			start({ subject, comment: comment.trim() || undefined,
+			start({ subject, resume: resume && { filePath: resume.filePath, importedAt: resume.importedAt }, comment: comment.trim() || undefined,
 				model: model && { provider: model.provider, id: model.id }, thinkingLevel });
 		} catch (err) {
 			setBusy(false);
@@ -208,8 +273,12 @@ function ImportDialog({ files, close, start }: {
 			<HostCloseButton disabled={busy} onClick={close} />
 		</header>
 		<fieldset disabled={busy} className="min-h-0 min-w-0 space-y-3 overflow-y-auto">
-			<p className="wrap-anywhere text-muted-foreground">{files.length === 1 ? notesPath(files[0]!) :
+			<p className="wrap-anywhere text-muted-foreground">{files.length === 1 ? resume?.filePath ?? notesPath(files[0]!) :
 				`${files.length} Dateien · ${files[0]!.webkitRelativePath?.split("/")[0] || files[0]!.name} …`}</p>
+			{errors.length > 0 && <p className="text-xs">{accepted.length} ausgewählt · {errors.length} übersprungen</p>}
+			<NotesImportErrors errors={errors} />
+			{!accepted.length && !errors.length && <p>Der Ordner enthält keine sichtbaren Dateien.</p>}
+			{resume ? <p>{resume.done} von {resume.total} Abschnitten sind gespeichert. Nur fehlende Abschnitte werden ausgewertet. Die Fachzuordnung bleibt erhalten.</p> : <>
 			<label className="block font-medium">Fach (optional)
 				<input list={listId} value={name} placeholder="Fach auswählen oder neuen Namen eingeben"
 					className="mt-1.5 block w-full rounded-lg border bg-background px-2.5 py-2 font-normal placeholder:text-muted-foreground focus-visible:outline-ring"
@@ -232,6 +301,7 @@ function ImportDialog({ files, close, start }: {
 				</span></span>
 			</label>}
 			{matches.length === 1 && <p className="text-xs text-muted-foreground">{selected?.archived ? "Archiviertes Fach" : "Bestehendes Fach"}</p>}
+			</>}
 			<GraphModelPicker task="import" model={model} onModelChange={setModel} disabled={busy}
 				thinkingLevel={thinkingLevel} onThinkingChange={setThinkingLevel} />
 			<label className="block border-t pt-3 font-medium">Zusatzhinweise (optional)
@@ -244,16 +314,18 @@ function ImportDialog({ files, close, start }: {
 		{error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 		<footer className="flex justify-end gap-2">
 			<Button size="sm" variant="ghost" disabled={busy} onClick={close}>Abbrechen</Button>
-			<Button size="sm" disabled={busy || (matches.length > 1 && !selected)} onClick={confirm}>
-				{busy ? "Wird vorbereitet…" : "Auswertung starten"}
+			<Button size="sm" disabled={busy || !accepted.length || (matches.length > 1 && !selected)} onClick={confirm}>
+				{busy ? "Wird vorbereitet…" : resume ? "Fortsetzen" : "Auswertung starten"}
 			</Button>
 		</footer>
 	</HostDialog>;
 }
 
 export function NotesImportErrors({ errors }: { errors: readonly string[] }) {
-	return <>{errors.map((error, i) => <p key={i} role="alert" className="max-w-full whitespace-pre-wrap break-words text-xs text-error">{error}</p>)}</>;
+	const messages = errors.map((error, i) => <p key={i} role="alert" className="max-w-full whitespace-pre-wrap wrap-anywhere text-xs text-error">{error}</p>);
+	return errors.length > 3 ? <details className="max-h-44 overflow-y-auto text-xs text-error"><summary className="cursor-pointer">{errors.length} Dateien mit Problemen</summary>{messages}</details> : <>{messages}</>;
 }
 export function NotesImportNotices({ notices }: { notices: readonly string[] }) {
-	return <>{notices.map((notice, i) => <p key={i} role="status" className="max-w-full whitespace-pre-wrap break-words text-xs text-muted-foreground">{notice}</p>)}</>;
+	const messages = notices.map((notice, i) => <p key={i} role="status" className="max-w-full whitespace-pre-wrap wrap-anywhere text-xs text-muted-foreground">{notice}</p>);
+	return notices.length > 3 ? <details className="max-h-44 overflow-y-auto text-xs text-muted-foreground"><summary className="cursor-pointer">{notices.length} Hinweise</summary>{messages}</details> : <>{messages}</>;
 }

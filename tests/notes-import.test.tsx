@@ -13,7 +13,11 @@ import { MAX_IMPORT_BYTES, NotesImportControl, NotesImportErrors, NotesImportNot
 const dom = parseHTML("<html><body></body></html>");
 Object.assign(globalThis, { window: dom.window, document: dom.document, HTMLElement: dom.window.HTMLElement, Element: dom.window.Element, IS_REACT_ACT_ENVIRONMENT: true });
 const restoreModalDom = installModalDom(dom);
-after(restoreModalDom);
+after(async () => {
+	// HostDialog restores focus on the next task. Keep the synthetic DOM until then.
+	await new Promise(resolve => setTimeout(resolve, 0));
+	restoreModalDom();
+});
 const originalFetch = globalThis.fetch;
 let root: Root | undefined, host: HTMLDivElement | undefined;
 let current: ReturnType<typeof useNotesImport>;
@@ -126,13 +130,13 @@ it("cancelled selections leave errors alone; another explicit selection clears t
 it("PDF notices and failures survive per-file requests, in selection order", async () => {
 	globalThis.fetch = async (_url, init) => {
 		const file = (init!.body as FormData).get("files") as File;
-		return Response.json({ results: [{ ...completed(0, file.name), notice: file.name === "c.pdf" ? "Scanned pages may have errors." : undefined,
-			...(file.name === "a.pdf" ? { ok: false, outcome: "failed", error: "OCR not supported yet." } : {}) }] });
+		return Response.json({ results: [{ ...completed(0, file.name), notice: file.name === "c.pdf" ? "Scans können Lesefehler enthalten." : undefined,
+			...(file.name === "a.pdf" ? { ok: false, outcome: "failed", error: "Kein Text im PDF gefunden. Führe zuerst eine Texterkennung (OCR) durch." } : {}) }] });
 	};
 	await mount(); await submit([new File(["a"], "a.pdf"), new File(["b"], "b.md"), new File(["c"], "c.pdf")]);
-	assert.deepEqual(current.notices, ["c.pdf: Scanned pages may have errors."]); assert.deepEqual(current.errors, ["a.pdf: OCR not supported yet."]);
+	assert.deepEqual(current.notices, ["c.pdf: Scans können Lesefehler enthalten."]); assert.deepEqual(current.errors, ["a.pdf: Kein Text im PDF gefunden. Führe zuerst eine Texterkennung (OCR) durch."]);
 });
-for (const [status, error] of [[413, "Too big. Max 25 MB."], [413, "Import request is too large. Select fewer files."], [400, "Could not read the upload. It may be incomplete; please select the files again."]] as const) it(`server refusal remains readable (${error})`, async () => {
+for (const [status, error] of [[413, "Die Datei überschreitet 25 MB. Teile sie vor dem Import auf."], [413, "Upload zu gross. Wähle weniger Dateien aus."], [400, "Upload unvollständig. Wähle die Dateien erneut aus."]] as const) it(`server refusal remains readable (${error})`, async () => {
 	globalThis.fetch = async () => Response.json({ results: [], error }, { status });
 	await mount(); await submit();
 	assert.deepEqual(current.errors, files.map((file) => `${file.name}: Import fehlgeschlagen (HTTP ${status}): ${error} Prüfe vor einem neuen Versuch den Graphen.`));
@@ -144,7 +148,7 @@ it("25 MiB is per file, not per selection; oversized files fail locally while sm
 	await mount();
 	const half = new Uint8Array(MAX_IMPORT_BYTES / 2 + 1);
 	await submit([new File([new Uint8Array(MAX_IMPORT_BYTES + 1)], "textbook.pdf"), new File([half], "a.pdf"), new File([half], "b.pdf")]);
-	assert.deepEqual(sent, ["a.pdf", "b.pdf"]); assert.deepEqual(current.errors, ["textbook.pdf: Too big. Max 25 MB."]);
+	assert.deepEqual(sent, ["a.pdf", "b.pdf"]); assert.deepEqual(current.errors, ["textbook.pdf: Die Datei überschreitet 25 MB. Teile sie vor dem Import auf."]);
 });
 it("picker stays enabled during imports, offers Files/Folder, and keeps PDF support", () => {
 	const html = renderToStaticMarkup(<NotesImportControl importing onImportFiles={() => {}} />);
@@ -168,7 +172,7 @@ it("graph menu clearly distinguishes extraction from lesson material, above unch
 	assert.equal(menu.querySelector("p")!.textContent, "Für eine Lektion kannst du Unterlagen direkt im Chat anhängen.");
 	assert.equal(menu.getAttribute("aria-describedby"), menu.querySelector("p")!.id);
 	assert.ok(menu.className.includes("w-52"), "compact width wraps the short hint");
-	assert.deepEqual(Array.from(menu.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent), ["Dateien", "Ordner"]);
+	assert.deepEqual(Array.from(menu.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent), ["Dateien", "Ordner", "Importverlauf"]);
 	assert.equal(menu.firstElementChild!.textContent, "Für eine Lektion kannst du Unterlagen direkt im Chat anhängen.");
 	const inputs = host.querySelectorAll<HTMLInputElement>('input[type="file"]');
 	let filesClicks = 0, folderClicks = 0;
@@ -239,6 +243,34 @@ it("alerts/notices stay plain and escaped", () => {
 	assert.equal(renderToStaticMarkup(<NotesImportErrors errors={[]} />), "");
 	const html = renderToStaticMarkup(<NotesImportErrors errors={["one.md: failure", "two.md: failure"]} />);
 	assert.equal((html.match(/role="alert"/g) ?? []).length, 2); assert.doesNotMatch(html, /<section|<button|border|bg-/);
-	const notices = renderToStaticMarkup(<NotesImportNotices notices={["a.pdf: Scanned pages may have errors."]} />);
+	const notices = renderToStaticMarkup(<NotesImportNotices notices={["a.pdf: Scans können Lesefehler enthalten."]} />);
 	assert.match(notices, /role="status"/); assert.match(notices, /text-muted-foreground/); assert.doesNotMatch(notices, /text-red/);
+});
+
+it("continues from history with the original folder path and no new subject", async () => {
+	const filePath = "Analysis: II/Woche 1.md", importedAt = "2026-10-30T00:00:00Z";
+	const row = { filePath, importedAt, total: 3, done: 2, running: false };
+	let submitted: FormData | undefined;
+	globalThis.fetch = async (url, init) => {
+		if (url === "/api/graph/import") {
+			if (!init?.method) return Response.json([row]);
+			submitted = init.body as FormData;
+			return Response.json({ results: [completed(0, filePath)] });
+		}
+		return Response.json(url === "/api/subjects" ? [] : { providers: [], models: [] });
+	};
+	host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
+	await act(async () => root!.render(<InteractionLayersProvider><NotesImportControl importing={false}
+		onImportFiles={(files, options) => { void postNotesImport(Array.from(files!), options); }} /></InteractionLayersProvider>));
+	const click = (text: string) => act(async () => { [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!.click(); });
+	await click("Dateien auswerten…");
+	await click("Importverlauf");
+	assert.match(document.body.textContent!, /2\/3 Abschnitte/);
+	const input = document.querySelector<HTMLInputElement>("li input[type=file]")!;
+	Object.defineProperty(input, "files", { value: [new File(["one"], "Woche 1.md")] });
+	await act(async () => { input.dispatchEvent(new dom.window.Event("change", { bubbles: true })); });
+	assert.equal(document.querySelector("input[list]"), null);
+	await click("Fortsetzen");
+	assert.equal(submitted?.get("paths"), filePath);
+	assert.deepEqual(JSON.parse(String(submitted?.get("options"))), { continueAt: importedAt });
 });

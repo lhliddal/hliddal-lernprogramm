@@ -88,6 +88,8 @@ export interface ProvenancePoint {
  * owns its extraction usage log. IDs are src_ plus a deterministic file-path
  * hash, so re-importing the same path uses the same source identity. */
 export interface NotesSource {
+	/** Identifies the exact converted sections eligible for manual continuation. */
+	sections?: { count: number; digest: string };
 	id: string;
 	filePath: string;
 	subject?: string;

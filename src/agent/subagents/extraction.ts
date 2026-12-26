@@ -860,6 +860,8 @@ export type StartChatExtractionResult =
 	| { status: "not_found" };
 
 export interface NotesImportInput {
+	/** Explicit re-selection of a previously interrupted source. */
+	continueAt?: string;
 	/** Internal restart only. The HTTP route never accepts a cursor. */
 	resume?: { importedAt: string; chunks: string[] };
 	subject?: string;
@@ -1514,7 +1516,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 	// The notes auditor is the SAME identity-linker as the chat one (one
 	// schema now that attribution is gone) — audit() above, verbatim.
 
-	async function runNotesExtraction(input: NotesImportInput & { id: string; importedAt: string }): Promise<EmissionStats> {
+	async function runNotesExtraction(input: NotesImportInput & { id: string; importedAt: string; chunks: string[]; done: Set<number> }): Promise<EmissionStats> {
 		const { id } = input;
 		// importNotes owns the source exclusion, including metadata and cleanup.
 		const t0 = performance.now();
@@ -1524,14 +1526,10 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			// standalone extract → audit → merge, so no single call carries a
 			// whole large file. Abort mid-run keeps earlier chunks merged
 			// (same doctrine as chat batches).
-			const chunkTokens = deps.getChunkTokens?.() ?? FACTORY_SETTINGS.graph.extractionChunkTokens;
-			const chunks = input.resume?.chunks ?? chunkNotes(input.text, chunkTokens);
-			const done = new Set(input.resume ? graphStore.readCheckpoints()
-				.filter(row => row.chatId === id && row.foldedAt === input.importedAt)
-				.map(row => row.notesPart) : []);
+			const { chunks, done } = input;
 			if (!input.resume) deps.saveNotes?.(id, { importedAt: input.importedAt, chunks, comment: input.comment });
 			console.info(
-				`[extraction ${id}] notes pipeline start (${input.filePath}) — ${chunks.length} chunk(s) of ≤${chunkTokens} tok`,
+				`[extraction ${id}] notes pipeline start (${input.filePath}) — ${chunks.length} chunk(s)`,
 			);
 			// PER-CHUNK JOBS (owner, 2026-09-28), SERIALIZED PER SOURCE (owner,
 			// 2026-09-30 evening): same law as the chat door — chunks run
@@ -1614,7 +1612,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			const rejected = settled.filter((r) => r.status === "rejected");
 			if (rejected.length > 0) {
 				const aborted = rejected.some((r) => r.reason instanceof Error && r.reason.name === "AbortError");
-				const outcome = aborted ? "aborted" : settled.some((r) => r.status === "fulfilled") ? "partial" : "failed";
+				const outcome = aborted ? "aborted" : done.size || settled.some((r) => r.status === "fulfilled") ? "partial" : "failed";
 				const details = rejected.map((r) => r.reason instanceof Error ? r.reason.message : String(r.reason)).join("; ");
 				throw new NotesImportError(outcome, mergedStats, details || "Notes import did not complete");
 			}
@@ -1636,7 +1634,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 	async function importNotes(input: NotesImportInput, onAdmitted?: () => void): Promise<EmissionStats> {
 		const id = `src_${crypto.createHash("sha256").update(input.filePath).digest("hex").slice(0, 12)}`;
 		// Acquire BEFORE placement and source upsert: overlapping contents must not alter metadata.
-		if (inFlight.has(id)) throw new NotesImportError("busy", { nodes: 0, chains: 0 }, "This file is already being imported. Try again when it finishes.");
+		if (inFlight.has(id)) throw new NotesImportError("busy", { nodes: 0, chains: 0 }, "Diese Datei wird bereits ausgewertet.");
 		inFlight.add(id);
 		try {
 			// Catalog preparation is part of the SAME source exclusion, before
@@ -1658,7 +1656,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			}
 			if (preparing?.controller.signal.aborted) {
 				if (input.resume) deps.clearNotes?.(id);
-				throw new NotesImportError("aborted", { nodes: 0, chains: 0 }, "Notes import cancelled before admission.");
+				throw new NotesImportError("aborted", { nodes: 0, chains: 0 }, "Auswertung vor dem Start abgebrochen.");
 			}
 			// Both readiness refusals and busy refusals precede persistent writes.
 			refuseIfStagesUnready();
@@ -1673,11 +1671,21 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 				throw new Error("Diese Datei gehört bereits zu einem anderen Fach. Wähle einen eigenen Dateinamen oder importiere den Fachordner.");
 			}
 			const subject = input.subject ?? previous;
+			const chunks = input.resume?.chunks ?? chunkNotes(input.text, deps.getChunkTokens?.() ?? FACTORY_SETTINGS.graph.extractionChunkTokens);
+			const sections = { count: chunks.length, digest: crypto.createHash("sha256").update(JSON.stringify(chunks)).digest("hex") };
+			const continuing = input.resume?.importedAt ?? input.continueAt;
+			if (input.continueAt && (source?.importedAt !== input.continueAt || source.sections?.digest !== sections.digest)) {
+				throw new Error("Die Datei, ihre Aufteilung oder der Importstand hat sich geändert. Prüfe den Importverlauf.");
+			}
+			const importedAt = continuing ?? new Date().toISOString();
+			const done = new Set<number>();
+			if (continuing) for (const row of graphStore.readCheckpoints()) {
+				if (row.chatId === id && row.foldedAt === importedAt && row.notesPart) done.add(row.notesPart);
+			}
 			onAdmitted?.();
-			const importedAt = input.resume?.importedAt ?? new Date().toISOString();
-			if (!input.resume) graphStore.upsertSource({ id, filePath: input.filePath, importedAt, ...(subject && { subject }) });
+			if (!continuing) graphStore.upsertSource({ id, filePath: input.filePath, importedAt, sections, ...(subject && { subject }) });
 			try {
-				return await runNotesExtraction({ id, ...input, importedAt });
+				return await runNotesExtraction({ id, ...input, importedAt, chunks, done });
 			} finally {
 				// Only process interruption leaves a recovery file. A handled
 				// failure or explicit cancellation must not trigger paid retries.

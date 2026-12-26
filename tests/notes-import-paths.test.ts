@@ -338,3 +338,40 @@ it("persists converted chunks during extraction and honours an intentional stop"
 	assert.deepEqual(saved, ["one", "two"]);
 	assert.deepEqual(pendingNoteIds(), []);
 });
+
+it("continues a partial folder import only with unchanged sections and the same registration", async () => {
+	const { GET } = await import("../app/api/graph/import/route.ts");
+	const { abortExtraction } = await import("../src/agent/subagents/extraction.ts");
+	const name = "Teil: 1.md", filePath = "Übung: Analysis/" + name, id = sourceId(filePath);
+	const parts = new Set<number>();
+	let stop = true;
+	extraction.importNotes = createExtractionPipeline({
+		...stores, getChunkTokens: () => 1,
+		engineFor: fauxStages(() => {
+			const part = extractionStatuses().find(row => row.chatId === id)!.part!.i;
+			parts.add(part);
+			if (stop && part === 2) abortExtraction(id);
+		}),
+	}).importNotes;
+	const read = async () => (await (await GET()).json()).find((r: { filePath: string }) => r.filePath === filePath);
+	const send = async (text: string, continueAt?: string) => {
+		const form = new FormData();
+		form.append("files", new File([text], name));
+		form.append("paths", filePath);
+		form.set("options", JSON.stringify({ continueAt }));
+		const response = await POST(new Request("http://localhost/api/graph/import", { method: "POST", body: form }));
+		return (await response.json()).results[0];
+	};
+	assert.equal((await send("one\ntwo")).outcome, "aborted");
+	const row = await read();
+	assert.equal(row.total, 2);
+	assert.equal(row.done, 1);
+	stop = false;
+	parts.clear();
+	assert.equal((await send("one\nnew", row.importedAt)).outcome, "failed");
+	assert.equal((await send("one\ntwo", "stale")).outcome, "failed");
+	assert.equal(parts.size, 0);
+	assert.equal((await send("one\ntwo", row.importedAt)).outcome, "completed");
+	assert.deepEqual([...parts], [2]);
+	assert.equal((await read()).done, 2);
+});
