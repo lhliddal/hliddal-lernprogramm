@@ -70,3 +70,18 @@ test("inference has its own stable identity, yields to a source and disappears i
 	assert.deepEqual(validSuggestions({ ...graph, chains: inferred }, [merge]), []);
 	assert.deepEqual(validSuggestions(graph, [{ ...derive, reason: "inference" }, merge]), [merge]);
 });
+
+test("only visible labels can change and a merge does not transfer a discarded node's proposed name", () => {
+	const graph = { nodes: ["a", "b", "c", "d"].map(node), chains: [] };
+	const region = { id: "source", subjectTitle: "Mechanik", label: "Alt", members: ["a", "b", "c", "d"] };
+	const rename = { kind: "rename", id: "b", name: "Moment", reason: "Begriff" } as const;
+	const title = { kind: "title", id: "source", name: "Statik", reason: "Thema" } as const;
+	const merge = { kind: "merge", from: "a", into: "b", reason: "Identisch" } as const;
+	assert.deepEqual(validSuggestions(graph, [
+		{ ...rename, id: "a" }, { ...rename, name: "b" }, { ...rename, id: "unknown" },
+		{ ...title, name: "Mechanik" }, { ...title, name: "Alt" }, { ...title, id: "b" },
+		{ ...rename, name: " " }, { ...rename, name: "a".repeat(81) },
+		rename, { ...rename, name: "Drehmoment" }, title, title, merge,
+	], [region]), [merge, rename, title]);
+	assert.deepEqual(validSuggestions(graph, [title, merge], [{ ...region, members: ["a", "b", "c"] }]), [merge]);
+});

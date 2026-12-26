@@ -107,3 +107,45 @@ it("limits deep evidence to tutor text, blocks duplicate starts and discards lat
 	pending.resolve(suggestions);
 	assert.deepEqual(await state(), {});
 });
+
+it("reviews headings and names independently of source identity and reverts without moving the graph", async () => {
+	graphStore.upsertSource({ id: "src_a", filePath: "notes/Original.pdf", importedAt: "now" });
+	const raw = graphStore.readNodes();
+	const positions = { n_a: { x: 8, y: 9 } };
+	graphStore.writePositions(positions);
+	const review = await graphReviewRequest(request({ action: "start", level: "normal" }), async ({ clusters }) => {
+		assert.equal(clusters[0]?.label, "Original");
+		return [
+			{ kind: "rename", id: "n_a", name: "System Linearity", reason: "Präziser" },
+			{ kind: "title", id: "src_a", name: "Linear Systems", reason: "Thema" },
+			{ kind: "rename", id: "n_c", name: "Another Term", reason: "Nicht gewählt" },
+		];
+	});
+	assert.equal(review.status, 200);
+	const job = (await state()).job!;
+	assert.equal(job.phase, "ready");
+	assert.equal(graphView().clusters[0]?.label, "Original");
+	assert.equal((await POST(request({ action: "apply", id: job.id, indices: [0, 1] }))).status, 200);
+	const view = graphView();
+	assert.equal(view.clusters[0]?.reviewedTitle, true);
+	assert.equal(view.clusters[0]?.label, "Linear Systems");
+	assert.equal(view.fileSources.src_a, "notes/Original.pdf");
+	assert.equal(view.propositions[0]?.name, "System Linearity");
+	assert.ok(view.propositions[0]?.aliases.includes("n_a"));
+	assert.equal(view.propositions[2]?.name, "n_c");
+	assert.deepEqual(graphStore.readNodes(), raw);
+	assert.deepEqual(view.positions, positions);
+	assert.equal((await POST(request({ action: "undo", id: job.id }))).status, 200);
+	assert.equal(graphView().clusters[0]?.label, "Original");
+	assert.deepEqual(graphView().propositions, raw);
+	assert.deepEqual(graphStore.readPositions(), positions);
+});
+
+it("removes approved labels when the underlying source and its nodes disappear", () => {
+	graphStore.writeReviews([{ id: "old", level: "normal", createdAt: "now", operations: [
+		{ kind: "title", id: "src_a", name: "Old topic" },
+		{ kind: "rename", id: "n_a", name: "Old term" },
+	] }]);
+	graphStore.rewriteLedgers({ nodes: [] });
+	assert.deepEqual(graphStore.readReviews(), []);
+});

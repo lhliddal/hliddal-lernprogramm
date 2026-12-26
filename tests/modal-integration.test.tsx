@@ -63,21 +63,30 @@ it("graph review starts explicitly and applies only confirmed suggestions, with 
 		calls.push(body);
 		if (body.action === "start") return Response.json({ job: {
 			phase: "ready", id: "job", level: "normal", done: 1, total: 1, tokens: 80,
-			suggestions: [{ kind: "derive", premises: ["a"], conclusion: "b", reason: "Rechenweg" }],
+			suggestions: [
+				{ kind: "derive", premises: ["a"], conclusion: "b", reason: "Rechenweg" },
+				{ kind: "rename", id: "c", name: "Eigenwert", reason: "Einheitliche Bezeichnung" },
+				{ kind: "title", id: "topic", name: "Spektraltheorie", reason: "Thema" },
+			],
 		} });
-		last = body.action === "apply" ? { id: "saved", count: 1, level: "normal", createdAt: "2026-02-01" } : undefined;
+		last = body.action === "apply" ? { id: "saved", count: 3, level: "normal", createdAt: "2026-02-01" } : undefined;
 		return Response.json({ last });
 	};
 	let revisions = 0;
 	window.addEventListener("lh:graph-revision", () => { revisions++; });
 	const button = (text: string) => [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
-	await f.render(<GraphReviewControl nodes={["a", "b"].map(id => ({ id, name: id, statement: id, aliases: [], provenance: [], createdAt: "" }))} />);
+	const members = ["a", "b", "c"];
+	await f.render(<GraphReviewControl clusters={[{ id: "topic", label: "Skript", members }]}
+		nodes={members.map(id => ({ id, name: id, statement: id, aliases: [], provenance: [], createdAt: "" }))} />);
 	await click(byTest("graph-review"));
 	assert.equal(calls.length, 0);
 	assert.equal(document.querySelectorAll("input[type=radio]").length, 3);
 	await click(button("Prüfung starten"));
 	assert.equal(button("Auswahl übernehmen").disabled, true);
 	assert.match(document.body.textContent!, /Rechenweg/);
+	assert.match(document.body.textContent!, /«c» → «Eigenwert»/);
+	assert.match(document.body.textContent!, /«Skript» → «Spektraltheorie»/);
+	assert.equal(document.querySelectorAll("input[type=checkbox]:checked").length, 0);
 	await click(button("Alle auswählen"));
 	await click(button("Auswahl übernehmen"));
 	await f.escape();
@@ -85,7 +94,7 @@ it("graph review starts explicitly and applies only confirmed suggestions, with 
 	await click(button("Rückgängig"));
 	assert.deepEqual(calls, [
 		{ action: "start", level: "normal" },
-		{ action: "apply", id: "job", indices: [0] },
+		{ action: "apply", id: "job", indices: [0, 1, 2] },
 		{ action: "undo", id: "saved" },
 	]);
 	assert.equal(revisions, 2);

@@ -280,10 +280,11 @@ export interface AuditVerdicts {
 export interface Cluster {
 	/** Full subject name of the originating chat, when available. */
 	subjectTitle?: string;
-	/** The labeling record id when claimed; unlabeled clusters still
-	 * appear (hull, no name) with a member-hash id. */
+	/** A reviewed heading is independent of the source's display name. */
+	reviewedTitle?: true;
+	/** The originating session or notes source. */
 	id: string;
-	/** null until the naming call has minted/claimed a labeling. */
+	/** Effective graph heading, or null when the source has no label. */
 	label: string | null;
 	/** Node ids, sorted. Hull + centroid are renderer concerns. */
 	members: string[];

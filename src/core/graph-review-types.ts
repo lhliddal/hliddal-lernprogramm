@@ -1,7 +1,9 @@
 export type ReviewLevel = "quick" | "normal" | "deep";
 
-// A review can only refer to existing ids. The preview explanation is transient.
+// Names are display overrides for existing ids. The preview explanation is transient.
 export type ReviewOperation =
+	| { kind: "rename"; id: string; name: string }
+	| { kind: "title"; id: string; name: string }
 	| { kind: "merge"; from: string; into: string }
 	| { kind: "derive"; premises: string[]; conclusion: string };
 

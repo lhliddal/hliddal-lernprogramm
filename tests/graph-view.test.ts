@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { displayCostTotals, graphVisibleIds, isNodeVisible, renameSessionsPatch, seedMissingNodePositions } from "../components/graph-view.tsx";
+import { displayCostTotals, graphVisibleIds, isNodeVisible, renameSourcePatch, seedMissingNodePositions } from "../components/graph-view.tsx";
 import { graphFolderVisibleIds, type GraphNode, type SourceOrganization } from "../src/core/index.ts";
 import { deriveView } from "../src/core/graph.ts";
 
@@ -19,6 +19,7 @@ it("matches names and statements case-insensitively and ignores blank filters", 
 		assert.equal(isNodeVisible(node, query), true, query);
 	}
 	assert.equal(isNodeVisible(node, " velocity"), false);
+	assert.ok(isNodeVisible({ ...node, aliases: ["Geldschöpfungsmultiplikator"] }, "Geldschöpfung"));
 });
 
 it("combined search and folder scope hide every segment if a premise or conclusion is hidden", () => {
@@ -41,6 +42,9 @@ it("combined search and folder scope hide every segment if a premise or conclusi
 		assert.deepEqual(edges(result), []);
 	}
 	assert.deepEqual(edges(graphVisibleIds(view, "Physics", folder)), view.edges);
+	const withTitle = { ...view, clusters: [{ id: "chat", label: "Mechanik", members: ["p1", "p2", "c", "arg_test"] }] };
+	assert.deepEqual(edges(graphVisibleIds(withTitle, "mechanik", folder)), view.edges);
+	assert.deepEqual([...graphVisibleIds(withTitle, "Mechanik", new Set(["p1", "arg_test"]))], ["p1"]);
 });
 
 describe("displayCostTotals (naming-free cost fold)", () => {
@@ -82,7 +86,7 @@ describe("displayCostTotals (naming-free cost fold)", () => {
  * commit, rewinding the graph whenever display had drifted.
  *
  * The pinned contracts here:
- *   - renameSessionsPatch changes display state IN PLACE (no identity
+ *   - renameSourcePatch changes display state IN PLACE (no identity
  *     change → the data feed cannot re-fire);
  *   - seedMissingNodePositions gives ledger-unknown nodes a seeded ring
  *     instead of the old ?? 0 origin dump;
@@ -111,12 +115,12 @@ const snapshot = (): {
 	nodeObservations: {},
 });
 
-describe("renameSessionsPatch (in-place, identity-preserving)", () => {
+describe("renameSourcePatch (in-place, identity-preserving)", () => {
 	it("writes the title into the sessions map and keeps EVERY object identity", () => {
 		const snap = snapshot();
 		const sessionsRef = snap.sessions;
 		const clustersRef = snap.clusters;
-		renameSessionsPatch(snap, "chat_a", "New title");
+		assert.ok(renameSourcePatch(snap, "chat", "chat_a", "New title"));
 		// display state changed...
 		assert.equal(snap.sessions.chat_a, "New title");
 		// ...but nothing was rebuilt: same map, same array, same snapshot.
@@ -124,12 +128,30 @@ describe("renameSessionsPatch (in-place, identity-preserving)", () => {
 		// feed from firing (and the pending drag commit from dying).
 		assert.equal(snap.sessions, sessionsRef, "sessions map identity preserved");
 		assert.equal(snap.clusters, clustersRef, "clusters array identity preserved");
-		assert.equal(snap.clusters[0]!.label, "Old title", "react-side cluster label untouched (renderer channel owns it)");
+		assert.equal(snap.clusters[0]!.label, "New title", "review previews and later theme changes use the same label as the renderer");
+	});
+
+	it("keeps approved topics independent of chat and file renames", () => {
+		const snap = snapshot();
+		Object.assign(snap.clusters[0]!, { reviewedTitle: true, label: "Schwingungen" });
+		snap.fileSources.book = "buch.pdf";
+		snap.clusters.push({ id: "book", label: "Buch", members: [] });
+		assert.equal(renameSourcePatch(snap, "chat", "chat_a", "Versuch"), false);
+		assert.equal(snap.sessions.chat_a, "Versuch");
+		assert.equal(snap.clusters[0]!.label, "Schwingungen");
+		assert.equal(renameSourcePatch(snap, "file", "book", "Skript"), true);
+		const book = snap.clusters[2]!;
+		assert.equal(book.label, "Skript");
+		Object.assign(book, { reviewedTitle: true, label: "Resonanz" });
+		assert.equal(renameSourcePatch(snap, "file", "book", "Kapitel 2"), false);
+		assert.equal(book.label, "Resonanz");
+		assert.equal(snap.fileSources.book, "buch.pdf");
+		assert.equal(snap.sessions.book, undefined);
 	});
 
 	it("adds an unknown session id harmlessly (renames outside the graph)", () => {
 		const snap = snapshot();
-		renameSessionsPatch(snap, "chat_other", "Some other chat");
+		renameSourcePatch(snap, "chat", "chat_other", "Some other chat");
 		assert.equal(snap.sessions.chat_other, "Some other chat");
 		assert.equal(snap.sessions.chat_a, "Old title");
 	});

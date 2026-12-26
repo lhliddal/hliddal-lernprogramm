@@ -134,6 +134,7 @@ function isRun(value: unknown): value is ReviewRun {
 	if (!isRecord(value) || !isString(value.id) || !isString(value.createdAt)
 		|| (value.level !== "quick" && value.level !== "normal" && value.level !== "deep") || !Array.isArray(value.operations)) return false;
 	return value.operations.every(op => isRecord(op) && (
+		((op.kind === "rename" || op.kind === "title") && isString(op.id) && isString(op.name)) ||
 		(op.kind === "merge" && isString(op.from) && isString(op.into)) ||
 		(op.kind === "derive" && isString(op.conclusion) && Array.isArray(op.premises) && op.premises.every(isString))
 	));
@@ -246,6 +247,26 @@ export const graphStore: GraphStore & {
 		coverage?: CoverageEntry[];
 		checkpoints?: SessionCheckpoint[];
 	}): void {
+		// Deletion can remove a whole source. A later import at the same
+		// path reuses its source id and must not inherit its former heading.
+		if (next.nodes) {
+			const runs = graphStore.readReviews();
+			if (runs.length) {
+				const nodes = new Set(next.nodes.map(n => n.id));
+				const sources = new Set(next.nodes.flatMap(n => n.provenance.map(p => p.chatId)));
+				let changed = false;
+				for (const run of runs) {
+					const kept = run.operations.filter(op => {
+						if (op.kind === "rename") return nodes.has(op.id);
+						if (op.kind === "title") return sources.has(op.id);
+						return true;
+					});
+					if (kept.length !== run.operations.length) changed = true;
+					run.operations = kept;
+				}
+				if (changed) graphStore.writeReviews(runs.filter(r => r.operations.length));
+			}
+		}
 		const files = {
 			nodes: LEDGER_FILES.nodes,
 			chains: LEDGER_FILES.chains,

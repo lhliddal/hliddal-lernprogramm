@@ -367,7 +367,12 @@ function regionTopics(names: string[]): string | null {
 
 /** Everything the home graph view needs, in one fetch (shape: contracts). */
 export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<string, string>> = {}, subjectTitles?: ReadonlyMap<string, string>): GraphSnapshot {
-	const graph = reviewedGraph(deps.graphStore);
+	const reviews = deps.graphStore.readReviews?.() ?? [];
+	const graph = projectReviews(getGraph(deps.graphStore), reviews);
+	const headings = new Map<string, string>();
+	for (const run of reviews) for (const op of run.operations) {
+		if (op.kind === "title") headings.set(op.id, op.name);
+	}
 	// Keep the full argument (including its origin) alongside the geometry.
 	const view = deriveView(graph);
 	const nodes = view.nodes;
@@ -435,14 +440,16 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 		.filter((community) => community.members.length >= MIN_CLUSTER_SIZE)
 		.map((community) => {
 			// Display names never replace the original provenance path.
+			const heading = headings.get(community.id);
 			const file = fileSources[community.id];
 			const subjectTitle = sessionSubjects.get(community.id);
 			return {
 				id: community.id,
 				...(subjectTitle ? { subjectTitle } : {}),
-				label: needsTopic.has(community.id)
+				...(heading ? { reviewedTitle: true as const } : {}),
+				label: heading ?? (needsTopic.has(community.id)
 					? regionTopics(community.members.map(id => nodeNames.get(id) ?? ""))
-					: sessions[community.id] ?? (file === undefined ? null : sourceNames[community.id] ?? sourceFileLabel(file)),
+					: sessions[community.id] ?? (file === undefined ? null : sourceNames[community.id] ?? sourceFileLabel(file))),
 				members: community.members,
 			};
 		});

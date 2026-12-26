@@ -138,23 +138,30 @@ type RenderSettings = GraphRenderSettings;
 
 /**
  * Pure filter predicate for the search panel: a node is visible when the
- * query is empty or matches its name or statement (case-insensitive).
+ * query is empty or matches its name, aliases or statement (case-insensitive).
  * Exported for tests; the visibility feed just consumes its verdict.
  */
-export function isNodeVisible(node: Pick<GraphNode, "name" | "statement">, query: string): boolean {
+export function isNodeVisible(node: Pick<GraphNode, "name" | "statement"> & { aliases?: string[] }, query: string): boolean {
 	const q = query.trim().toLowerCase();
 	if (!q) return true;
-	return node.name.toLowerCase().includes(q) || node.statement.toLowerCase().includes(q);
+	return node.name.toLowerCase().includes(q) || node.statement.toLowerCase().includes(q)
+		|| !!node.aliases?.some(alias => alias.toLowerCase().includes(q));
 }
 
-/** Search alone retains its existing behavior. With an active folder filter,
- * a junction can only draw if every endpoint survives the combined view. */
-export function graphVisibleIds(snapshot: Pick<GraphSnapshot, "nodes" | "impLinks">, query: string, folderVisibleIds: ReadonlySet<string> | null): Set<string> {
+/** A matching topic reveals its members within the current folder scope.
+ * With an active folder filter, a junction needs every endpoint in view. */
+export function graphVisibleIds(snapshot: Pick<GraphSnapshot, "nodes" | "impLinks"> & { clusters?: GraphSnapshot["clusters"] }, query: string, folderVisibleIds: ReadonlySet<string> | null): Set<string> {
 	const visible = new Set<string>();
-	for (const node of snapshot.nodes) {
-		if ((folderVisibleIds === null || folderVisibleIds.has(node.id)) && isNodeVisible(node, query)) visible.add(node.id);
+	const q = query.trim().toLowerCase();
+	const inScope = (id: string) => folderVisibleIds === null || folderVisibleIds.has(id);
+	if (q) for (const cluster of snapshot.clusters ?? []) {
+		if (!cluster.label?.toLowerCase().includes(q)) continue;
+		for (const id of cluster.members) if (inScope(id)) visible.add(id);
 	}
-	if (folderVisibleIds !== null && query.trim()) {
+	for (const node of snapshot.nodes) {
+		if (inScope(node.id) && isNodeVisible(node, q)) visible.add(node.id);
+	}
+	if (folderVisibleIds !== null && q) {
 		for (const { id, premises, conclusion } of snapshot.impLinks) {
 			if (!visible.has(conclusion) || !premises.every((premise) => visible.has(premise))) visible.delete(id);
 		}
@@ -162,19 +169,15 @@ export function graphVisibleIds(snapshot: Pick<GraphSnapshot, "nodes" | "impLink
 	return visible;
 }
 
-/** In-place sessions patch for a live rename (rename-shuffle fix,
- *  2026-09-23). The OLD path built a fresh snapshot object, which
- *  flowed through the [snapshot]-keyed setData effect → geometry
- *  rebuild → last-fetched ledger became authoritative + pending drag
- *  commit cancelled → the graph visibly rewound whenever display had
- *  drifted. This seam NEVER changes object identity: same snapshot
- *  reference, same clusters array — so the data feed cannot re-fire.
- *  The display refresh rides a separate tick state, and the cluster
- *  label itself goes through the renderer's label-only channel
- *  (setClusterLabels). Exported for tests; pure display state only —
- *  the server derives the same join on its next read. */
-export function renameSessionsPatch(snapshot: Pick<GraphSnapshot, "sessions">, id: string, title: string): void {
-	snapshot.sessions[id] = title;
+/** Patch display text in place so live renames never reset geometry or a
+ *  pending drag. The dialogue and the next palette refresh use this label
+ *  too. Reviewed topics are independent of their source's display name. */
+export function renameSourcePatch(snapshot: Pick<GraphSnapshot, "sessions" | "clusters">, kind: "chat" | "file", id: string, title: string): boolean {
+	if (kind === "chat") snapshot.sessions[id] = title;
+	const cluster = snapshot.clusters.find(c => c.id === id);
+	if (!cluster || cluster.reviewedTitle || cluster.label === null) return false;
+	cluster.label = title;
+	return true;
 }
 
 /** Seed positions for nodes the ledger doesn't know yet (hygiene,
@@ -800,6 +803,7 @@ function GraphSettingsControl({
 export function GraphChromeRow({
 	isEmpty,
 	nodes,
+	clusters,
 	query,
 	onQuery,
 	noMatch,
@@ -812,6 +816,7 @@ export function GraphChromeRow({
 }: {
 	isEmpty: boolean;
 	nodes?: GraphNode[];
+	clusters?: GraphSnapshot["clusters"];
 	query: string;
 	onQuery: (v: string) => void;
 	/** The search panel's "No matching nodes." note (computed by the
@@ -832,7 +837,7 @@ export function GraphChromeRow({
 				<div className="graph-chrome-fade-in w-56 min-w-0 shrink rounded-xl border bg-card/85 px-1 py-[3px] shadow-lg backdrop-blur">
 					<Hint
 						// ⌘F focuses node search (surface-scoped registry action).
-						label="Knoten suchen"
+						label="Knoten und Themen suchen"
 						action="find"
 						side="bottom"
 					>
@@ -843,7 +848,7 @@ export function GraphChromeRow({
 							value={query}
 							onChange={(e) => onQuery(e.target.value)}
 							placeholder="Knoten suchen…"
-							aria-label="Knoten suchen"
+							aria-label="Knoten und Themen suchen"
 							spellCheck={false}
 							className="h-7 w-full rounded-lg border bg-background pl-8 text-xs outline-none placeholder:text-muted-foreground focus:border-ring"
 						/>
@@ -862,7 +867,7 @@ export function GraphChromeRow({
 						<span className="@max-[32rem]/graph:sr-only">Herleitungen</span>
 					</button>
 				</Hint>
-				{nodes && nodes.length > 0 && <GraphReviewControl nodes={nodes} />}
+				{nodes && nodes.length > 0 && <GraphReviewControl nodes={nodes} clusters={clusters ?? []} />}
 			</div>
 			{/* Import notes — its own container (36px, header band); ALWAYS
 			    rendered (the empty-graph ruling above — the entry point). */}
@@ -1078,10 +1083,11 @@ export function GraphView({
 		impLinks: snapshot.impLinks,
 	}), [organization, snapshot, folderSelection, listedFolders]);
 	const filtering = query.trim() !== "" || folderVisibleIds !== null;
+	const [labelTick, setLabelTick] = useState(0);
 	// The id set that survives the current search AND folder filter —
 	// consumed by the visibility feed and the "no matches" hint.
 	const visibleIds = useMemo(() => snapshot ? graphVisibleIds(snapshot, query, folderVisibleIds) : new Set<string>(),
-		[snapshot, query, folderVisibleIds]);
+		[snapshot, query, folderVisibleIds, labelTick]);
 
 	// Fetch the derived graph. Re-runs when a background pipeline run
 	// finishes (refreshTick) — its merges just landed in the ledger.
@@ -1229,37 +1235,21 @@ export function GraphView({
 		return () => window.removeEventListener("lh:graph-revision", onRevision);
 	}, [refreshCosts]);
 
-	/* Live rename labels (rename-shuffle fix, 2026-09-23): a session
-	   rename anywhere (sidebar inline row, chat header) announces itself
-	   as lh:chat-renamed {id, title} — and the birth-session partition
-	   means that title IS the cluster label. The label update goes
-	   through the renderer's label-only channel (setClusterLabels): NO
-	   new snapshot object, NO setData, NO geometry rebuild — so the
-	   position ledger can't assert itself and a pending drag commit
-	   survives. The sessions map (the detail card's provenance line)
-	   patches in place; a tick bump re-renders the view so an open
-	   detail card reads the fresh title. Unlabeled clusters keep their
-	   hull-only silence — the null-label guard lives in the channel
-	   (applyClusterLabels): a rename can't reach a gone record. */
-	const [, setLabelTick] = useState(0);
+	// Repaint labels and open details without replacing the snapshot.
 	useEffect(() => {
 		const onRenamed = (e: Event) => {
 			const { id, title } = (e as CustomEvent<{ id?: string; title?: string }>).detail ?? {};
 			if (typeof id !== "string" || typeof title !== "string" || id === "" || title === "") return;
 			const snap = snapshotRef.current;
-			if (snap != null) renameSessionsPatch(snap, id, title);
-			rendererRef.current?.setClusterLabels(new Map([[id, title]]));
+			if (!snap) return;
+			if (renameSourcePatch(snap, e.type === "lh:chat-renamed" ? "chat" : "file", id, title)) {
+				rendererRef.current?.setClusterLabels(new Map([[id, title]]));
+			}
 			setLabelTick((t) => t + 1);
 		};
-		const onSourceRenamed = (event: Event) => {
-			const { id, title } = (event as CustomEvent<{ id?: string; title?: string }>).detail ?? {};
-			if (typeof id !== "string" || typeof title !== "string") return;
-			// Label-only channel: never rebuild geometry or rewrite fileSources.
-			rendererRef.current?.setClusterLabels(new Map([[id, title]]));
-		};
 		window.addEventListener("lh:chat-renamed", onRenamed);
-		window.addEventListener("lh:source-renamed", onSourceRenamed);
-		return () => { window.removeEventListener("lh:chat-renamed", onRenamed); window.removeEventListener("lh:source-renamed", onSourceRenamed); };
+		window.addEventListener("lh:source-renamed", onRenamed);
+		return () => { window.removeEventListener("lh:chat-renamed", onRenamed); window.removeEventListener("lh:source-renamed", onRenamed); };
 	}, []);
 
 	// The node context menu (node interlude): right-click a node → Delete.
@@ -1636,6 +1626,7 @@ export function GraphView({
 				<GraphChromeRow
 					isEmpty={isEmpty}
 					nodes={snapshot?.propositions}
+					clusters={snapshot?.clusters}
 					query={query}
 					onQuery={setQuery}
 					noMatch={snapshot !== null && visibleIds.size === 0 && query.trim() !== ""}

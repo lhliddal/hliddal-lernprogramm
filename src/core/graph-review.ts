@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import type { GraphChain } from "./contracts/graph.ts";
+import { MIN_CLUSTER_SIZE } from "./clusters.ts";
+import type { Cluster, GraphChain } from "./contracts/graph.ts";
 import { getGraph, simplifyChains, type DerivedGraph } from "./graph-ledgers.ts";
 import type { ReviewOperation, ReviewRun, ReviewSuggestion } from "./graph-review-types.ts";
 
@@ -43,7 +44,7 @@ function reviewState(graph: DerivedGraph) {
 		return false;
 	}
 
-	function apply(op: ReviewOperation, run: Pick<ReviewRun, "id" | "createdAt">): boolean {
+	function apply(op: Extract<ReviewOperation, { kind: "merge" | "derive" }>, run: Pick<ReviewRun, "id" | "createdAt">): boolean {
 		if (op?.kind === "merge") {
 			const { from, into } = op;
 			if (!ids.has(from) || !ids.has(into) || from === into) return false;
@@ -94,26 +95,59 @@ function reviewState(graph: DerivedGraph) {
 		const originals = simplifyChains(merged.chains.filter(chain => !chain.inferred));
 		return { nodes: merged.nodes, chains: originals.concat(merged.chains.filter(chain => chain.inferred)) };
 	}
-	return { apply, project };
+	return { apply, project, ids };
 }
 
 export function projectReviews(graph: DerivedGraph, runs: readonly ReviewRun[]): DerivedGraph {
 	if (!runs.length) return graph;
 	const state = reviewState(graph);
-	for (const run of runs) for (const op of run.operations) state.apply(op, run);
-	return state.project();
+	const names = new Map<string, string>();
+	for (const run of runs) for (const op of run.operations) {
+		if (op.kind === "rename") names.set(op.id, op.name);
+		else if (op.kind !== "title") state.apply(op, run);
+	}
+	const projected = state.project();
+	if (!names.size) return projected;
+	// Keep the original term searchable. The raw names and aliases used by
+	// the extraction pipeline stay exactly as they were.
+	const nodes = projected.nodes.map(node => {
+		const name = names.get(node.id);
+		if (!name || name === node.name) return node;
+		return { ...node, name, aliases: [...new Set([...node.aliases, node.name])] };
+	});
+	return { nodes, chains: projected.chains };
 }
 
-export function validSuggestions(graph: DerivedGraph, suggestions: readonly ReviewSuggestion[]): ReviewSuggestion[] {
+export function validSuggestions(
+	graph: DerivedGraph, suggestions: readonly ReviewSuggestion[], clusters: readonly Cluster[] = [],
+): ReviewSuggestion[] {
 	const state = reviewState(graph);
 	const accepted: ReviewSuggestion[] = [];
-	// Review the proposed identities first so a cross-batch duplicate cannot
-	// make an already sourced chain appear as a fresh derivation.
+	const labels = new Map(graph.nodes.map(n => [n.id, n.name]));
+	const regions = new Map(clusters.map(c => [c.id, c]));
+	const seen = new Set<string>();
+	// Resolve identities first. A removed node must not rename its survivor.
 	const ordered = [...suggestions].sort((a, b) => Number(b?.kind === "merge") - Number(a?.kind === "merge"));
 	for (const op of ordered) {
 		if (typeof op?.reason !== "string" || !op.reason.trim()) continue;
-		if (!state.apply(op, { id: "preview", createdAt: "" })) continue;
 		const reason = op.reason.trim();
+		if (op.kind === "rename" || op.kind === "title") {
+			const key = op.kind + ":" + op.id;
+			if (seen.has(key) || typeof op.name !== "string") continue;
+			const name = op.name.trim().replace(/\s+/gu, " ");
+			if (name.length > 80 || !/[\p{L}\p{N}]/u.test(name) || /[<>]|\]\(/u.test(name)) continue;
+			if (op.kind === "rename") {
+				if (!state.ids.has(op.id) || labels.get(op.id) === name) continue;
+			} else {
+				const region = regions.get(op.id);
+				if (!region || region.label === name || region.subjectTitle === name ||
+					region.members.filter(id => state.ids.has(id)).length < MIN_CLUSTER_SIZE) continue;
+			}
+			seen.add(key);
+			accepted.push({ kind: op.kind, id: op.id, name, reason });
+			continue;
+		}
+		if (!state.apply(op, { id: "preview", createdAt: "" })) continue;
 		accepted.push(op.kind === "merge"
 			? { kind: op.kind, from: op.from, into: op.into, reason }
 			: { kind: op.kind, premises: op.premises, conclusion: op.conclusion, reason });

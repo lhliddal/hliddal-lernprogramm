@@ -4,7 +4,7 @@ import { reviewGraph } from "../agent/subagents/graph-review.ts";
 import { connectionBackgroundAllowed } from "../agent/subscription-connections.ts";
 import { messageViewLines, teachingEvidenceMessages } from "../core/coverage.ts";
 import { failedOutputCallIds } from "../core/native-messages.ts";
-import { reviewedGraph, type DerivedGraph } from "../core/graph.ts";
+import type { DerivedGraph } from "../core/graph.ts";
 import { validSuggestions } from "../core/graph-review.ts";
 import type { ReviewRun, ReviewStatus } from "../core/graph-review-types.ts";
 import { settleGraphLayout } from "../core/layout-settle.ts";
@@ -12,7 +12,7 @@ import { resolveRoleSpec } from "../core/settings-resolution.ts";
 import { providerKeyPresent } from "./keys.ts";
 import { refreshConnectionCatalog } from "./model-catalog.ts";
 import { stores } from "./stores.ts";
-import { graphContentRevision } from "./graph.ts";
+import { graphContentRevision, graphView } from "./graph.ts";
 
 type Job = NonNullable<ReviewStatus["job"]>;
 interface Review {
@@ -64,11 +64,17 @@ async function analyze(options: Analysis) {
 	return reviewGraph({ ...options, engine });
 }
 
-async function run(review: Review, graph: DerivedGraph, execute: typeof analyze) {
+// Use exactly the names, subject titles and proposition ids shown in the graph.
+function reviewInput() {
+	const { propositions, chains, clusters } = graphView();
+	return { graph: { nodes: propositions, chains }, clusters };
+}
+
+async function run(review: Review, { graph, clusters }: ReturnType<typeof reviewInput>, execute: typeof analyze) {
 	const { job, controller: { signal } } = review;
 	try {
 		const proposals = await execute({
-			graph, level: job.level, signal,
+			graph, clusters, level: job.level, signal,
 			excerpt: job.level === "deep" ? excerptReader(graph) : () => undefined,
 			onProgress(done, total) {
 				job.done = done;
@@ -81,7 +87,7 @@ async function run(review: Review, graph: DerivedGraph, execute: typeof analyze)
 			},
 		});
 		if (signal.aborted) return;
-		job.suggestions = validSuggestions(graph, proposals);
+		job.suggestions = validSuggestions(graph, proposals, clusters);
 		job.phase = "ready";
 	} catch (error) {
 		if (signal.aborted) return;
@@ -105,13 +111,15 @@ function status(runs: ReviewRun[]) {
 	return Response.json(result);
 }
 
-function commit(runs: ReviewRun[]) {
+function commit(runs: ReviewRun[], changed: ReviewRun) {
 	// Only the confirmed ids persist. Undo removes one run, never replaces
 	// the graph with an old snapshot or touches later source contributions.
 	graphStore.writeReviews(runs);
 	delete registry.__lhGraphReview;
-	try { settleGraphLayout(graphStore); }
-	catch (err) { console.warn("Graph layout could not be refreshed", err); }
+	if (changed.operations.some(op => op.kind === "merge" || op.kind === "derive")) {
+		try { settleGraphLayout(graphStore); }
+		catch (err) { console.warn("Graph layout could not be refreshed", err); }
+	}
 	return status(runs);
 }
 
@@ -128,20 +136,21 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 		if (action === "start") {
 			if (level !== "quick" && level !== "normal" && level !== "deep") return problem("Ungültige Prüftiefe.", 400);
 			if (current) return problem("Es gibt bereits eine Prüfung. Lade den Stand erneut.");
-			const graph = reviewedGraph(graphStore);
-			if (graph.nodes.length < 2) return problem("Die Prüfung braucht mindestens zwei Aussagen.");
+			const input = reviewInput();
+			if (!input.graph.nodes.length) return problem("Der Graph enthält noch keine Aussagen.");
 			const review: Review = {
 				job: { id: randomUUID(), level, phase: "running", done: 0, total: 0, tokens: 0, suggestions: [] },
 				controller: new AbortController(), revision: graphContentRevision(),
 			};
 			registry.__lhGraphReview = review;
-			void run(review, graph, execute);
+			void run(review, input, execute);
 			return status(runs);
 		}
 		if (typeof id !== "string") return problem("Prüfung fehlt.", 400);
 		if (action === "undo") {
-			if (current || id !== runs.at(-1)?.id) return problem("Lade den aktuellen Stand, bevor du den Durchlauf rückgängig machst.");
-			return commit(runs.slice(0, -1));
+			const last = runs.at(-1);
+			if (current || !last || id !== last.id) return problem("Lade den aktuellen Stand, bevor du den Durchlauf rückgängig machst.");
+			return commit(runs.slice(0, -1), last);
 		}
 		if (!current || current.job.id !== id) return problem("Prüfung nicht mehr verfügbar. Lade den Stand erneut.");
 		if (action === "cancel" || action === "dismiss") {
@@ -158,10 +167,12 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 		}
 		const selected = new Set(indices);
 		const proposals = job.suggestions.filter((_, i) => selected.has(i));
-		const valid = validSuggestions(reviewedGraph(graphStore), proposals);
+		const { graph, clusters } = reviewInput();
+		const valid = validSuggestions(graph, proposals, clusters);
 		if (valid.length !== proposals.length) return problem("Diese Auswahl ist nicht mehr anwendbar. Prüfe die Vorschläge erneut.");
 		const operations = valid.map(({ reason: _reason, ...op }) => op);
-		return commit([...runs, { id, level: job.level, createdAt: new Date().toISOString(), operations }]);
+		const accepted = { id, level: job.level, createdAt: new Date().toISOString(), operations };
+		return commit([...runs, accepted], accepted);
 	} catch {
 		return problem("Die Graphprüfung konnte nicht gelesen oder gespeichert werden.", 500);
 	}

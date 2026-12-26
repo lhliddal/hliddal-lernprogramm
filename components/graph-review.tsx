@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrushCleaningIcon, Loader2Icon, Undo2Icon } from "lucide-react";
-import type { GraphNode, ReviewLevel, ReviewStatus, ReviewSuggestion } from "@/src/core";
+import type { Cluster, GraphNode, ReviewLevel, ReviewStatus, ReviewSuggestion } from "@/src/core";
 import { ToolContentResponse } from "./ai-elements/message";
 import { HostCloseButton } from "./host-close-button";
 import { HostDialog } from "./host-dialog";
@@ -20,7 +20,7 @@ type Action =
 	| { action: "apply"; id: string; indices: number[] }
 	| { action: "cancel" | "dismiss" | "undo"; id: string };
 
-export function GraphReviewControl({ nodes }: { nodes: GraphNode[] }) {
+export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; clusters: Cluster[] }) {
 	const [open, setOpen] = useState(false);
 	const [level, setLevel] = useState<ReviewLevel>("normal");
 	const [status, setStatus] = useState<ReviewStatus>();
@@ -71,7 +71,8 @@ export function GraphReviewControl({ nodes }: { nodes: GraphNode[] }) {
 	const title = "Wissensgraph aufräumen";
 	const hasPreview = job?.phase === "ready" && job.suggestions.length > 0;
 	const byId = useMemo(() => new Map(hasPreview ? nodes.map(n => [n.id, n] as const) : []), [nodes, hasPreview]);
-	const missing = job?.suggestions.some(s => idsFor(s).some(id => !byId.has(id)));
+	const topics = useMemo(() => new Map(clusters.map(c => [c.id, c])), [clusters]);
+	const missing = job?.suggestions.some(s => s.kind === "title" ? !topics.has(s.id) : idsFor(s).some(id => !byId.has(id)));
 	return (
 		<>
 			<span className="mx-0.5 h-4 border-l" />
@@ -101,9 +102,8 @@ export function GraphReviewControl({ nodes }: { nodes: GraphNode[] }) {
 				{!status && !error && <p role="status">Laden…</p>}
 				{status && !job && <>
 					<div className="min-h-0 space-y-3 overflow-y-auto">
-						<p className="text-muted-foreground">{nodes.length < 2 ? "Für eine Prüfung brauchst du mindestens zwei Aussagen."
-							: "Die KI sucht unabhängig von deinen Filtern nach doppelten Aussagen und fehlenden Herleitungen. Du entscheidest, welche Vorschläge du übernimmst."}</p>
-						<fieldset disabled={busy || nodes.length < 2} className="space-y-1 disabled:opacity-50">
+						<p className="text-muted-foreground">Die KI prüft Bezeichnungen, Thementitel, Duplikate und Herleitungen unabhängig von deinen Filtern. Du wählst aus, was du übernimmst.</p>
+						<fieldset disabled={busy} className="space-y-1 disabled:opacity-50">
 							<legend className="sr-only">Prüftiefe</legend>
 							{(Object.keys(levels) as ReviewLevel[]).map(key => (
 								<label key={key} className="flex cursor-pointer items-start gap-3 rounded-lg border border-transparent p-2.5 hover:bg-accent has-checked:border-primary/40 has-checked:bg-primary/5">
@@ -120,7 +120,7 @@ export function GraphReviewControl({ nodes }: { nodes: GraphNode[] }) {
 						</div>}
 					</div>
 					<footer className="flex justify-end">
-						<Button size="sm" disabled={busy || nodes.length < 2} onClick={() => void load({ action: "start", level })}>Prüfung starten</Button>
+						<Button size="sm" disabled={busy} onClick={() => void load({ action: "start", level })}>Prüfung starten</Button>
 					</footer>
 				</>}
 				{job && <>
@@ -135,6 +135,7 @@ export function GraphReviewControl({ nodes }: { nodes: GraphNode[] }) {
 					{job.phase === "failed" && <p role="alert">{job.error || "Prüfung fehlgeschlagen."}</p>}
 					{job.phase === "ready" && !hasPreview && <p>Keine Änderungen vorgeschlagen.</p>}
 					{hasPreview && (missing ? <p role="alert">Der Graph hat sich geändert. Verwirf die Vorschläge und prüfe erneut.</p> : <>
+						{job.suggestions.some(s => s.kind === "title") && <p className="text-xs text-muted-foreground">Thementitel gelten nur im Graphen. Chat- und Dateinamen bleiben erhalten.</p>}
 						{job.suggestions.some(s => s.kind === "derive") && <p className="text-xs text-muted-foreground">Neue Herleitungen erscheinen im Graphen als gestrichelte Pfeile.</p>}
 						<div className="flex items-center justify-between text-xs">
 							<span>{selection.length} von {job.suggestions.length} ausgewählt</span>
@@ -144,7 +145,8 @@ export function GraphReviewControl({ nodes }: { nodes: GraphNode[] }) {
 						</div>
 						<div className="min-h-0 divide-y overflow-y-auto border-y">
 							{job.suggestions.map((s, index) => (
-								<ReviewItem key={index} suggestion={s} nodes={byId} checked={selection.includes(index)} disabled={busy}
+								<ReviewItem key={index} suggestion={s} nodes={byId} cluster={s.kind === "title" ? topics.get(s.id) : undefined}
+									checked={selection.includes(index)} disabled={busy}
 									onToggle={checked => setSelection(prev => checked ? [...prev, index] : prev.filter(i => i !== index))} />
 							))}
 						</div>
@@ -162,33 +164,43 @@ export function GraphReviewControl({ nodes }: { nodes: GraphNode[] }) {
 	);
 }
 
-function idsFor(s: ReviewSuggestion) {
+function idsFor(s: Exclude<ReviewSuggestion, { kind: "title" }>) {
+	if (s.kind === "rename") return [s.id];
 	return s.kind === "merge" ? [s.from, s.into] : [...s.premises, s.conclusion];
 }
 
-function ReviewItem({ suggestion: s, nodes, checked, disabled, onToggle }: {
-	suggestion: ReviewSuggestion; nodes: Map<string, GraphNode>; checked: boolean; disabled: boolean; onToggle: (checked: boolean) => void;
+function ReviewItem({ suggestion: s, nodes, cluster, checked, disabled, onToggle }: {
+	suggestion: ReviewSuggestion; nodes: Map<string, GraphNode>; cluster?: Cluster; checked: boolean; disabled: boolean; onToggle: (checked: boolean) => void;
 }) {
 	const name = (id: string) => nodes.get(id)?.name;
 	const [expanded, setExpanded] = useState(false);
+	const label = () => {
+		switch (s.kind) {
+			case "rename": return `Knoten · «${name(s.id)}» → «${s.name}»`;
+			case "title": return `Thementitel · «${cluster?.label ?? "Ohne Titel"}» → «${s.name}»`;
+			case "merge": return `«${name(s.from)}» mit «${name(s.into)}» zusammenführen`;
+			case "derive": return `${s.premises.map(name).join(" ∧ ")} ⟹ ${name(s.conclusion)}`;
+		}
+	};
 	return (
 		<div className="space-y-1 py-3 pr-2 wrap-anywhere">
 			<label className="flex cursor-pointer items-start gap-2">
 				<input type="checkbox" checked={checked} disabled={disabled} onChange={e => onToggle(e.target.checked)} className="mt-1 accent-primary" />
-				<span className="font-medium">{s.kind === "merge"
-					? `«${name(s.from)}» mit «${name(s.into)}» zusammenführen`
-					: `${s.premises.map(name).join(" ∧ ")} ⟹ ${name(s.conclusion)}`}</span>
+				<span className="font-medium">{label()}</span>
 			</label>
 			<p className="ml-5 text-xs text-muted-foreground">{s.reason}</p>
 			<details className="ml-5 text-xs" onToggle={event => setExpanded(event.currentTarget.open)}>
-				<summary className="cursor-pointer">Aussagen vergleichen</summary>
-				{expanded && idsFor(s).map(id => <div key={id} className="mt-2">
+				<summary className="cursor-pointer">{s.kind === "title" ? "Zugehörige Knoten" : s.kind === "rename" ? "Aussage anzeigen" : "Aussagen vergleichen"}</summary>
+				{expanded && (s.kind === "title" ? <p className="mt-2 text-muted-foreground">
+					{cluster?.subjectTitle && <strong>{cluster.subjectTitle} · </strong>}
+					{cluster?.members.map(name).filter(Boolean).join(", ")}
+				</p> : idsFor(s).map(id => <div key={id} className="mt-2">
 					<div className="font-medium">{name(id)}{s.kind === "merge" && s.into === id && " · bleibt sichtbar"}</div>
 					<ToolContentResponse mode="static" skipHtml controls={false} components={{ a: "span", img: () => null }}
 						className="overflow-x-auto text-muted-foreground [--font-prose:var(--font-ui)] [--lh-prose-size:var(--text-xs)]">
 						{nodes.get(id)?.statement}
 					</ToolContentResponse>
-				</div>)}
+				</div>))}
 			</details>
 		</div>
 	);
