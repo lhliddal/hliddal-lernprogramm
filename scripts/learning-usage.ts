@@ -21,7 +21,7 @@ function tokens(calls: CallUsage[]) {
 	const fresh = complete("inputTokens"), read = complete("cacheReadTokens"), write = complete("cacheWriteTokens");
 	const input = sum([fresh, read, write]);
 	return {
-		fresh, read, write, input, output: complete("outputTokens"), reasoning: complete("reasoningTokens"),
+		fresh, read, write, input, nonRead: sum([fresh, write]), output: complete("outputTokens"), reasoning: complete("reasoningTokens"),
 		reusePct: input && read !== undefined ? Math.round(1000 * read / input) / 10 : undefined
 	};
 }
@@ -178,6 +178,21 @@ export function analyseChat(record: ChatRecord, jobs: JobRecord[] = []) {
 			const prefix = messages[first - 1];
 			const ms = Date.parse(current.at) - firstMessage.timestamp;
 			const context = current.contextMetrics;
+			const claudeReuse = context?.claudeReuse ?? (context?.claudeResumed ? "resumed" : undefined);
+			// A transcript step may be a zero-usage fragment of a parallel tool batch.
+			// Count only reported model steps before the first public assistant message.
+			// Routing and aggregate provider usage need not line up with that transcript.
+			const assistants = batch.filter(m => m.role === "assistant" && m.usage && m.usage.totalTokens > 0);
+			const aligned = assistants.length === calls.length && assistants.every((m, j) => m.role === "assistant" &&
+				m.usage.output === calls[j]!.outputTokens && m.usage.input === calls[j]!.inputTokens &&
+				m.usage.cacheRead === calls[j]!.cacheReadTokens && m.usage.cacheWrite === calls[j]!.cacheWriteTokens);
+			const firstPublic = current.firstTextMs !== undefined && aligned && !failed.size
+				? assistants.findIndex(m => m.role === "assistant" && userFacingTextOf(m.content, failed).length > 0) : -1;
+			const receipts = aligned ? calls.filter((_, j) => assistants[j]!.claudeReceipt) : [];
+			const receipt = receipts.length ? tokens(receipts) : undefined;
+			const receiptInput = aligned && context?.claudeReuse && !receipts.length ? 0 : receipt?.input;
+			// Older Claude logs wrote a fallback zero even when no split was reported.
+			const write1h = current.model.startsWith("claude-code:") && !context?.claudeReuse ? undefined : sumSteps(calls).cacheWrite1hTokens;
 			const pdf = history.visit(batch, first);
 			const reloadedWithEmptyProjection = context
 				? (context.first.pdfImages === 0 ? pdf.fromPreviousTurn : 0) : undefined;
@@ -185,7 +200,8 @@ export function analyseChat(record: ChatRecord, jobs: JobRecord[] = []) {
 				turn: rows.length + 1, at: current.at, model: current.model,
 				trigger: context?.trigger ?? (prefix?.role === "user" ? "after-user" : "other"),
 				thinking: firstMessage.role === "assistant" ? firstMessage.thinkingLevel : undefined,
-				firstTextMs: current.firstTextMs, durationMs: current.durationMs,
+				firstTextMs: current.firstTextMs, firstVisibleTextMs: current.firstVisibleTextMs, durationMs: current.durationMs,
+				stepsBeforeText: firstPublic < 0 ? undefined : firstPublic, claudeReuse, write1h, receipt, receiptInput,
 				assistantStartToSaveMs: ms >= 0 ? ms : undefined,
 				assistantMs: sum(assistantMs), toolMs: toolCalls === toolTimes.length ? toolTime(toolTimes) : undefined,
 				toolCalls, errors, sessionQueries, toolChars, answerChars, stepsWithUsage: calls.length,
@@ -225,6 +241,11 @@ function overview(rows: Row[]) {
 	return {
 		turns: rows.length, firstTextSamples: rows.filter(r => r.firstTextMs !== undefined).length,
 		medianFirstTextMs: median(rows.map(r => r.firstTextMs)),
+		visibleSamples: rows.filter(r => r.firstVisibleTextMs !== undefined).length,
+		medianFirstVisibleTextMs: median(rows.map(r => r.firstVisibleTextMs)),
+		medianStepsBeforeText: median(rows.map(r => r.stepsBeforeText)),
+		nonRead: total(r => r.totals.nonRead), write1h: total(r => r.write1h),
+		receiptInput: total(r => r.receiptInput),
 		durationSamples: rows.filter(r => r.durationMs !== undefined).length,
 		medianDurationMs: median(rows.map(r => r.durationMs)),
 		medianToolMs: median(rows.map(r => r.toolMs)),
@@ -233,7 +254,7 @@ function overview(rows: Row[]) {
 		write: total(r => r.totals.write), output: total(r => r.totals.output),
 		stepsWithUsage: total(r => r.stepsWithUsage), errors: total(r => r.errors),
 		sessionQueries: total(r => r.sessionQueries),
-		claudeResumes: total(r => r.context ? Number(!!r.context.claudeResumed) : undefined),
+		claudeResumes: total(r => r.context ? Number(r.claudeReuse === "resumed") : undefined),
 		pdfCalls: total(r => r.pdf.calls), pdfChars: total(r => r.pdf.chars), pdfCallsWithoutCoverage: untracked,
 		images: pages(r => r.pdf.images), repeatImages: pages(r => r.pdf.repeatImages), repeatText: pages(r => r.pdf.repeatText),
 		pendingThroughTurn: untracked ? undefined : rows.at(-1)?.pdf.pending, reloadedAfterCut: pages(r => r.pdf.afterCut),
@@ -314,12 +335,13 @@ function main() {
 	for (const r of reports) {
 		console.log(r.id, "· ms · ? = nicht gemessen · * = ab erstem Assistentenschritt bis Speicherung");
 		console.table(r.rows.map(t => ({
-			turn: t.turn, model: t.model, first: t.firstTextMs ?? "?",
+			turn: t.turn, model: t.model, first: t.firstTextMs ?? "?", visible: t.firstVisibleTextMs ?? "?",
+			before: t.stepsBeforeText ?? "?", receiptInput: t.receiptInput, write1h: t.write1h,
 			ms: t.durationMs ?? (t.assistantStartToSaveMs === undefined ? "?" : t.assistantStartToSaveMs + "*"),
 			toolsMs: t.toolMs, steps: t.stepsWithUsage, ...t.totals, pdf: t.pdf.calls, errors: t.errors,
 			images: t.pdf.untracked ? "?" : t.pdf.images, repeated: t.pdf.untracked ? "?" : t.pdf.repeatImages,
 			pending: t.pdf.untracked ? "?" : t.pdf.pending, afterCut: t.pdf.untracked ? "?" : t.pdf.afterCut,
-			resumed: t.context?.claudeResumed
+			reuse: t.claudeReuse
 		})));
 		if (r.unresolved.length) console.log("Offene Bildabrufe am Chatende", r.unresolved);
 		if (r.extra.length) console.table(r.extra.map(t => ({ kind: t.kind, model: t.model, ...t.totals })));

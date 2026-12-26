@@ -84,6 +84,8 @@ export interface ChatStore {
 	 * a turn persisted twice appends once while continuation turns (which
 	 * share a response message id) each keep their usage. */
 	appendTurnUsage(id: string, entry: TurnUsage, options?: ChatWriteOptions): void;
+	/** The first paint may arrive just after the server settled a short reply. */
+	saveFirstVisibleText(id: string, turnId: string, ms: number): void;
 	/** Append one extraction-run usage entry — idempotent per startedAt. */
 	appendExtractionUsage(id: string, entry: ExtractionRunUsage): void;
 	/** Persist the per-chat model/thinking settings (the model control).

@@ -2,6 +2,7 @@
  * behind #451's floating companion. One thread per explanation/check segment.
  * Every main request captures new raw activity across all threads. Delivery
  * is append-only; a live helper never delays the teacher. */
+import { callUsage } from "../core/prices.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { emit } from "../core/events.ts";
 import type { ChatRecord, SideChatMessage, SideChatThread } from "../core/contracts.ts";
@@ -318,11 +319,7 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 				}), writeOptions);
 				if (result.usage && usageWasAdmitted(result.usage) && engine.sideUsageAdmitted?.() !== false) {
 					try {
-						deps.chatStore.appendTurnUsage(chatId, { id: run.answerId, messageId: answer.id, at, model: run.model, steps: [{
-							inputTokens: result.usage.input, outputTokens: result.usage.output, cacheReadTokens: result.usage.cacheRead,
-							cacheWriteTokens: result.usage.cacheWrite, cacheWrite1hTokens: result.usage.cacheWrite1h ?? 0,
-							reasoningTokens: result.usage.reasoning ?? 0,
-						}] }, writeOptions);
+						deps.chatStore.appendTurnUsage(chatId, { id: run.answerId, messageId: answer.id, at, model: run.model, steps: [callUsage(result.usage, run.model)] }, writeOptions);
 					} catch { /* deleted session has no usage destination */ }
 				}
 				if (native && settledThread && result.outcome === "done") {

@@ -39,6 +39,7 @@ import {
 	ConversationScrollButton,
 } from "@/components/ai-elements/conversation";
 import { AnswerText } from "./answer-text";
+import { useVisibleAnswer } from "./visible-answer";
 import { Message, MessageContent } from "@/components/ai-elements/message";
 import { PathText } from "@/components/file-path-chip";
 import { Reasoning, ReasoningContent, ReasoningTrigger } from "@/components/ai-elements/reasoning";
@@ -343,8 +344,9 @@ export function Chat({
 	// ({chatId, input} — the stash indirection died with the SDK), and the
 	// turn stream is the VERBATIM AgentEvent passthrough the server emits.
 	const [modeHost, setModeHost] = useState<HTMLDivElement | null>(null);
-	const { hybrid, setHybrid, canonicalMessages, reconciliation, reconcile, pluginQuestionAvailability, pluginQuestionDraft, pluginProblemAvailability, pluginProblemDraft, dismissPluginQuestion, readRecord, readStats, messages, replayDemoIds, activeMarkdownPartId, nativeMessages, hasConfirmedConversation, contextTokens, send: post, continueIfOwed, steer, steerQueue, submitAnswer, dismissQuestion, dismissProblem, questionDraft, saveQuestionDraft, status, evaluating, error, stop, clearError, resumeStream, setReattachSettled } =
+	const { hybrid, setHybrid, canonicalMessages, reconciliation, reconcile, pluginQuestionAvailability, pluginQuestionDraft, pluginProblemAvailability, pluginProblemDraft, dismissPluginQuestion, readRecord, readStats, messages, replayDemoIds, activeMarkdownPartId, visibleAnswer, reportVisibleAnswer, nativeMessages, hasConfirmedConversation, contextTokens, send: post, continueIfOwed, steer, steerQueue, submitAnswer, dismissQuestion, dismissProblem, questionDraft, saveQuestionDraft, status, evaluating, error, stop, clearError, resumeStream, setReattachSettled } =
 		useChatSession({ chatId, initialMessages, initialError, initiallyInFlight, selectedModel, kind, initialHybrid });
+	const observeAnswerPassage = useVisibleAnswer(messages, visibleAnswer?.turnId, reportVisibleAnswer);
 	const drafts = useChatDrafts(chatId);
 	const composerDraft = drafts.field("composer");
 	const settings = useComposerSettings();
@@ -1989,6 +1991,7 @@ export function Chat({
 				const blank = !part.text?.trim();
 				return entry(
 					<div id={jumpId ? messageAnchorId(jumpId) : undefined} data-source-message-id={sourceId ?? undefined} className="lh-source-passage" data-transcript-anchor={blank ? "" : undefined}
+						ref={!blank && sourceId && visibleAnswer?.sourceIds.has(sourceId) ? observeAnswerPassage : undefined}
 						data-transcript-entry-text={blank ? undefined : ""}>
 						{!blank && <AnswerText streaming={streaming} text={part.text!} />}
 					</div>, blank ? "anchor" : "prose", blank ? undefined : "message",

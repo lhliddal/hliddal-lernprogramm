@@ -6,6 +6,7 @@
  * master. Pure types + protocol docs + tiny pure helpers; type-only imports
  * of "ai" (safe everywhere: server, client, tests). See docs/archive/vision.md.
  */
+import { CLAUDE_CODE_PROVIDER } from "./claude-code.ts";
 import type { CallUsage } from "./chat.ts";
 import type { PluginBackgroundResult } from "../plugin-workers.ts";
 import type { LhMessage, LhMarkerMessage } from "../native-messages.ts";
@@ -109,11 +110,11 @@ export function piUsageToStep(usage: {
 	cacheWrite: number;
 	cacheWrite1h?: number;
 	reasoning?: number;
-}): UsageStepLike {
+}, provider?: string): UsageStepLike {
 	return {
 		inputTokens: usage.input,
 		outputTokens: usage.output,
-		inputTokenDetails: { cacheReadTokens: usage.cacheRead, cacheWriteTokens: usage.cacheWrite, cacheWrite1hTokens: usage.cacheWrite1h ?? 0 },
+		inputTokenDetails: { cacheReadTokens: usage.cacheRead, cacheWriteTokens: usage.cacheWrite, cacheWrite1hTokens: usage.cacheWrite1h ?? (provider === CLAUDE_CODE_PROVIDER ? undefined : 0) },
 		outputTokenDetails: usage.reasoning !== undefined ? { reasoningTokens: usage.reasoning } : undefined,
 	};
 }

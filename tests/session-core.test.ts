@@ -265,6 +265,51 @@ describe("postInputEvent (the 409 identity-retry)", { skip: process.env.NO_SLOW 
 // ─── send: optimistic appends + wire consumption ────────────────────────────
 
 describe("send (one input event, verbatim consumption)", () => {
+	it("reports visibility once for the submitting turn and ignores stale or cancelled samples", async t => {
+		const turnId = "accepted-turn";
+		const reply = assistantMsg("reply", "answer");
+		for (const scenario of ["matched", "different turn", "cancelled", "reattached", "steered"] as const) {
+			await t.test(scenario, async () => {
+				const reports: unknown[] = [];
+				const headers = { "X-LH-Turn-Id": scenario === "different turn" ? "other-turn" : turnId };
+				const steer = { type: "message_end", message: { ...newUserMessage("new direction"), id: "steer_1" } };
+				const fetchChat = dietFetch({
+					post: () => Response.json({ ok: true }, { headers: { "X-LH-Turn-Id": turnId } }),
+					stream: () => new Response(sse(
+						...(scenario === "steered" ? [steer] : []),
+						{ type: "message_start", message: reply },
+						{ type: "message_end", message: reply },
+						"[DONE]",
+					), { headers }),
+				});
+				let now = 100;
+				let rendered = false;
+				const m = model({
+					visibleAnswerClock: () => now,
+					fetch: async (url, init) => {
+						if (url !== "/api/chats/chat_x/visible-answer") return fetchChat(url, init);
+						reports.push(JSON.parse(String(init?.body)));
+						return new Response(null, { status: 204 });
+					},
+				});
+				m.onChange = () => {
+					if (rendered || !m.getState().nativeMessages.some(message => message.id === reply.id)) return;
+					rendered = true;
+					now = 230;
+					if (scenario === "cancelled") m.cancelVisibleAnswer();
+					m.reportVisibleAnswer("other-turn", reply.id, 212);
+					m.reportVisibleAnswer(turnId, "history", 216);
+					m.reportVisibleAnswer(turnId, reply.id, 225);
+					m.reportVisibleAnswer(turnId, reply.id, 229);
+				};
+				if (scenario === "reattached") await m.resumeStream(false);
+				else assert.equal(await m.send({ type: "text", text: "question" }), true);
+				assert.equal(rendered, true);
+				assert.deepEqual(reports, scenario === "matched" ? [{ turnId, firstVisibleTextMs: 125 }] : []);
+			});
+		}
+	});
+
 	it("optimistically appends the text, POSTs {chatId, input}, consumes to [DONE]", async () => {
 		const posts: string[] = [];
 		globalThis.fetch = dietFetch({

@@ -24,7 +24,8 @@ import { getCurrentTools } from "@earendil-works/pi-ai/utils/transcript";
 import type { AnthropicEffort } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { parseStreamingJson, parseToolCallArguments } from "@earendil-works/pi-ai/utils/json-parse";
 
-import { COMPACTION_RESERVE_TOKENS, estimateMessageTokens } from "../../core/compaction.ts";
+import { claudeDialogueBudget, estimateMessageTokens } from "../../core/compaction.ts";
+import type { DialogueReuse } from "../../core/context-metrics.ts";
 import { externalCliEnv } from "../../core/auth-env.ts";
 import { SEND_TO_USER_TOOL, sendToUserText, type LhMessage } from "../../core/native-messages.ts";
 import { offerWorkerContinuation } from "../worker-request-admission.ts";
@@ -40,6 +41,7 @@ import { createToolBridge, MCP_TOOL_PREFIX, toolNameFromMcp, type PendingToolCal
 import { toClaudeInput, toStreamJsonLine } from "./transcript.ts";
 
 type RunClaudeOptions = { cwd: string; env: NodeJS.ProcessEnv; signal?: AbortSignal };
+type ProcessConfiguration = { request: unknown; env: NodeJS.ProcessEnv; scope: string | undefined };
 
 type ClaudeChild = ChildProcessWithoutNullStreams | null;
 export type RunClaude = (args: string[], options: RunClaudeOptions) => ClaudeChild | Promise<ClaudeChild>;
@@ -176,7 +178,7 @@ function diagnosticIdentifier(value: string | undefined): string {
 class ClaudeTurn {
 	acceptReceipt = false;
 	closedWithText = false;
-	private readonly output: AssistantMessage & Pick<LhMessage, "cliContextWindow">;
+	private readonly output: AssistantMessage & Pick<LhMessage, "cliContextWindow" | "claudeReceipt">;
 	private readonly contentIndexes = new Map<number, number>();
 	private readonly partialJson = new Map<number, string>();
 	private preview = "";
@@ -222,6 +224,8 @@ class ClaudeTurn {
 		switch (event.type) {
 			case "messageStart":
 				this.closedWithText = false;
+				delete this.output.claudeReceipt;
+				delete this.output.usage.cacheWrite1h;
 				this.messageOpen = true;
 				this.skippedBareCall = false;
 				this.skippedUnparsedCall = false;
@@ -461,6 +465,7 @@ class ClaudeTurn {
 				if (block.text.trim()) this.closedWithText = true;
 				if (this.acceptReceipt && block.text.trim() === "✓" && contentIndex === this.output.content.length - 1) {
 					this.output.content.pop();
+					this.output.claudeReceipt = true;
 					this.stream.push({ type: "text_end", contentIndex, content: "", partial: this.output });
 					return;
 				}
@@ -592,7 +597,7 @@ class ClaudeProcess implements LiveProcess {
 		private turn: ClaudeTurn,
 		readonly owner: symbol,
 		readonly sessionId: string | undefined,
-		private readonly configuration: unknown,
+		private readonly configuration: ProcessConfiguration,
 		private readonly model: Model<Api>,
 		private conversation: unknown[],
 		private dialogue?: Dialogue,
@@ -646,18 +651,21 @@ class ClaudeProcess implements LiveProcess {
 	}
 
 	private budget(dialogue: Dialogue): number {
-		return Math.min(dialogue.threshold, this.contextWindow === undefined ? Infinity : this.contextWindow - COMPACTION_RESERVE_TOKENS);
+		return claudeDialogueBudget(dialogue.threshold, this.contextWindow);
 	}
 
-	resume(turn: ClaudeTurn, configuration: unknown, messages: Message[], options: DialogueOptions, dialogue: Dialogue): boolean {
+	resume(turn: ClaudeTurn, configuration: ProcessConfiguration, messages: Message[], options: DialogueOptions, dialogue: Dialogue): DialogueReuse {
 		const user = messages.at(-1);
 		const parked = this.parked;
-		if (!parked?.ready || this.stopping || this.closed || !this.child.stdin.writable ||
-			this.sessionId !== options.sessionId ||
-			user?.role !== "user" || dialogue.messages.at(-1)?.role !== "user" ||
-			!isDeepStrictEqual(this.configuration, configuration) ||
-			parked.tokens + estimateMessageTokens(user, this.model) >= this.budget(dialogue) ||
-			dialogueDigest(dialogue.messages.slice(0, -1)) !== parked.digest) return false;
+		if (this.sessionId !== options.sessionId) return "session-changed";
+		if (this.stopping || this.closed || !this.child.stdin.writable) return "unavailable";
+		if (!parked?.ready) return "not-ready";
+		if (this.nativeCut) return "compacted";
+		if (this.configuration.scope !== configuration.scope) return "scope-changed";
+		if (!isDeepStrictEqual(this.configuration, configuration)) return "configuration-changed";
+		if (user?.role !== "user" || dialogue.messages.at(-1)?.role !== "user") return "history-changed";
+		if (parked.tokens + estimateMessageTokens(user, this.model) >= this.budget(dialogue)) return "budget";
+		if (dialogueDigest(dialogue.messages.slice(0, -1)) !== parked.digest) return "history-changed";
 		removeLiveProcess(this);
 		this.parked = undefined;
 		this.resumed = true;
@@ -668,14 +676,11 @@ class ClaudeProcess implements LiveProcess {
 		this.cancelledIds.clear();
 		this.sourceComplete = false;
 		this.setSignal(options.signal);
-		if (!this.stopping) {
-			this.child.stdin.write(toStreamJsonLine(toClaudeInput([user]).userContent) + "\n");
-			dialogue.onResume?.();
-		}
-		return true;
+		if (!this.stopping) this.child.stdin.write(toStreamJsonLine(toClaudeInput([user]).userContent) + "\n");
+		return "resumed";
 	}
 
-	canContinue(owner: symbol, sessionId: string | undefined, configuration: unknown, messages: Message[], results: ToolResultMessage[]): boolean {
+	canContinue(owner: symbol, sessionId: string | undefined, configuration: ProcessConfiguration, messages: Message[], results: ToolResultMessage[]): boolean {
 		// Crossing the app budget with retained native pages: use the app's
 		// projected history and the full new results instead of accumulating images.
 		if (this.resumed && this.dialogue && this.turn.getMessage().usage.totalTokens +
@@ -880,7 +885,7 @@ class ClaudeProcess implements LiveProcess {
 	}
 }
 
-function continueLiveProcess(turn: ClaudeTurn, owner: symbol, sessionId: string | undefined, configuration: unknown, messages: Message[], signal: AbortSignal | undefined, dialogue?: Dialogue): boolean {
+function continueLiveProcess(turn: ClaudeTurn, owner: symbol, sessionId: string | undefined, configuration: ProcessConfiguration, messages: Message[], signal: AbortSignal | undefined, dialogue?: Dialogue): boolean {
 	const assistantIndex = messages.findLastIndex((message) => message.role === "assistant");
 	const assistant = messages[assistantIndex];
 	if (assistant?.role !== "assistant") return false;
@@ -918,7 +923,7 @@ async function startProcess(
 	context: TranscriptContext,
 	options: DialogueOptions | undefined,
 	owner: symbol,
-	configuration: unknown,
+	configuration: ProcessConfiguration,
 	env: NodeJS.ProcessEnv,
 ): Promise<void> {
 	if (options?.signal?.aborted) { turn.fail(ABORT_MESSAGE, "aborted"); return; }
@@ -980,7 +985,11 @@ export function createClaudeCodeStreamFunction(runClaude: RunClaude): StreamFunc
 		const configuration = { request: configurationForReuse(model, context, toEffort(options?.reasoning)), env, scope: dialogue?.scope };
 		if (options && dialogue && context.messages.at(-1)?.role === "user") {
 			const idle = idleDialogue(owner);
-			if (idle instanceof ClaudeProcess && idle.resume(turn, configuration, context.messages, options, dialogue)) return stream;
+			const reason = idle instanceof ClaudeProcess
+				? idle.resume(turn, configuration, context.messages, options, dialogue)
+				: context.messages.slice(0, -1).every(m => m.role === "system") ? "fresh" : "unavailable";
+			if (!options.signal?.aborted) dialogue.onReuse?.(reason);
+			if (reason === "resumed") return stream;
 			idle?.kill();
 		}
 		if (dialogue) {

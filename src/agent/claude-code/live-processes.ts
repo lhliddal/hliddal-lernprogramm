@@ -4,6 +4,8 @@ export type LiveProcess = { readonly owner: symbol; readonly sessionId: string |
 // answers. Past this, the process is killed and the answer starts a fresh one with a full replay.
 // It stays under MCP_TOOL_TIMEOUT so the process is killed before the CLI gives up on its own.
 export const LIVE_PROCESS_IDLE_TIMEOUT_MS = 10 * 60_000;
+// A completed dialogue holds no MCP call. Keep one per adapter for follow-ups.
+const DIALOGUE_IDLE_TIMEOUT_MS = 60 * 60_000;
 
 /** Test seam (runner.ts's pdfModelOverride idiom). */
 export const liveProcessIdleTimeoutMs = { current: LIVE_PROCESS_IDLE_TIMEOUT_MS };
@@ -16,7 +18,7 @@ export function addLiveProcess(process: LiveProcess): void {
 	const timer = setTimeout(() => {
 		removeLiveProcess(process);
 		process.kill();
-	}, liveProcessIdleTimeoutMs.current);
+	}, process.toolCallIds.length === 0 ? DIALOGUE_IDLE_TIMEOUT_MS : liveProcessIdleTimeoutMs.current);
 
 	timer.unref();
 
@@ -43,7 +45,6 @@ export function removeLiveProcess(process: LiveProcess): void {
 }
 
 // An empty ID list means a completed dialogue, never a held MCP request.
-// Retain at most the last idle CLI per adapter, under the same idle timeout.
 export function idleDialogue(owner: symbol): LiveProcess | undefined {
 	for (const process of liveProcesses.keys()) {
 		if (process.owner === owner && process.toolCallIds.length === 0) return process;

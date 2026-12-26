@@ -189,7 +189,7 @@ export interface CallUsage {
 	/** Input tokens written to the cache this call; undefined when not reported. */
 	cacheWriteTokens: number | undefined;
 	/** Subset of cacheWriteTokens written with one-hour retention. Missing
-	 * on older logs; new native captures explicitly record zero if absent. */
+	 * when the CLI did not report the duration split. */
 	cacheWrite1hTokens?: number;
 	/** The reasoning portion of the output tokens. */
 	reasoningTokens: number | undefined;
@@ -217,6 +217,8 @@ export type TurnUsage = {
 	/** First public prose available on the server stream, relative to the
 	 * same start. Excludes reasoning and tool progress. Not client paint. */
 	firstTextMs?: number;
+	/** Submitter clock, from send to first visible public prose. */
+	firstVisibleTextMs?: number;
 } & ({ kind?: "conversation"; messageId: string } | { kind: "preparation"; messageId?: never });
 
 // ─── Plan blocks (the plan lives in the chat) ────────────────────────────────

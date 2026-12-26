@@ -61,6 +61,7 @@ import { PromptSegmentDialog, type PromptDeleteOutcome, type PromptSaveOutcome }
 import { PromptSegmentRow, promptSegmentName } from "./prompt-segment-row";
 import type React from "react";
 import {
+	CLAUDE_DIALOGUE_DEFAULT_LIMIT,
 	COMPACTION_THRESHOLD_FLOOR,
 	MODEL_SLOTS,
 	QUERY_SESSIONS_TOOL,
@@ -935,7 +936,9 @@ export function AgentSection({
 			<SettingsGroup label="Kontext" testid="group-context">
 				<SettingsRow
 					label="Kontext ab dieser Tokenzahl kürzen"
-					hint={`${resolvedCompaction.thresholdTokens} Token`}
+					hint={compaction?.thresholdTokens === undefined
+						? `${resolvedCompaction.thresholdTokens} Token, bei Claude Code je nach Kontextfenster bis zu ${CLAUDE_DIALOGUE_DEFAULT_LIMIT}`
+						: `${resolvedCompaction.thresholdTokens} Token`}
 					testid="compaction-row-threshold"
 				>
 					<CommitInput

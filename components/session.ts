@@ -18,6 +18,10 @@ import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import type { ChatInput, ChatKind, HybridSettings, LhMessage, QuestionAnswerData } from "@/src/core";
 import { SessionModel, type SessionState } from "@/components/session-core";
 
+function visibleAnswerClock() {
+	return typeof document !== "undefined" && document.visibilityState === "visible" ? performance.now() : undefined;
+}
+
 export interface UseChatSessionOptions {
 	kind?: ChatKind;
 	initialHybrid?: HybridSettings;
@@ -37,7 +41,7 @@ export function useChatSession({ chatId, initialMessages, initialError, initiall
 	// re-render. The ref pattern keeps it stable across renders.
 	const modelRef = useRef<SessionModel | null>(null);
 	if (modelRef.current === null) {
-		modelRef.current = new SessionModel({ chatId, initialMessages, initialError, kind, initialHybrid });
+		modelRef.current = new SessionModel({ chatId, initialMessages, initialError, kind, initialHybrid, visibleAnswerClock });
 	}
 	const model = modelRef.current;
 	// The render VERSION — bumped by every model change, so the state memo
@@ -76,6 +80,16 @@ export function useChatSession({ chatId, initialMessages, initialError, initiall
 			model.stop();
 		};
 	}, [initiallyInFlight, model]);
+
+	useEffect(() => {
+		const cancelSample = () => model.cancelVisibleAnswer();
+		document.addEventListener("visibilitychange", cancelSample);
+		window.addEventListener("pagehide", cancelSample);
+		return () => {
+			document.removeEventListener("visibilitychange", cancelSample);
+			window.removeEventListener("pagehide", cancelSample);
+		};
+	}, [model]);
 
 	// A picker change also reinterprets the context meter without a new turn.
 	const state = useMemo<SessionState>(() => model.getState(selectedModel), [model, selectedModel, version]);
@@ -137,6 +151,7 @@ export function useChatSession({ chatId, initialMessages, initialError, initiall
 	const stop = useCallback(() => model.stop(), [model]);
 	const clearError = useCallback(() => model.clearError(), [model]);
 	const resumeStream = useCallback(() => void model.resumeStream(), [model]);
+	const reportVisibleAnswer = useCallback((turnId: string, sourceId: string, visibleAt: number) => model.reportVisibleAnswer(turnId, sourceId, visibleAt), [model]);
 
 	return {
 		hybrid: state.hybrid,
@@ -144,6 +159,8 @@ export function useChatSession({ chatId, initialMessages, initialError, initiall
 		messages: state.messages,
 		replayDemoIds: state.replayDemoIds,
 		activeMarkdownPartId: state.activeMarkdownPartId,
+		visibleAnswer: state.visibleAnswer,
+		reportVisibleAnswer,
 		nativeMessages: state.nativeMessages,
 		canonicalMessages: state.canonicalMessages,
 		reconciliation: state.reconciliation,

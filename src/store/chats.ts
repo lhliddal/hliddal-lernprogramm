@@ -305,6 +305,14 @@ function appendTurnUsage(id: string, entry: TurnUsage, options?: ChatWriteOption
 	writeChat(record, options?.nativeSettlement === true);
 }
 
+function saveFirstVisibleText(id: string, turnId: string, ms: number): void {
+	const record = getStoredChat(id);
+	const turn = record?.turns?.find(t => t.id === turnId);
+	if (!record || !turn || turn.firstTextMs === undefined || turn.firstVisibleTextMs !== undefined) return;
+	turn.firstVisibleTextMs = ms;
+	writeChat(record, true);
+}
+
 /** Append one extraction-run usage entry to the record's extractions
  * log — idempotent per startedAt: a retry that reaches the append twice
  * (abort replays) does not double-count spend. */
@@ -436,6 +444,7 @@ export const chatStore: ChatStore = {
 	renameChat,
 	deleteChat,
 	appendTurnUsage,
+	saveFirstVisibleText,
 	appendExtractionUsage,
 	updateSideChats,
 	getSideAntigravityResume,

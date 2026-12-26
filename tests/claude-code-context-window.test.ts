@@ -1,11 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { claudeDialogueBudget } from "../src/core/compaction.ts";
 import { ContextWindowProbe } from "../src/agent/claude-code/context-window.ts";
 import { CLAUDE_CODE_MODELS } from "../src/agent/claude-code/provider.ts";
 import { asAgentMessages, cliContextWindowOf, toLlmMessages, type LhMessage } from "../src/core/native-messages.ts";
 import { catalogLimits } from "../components/model-picker.tsx";
 import { contextLimitForModel, formatContextMeasurement } from "../components/stats-bar.tsx";
 import { toModelDto } from "../src/server/model-catalog.ts";
+
+test("Claude dialogue follows the reported capacity and leaves room for exam follow-ups", () => {
+	assert.equal(claudeDialogueBudget(undefined, undefined), 150_000);
+	assert.equal(claudeDialogueBudget(undefined, 400_000), 200_000);
+	assert.equal(claudeDialogueBudget(undefined, 1_000_000), 200_000);
+	assert.equal(claudeDialogueBudget(undefined, 180_000), 180_000 - 16_384);
+	assert.equal(claudeDialogueBudget(150_000, 400_000), 150_000);
+	assert.equal(claudeDialogueBudget(260_000, 400_000), 260_000);
+});
 
 function setup() {
 	const writes: { type: string; request_id: string; request: Record<string, string> }[] = [];
@@ -70,6 +80,8 @@ function assistant(model = "opus", tokens: number | undefined = 200000): LhMessa
 
 test("per-session metadata survives JSON persistence, never borrows older reports, and cannot override other model selections", () => {
 	const first = assistant();
+	first.claudeReceipt = true;
+	assert(!("claudeReceipt" in toLlmMessages(asAgentMessages([first]))[0]!));
 	const window = cliContextWindowOf(JSON.parse(JSON.stringify([first])));
 	assert.deepEqual(window, { model: "claude-code:opus", tokens: 200000 });
 	assert(!("cliContextWindow" in toLlmMessages(asAgentMessages([first]))[0]!));

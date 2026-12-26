@@ -27,6 +27,7 @@ export function claimPreparingTurn(chatId: string): TurnPreparation | null {
 	const waiting = new Set<() => void>();
 
 	const outer: PiTurnHandle = {
+		get timing() { return real?.timing; },
 		subscribe() {
 			let cancelled = false;
 			let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;

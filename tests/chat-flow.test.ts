@@ -47,6 +47,7 @@ import type { LhMessage } from "../src/core/native-messages.ts";
 // store imports already resolved under).
 const dismissRoute = await import("../app/api/chats/[id]/dismiss/route.ts");
 const steerRoute = await import("../app/api/chats/[id]/steer/route.ts");
+const visibleRoute = await import("../app/api/chats/[id]/visible-answer/route.ts");
 const streamRoute = await import("../app/api/chats/[id]/stream/route.ts");
 const recordRoute = await import("../app/api/chats/[id]/route.ts");
 const chatSettingsRoute = await import("../app/api/chats/[id]/settings/route.ts");
@@ -922,6 +923,34 @@ describe("canonical persistence failures", () => {
 			assert.equal(automaticPosts, 0, "the record notice must block replacement even without a stream attachment");
 			assert.equal(missedView.getState().error?.message, "The reply could not be saved.");
 		} finally { chatStore.saveMessages = save; }
+	});
+
+	it("joins first visibility to the acknowledged stream once, even if the report arrives late", async () => {
+		const chat = createConfiguredChat("Test: first visible reply");
+		createdChats.push(chat.id);
+		const ctx = { params: Promise.resolve({ id: chat.id }) };
+		for (const late of [false, true]) {
+			let release!: () => void;
+			const engine = gatedTeacher(new Promise<void>(resolve => { release = resolve; }));
+			const ack = await handleChatRequest(post(chat.id, { type: "text", text: "go" }), opts =>
+				createTeacherAgent(undefined, { engine, messages: opts.messages, onUsage: opts.onUsage }));
+			const turnId = ack.headers.get("X-LH-Turn-Id");
+			assert.ok(turnId);
+			const stream = await streamRoute.GET(new Request("http://test/stream"), ctx);
+			assert.equal(stream.headers.get("X-LH-Turn-Id"), turnId);
+			const report = (ms: number) => visibleRoute.POST(new Request("http://test/visible-answer", {
+				method: "POST", body: JSON.stringify({ turnId, firstVisibleTextMs: ms }),
+			}), ctx);
+			try {
+				assert.equal((await report(-1)).status, 400);
+				if (!late) await report(123);
+			} finally { release(); }
+			await stream.text();
+			await report(456);
+			await report(789);
+			const usage = chatStore.getChat(chat.id)?.turns?.find(t => t.id === turnId);
+			assert.equal(usage?.firstVisibleTextMs, late ? 456 : 123);
+		}
 	});
 
 	it("does not redeliver a persisted learner steer after usage bookkeeping fails", async () => {

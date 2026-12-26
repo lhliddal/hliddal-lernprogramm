@@ -2,6 +2,19 @@
  * using Pi's catalog and calculateCost; no copied pricing table lives here. */
 import type { CallUsage, ChatRecord, JobRecord, TurnUsage } from "./contracts.ts";
 import { NATIVE_SUBSCRIPTIONS } from "./contracts/subscriptions.ts";
+import type { Usage } from "@earendil-works/pi-ai";
+import { CLAUDE_CODE_PROVIDER } from "./contracts/claude-code.ts";
+
+/** CLI streams may omit both the retention split and reasoning. Preserve
+ * those gaps while retaining Pi's zero defaults for native accounting. */
+export function callUsage(usage: Usage, model: string): CallUsage {
+	const missing = model.startsWith(CLAUDE_CODE_PROVIDER + ":") ? undefined : 0;
+	return {
+		inputTokens: usage.input, outputTokens: usage.output, cacheReadTokens: usage.cacheRead,
+		cacheWriteTokens: usage.cacheWrite, cacheWrite1hTokens: usage.cacheWrite1h ?? missing,
+		reasoningTokens: usage.reasoning ?? missing,
+	};
+}
 
 export type CallPricer = (usage: Partial<CallUsage>, model: string) => number | null;
 export interface SessionPricing {

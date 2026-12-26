@@ -1,3 +1,4 @@
+import { callUsage } from "../core/prices.ts";
 import { newMessageId, newUserMessage, activeProblemCallOf, practiceConclusionPair } from "../core/native-messages.ts";
 import { activeLearningMode } from "../core/hybrid-settings.ts";
 import { contextMeter } from "../core/context-metrics.ts";
@@ -58,6 +59,7 @@ import { ANTIGRAVITY_PROVIDER } from "../core/contracts/antigravity.ts";
 import { closeLiveAcpSession, verifyAcpResumePrefix } from "../agent/antigravity/acp-agent.ts";
 import { markUnsynchronizedNativePose, nativePoseError, NativePoseSettlementError, settleNativeResume } from "./antigravity-pose.ts";
 import {
+	resolveSettings,
 	extractionEnabled,
 	graphToolsEnabled,
 	resolveConversationSpec,
@@ -71,13 +73,13 @@ import { sideConversationEntries } from "../core/side-chat.ts";
 import { sideChats, type SideChatService } from "./side-chat.ts";
 import { savedSessionMemory } from "./session-query/evidence.ts";
 import { ANTIGRAVITY_SIDE_CONTEXT_BUDGET_ERROR, SIDE_CONTEXT_BUDGET_ERROR, nativeSideBudget, sideBudgetRetryDrops, sideContextWindow } from "./side-context-budget.ts";
-import { clearForegroundTurnRequirement, registerTurn, rememberTurnFailure, requireForegroundTurn, settledTurnResponse, turnFailure, turnRequiresForeground, unregisterTurn } from "./turn-runs.ts";
-import { followUpPage, persistTurn, triggerExtraction, TurnPersistenceError } from "./turn-service.ts";
+import { clearForegroundTurnRequirement, registerTurn, runningTurn, rememberTurnFailure, requireForegroundTurn, settledTurnResponse, turnFailure, turnRequiresForeground, unregisterTurn } from "./turn-runs.ts";
+import { followUpPages, persistTurn, triggerExtraction, TurnPersistenceError } from "./turn-service.ts";
 import { hasProbeDone, hasUnresolvedQuestion, isNeutralTailMarker, pendingPluginQuestionOf, pluginQuestionCallsOf, pluginQuestionResultMatches, questionCallsOf } from "../core/native-messages.ts";
 import { readPluginQuestionMessageAnnotation, samePluginQuestionOccurrence, type PluginQuestionOccurrence } from "../core/plugin-questions.ts";
 import { composeInstructions } from "../agent/teacher-agent.ts";
 import { awaitCompaction, ensureCompacted, kickCompaction, effectiveThresholdTokens, projectedContextTokens, compactionInFlight } from "./compaction.ts";
-import { COMPACTION_RESERVE_TOKENS, compactionModel, estimateImageTokens } from "../core/compaction.ts";
+import { COMPACTION_RESERVE_TOKENS, claudeDialogueBudget, compactionModel } from "../core/compaction.ts";
 import { catalogContextLimits, refreshCliConnectionCatalog, refreshConnectionCatalog } from "./model-catalog.ts";
 import { emit } from "../core/events.ts";
 import { asAgentMessages, type LhMessage } from "../core/native-messages.ts";
@@ -94,7 +96,7 @@ import {
 	type TurnInput,
 } from "../core/input-events.ts";
 import { steerDelivered } from "../core/contracts.ts";
-import type {CallUsage} from "../core/contracts.ts";
+import type { CallUsage } from "../core/contracts.ts";
 
 /**
  * One chat turn over the server-owned native record. Framework-free (plain
@@ -295,6 +297,21 @@ export async function handleChatRequest(
 	return handleChatInput(chatId, input, buildAgent, sideContext);
 }
 
+/** Attach the originating view's measurement once. Most arrive before the
+ * usage append. A fast reply can already be durable by the first paint. */
+export function recordFirstVisibleText(chatId: string, turnId: string, ms: number): void {
+	if (!Number.isSafeInteger(ms) || ms < 0) return;
+	const timing = runningTurn(chatId)?.timing;
+	if (timing?.id === turnId) timing.firstVisibleTextMs ??= ms;
+	else stores.chatStore.saveFirstVisibleText(chatId, turnId, ms);
+}
+
+function conversationThreshold(model: PiEngine["model"], messages: readonly LhMessage[], window: number | undefined, setting?: number) {
+	return model.provider === CLAUDE_CODE_PROVIDER
+		? claudeDialogueBudget(setting, sideContextWindow(messages, model, window, false))
+		: effectiveThresholdTokens(setting, window);
+}
+
 /**
  * The turn composition: one input event → native record appends → one
  * agent turn as a background object. Also the wake pipeline's entry
@@ -463,7 +480,8 @@ export async function handleChatInput(
 	// Placement is deliberate: BEFORE beginTurn (no liveness effects), the
 	// write-ahead persist (nothing durable changes), and every downstream
 	// resolution (jobs/extraction gate per-need on their own tiers).
-	const effective = effectiveSettings();
+	const settings = stores.settingsStore.readSettings();
+	const effective = resolveSettings(settings);
 	const conversation = resolveConversationSpec(record.settings, effective.models.strong);
 	if (!conversation) {
 		const envelope = modelsNotConfigured(["strong"]);
@@ -575,19 +593,10 @@ export async function handleChatInput(
 		return true;
 	};
 	// The optional Auto classification and the reply share one usage log entry.
-	const turnUsageId = crypto.randomUUID();
+	const timing: { id: string; firstVisibleTextMs?: number } = { id: crypto.randomUUID() };
+	const modelId = `${conversationEngine.model.provider}:${conversationEngine.model.id}`;
 	const steps: CallUsage[] = [];
-	const collectUsage = (usage: Usage) => {
-		steps.push({
-			inputTokens: usage.input,
-			outputTokens: usage.output,
-			cacheReadTokens: usage.cacheRead,
-			cacheWriteTokens: usage.cacheWrite,
-			cacheWrite1hTokens: usage.cacheWrite1h ?? 0,
-			// Optional in pi's Usage — persisted as 0, never dropped.
-			reasoningTokens: usage.reasoning ?? 0,
-		});
-	};
+	const collectUsage = (usage: Usage) => { steps.push(callUsage(usage, modelId)); };
 
 	let preparation: TurnPreparation | undefined;
 	let turnClaimed = false;
@@ -621,9 +630,8 @@ export async function handleChatInput(
 		claim.signal.throwIfAborted();
 	}
 	const practiceTurn = (mode ?? legacyMode) === "practice";
-	const modelIdForCompaction = `${conversationEngine.model.provider}:${conversationEngine.model.id}`;
-	const contextWindow = catalogContextLimits().get(modelIdForCompaction);
-	const thresholdTokens = effectiveThresholdTokens(effective.compaction?.thresholdTokens, contextWindow);
+	const contextWindow = catalogContextLimits().get(modelId);
+	const thresholdTokens = conversationThreshold(conversationEngine.model, record.messages, contextWindow, settings?.compaction?.thresholdTokens);
 	const subject = await subjectContext(record.learningIsolated ? undefined : hybrid?.subject,
 		input.type === "steers" ? [...record.messages, ...input.steers] : record.messages,
 		record.learningIsolated ? path => isolatedSourcePath(path, chatId, stores.chatStore) : undefined);
@@ -636,14 +644,14 @@ export async function handleChatInput(
 	const nativeBudget = (messages: readonly LhMessage[]) => {
 		const live = messages.filter(message => (message as { role: string }).role !== "system");
 		const reference = record.antigravityResume;
-		const modelId = conversationEngine.model.id;
+		const nativeModelId = conversationEngine.model.id;
 		// A retained ref is only a hint. In particular, the native budget's
 		// delta estimator does not count intervening other-provider responses.
 		if (nativePromptAdmitted || !reference || live.slice(reference.messageCount).some(message => message.role === "assistant" && message.stopReason !== "error" && message.stopReason !== "aborted"))
-			return nativeSideBudget(live, modelId, 0, nativePromptAdmitted);
+			return nativeSideBudget(live, nativeModelId, 0, nativePromptAdmitted);
 		const prefix = projectNative(live).filter(message => (message as { role: string }).role !== "system");
-		const proved = verifyAcpResumePrefix({ owner: chatId, reference, messages: prefix.slice(0, reference.messageCount), modelId, thinkingLevel: conversationEngine.level ?? "off" });
-		return nativeSideBudget(live, modelId, proved ? reference.messageCount : 0, false);
+		const proved = verifyAcpResumePrefix({ owner: chatId, reference, messages: prefix.slice(0, reference.messageCount), modelId: nativeModelId, thinkingLevel: conversationEngine.level ?? "off" });
+		return nativeSideBudget(live, nativeModelId, proved ? reference.messageCount : 0, false);
 	};
 	const fitsSideContext = (messages: readonly LhMessage[]) => {
 		if (nativeConversation) return nativeBudget(messages) === "fits";
@@ -670,7 +678,7 @@ export async function handleChatInput(
 			engine: compactionEngine,
 			preparation,
 			canStart: () => connectionBackgroundAllowed(conversation.provider),
-			modelId: modelIdForCompaction,
+			modelId,
 			kind: practiceTurn ? "practice" : hasProbeDone(projectNative(record.messages)) ? "teach" : "probe",
 			includeReasoning: effective.compaction.includeReasoning,
 			thresholdTokens,
@@ -932,9 +940,6 @@ export async function handleChatInput(
 	// engine build is pure from here; thinking levels clamp natively.
 	// (Built once above the compaction gate; reused verbatim.)
 	const engine = conversationEngine;
-	// Provider-qualified stamp (model slots wave): matches the price table's
-	// provider:id keys.
-	const modelId = `${engine.model.provider}:${engine.model.id}`;
 	// Tests inject a factory: the agent is stateless per turn, so each
 	// request builds a fresh one off the record — the factory mirrors that
 	// seam exactly. Wave B: the record IS the agent state (native messages;
@@ -977,20 +982,19 @@ export async function handleChatInput(
 		owner: chatId, reference: resume, messages: agentMessages.filter(message => (message as { role: string }).role !== "system").slice(0, resume.messageCount),
 		modelId: engine.model.id, thinkingLevel: engine.level ?? "off",
 	}) ? resume : undefined;
-	const focus = !nativeAcp && input.type === "text" && !input.images?.length && engine.model.input?.includes("image") &&
-		effective.agent.tools.pdf !== false ? followUpPage(chatId, agentMessages, engine.model) : undefined;
+	const pdfFocus = !nativeAcp && input.type === "text" && !input.images?.length && engine.model.input?.includes("image") &&
+		effective.agent.tools.pdf !== false ? followUpPages(chatId, agentMessages, engine.model, input.text, subject.staleBriefs,
+			() => thresholdTokens - projectedContextTokens(agentMessages, systemPromptTokens, estimateModel, subject.staleBriefs)) : undefined;
 	const meter = contextMeter({ trigger: automaticTurn ? "automatic" : "interactive",
 		mode: mode ?? legacyMode, references: effective.agent.referenceMode, thresholdTokens });
 	const agentOpts: AgentBuildOptions = {
 		claudeDialogue: conversation.provider === CLAUDE_CODE_PROVIDER ? {
-			onResume: () => { if (meter.result) meter.result.claudeResumed = true; },
-			threshold: thresholdTokens,
+			onReuse: reason => { if (meter.result) meter.result.claudeReuse ??= reason; },
+			threshold: settings?.compaction?.thresholdTokens,
 			scope: JSON.stringify([mode ?? legacyMode, hybrid?.subject, !!record.learningIsolated, [...subject.refs], [...subject.staleBriefs]]),
 		} : undefined,
 		contextMeter: meter,
-		pdfFocus: focus && !subject.staleBriefs.has(focus.id) &&
-			projectedContextTokens(agentMessages, systemPromptTokens, estimateModel, subject.staleBriefs) + estimateImageTokens(focus.image, engine.model) <= thresholdTokens
-			? focus : undefined,
+		pdfFocus,
 		pluginContributions,
 		engine,
 		callPurpose,
@@ -1261,7 +1265,8 @@ export async function handleChatInput(
 				const response = stamped.find((m) => (m as { role?: string }).role === "assistant");
 				if (response && steps.length > 0) {
 					stores.chatStore.appendTurnUsage(chatId, {
-						id: turnUsageId,
+						id: timing.id,
+						firstVisibleTextMs: firstTextAt === undefined ? undefined : timing.firstVisibleTextMs,
 						contextMetrics: meter.result,
 						messageId: response.id,
 						at: new Date().toISOString(),
@@ -1321,7 +1326,8 @@ export async function handleChatInput(
 				// fixtures; the service itself is pinned directly).
 				if (process.env.NODE_ENV !== "test" && !pendingSideBudgetError && (!requestCycle || requestCycle.dispatched))
 					kickCompaction(() => {
-						const fresh = effectiveSettings();
+						const latest = stores.settingsStore.readSettings();
+						const fresh = resolveSettings(latest);
 						const spec = resolveConversationSpec(stores.chatStore.getChat(chatId)?.settings, fresh.models.strong);
 						if (!spec || spec.provider === ANTIGRAVITY_PROVIDER || !connectionBackgroundAllowed(spec.provider)) return null;
 						let kickEngine: PiEngine;
@@ -1338,10 +1344,7 @@ export async function handleChatInput(
 							modelId: kickModelId,
 							kind: freshRecord.kind === "practice" ? "practice" : hasProbeDone(freshRecord.messages) ? "teach" : "probe",
 							includeReasoning: fresh.compaction.includeReasoning,
-							thresholdTokens: effectiveThresholdTokens(
-								fresh.compaction?.thresholdTokens,
-								catalogContextLimits().get(kickModelId),
-							),
+							thresholdTokens: conversationThreshold(kickEngine.model, freshRecord.messages, catalogContextLimits().get(kickModelId), latest?.compaction?.thresholdTokens),
 							staleBriefs: subject.staleBriefs,
 							systemPromptTokens: Math.ceil(subject.prompt.length / 4) + Math.ceil(composeInstructions(flow === "teach" ? "teacher" : flow,
 								fresh.agent.prompts, !freshRecord.learningIsolated && fresh.agent.tools[QUERY_SESSIONS_TOOL] !== false, undefined, fresh.agent.referenceMode).length / 4),
@@ -1354,6 +1357,7 @@ export async function handleChatInput(
 		// (POST /api/activity/abort, kind "turn"). Registration after the
 		// runPiTurn call is race-free: the agent loop only ticks in later
 		// microtasks, so settle (and thus unregister) cannot beat us here.
+		handle.timing = timing;
 		if (preparation) preparation.handoff(handle);
 		else registerTurn(chatId, handle);
 		if (!automaticTurn && isTurnRunning(chatId)) clearForegroundTurnRequirement(chatId);
@@ -1369,7 +1373,7 @@ export async function handleChatInput(
 		// turn itself is a server-side process (ruling 2026-09-25) — it never
 		// needed this connection, only a view did.
 		if (stagedAutomatic && requestCycle && !(await requestCycle.admission)) return Response.json({ error: "Automatic follow-up remains deferred in its queue." }, { status: 403 });
-		return Response.json({ ok: true });
+		return Response.json({ ok: true }, { headers: { "X-LH-Turn-Id": timing.id } });
 	} catch (err) {
 		console.error(`[chat ${chatId}] turn failed to start:`, err);
 		if (preparation && inputSaved) {

@@ -20,7 +20,13 @@ import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import type { LhMessage } from "../core/native-messages.ts";
 import { newMessageId, pdfResultForHistory } from "../core/native-messages.ts";
 import { ANTIGRAVITY_PROVIDER } from "../core/contracts/antigravity.ts";
-import { IMAGE_BYTE_BUDGET, type PdfFocus } from "../core/pdf-history.ts";
+import { IMAGE_BYTE_BUDGET, type FocusedRead, type PdfFocus } from "../core/pdf-history.ts";
+import { basename } from "node:path";
+import { activeCompactionOf, keptIndexFor, estimateImageTokens } from "../core/compaction.ts";
+import { parseComposerTokens } from "../core/composer-tokens.ts";
+import { parsePageSpec } from "../agent/subagents/pdf-ops.ts";
+import { pdfImageBudget } from "../agent/tools/local-pdf.ts";
+import type { PiEngine } from "../agent/models.ts";
 import { isPdfAccess } from "../core/contracts/jobs.ts";
 import { QUESTION_TOOLS } from "../core/pending.ts";
 import { planBlocksFor } from "../core/plan-blocks.ts";
@@ -29,40 +35,94 @@ import type { ChatStore, ChatWriteOptions, GraphStore } from "../core/ports.ts";
 import type { ExtractionPipeline } from "../agent/subagents/extraction.ts";
 import { ModelsNotConfiguredError, ProviderKeyMissingError } from "../core/settings.ts";
 
-// A single unambiguous original can bridge the next question. Never write
-// pixels to disk or the UI. Bound all chats together by one image budget.
-const recentPages = new Map<string, PdfFocus & { answerId: string }>();
+// Hold originals only from a chat's last completed answer. All chats together
+// share the byte limit. An eviction or app restart leaves the normal pdf tool.
+const recentPages = new Map<string, { answerId: string; reads: PdfFocus; implicit: boolean; bytes: number }>();
 
-export function followUpPage(chatId: string, messages: readonly LhMessage[], model: { id: string; provider: string }) {
-	const page = recentPages.get(chatId);
-	if (!page) return;
-	const last = messages.findLast(m => m.role === "assistant");
-	if (last?.role === "assistant" && last.id === page.answerId && last.provider === model.provider && last.model === model.id)
-		return page;
-}
-
-function rememberPage(chatId: string, stamped: LhMessage[], originals: readonly AgentMessage[]) {
+function rememberPages(chatId: string, stamped: LhMessage[], originals: readonly AgentMessage[]) {
 	recentPages.delete(chatId);
 	const answer = stamped.findLast(m => m.role === "assistant");
-	if (answer?.role !== "assistant" || answer.stopReason !== "stop" || answer.provider === ANTIGRAVITY_PROVIDER) return;
-	const reads = stamped.filter(m => m.role === "toolResult" && m.toolName === "pdf" && isPdfAccess(m.details) && m.details.coverage.visual.length);
-	const read = reads[0];
-	if (reads.length !== 1 || read?.role !== "toolResult" || !isPdfAccess(read.details)) return;
-	const { path, edition, coverage } = read.details;
-	if (read.details.pagesRead.length !== 1 || coverage.visual.length !== 1 || coverage.cropped?.length || coverage.deferred?.length || coverage.missingVisual.length) return;
-	const original = originals.find(m => m.role === "toolResult" && m.details === read.details);
-	if (original?.role !== "toolResult") return;
-	const images = original.content.filter(b => b.type === "image");
-	const image = images[0];
-	if (images.length !== 1 || !image || image.data.length > IMAGE_BYTE_BUDGET) return;
-	let bytes = image.data.length;
-	for (const entry of recentPages.values()) bytes += entry.image.data.length;
-	for (const [key, entry] of recentPages) {
-		if (bytes <= IMAGE_BYTE_BUDGET) break;
-		bytes -= entry.image.data.length;
-		recentPages.delete(key);
+	if (answer?.role !== "assistant" || answer.stopReason !== "stop" || answer.provider === ANTIGRAVITY_PROVIDER || !originals.length) return;
+	const live = new Map(originals.flatMap(m => m.role === "toolResult" && m.toolName === "pdf" ? [[m.details, m] as const] : []));
+	const reads = new Map<string, FocusedRead>();
+	let bytes = 0;
+	let visualReads = 0;
+	let implicit = false;
+	for (const m of stamped.toReversed()) {
+		if (m.role !== "toolResult" || m.toolName !== "pdf" || m.isError || !isPdfAccess(m.details) || !m.details.coverage.visual.length) continue;
+		const { path, edition, coverage } = m.details;
+		visualReads++;
+		implicit = visualReads === 1 && m.details.pagesRead.length === 1 && coverage.visual.length === 1 &&
+			!coverage.cropped?.length && !coverage.deferred?.length && !coverage.missingVisual.length;
+		const images = live.get(m.details)?.content.filter(b => b.type === "image");
+		if (!images || images.length !== coverage.visual.length || coverage.cropped?.length) continue;
+		const cost = images.reduce((sum, image) => sum + image.data.length, 0);
+		if (bytes + cost > IMAGE_BYTE_BUDGET) continue;
+		reads.set(m.id, { path, edition, pages: coverage.visual, images });
+		bytes += cost;
 	}
-	recentPages.set(chatId, { id: read.id, answerId: answer.id, path, edition, page: coverage.visual[0]!, image });
+	if (!reads.size) return;
+	let total = bytes;
+	for (const entry of recentPages.values()) total += entry.bytes;
+	for (const [id, entry] of recentPages) {
+		if (total <= IMAGE_BYTE_BUDGET) break;
+		recentPages.delete(id);
+		total -= entry.bytes;
+	}
+	recentPages.set(chatId, { answerId: answer.id, reads, implicit, bytes });
+}
+
+export function followUpPages(chatId: string, messages: readonly LhMessage[], model: PiEngine["model"], text: string,
+	stale: ReadonlyMap<string, string>, remainingTokens: () => number): PdfFocus | undefined {
+	const recent = recentPages.get(chatId);
+	const end = messages.findLastIndex(m => m.role === "assistant");
+	const answer = messages[end];
+	if (!recent || answer?.role !== "assistant" || answer.id !== recent.answerId ||
+		answer.provider !== model.provider || answer.model !== model.id) return;
+	const summary = activeCompactionOf(messages);
+	const cut = summary ? keptIndexFor(messages, summary) : 0;
+	const start = Math.max(cut, messages.slice(0, end).findLastIndex(m => m.role === "user" || (m.role === "assistant" && m.stopReason === "stop")) + 1);
+	const turn = messages.slice(start, end + 1);
+	// A send_to_user answer may precede the final, empty assistant receipt.
+	const tokens = parseComposerTokens(text);
+	if (tokens.some(t => t.kind === "citation" && (t.citation.chatId !== chatId || !turn.some(m => m.role === "assistant" && m.id === t.citation.messageId)))) return;
+	const reference = tokens.map(t => t.kind === "citation" ? [t.citation.text, t.citation.comment].join(" ") : t.text).join(" ");
+	const files = [...new Set(turn.flatMap(m => m.role === "toolResult" && m.toolName === "pdf" && isPdfAccess(m.details) ? [m.details.path] : []))];
+	const paths = tokens.flatMap(t => t.kind === "path" ? [t.path] : []);
+	if (paths.some(path => !files.includes(path))) return;
+	const named = files.filter(path => paths.length ? paths.includes(path) : reference.toLowerCase().includes(basename(path).toLowerCase()));
+	if (named.length > 1 || (!named.length && (files.length !== 1 || /\.pdf\b/i.test(reference)))) return;
+	const file = named[0] ?? files[0];
+	const specs = Array.from(reference.matchAll(/\b(?:seiten?|pages?|[sp]p?\.)\s*(\d+(?:(?:\s*[-–—,]\s*|\s+(?:und|and)\s+)\d+)*)/gi),
+		match => match[1]!.replace(/\s+(?:und|and)\s+/gi, ","));
+	if (!specs.length && !recent.implicit) return;
+	const eligible = new Set(turn.map(m => m.id));
+	const selected = new Map<string, FocusedRead>();
+	const seen = new Set<number>();
+	const budget = pdfImageBudget(model);
+	let left = Math.min(remainingTokens(), budget.tokens);
+	let bytes = budget.bytes;
+	let slots = budget.count;
+	for (const [id, read] of recent.reads) {
+		if (read.path !== file || !eligible.has(id) || stale.has(id)) continue;
+		const max = Math.max(...read.pages);
+		const wanted = specs.length ? new Set(specs.flatMap(spec => parsePageSpec(spec, max))) : new Set(read.pages);
+		const restored: FocusedRead = { path: read.path, edition: read.edition, pages: [], images: [] };
+		for (const [i, page] of read.pages.entries()) {
+			if (!wanted.has(page) || seen.has(page) || !slots) continue;
+			const image = read.images[i]!;
+			const cost = estimateImageTokens(image, model);
+			if (cost > left || image.data.length > bytes) continue;
+			left -= cost;
+			bytes -= image.data.length;
+			slots--;
+			seen.add(page);
+			restored.pages.push(page);
+			restored.images.push(image);
+		}
+		if (restored.pages.length) selected.set(id, restored);
+	}
+	return selected.size ? selected : undefined;
 }
 
 /** Distinguish a failed canonical save from later bookkeeping failures. */
@@ -129,7 +189,7 @@ export function persistTurn(
 			...stamped,
 		]);
 		chatStore.saveMessages(chatId, [...record.messages, ...stamped, ...blocks], options);
-		rememberPage(chatId, stamped, isAborted ? [] : turnMessages.slice(baseCount));
+		rememberPages(chatId, stamped, isAborted ? [] : turnMessages.slice(baseCount));
 		return stamped;
 	} catch (err) {
 		console.error(`[chat ${chatId}] persist failed:`, err, { isAborted });

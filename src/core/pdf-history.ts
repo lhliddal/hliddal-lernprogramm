@@ -6,9 +6,11 @@ import { OMITTED_PDF_IMAGES, pdfResultForHistory, type LhMessage } from "./nativ
 
 // Local base64 working-set guard, not a provider limit.
 export const IMAGE_BYTE_BUDGET = 30 * 1024 * 1024;
-export type PdfFocus = { id: string; path: string; edition: string; page: number; image: ImageContent };
+export type FocusedRead = { path: string; edition: string; pages: number[]; images: ImageContent[] };
+export type PdfFocus = ReadonlyMap<string, FocusedRead>;
 
 const PDF_INLINE_CHARS = 2_000;
+const replayImageLabel = (pages: readonly number[]) => "Original images attached here, in order: " + pages.join(", ") + ".";
 
 // Archive long raw reads once the answer has settled. Keep the original in
 // the record and short lookups and page guides in the conversation. This
@@ -21,7 +23,7 @@ function earlierPdf(message: ToolResultMessage): ToolResultMessage {
 	const text = [
 		`PDF ${read.sourceLabel || read.path.split(/[\\/]/).pop()} · edition ${read.edition} · ${read.action}`,
 		read.action === "search" ? `hits on pages ${pdfPageRanges(read.pagesConsulted)}` : `pages ${pdfPageRanges(read.pagesRead)}`,
-		visual.length && `previous images: ${pdfPageRanges(visual)}`,
+		visual.length && `previously inspected images (omitted unless attached below): ${pdfPageRanges(visual)}`,
 		cropped?.length && `crops: ${pdfPageRanges(cropped)}`,
 		partial.length && `partial text: ${pdfPageRanges(partial)}`,
 		noText?.length && `no text: ${pdfPageRanges(noText)}`,
@@ -51,13 +53,20 @@ export function projectPdfHistory<T extends AgentMessage>(messages: readonly T[]
 		const path = staleBriefs?.get(id);
 		if (!path) {
 			if (!direct) return message;
-			if (focus?.id === id && staleBriefs && index < answered && isPdfAccess(message.details) &&
-				message.details.path === focus.path && message.details.edition === focus.edition &&
-				message.details.coverage.visual[0] === focus.page) {
-				// Retain the exact previous prefix for short reads. Long excerpts
-				// still collapse to the same page receipt used by compaction.
-				const parts = earlierPdf(message).content.filter(b => b.type === "text" && b.text !== OMITTED_PDF_IMAGES);
-				return { ...message, content: [...parts, focus.image] };
+			const restored = focus?.get(id);
+			const read = message.details;
+			if (restored && staleBriefs && index < answered && isPdfAccess(read) &&
+				read.path === restored.path && read.edition === restored.edition &&
+				restored.pages.length === restored.images.length && restored.pages.every(n => read.coverage.visual.includes(n))) {
+				const history = earlierPdf(message);
+				const parts = history.content.filter(b => b.type === "text" && b.text !== OMITTED_PDF_IMAGES);
+				// Full, short reads already label the images in order. Preserve their prefix.
+				if (history !== message || restored.pages.length !== read.coverage.visual.length)
+					parts.push({ type: "text", text: replayImageLabel(restored.pages) });
+				// fitPdfInputs matches pixels to these pages on this projection only.
+				const details = restored.pages.length === read.coverage.visual.length ? read :
+					{ ...read, coverage: { ...read.coverage, visual: restored.pages } };
+				return { ...message, details, content: [...parts, ...restored.images] };
 			}
 			return index < answered ? earlierPdf(message) : pdfResultForHistory(message);
 		}
@@ -166,7 +175,10 @@ export function fitPdfInputs(messages: Message[], limit: number, delivered: Weak
 			repeated.length && `Identical images already above for pages ${pdfPageRanges(repeated)}.`,
 			deferred.length && `Images deferred for pages ${pdfPageRanges(deferred, "-")}. Continue with pdf render pages="${pdfPageRanges(deferred, "-")}".`,
 		].filter(Boolean).join(" ");
-		messages[index] = { ...result, content: [...result.content.filter(block => block.type === "text"), { type: "text", text }, ...fresh] };
+		const parts = result.content.filter(block => block.type === "text");
+		// A steer or newer tool result can displace images selected for replay.
+		if (parts.at(-1)?.text === replayImageLabel(read.coverage.visual)) parts.pop();
+		messages[index] = { ...result, content: [...parts, { type: "text", text }, ...fresh] };
 	}
 	return slots;
 }

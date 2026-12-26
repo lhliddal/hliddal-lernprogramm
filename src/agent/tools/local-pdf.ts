@@ -483,7 +483,7 @@ export async function openLocalPdf(path: string, model: PdfModel | undefined, op
 export function createLocalPdfTool(model?: PdfModel, isolated = false, takeImageSlots?: PdfOptions["takeImageSlots"]): AgentTool<typeof localPdfInput> {
 	return {
 		name: "pdf", label: "pdf",
-		description: "Read a local PDF. info: page guide. search: text hits. Both accept page ranges and continuation offsets. extract: prose as text, visual pages as originals, relevant verified Typst when available. render: originals or one crop for handwriting, marks and layout. Select by pages or focused queries and continue with the returned ranges.",
+		description: "Read a local PDF. info: page guide. search: text hits. Both accept page ranges and continuation offsets. extract: prose as text, visual pages as originals, relevant verified Typst when available. render: originals or one crop for handwriting, marks and layout. Group pages (e.g. 2-4,9) or focused queries in one call per document. Continue with the returned ranges.",
 		parameters: localPdfInput,
 		execute: serverExecute("pdf", localPdfInput, async ({ path, action, ...args }, { signal }) => {
 			const selection: NonNullable<PdfAccess["selection"]> = {};

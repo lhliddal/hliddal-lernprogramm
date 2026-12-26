@@ -16,7 +16,7 @@
  * turn start awaits the gate. No mid-run surgery exists.
  *
  * Trigger threshold (owner ruling): effective = min(settings threshold,
- * model contextWindow − 16k reserve). Defaults: threshold 150k, kept
+ * model contextWindow − 16k reserve). Defaults: 150k (up to 200k for known Claude CLI windows), kept
  * tail ~20k recent tokens (pi's defaults, owner-approved). Token
  * estimation follows pi's law (2026-10-05 incident fix): anchor on the
  * provider-reported usage of the last assistant message, chars/4 only
@@ -59,6 +59,15 @@ export const COMPACTION_RESERVE_TOKENS = 16_384;
 
 /** Factory default for the settings threshold (owner ruling: 150k). */
 export const DEFAULT_COMPACTION_THRESHOLD_TOKENS = 150_000;
+
+/** Keep a page-heavy exam (~195k) across follow-ups without carrying the
+ * entire 400k/1M CLI window. An explicit setting wins. Without a real CLI
+ * report stay at the ordinary threshold, never use a catalog placeholder. */
+export const CLAUDE_DIALOGUE_DEFAULT_LIMIT = 200_000;
+export function claudeDialogueBudget(threshold: number | undefined, window: number | undefined): number {
+	if (window === undefined) return threshold ?? DEFAULT_COMPACTION_THRESHOLD_TOKENS;
+	return Math.min(threshold ?? CLAUDE_DIALOGUE_DEFAULT_LIMIT, Math.max(1, window - COMPACTION_RESERVE_TOKENS));
+}
 
 /** Tool-result truncation when serializing the span for the summarizer
  * (pi's mirror: long job/research results don't need verbatim inclusion

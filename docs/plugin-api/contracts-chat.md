@@ -79,7 +79,7 @@ cacheWriteTokens: number | undefined;
 ### CallUsage cacheWrite1hTokens
 
 Subset of cacheWriteTokens written with one-hour retention. Missing
-on older logs; new native captures explicitly record zero if absent.
+when the CLI did not report the duration split.
 
 ```ts
 cacheWrite1hTokens?: number;
@@ -1012,6 +1012,7 @@ export type TurnUsage = {
     steps: CallUsage[];
     durationMs?: number;
     firstTextMs?: number;
+    firstVisibleTextMs?: number;
 } & ({
     kind?: "conversation";
     messageId: string;
@@ -1032,6 +1033,7 @@ export type TurnUsage = {
 - [steps](#turnusage-steps)
 - [durationMs](#turnusage-durationms)
 - [firstTextMs](#turnusage-firsttextms)
+- [firstVisibleTextMs](#turnusage-firstvisibletextms)
 - [kind](#turnusage-kind) — 2 signatures/variants
 - [messageId](#turnusage-messageid) — 2 signatures/variants
 
@@ -1091,6 +1093,14 @@ same start. Excludes reasoning and tool progress. Not client paint.
 
 ```ts
 firstTextMs?: number;
+```
+
+### TurnUsage firstVisibleTextMs
+
+Submitter clock, from send to first visible public prose.
+
+```ts
+firstVisibleTextMs?: number;
 ```
 
 ### TurnUsage kind

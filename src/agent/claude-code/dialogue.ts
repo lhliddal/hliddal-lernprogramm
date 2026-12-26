@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, SimpleStreamOptions, StreamFunction } from "@earendil-works/pi-ai";
+import type { DialogueReuse } from "../../core/context-metrics.ts";
 import { pdfResultForHistory, toLlmMessages } from "../../core/native-messages.ts";
 import { conversationForReuse } from "./reuse-context.ts";
 
@@ -8,9 +9,9 @@ import { conversationForReuse } from "./reuse-context.ts";
 // Worker prompts, side chats and one-off CLI operations never receive this capability.
 export const dialogueKey = Symbol("Claude main dialogue");
 export type Dialogue = {
-	threshold: number;
+	threshold: number | undefined;
 	scope: string;
-	onResume?: () => void;
+	onReuse?: (reason: DialogueReuse) => void;
 	messages: readonly AgentMessage[];
 };
 export type DialogueOptions = SimpleStreamOptions & { [dialogueKey]?: Dialogue };

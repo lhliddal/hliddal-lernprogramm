@@ -5,6 +5,7 @@
 [API index](README.md) · [Data access and host boundaries](../plugin-authoring.md#backend-and-data)
 
 - [ContextMetrics](#contextmetrics) — supporting declaration
+- [DialogueReuse](#dialoguereuse) — supporting declaration
 
 ## ContextMetrics
 
@@ -21,6 +22,7 @@ export interface ContextMetrics {
     references?: string;
     thresholdTokens: number;
     projections: number;
+    claudeReuse?: DialogueReuse;
     claudeResumed?: true;
     first: {
         messages: number;
@@ -39,6 +41,8 @@ export interface ContextMetrics {
 }
 ```
 
+**Related types:** [DialogueReuse](context-metrics.md#dialoguereuse).
+
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
 - [version](#contextmetrics-version)
@@ -47,6 +51,7 @@ export interface ContextMetrics {
 - [references](#contextmetrics-references)
 - [thresholdTokens](#contextmetrics-thresholdtokens)
 - [projections](#contextmetrics-projections)
+- [claudeReuse](#contextmetrics-claudereuse)
 - [claudeResumed](#contextmetrics-clauderesumed)
 - [first](#contextmetrics-first)
 - [first.messages](#contextmetrics-firstmessages)
@@ -98,9 +103,17 @@ thresholdTokens: number;
 projections: number;
 ```
 
+### ContextMetrics claudeReuse
+
+On resume only the new user input is sent. Projection sizes describe fallback replay.
+
+```ts
+claudeReuse?: DialogueReuse;
+```
+
 ### ContextMetrics claudeResumed
 
-The CLI received the added user message only. Projection sizes describe fallback replay.
+Earlier records only reported successful continuation.
 
 ```ts
 claudeResumed?: true;
@@ -192,4 +205,14 @@ peakPdfBase64Chars: number;
 
 ```ts
 peakPdfChars: number;
+```
+
+## DialogueReuse
+
+Supporting declaration used by a public type. This is not an additional runtime API or SDK helper.
+
+Decision at the start of a user turn. A missing child has no retained exit log.
+
+```ts
+export type DialogueReuse = "resumed" | "fresh" | "unavailable" | "not-ready" | "compacted" | "session-changed" | "scope-changed" | "configuration-changed" | "history-changed" | "budget";
 ```

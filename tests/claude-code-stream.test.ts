@@ -38,7 +38,7 @@ import { dialogueDigest, withDialogue } from "../src/agent/claude-code/dialogue.
 import { pdfResultForHistory } from "../src/core/native-messages.ts";
 import { ClaudeCodeError } from "../src/agent/claude-code/constants.ts";
 import { rejectedSendToUserReason } from "../src/agent/claude-code/rejected-output.ts";
-import { LIVE_PROCESS_IDLE_TIMEOUT_MS, liveProcessIdleTimeoutMs } from "../src/agent/claude-code/live-processes.ts";
+import { addLiveProcess, LIVE_PROCESS_IDLE_TIMEOUT_MS, liveProcessIdleTimeoutMs } from "../src/agent/claude-code/live-processes.ts";
 import { CLAUDE_CODE_MODELS, createClaudeCodeProvider } from "../src/agent/claude-code/provider.ts";
 import { authEnvRecord } from "../src/core/auth-env.ts";
 import { ClaudeLaunchError } from "../src/agent/claude-code/launch.ts";
@@ -758,6 +758,7 @@ test("usage maps input/output/cacheRead/cacheWrite with zero cost, message_delta
 		output: 59,
 		cacheRead: 0,
 		cacheWrite: 1102,
+		cacheWrite1h: 1102,
 		totalTokens: 1163,
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 	});
@@ -870,6 +871,19 @@ test("send_to_user previews only public prose, rolls back retries and commits th
 	assert.ok(done.type === "done");
 	assert.deepEqual(done.message.content, [{ type: "toolCall", ...call }]);
 	await assertCleanedUp(getOnlyCall(calls));
+});
+
+test("the adapter marks a consumed transport receipt only after successful delivery", async t => {
+	const call = { id: "toolu_sent", name: "send_to_user", arguments: { message: "Antwort" } };
+	const lines = readFixtureLines("text.jsonl").map(line => line.replaceAll("hello there", "✓"));
+	for (const isError of [false, true]) {
+		const { runClaude } = createFakeRun(t, lines);
+		const messages = [HI, { ...toToolResult(call, "result"), isError }];
+		const stream = withDialogue(createClaudeCodeStreamFunction(runClaude), { scope: "verified", threshold: undefined, messages });
+		const reply = await runTurn(stream, messages);
+		assert.equal(getText(reply), isError ? "✓" : "");
+		assert.equal("claudeReceipt" in reply && reply.claudeReceipt, !isError);
+	}
 });
 
 test("aborting a public draft leaves no text or executable call in the failed message", async (t) => {
@@ -1194,8 +1208,8 @@ test("parseCliLine tells an abandoned message_stop and a successful result apart
 	assert.deepEqual(parseCliLine('{"type":"result","is_error":false,"result":"hello there"}'), { type: "resultSuccess" });
 });
 
-test("a completed main dialogue sends only the next user message, rebuilding after source, transcript or budget changes", async t => {
-	for (const change of ["none", "edition", "edit", "budget"]) {
+test("a completed main dialogue sends only the next user message and reports why a replay was needed", async t => {
+	for (const change of ["resumed", "scope-changed", "history-changed", "budget", "configuration-changed", "session-changed"]) {
 		const fake = createFakeRun(t, [...readFixtureLines("text.jsonl"), JSON.stringify({ fake: "next-user" }), HOLD]);
 		// Wait for the CLI's final result line after message_stop, just like an idle chat.
 		const ready = Promise.withResolvers<void>();
@@ -1209,18 +1223,24 @@ test("a completed main dialogue sends only the next user message, rebuilding aft
 			return child;
 		});
 		const history: Message[] = [HI];
-		const dialogue = { scope: "verified", threshold: 150_000, messages: history };
+		const reasons: string[] = [];
+		const dialogue = { scope: "verified", threshold: 150_000, messages: history, onReuse: (reason: string) => reasons.push(reason) };
 		const first = await runTurn(withDialogue(stream, dialogue), history);
 		await ready.promise;
 		const child = fake.calls[0]!.child;
 		const next: Message = { role: "user", content: "follow-up", timestamp: 2 };
 		const messages = [HI, first, next];
-		if (change === "edition") dialogue.scope = "stale";
-		if (change === "edit") messages[0] = { ...HI, content: "edited" };
+		if (change === "scope-changed") dialogue.scope = "stale";
+		if (change === "history-changed") messages[0] = { ...HI, content: "edited" };
 		if (change === "budget") dialogue.threshold = 1;
 		dialogue.messages = messages;
-		const reply = await runTurn(withDialogue(stream, dialogue), messages, { signal: AbortSignal.timeout(4000) });
-		if (change === "none") {
+		const reply = await runTurn(withDialogue(stream, dialogue), messages, {
+			signal: AbortSignal.timeout(4000),
+			sessionId: change === "session-changed" ? "another-chat" : SESSION_ID,
+			reasoning: change === "configuration-changed" ? "high" : "medium",
+		});
+		assert.deepEqual(reasons, ["fresh", change]);
+		if (change === "resumed") {
 			assert.equal(fake.calls.length, 1);
 			assert.deepEqual(JSON.parse(getText(reply)), [{ type: "text", text: "follow-up" }]);
 		} else {
@@ -1545,6 +1565,20 @@ test("abort while waiting kills the process and closes the bridge", async (t) =>
 	const call = getOnlyCall(calls);
 	await assertCleanedUp(call);
 	await assert.rejects(fetch(getMcpUrl(call)));
+});
+
+test("a completed dialogue stays available for an hour while unanswered MCP calls expire after ten minutes", t => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const owner = Symbol();
+	const expired: string[] = [];
+	addLiveProcess({ owner, sessionId: SESSION_ID, toolCallIds: [], kill: () => expired.push("idle") });
+	addLiveProcess({ owner, sessionId: SESSION_ID, toolCallIds: ["held"], kill: () => expired.push("held") });
+	t.mock.timers.tick(10 * 60_000);
+	assert.deepEqual(expired, ["held"]);
+	t.mock.timers.tick(50 * 60_000 - 1);
+	assert.deepEqual(expired, ["held"]);
+	t.mock.timers.tick(1);
+	assert.deepEqual(expired, ["held", "idle"]);
 });
 
 test("idle timeout kills an orphaned waiting process", async (t) => {

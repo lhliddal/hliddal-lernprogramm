@@ -4,7 +4,7 @@ import test from "node:test";
 import { calculateCost, type Usage } from "@earendil-works/pi-ai";
 import { piEngineForSpec, piModels } from "../src/agent/models.ts";
 import { modelFromAntigravityOffer, setAntigravityModels } from "../src/agent/antigravity/catalog.ts";
-import { isSubscriptionModel } from "../src/core/prices.ts";
+import { callUsage, isSubscriptionModel } from "../src/core/prices.ts";
 import { callCost, jobCost } from "../src/server/pricing.ts";
 import { accumulateJobUsage, piUsageToStep } from "../src/core/contracts/jobs.ts";
 
@@ -61,4 +61,14 @@ test("job capture preserves individual tier sizes and one-hour writes; old tier 
 	assert.equal(jobCost({ usage: legacyOne }), calculateCost(model, first).total);
 	const resumedLegacy = accumulateJobUsage({ ...total, calls: undefined }, id, piUsageToStep(first));
 	assert.equal(resumedLegacy.calls, undefined, "never pretend the missing old calls were reconstructed");
+});
+
+test("Claude CLI missing retention split stays unknown for chat and background requests", () => {
+	const usage = nativeUsage(200);
+	delete usage.cacheWrite1h;
+	assert.equal(callUsage(usage, "claude-code:opus").cacheWrite1hTokens, undefined);
+	assert.equal(callUsage(usage, "claude-code:opus").reasoningTokens, undefined);
+	assert.equal(accumulateJobUsage(undefined, "claude-code:opus", piUsageToStep(usage, "claude-code")).cacheWrite1hTokens, undefined);
+	usage.cacheWrite1h = 0;
+	assert.equal(callUsage(usage, "claude-code:opus").cacheWrite1hTokens, 0);
 });

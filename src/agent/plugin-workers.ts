@@ -243,7 +243,7 @@ export function createPluginWorkerService(deps: PluginWorkerServiceDeps): Plugin
 						const called = m.content.filter(c => c.type === "toolCall").map(c => c.id);
 						const usage = !nativeAcp && m.stopReason !== "aborted" && usageWasAdmitted(m.usage);
 						commit(t, { ...t.record, messages: [...t.record.messages, m], turns: t.record.turns + 1,
-							...(usage ? { usage: accumulateJobUsage(t.record.usage, `${m.provider}:${m.model}`, piUsageToStep(m.usage)) } : {}) });
+							...(usage ? { usage: accumulateJobUsage(t.record.usage, `${m.provider}:${m.model}`, piUsageToStep(m.usage, m.provider)) } : {}) });
 						if (usage) accountUsage(m.usage);
 						if (new Set(called).size !== called.length) {
 							const message = "Duplicate tool call IDs in response";

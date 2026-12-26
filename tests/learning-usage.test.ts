@@ -81,3 +81,27 @@ test("paired comparisons use server timings and report resumed sessions separate
 	assert.equal(diff.find(r => r.field === "medianDurationMs")?.delta, 100);
 	assert.equal(diff.find(r => r.field === "claudeResumes")?.delta, 1);
 });
+
+test("delivery timing counts paid preparation once and reports only acknowledged receipts", () => {
+	const chat = fixture();
+	const meter = contextMeter({ trigger: "interactive", mode: "ilm", thresholdTokens: 200_000 });
+	meter.observe([], []);
+	const step = { ...turn("a").steps[0]!, cacheWrite1hTokens: 5 };
+	const usage = { input: 10, output: 20, cacheRead: 100, cacheWrite: 15, totalTokens: 145 };
+	const answer = chat.messages[0]!;
+	chat.messages = [
+		{ ...answer, content: [], usage },
+		{ ...answer, id: "parallel", content: [], usage: { totalTokens: 0 } },
+		{ ...answer, id: "public", usage },
+		{ ...answer, id: "receipt", content: [], usage, claudeReceipt: true },
+	] as LhMessage[];
+	chat.turns = [{ ...turn("a"), model: "claude-code:opus", steps: [step, step, step],
+		contextMetrics: { ...meter.result!, claudeReuse: "resumed" }, firstVisibleTextMs: 275, firstTextMs: 200 }];
+	const row = analyseChat(chat).rows[0]!;
+	assert.equal(row.stepsBeforeText, 1);
+	assert.equal(row.firstVisibleTextMs, 275);
+	assert.equal(row.write1h, 15);
+	assert.equal(row.receipt?.input, 125);
+	assert.equal(row.totals.nonRead, 75);
+	assert.equal(row.totals.input, 375);
+});

@@ -53,6 +53,11 @@ import { ClipboardImageDraft } from "./clipboard-images";
 import { bindStoredReadContents } from "./stored-read-images";
 import { hasUnchangedTranscriptPrefix, isPlayableDemoSteer, keepAssistantTranscriptMounts } from "./transcript-entry-identity";
 
+const TURN_ID_HEADER = "X-LH-Turn-Id";
+
+type VisibleAnswer = { turnId: string; sourceIds: ReadonlySet<string> };
+type VisibleAnswerSample = { startedAt: number; turnId?: string; sourceIds: Set<string> };
+
 type NativeQuestionDraft = QuestionDraft & { clipboard?: ClipboardImageDraft };
 
 export interface PluginProblemAvailability { problemId: string; status: "available" | "unavailable" }
@@ -258,6 +263,7 @@ export interface SessionState {
 	replayDemoIds: readonly string[];
 	/** Client-only presentation: the active Markdown part, distinct from turn/tool liveness. */
 	activeMarkdownPartId: string | undefined;
+	visibleAnswer?: VisibleAnswer;
 	nativeMessages: LhMessage[];
 	canonicalMessages: LhMessage[];
 	/** Server-read history only; optimistic bubbles are not delivery proof. */
@@ -302,6 +308,8 @@ export interface SessionModelOptions extends SessionModelDeps {
 	initialMessages: LhMessage[];
 	/** Retained, memory-only server failure when reopening a session. */
 	initialError?: string;
+	/** Monotonic browser time, available only while the submitting view is visible. */
+	visibleAnswerClock?: () => number | undefined;
 	/** Fires on every state change (the hook re-renders). */
 	onChange?: () => void;
 	/** The reattach settled terminal (turn-settled): no turn running, the
@@ -369,6 +377,8 @@ export class SessionModel {
 	private incompleteUsageIds = new Set<string>();
 	/** The in-flight assistant message's client id (see applyWireEvent). */
 	private streamingMessageId: string | null = null;
+	private readonly visibleAnswerClock?: () => number | undefined;
+	private visibleAnswer?: VisibleAnswerSample;
 	private statusValue: SessionStatus = "ready";
 	/** Presentation only; never changes admission, persistence or turn ownership. */
 	private evaluationOwner: AbortController | null = null;
@@ -394,6 +404,7 @@ export class SessionModel {
 		this.chatId = opts.chatId;
 		this.kind = opts.kind;
 		this.hybrid = opts.initialHybrid;
+		this.visibleAnswerClock = opts.visibleAnswerClock;
 		this.base = copyImmutableData(opts.initialMessages);
 		this.tail = copyImmutableData(this.tail);
 		if (pluginQuestionCallsOf(this.projectHistory(this.base)).some(call => call.status === "answerable" || call.status === "unreadable")) { this.reconciliationValue = "syncing"; this.readyRef = false; }
@@ -448,6 +459,8 @@ export class SessionModel {
 			messages: view,
 			replayDemoIds: this.replayDemos?.owner === this.consumeAbort ? this.replayDemos.ids : [],
 			activeMarkdownPartId: activeMarkdownPartId(activeMessage, view),
+			visibleAnswer: this.visibleAnswer?.turnId && this.visibleAnswer.sourceIds.size
+				? { turnId: this.visibleAnswer.turnId, sourceIds: this.visibleAnswer.sourceIds } : undefined,
 			nativeMessages: messages,
 			canonicalMessages: this.base,
 			hasConfirmedConversation: this.base.some(m => m.role === "user" || m.role === "assistant"),
@@ -464,6 +477,24 @@ export class SessionModel {
 
 	get status(): SessionStatus {
 		return this.statusValue;
+	}
+
+	cancelVisibleAnswer(): void {
+		this.visibleAnswer = undefined;
+	}
+
+	reportVisibleAnswer(turnId: string, sourceId: string, visibleAt: number): void {
+		const sample = this.visibleAnswer;
+		if (!sample || sample.turnId !== turnId || !sample.sourceIds.has(sourceId) || this.visibleAnswerClock?.() === undefined) return;
+		const firstVisibleTextMs = Math.round(visibleAt - sample.startedAt);
+		if (!Number.isSafeInteger(firstVisibleTextMs) || firstVisibleTextMs < 0) return;
+		this.cancelVisibleAnswer();
+		void this.fetch(`/api/chats/${encodeURIComponent(this.chatId)}/visible-answer`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ turnId, firstVisibleTextMs }),
+			keepalive: true,
+		}).catch(() => {});
 	}
 
 	/** Mutate model state + notify (the hook re-renders). */
@@ -695,6 +726,8 @@ export class SessionModel {
 					id?: string;
 				};
 				if ((message as { role?: string }).role !== "assistant") {
+					// Steering may change which input the first reply is for.
+					if (message.role === "user" && message.id?.startsWith("steer_")) this.cancelVisibleAnswer();
 					// Wave C: markers injected mid-run (pi's follow-up delivery)
 					// arrive as custom-role message_start/message_end events -
 					// UPSERT by id (markers always carry steer_<id> ids; id-less
@@ -728,6 +761,7 @@ export class SessionModel {
 				// unambiguous. An explicit message.id (if one ever appears on
 				// the wire) still wins.
 				const id = message.id ?? this.streamingMessageId ?? localId();
+				if (this.visibleAnswer?.turnId) this.visibleAnswer.sourceIds.add(id);
 				const withId = copyImmutableData({ ...message, id } as LhMessage);
 				if (agent.type === "message_end") {
 					this.incompleteUsageIds.delete(id);
@@ -886,7 +920,8 @@ export class SessionModel {
 	 * lands on top. The stream then replays the turn from its first event
 	 * through the SAME consume path.
 	 */
-	async resumeStream(refetchRecordFirst = true, allowRecovery = true): Promise<void> {
+	async resumeStream(refetchRecordFirst = true, allowRecovery = true, submittedTurnId?: string): Promise<void> {
+		if (!submittedTurnId || this.visibleAnswer?.turnId !== submittedTurnId) this.cancelVisibleAnswer();
 		// External reattachment supersedes unresolved POST preview ownership.
 		// Normal post-ack reattach keeps its preview until the atomic record swap.
 		this.retireImagePreview(this.imagePostOwner);
@@ -925,9 +960,11 @@ export class SessionModel {
 			const res = await this.fetchView(`/api/chats/${encodeURIComponent(this.chatId)}/stream`, controller.signal, !allowRecovery);
 			if (this.consumeAbort !== controller) return;
 			if (!res.ok) throw new Error((await res.text()) || "Die laufende Antwort konnte nicht geladen werden.");
+			if (submittedTurnId && res.headers.get(TURN_ID_HEADER) !== submittedTurnId) this.cancelVisibleAnswer();
 			await this.consumeStream(res, controller, allowRecovery);
 		} catch (err) {
 			if (this.consumeAbort !== controller || controller.signal.aborted) return; // intentionally cancelled
+			this.cancelVisibleAnswer();
 			this.retireImagePreview(this.imagePreview?.owner ?? null);
 			// A failed record read can leave the optimistic answer in the tail.
 			// Restore its Submit affordance; the next attempt reconciles first.
@@ -948,6 +985,7 @@ export class SessionModel {
 	 * server's 409 + identity retry covers the wake-race window).
 	 */
 	async send(input: ChatInput, onAccepted?: () => void, questionKey?: string, onDeliverySettled?: () => void, onPreview?: () => void): Promise<boolean> {
+		const startedAt = input.type === "continue" ? undefined : this.visibleAnswerClock?.();
 		let deliverySettled = false;
 		const settleDelivery = () => { if (!deliverySettled) { deliverySettled = true; onDeliverySettled?.(); } };
 		const refused = () => { settleDelivery(); return false; };
@@ -981,6 +1019,8 @@ export class SessionModel {
 		const controller = new AbortController();
 		this.consumeAbort = controller;
 		this.latestRequest = controller;
+		const visibleAnswer: VisibleAnswerSample | undefined = startedAt === undefined ? undefined : { startedAt, sourceIds: new Set() };
+		this.visibleAnswer = visibleAnswer;
 		this.evaluationOwner = (input.type === "plugin-question-answer" && pluginPending?.requiresGrading) ||
 			(input.type === "plugin-problem-submission" && activeProblemOf(currentFlow)?.pluginProblem?.requiresProcessing) ? controller : null;
 		this.setError(null);
@@ -1099,9 +1139,12 @@ export class SessionModel {
 			// flight: the turn is live server-side either way — do not attach
 			// a stream from a view that is gone or superseded.
 			if (this.consumeAbort !== controller) return true;
-			await this.resumeStream(true);
+			const turnId = res.headers.get(TURN_ID_HEADER) ?? undefined;
+			if (visibleAnswer && this.visibleAnswer === visibleAnswer) visibleAnswer.turnId = turnId;
+			await this.resumeStream(true, true, turnId);
 			return true;
 		} catch (err) {
+			if (this.visibleAnswer === visibleAnswer) this.cancelVisibleAnswer();
 			settleDelivery();
 			if (imageBearing && !accepted) this.retireImagePreview(controller);
 			const failedOpening = input.type === "text" && onAccepted !== undefined && !accepted;
@@ -1246,6 +1289,7 @@ export class SessionModel {
 	/** Local detach: cancel the consume, keep the partial tail. The page's
 	 *  settle watch adopts the record when the server turn finishes. */
 	stop(): void {
+		this.cancelVisibleAnswer();
 		this.connectionGeneration++;
 		this.retireImagePreview(this.imagePreview?.owner ?? null);
 		this.releaseImagePost(this.imagePostOwner);

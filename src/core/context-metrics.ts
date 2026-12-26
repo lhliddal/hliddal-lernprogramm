@@ -4,6 +4,10 @@ import { activeCompactionOf, keptIndexFor } from "./compaction.ts";
 import { isPdfAccess } from "./contracts/jobs.ts";
 import type { LhMessage } from "./native-messages.ts";
 
+/** Decision at the start of a user turn. A missing child has no retained exit log. */
+export type DialogueReuse = "resumed" | "fresh" | "unavailable" | "not-ready" | "compacted"
+	| "session-changed" | "scope-changed" | "configuration-changed" | "history-changed" | "budget";
+
 /** App projection, before provider caching, native continuation or serialization.
  * Persist counts only. No prompt, file names, images or per-message shadow log. */
 export interface ContextMetrics {
@@ -13,7 +17,9 @@ export interface ContextMetrics {
 	references?: string;
 	thresholdTokens: number;
 	projections: number;
-	/** The CLI received the added user message only. Projection sizes describe fallback replay. */
+	/** On resume only the new user input is sent. Projection sizes describe fallback replay. */
+	claudeReuse?: DialogueReuse;
+	/** Earlier records only reported successful continuation. */
 	claudeResumed?: true;
 	first: {
 		messages: number;
@@ -59,7 +65,8 @@ export function contextMeter(settings: Settings) {
 				toolChars += chars;
 				if (pdf) {
 					pdfChars += chars;
-					receipts?.set(m.details, chars);
+					// The replay can narrow visual coverage while keeping the original read-page list.
+					if (isPdfAccess(m.details)) receipts?.set(m.details.pagesRead, chars);
 				}
 			}
 			if (!value) {
@@ -71,7 +78,7 @@ export function contextMeter(settings: Settings) {
 					if (m.role !== "toolResult" || m.toolName !== "pdf" || !isPdfAccess(m.details)) continue;
 					if (stale?.has(m.id)) { stalePdfReads++; continue; }
 					previousPdfImages += m.details.coverage.visual.length;
-					const keptChars = receipts?.get(m.details);
+					const keptChars = receipts?.get(m.details.pagesRead);
 					if (keptChars === undefined) continue; // Excluded by an earlier cut.
 					const before = m.content.reduce((n, b) => n + (b.type === "text" ? b.text.length : 0), 0);
 					archivedPdfChars += Math.max(0, before - keptChars);

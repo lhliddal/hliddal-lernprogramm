@@ -1,3 +1,4 @@
+import { callUsage } from "../core/prices.ts";
 import { normalizeContext, type SimpleStreamOptions, type Usage } from "@earendil-works/pi-ai";
 import { composeIlmInstructions } from "../agent/ilm/instructions.ts";
 import { piEngineForSpec, type PiEngine } from "../agent/models.ts";
@@ -79,10 +80,7 @@ function recordUsage(chatId: string, engine: PiEngine, usage: Usage) {
 	stores.chatStore.appendTurnUsage(chatId, {
 		id: crypto.randomUUID(), kind: "preparation", at: new Date().toISOString(),
 		model: engine.model.provider + ":" + engine.model.id,
-		steps: [{
-			inputTokens: usage.input, outputTokens: usage.output, cacheReadTokens: usage.cacheRead,
-			cacheWriteTokens: usage.cacheWrite, cacheWrite1hTokens: usage.cacheWrite1h ?? 0, reasoningTokens: usage.reasoning ?? 0,
-		}],
+		steps: [callUsage(usage, engine.model.provider + ":" + engine.model.id)],
 	});
 }
 

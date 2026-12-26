@@ -135,6 +135,8 @@ export interface PiTurnSubscriber {
  *  in-memory event log + the live subscriber set. The POST response and
  *  the reattach stream are both subscribers onto it. */
 export interface PiTurnHandle {
+	/** Shared with the usage append until settlement, never sent in the SSE body. */
+	timing?: { id: string; firstVisibleTextMs?: number };
 	/** A fresh subscriber stream: FULL replay of the log, then live events
 	 *  until the turn settles (ending [DONE]). Cancelling it detaches the
 	 *  view only — the turn runs on. */
@@ -398,6 +400,7 @@ export function piTurnResponse(handle: PiTurnHandle): Response {
 			"Content-Type": "text/event-stream",
 			"Cache-Control": "no-cache, no-transform",
 			"X-Accel-Buffering": "no",
+			...(handle.timing ? { "X-LH-Turn-Id": handle.timing.id } : {}),
 		},
 	});
 }

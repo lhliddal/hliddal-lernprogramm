@@ -99,6 +99,7 @@ A record message: a native pi message (or our marker) plus the record id.
 export type LhMessage = (UserMessage | AssistantMessage | ToolResultMessage | LhMarkerMessage) & {
     id: string;
     cliContextWindow?: number;
+    claudeReceipt?: true;
     cliContextUsed?: number;
     lhQuestions?: PluginQuestionOccurrenceMap;
     lhQuestionOccurrence?: PluginQuestionOccurrence;
@@ -111,6 +112,7 @@ export type LhMessage = (UserMessage | AssistantMessage | ToolResultMessage | Lh
 
 - [id](#lhmessage-id)
 - [cliContextWindow](#lhmessage-clicontextwindow)
+- [claudeReceipt](#lhmessage-claudereceipt)
 - [cliContextUsed](#lhmessage-clicontextused)
 - [lhQuestions](#lhmessage-lhquestions)
 - [lhQuestionOccurrence](#lhmessage-lhquestionoccurrence)
@@ -128,6 +130,14 @@ App-only metadata: never transmitted as provider/model message content.
 
 ```ts
 cliContextWindow?: number;
+```
+
+### LhMessage claudeReceipt
+
+Claude emitted the transport acknowledgement after a delivery.
+
+```ts
+claudeReceipt?: true;
 ```
 
 ### LhMessage cliContextUsed
