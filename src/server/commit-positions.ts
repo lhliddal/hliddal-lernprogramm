@@ -1,13 +1,14 @@
 /** Save the coordinates of the visible map, including argument junctions.
- * If a merge landed during the drag, extend those coordinates with new nodes. */
+ * Apply explicit drags on top of a complete layout for the current graph. */
 import type { Position } from "../core/contracts.ts";
-import { deriveView, reviewedGraph } from "../core/graph.ts";
-import { settleGraphLayout } from "../core/layout-settle.ts";
+import { layoutKey } from "../core/graph.ts";
+import { graphLayout } from "../core/graph-layout.ts";
+import { layoutInputs, settleGraphLayout } from "../core/layout-settle.ts";
 import { stores } from "./stores.ts";
 
 /** Run once before pending imports resume. GET /api/graph remains read-only. */
 export async function initializeGraphLayout() {
-	if (stores.graphStore.needsLayout()) await settleGraphLayout(stores.graphStore, stores.chatStore, true);
+	await settleGraphLayout(stores.graphStore, stores.chatStore);
 }
 
 /** Max |x| or |y| accepted — NaN/Infinity clamp here, absurd too. */
@@ -26,7 +27,8 @@ export async function commitPositions(input: unknown): Promise<Record<string, Po
 	// the DERIVED arg_ implication nodes (deriveView of the current graph
 	// — the same derivation the snapshot serves, so ids agree by
 	// construction).
-	const known = new Set(deriveView(reviewedGraph(stores.graphStore)).nodes.map((n) => n.id));
+	const { input: graph } = layoutInputs(stores.graphStore, stores.chatStore);
+	const known = new Set(graph.nodes.map(n => n.id));
 
 	const positions: Record<string, Position> = {};
 	for (const [id, value] of Object.entries(raw)) {
@@ -42,10 +44,13 @@ export async function commitPositions(input: unknown): Promise<Record<string, Po
 	}
 	if (Object.keys(positions).length === 0) return {};
 
-	const current = stores.graphStore.readPositions();
-	const next = { ...positions };
-	for (const id of known) if (!next[id] && current[id]) next[id] = current[id];
-	stores.graphStore.writePositions(next);
-	if (Object.keys(next).length < known.size) await settleGraphLayout(stores.graphStore, stores.chatStore);
+	const key = layoutKey(graph);
+	const current = stores.graphStore.readPositions(key);
+	const next = { ...current, ...positions };
+	if (Object.keys(next).length < known.size) {
+		const layout = await graphLayout(graph);
+		for (const [id, point] of layout) next[id] ??= point;
+	}
+	stores.graphStore.writePositions(next, key);
 	return positions;
 }

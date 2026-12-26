@@ -121,4 +121,18 @@ describe("commitPositions (the arg_ fix)", () => {
 		await initializeGraphLayout();
 		assert.deepEqual(readPositions(), { ...placed, n_b: { x: 310, y: 75 } });
 	});
+
+	it("invalidates complete coordinates when a new dependency changes only the springs", async () => {
+		const { initializeGraphLayout } = await import("../src/server/commit-positions.ts");
+		const { graphSnapshot } = await import("../src/core/graph.ts");
+		const { graphLayout } = await import("../src/core/graph-layout.ts");
+		const { stores } = await import("../src/server/stores.ts");
+		await commitPositions({ n_b: { x: 9000, y: 75 } });
+		assert.equal(graphSnapshot(stores).positions?.n_b?.x, 9000);
+		appendChain({ id: "arg_new", premises: ["n_a"], conclusion: "n_b", provenance: [], createdAt: "now" });
+		const changed = graphSnapshot(stores);
+		assert.equal(changed.positions, undefined);
+		await initializeGraphLayout();
+		assert.deepEqual(graphSnapshot(stores).positions, Object.fromEntries(await graphLayout(changed)));
+	});
 });

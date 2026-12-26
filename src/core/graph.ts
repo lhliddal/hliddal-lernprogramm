@@ -49,7 +49,8 @@
  * the composition root (src/server/stores.ts) wires the fs adapters in.
  */
 
-import { randomBytes } from "node:crypto";
+import { layoutGeometry, type LayoutInput } from "./graph-layout.ts";
+import { createHash, randomBytes } from "node:crypto";
 import type { CoverageEntry } from "./contracts/graph.ts";
 import type {
 	AuditVerdicts,
@@ -361,6 +362,10 @@ function regionTopics(names: string[]): string | null {
 	return second ? first.name + " · " + second.name : first.name;
 }
 
+export function layoutKey(input: LayoutInput) {
+	return createHash("sha256").update(JSON.stringify(layoutGeometry(input))).digest("hex");
+}
+
 /** Everything the home graph view needs, in one fetch (shape: contracts). */
 export function graphSnapshot(deps: {
 	graphStore: GraphStore;
@@ -452,7 +457,7 @@ export function graphSnapshot(deps: {
 	attachImpToCommunities(clusters, graph.nodes, graph.chains);
 
 	// The client can place missing points using the same layout as the server.
-	const positions = deps.graphStore.readPositions();
+	const positions = deps.graphStore.readPositions(layoutKey({ ...view, clusters: communities }));
 
 	return {
 		nodes,

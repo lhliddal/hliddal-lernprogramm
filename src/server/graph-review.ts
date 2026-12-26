@@ -18,7 +18,7 @@ import type { DerivedGraph } from "../core/graph.ts";
 import { applySubjectPlacements } from "../core/graph-topics.ts";
 import { validSuggestions } from "../core/graph-review.ts";
 import { reviewLabel, type ReviewRun, type ReviewStatus, type ReviewSuggestion } from "../core/graph-review-types.ts";
-import { layoutInputs, settleGraphLayout } from "../core/layout-settle.ts";
+import { settleGraphLayout } from "../core/layout-settle.ts";
 import { THINKING_LEVELS } from "../core/settings.ts";
 import { resolveRoleSpec } from "../core/settings-resolution.ts";
 import { providerKeyPresent } from "./keys.ts";
@@ -230,9 +230,8 @@ function status(runs: ReviewRun[]) {
 function write(runs: ReviewRun[], changed: ReviewRun["operations"]) {
 	// A rename can change an implicit topic match. Only a source heading
 	// is guaranteed to have no spatial effect.
-	const before = changed.some(op => op.kind !== "title") ? layoutInputs(graphStore, chatStore).input : undefined;
 	graphStore.writeReviews(runs);
-	if (before) return settleGraphLayout(graphStore, chatStore, before)
+	if (changed.some(op => op.kind !== "title")) return settleGraphLayout(graphStore, chatStore)
 		.catch(err => console.warn("Graph layout could not be refreshed", err));
 }
 

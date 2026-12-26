@@ -1,9 +1,9 @@
 import type { ChatStore, GraphStore } from "./ports.ts";
-import { graphLayout, reviewedLayout, type LayoutInput } from "./graph-layout.ts";
+import { graphLayout } from "./graph-layout.ts";
 import { isDeepStrictEqual } from "node:util";
 import { birthSessionOf } from "./session-clusters.ts";
 import { applySubjectPlacements, topicPartition } from "./graph-topics.ts";
-import { deriveView, reviewedGraph } from "./graph.ts";
+import { deriveView, layoutKey, reviewedGraph } from "./graph.ts";
 
 type LayoutStore = Pick<GraphStore, "readNodes" | "readChains" | "readPositions" | "writePositions" | "readReviews"> & Partial<Pick<GraphStore, "readSources">>;
 
@@ -28,22 +28,19 @@ export function layoutInputs(
 	return { reviews, input: { ...view, clusters: communities } };
 }
 
-/** Growth extends the saved map. Reviews compare the whole batch against the
- * previous geometry. Explicit regrouping always releases the old coordinates. */
+/** One solve per changed batch. Never feed previous positions into the simulation. */
 export async function settleGraphLayout(
 	graphStore: LayoutStore,
 	chatStore?: Pick<ChatStore, "getChat">,
-	regroup: boolean | LayoutInput = false,
 ): Promise<void> {
 	const { input, reviews } = layoutInputs(graphStore, chatStore);
 	if (!input.nodes.length) return;
+	const key = layoutKey(input);
+	const cached = graphStore.readPositions(key);
+	if (input.nodes.every(n => cached[n.id])) return;
 	const before = graphStore.readPositions();
-	const saved = new Map(Object.entries(before));
-	const next = typeof regroup === "boolean"
-		? await graphLayout(input, regroup ? undefined : saved, saved)
-		: await reviewedLayout(regroup, input, saved);
-	if (typeof regroup !== "boolean" && isDeepStrictEqual(next, saved)) return;
+	const next = await graphLayout(input);
 	if (!isDeepStrictEqual(before, graphStore.readPositions()) ||
 		!isDeepStrictEqual(reviews, graphStore.readReviews?.() ?? [])) return;
-	graphStore.writePositions(Object.fromEntries(next));
+	graphStore.writePositions(Object.fromEntries(next), key);
 }

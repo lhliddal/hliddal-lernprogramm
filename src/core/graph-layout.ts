@@ -9,49 +9,34 @@ function valid(p?: Position): p is Position {
 	return !!p && Number.isFinite(p.x) && Number.isFinite(p.y);
 }
 
-/** Saved Canvas coordinates are anchors. A previous layout from another
- * renderer, or before regrouping, provides orientation but no constraints. */
-export async function graphLayout(
-	graph: LayoutInput, previous?: Coordinates, seed?: Coordinates,
-): Promise<Map<string, Position>> {
-	const positions = new Map<string, Position>();
-	for (const { id } of graph.nodes) {
-		const p = previous?.get(id);
-		if (valid(p)) positions.set(id, { x: p.x, y: p.y });
-	}
-	if (positions.size === graph.nodes.length) return positions;
-
-	const map = graphMap(graph);
-	// Junctions must not reserve space, even in a partially saved map.
-	for (const { id } of graph.impLinks) positions.delete(id);
-	if (positions.size) {
-		// Give new subjects their own layout beside the saved map.
-		const fresh = new Set(map.combos.filter(c => c.data.kind === "subject" && !c.data.members.some(id => positions.has(id)))
-			.flatMap(c => c.data.members));
-		if (fresh.size) {
-			for (const { id, conclusion } of graph.impLinks) if (fresh.has(conclusion)) fresh.add(id);
-			const island = arrange(graphMap(graph, fresh));
-			const a = graphBounds(positions.values()), b = graphBounds(island.values());
-			const beside = a.width < 1.5 * a.height;
-			const dx = a.x - b.x + (beside ? (a.width + b.width) / 2 + 160 : 0);
-			const dy = a.y - b.y + (beside ? 0 : (a.height + b.height) / 2 + 160);
-			for (const [id, p] of island) positions.set(id, { x: p.x + dx, y: p.y + dy });
-		}
-		if (map.nodes.some(n => !positions.has(n.id))) extend(map, positions);
-	} else {
-		for (const [id, p] of arrange(map, seed)) positions.set(id, p);
-	}
-
-	return withJunctions(graph, positions, previous);
+// The simulation is order-sensitive. Import order and randomly assigned
+// identifiers must not decide the starting spiral or the order of springs.
+function compare(a: string, b: string) {
+	return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function withJunctions(graph: LayoutInput, positions: Map<string, Position>, previous?: Coordinates) {
-	// Keep the ledger compatible with the complete argument view. Technical
-	// junctions never enter the simulations or stand in for a statement.
+function layoutMap(graph: LayoutInput) {
+	const nodes = graph.nodes.toSorted((a, b) => compare(a.statement, b.statement) || compare(a.id, b.id));
+	const map = graphMap({ ...graph, nodes });
+	const rank = new Map(nodes.map((n, i) => [n.id, i]));
+	for (const { data } of map.combos) data.members.sort((a, b) => rank.get(a)! - rank.get(b)!);
+	return map;
+}
+
+function orderedLinks(nodes: Iterable<string>, links: GraphMap["edges"]) {
+	const order = new Map(Array.from(nodes, (id, i) => [id, i]));
+	const rank = (id: string) => order.get(id)!;
+	return links.map(({ from, to, count }) => rank(from) < rank(to) ? { from, to, count } : { from: to, to: from, count })
+		.sort((a, b) => rank(a.from) - rank(b.from) || rank(a.to) - rank(b.to));
+}
+
+/** Only an intact snapshot can be reused. A solve always starts from the
+ * same inputs, including after growth, regrouping or an explicit reset. */
+export async function graphLayout(graph: LayoutInput, cached?: Coordinates): Promise<Map<string, Position>> {
+	if (cached?.size === graph.nodes.length && graph.nodes.every(n => valid(cached.get(n.id)))) return new Map(cached);
+	const positions = arrange(layoutMap(graph));
 	for (const { id, premises, conclusion } of graph.impLinks) {
-		const saved = previous?.get(id);
-		if (valid(saved)) { positions.set(id, saved); continue; }
-		const start = graphCenter(premises, positions), end = positions.get(conclusion);
+		const start = graphCenter(premises.toSorted(), positions), end = positions.get(conclusion);
 		if (start && end) positions.set(id, { x: (start.x + 2 * end.x) / 3, y: (start.y + 2 * end.y) / 3 });
 	}
 	return positions;
@@ -63,12 +48,12 @@ const points = 0.94;
 
 /** Project the same dependencies at each depth. Children inherit the
  * displacement of their parent and shorter branches keep their last topic. */
-function arrange(map: GraphMap, seed?: Coordinates) {
+function arrange(map: GraphMap) {
 	const subjects = 0.45, topics = 0.82;
 	const initial = new Map<string, Position>();
 	for (const [index, { id }] of map.nodes.entries()) {
-		const p = seed?.get(id);
-		initial.set(id, valid(p) ? p : spiral(index));
+		const angle = index * 2.39996323, r = 20 * Math.sqrt(index);
+		initial.set(id, { x: r * Math.cos(angle), y: r * Math.sin(angle) });
 	}
 	const regions = new Map<string, Region>();
 	let depth = 0;
@@ -99,7 +84,7 @@ function arrange(map: GraphMap, seed?: Coordinates) {
 			}
 		}
 		if (!active.size) continue;
-		const ties = map.project(membership).map(({ from, to, count }) => ({
+		const ties = orderedLinks(active.keys(), map.project(membership)).map(({ from, to, count }) => ({
 			source: active.get(from)!, target: active.get(to)!, count,
 		}));
 		type Tie = typeof ties[number];
@@ -124,7 +109,7 @@ function arrange(map: GraphMap, seed?: Coordinates) {
 		const origin = region?.origin ?? p;
 		bodies.set(id, { home, x: home.x + (p.x - origin.x) * points, y: home.y + (p.y - origin.y) * points });
 	}
-	return relaxPoints(bodies, map.edges);
+	return relaxPoints(bodies, orderedLinks(bodies.keys(), map.edges));
 }
 
 function relaxPoints(bodies: Map<string, Point>, edges: GraphMap["edges"]) {
@@ -164,107 +149,13 @@ export function graphCenter(ids: readonly string[], positions: Coordinates) {
 	return count ? { x: x / count, y: y / count } : undefined;
 }
 
-/** Grow connected batches from their saved neighbours, then place isolated
- * members near their topic or its nearest known parent. No new simulation. */
-function extend(map: GraphMap, positions: Map<string, Position>) {
-	const byId = new Map(map.nodes.map(n => [n.id, n]));
-	const homes = new Map<string, Position>();
-	for (const { id, data } of map.combos) {
-		const p = graphCenter(data.members, positions);
-		if (p) homes.set(id, p);
-	}
-	const neighbours = new Map(map.nodes.map(n => [n.id, [] as string[]]));
-	for (const { from, to } of map.edges) {
-		if (byId.get(from)?.combo !== byId.get(to)?.combo) continue;
-		neighbours.get(from)!.push(to);
-		neighbours.get(to)!.push(from);
-	}
-	const remaining = new Set(map.nodes.map(n => n.id).filter(id => !positions.has(id)).sort());
-	const next = new Set<string>();
-	const enqueue = (id: string) => {
-		for (const neighbour of neighbours.get(id) ?? []) if (remaining.has(neighbour)) next.add(neighbour);
-	};
-	for (const id of [...positions.keys()].sort()) enqueue(id);
-	const box = graphBounds(positions.values());
-	let rim = { x: box.x + box.width / 2 + 120, y: box.y };
-	// A batch of isolates often shares a single origin. Occupied spots
-	// stay occupied for this solve, so resume the spiral where it left off.
-	const cursor = new Map<Position, number>();
-	while (remaining.size) {
-		const id = next.values().next().value ?? remaining.values().next().value!;
-		remaining.delete(id);
-		next.delete(id);
-		const node = byId.get(id)!;
-		const home = node.parents.find(c => homes.has(c.id));
-		const near = graphCenter(neighbours.get(id)!, positions);
-		const origin = near ?? (home ? homes.get(home.id) : undefined);
-		const anchor = origin ?? rim;
-		for (let i = cursor.get(anchor) ?? 0; ; i++) {
-			// A growing chain should not repeat the same displacement at every hop.
-			const delta = spiral(i, near ? positions.size : 0);
-			const x = anchor.x + delta.x, y = anchor.y + delta.y;
-			let free = true;
-			for (const [other, p] of positions) {
-				if (Math.abs(x - p.x) >= 64 || Math.abs(y - p.y) >= 64) continue;
-				const gap = byId.get(other)?.combo === node.combo ? 26 : 64;
-				if ((x - p.x) ** 2 + (y - p.y) ** 2 < gap ** 2) { free = false; break; }
-			}
-			if (!free) continue;
-			const p = { x, y };
-			positions.set(id, p);
-			cursor.set(anchor, i + 1);
-			for (const group of node.parents) if (!homes.has(group.id)) homes.set(group.id, p);
-			break;
-		}
-		if (!origin && node.combo) rim = { x: rim.x + 180, y: box.y };
-		enqueue(id);
-	}
-}
-
-function spiral(i: number, phase = 0) {
-	const r = 20 * Math.sqrt(i);
-	const angle = (i + phase) * 2.39996323;
-	return { x: r * Math.cos(angle), y: r * Math.sin(angle) };
-}
-
-/** Compare the inputs the force solver actually sees, after projecting complete
- * arguments. A different relation label need not move a single point. */
-export function reviewedLayout(before: LayoutInput, after: LayoutInput, saved: Coordinates) {
-	const old = graphMap(before), next = graphMap(after);
-	const previous = new Map(old.nodes.map(n => [n.id, n.combo]));
-	const regroup = () => graphLayout(after, undefined, saved);
-	if (previous.size !== next.nodes.length || next.nodes.some(n => !previous.has(n.id) || previous.get(n.id) !== n.combo)) return regroup();
-
-	const pairs = (map: GraphMap) => new Map(map.edges.map(e => [JSON.stringify([e.from, e.to]), e]));
-	const a = pairs(old), b = pairs(next);
-	const local = new Set<string>();
-	for (const key of new Set([...a.keys(), ...b.keys()])) {
-		if (a.get(key)?.count === b.get(key)?.count) continue;
-		const { from, to } = (a.get(key) ?? b.get(key))!;
-		const region = previous.get(from);
-		// Inter-region ties affect the parent simulation. Within a region
-		// the point solver uses one spring per pair, independent of count.
-		if (!region || region !== previous.get(to)) return regroup();
-		if (!a.has(key) || !b.has(key)) local.add(region);
-	}
-	if (!local.size) {
-		// Metadata alone must not trigger placement of unrelated missing points.
-		const junctions = new Set(before.impLinks.map(link => link.id));
-		if (after.impLinks.length === junctions.size && after.impLinks.every(link => junctions.has(link.id))) return saved;
-		return graphLayout(after, saved);
-	}
-	if (next.nodes.some(n => !valid(saved.get(n.id)))) return regroup();
-
-	const positions = new Map(next.nodes.map(n => [n.id, saved.get(n.id)!]));
-	const bodies = new Map<string, Point>();
-	for (const { id, data } of next.combos) {
-		if (!local.has(id)) continue;
-		const home = graphCenter(data.members, positions)!;
-		for (const member of data.members) {
-			if (previous.get(member) === id) bodies.set(member, { ...positions.get(member)!, home });
-		}
-	}
-	const links = next.edges.filter(e => bodies.has(e.from) && bodies.has(e.to));
-	for (const [id, point] of relaxPoints(bodies, links)) positions.set(id, point);
-	return withJunctions(after, positions);
+/** Capture the geometry, ignoring labels and relation changes that leave
+ * the projected springs unchanged. */
+export function layoutGeometry(graph: LayoutInput) {
+	const map = layoutMap(graph);
+	return [
+		map.nodes.map(n => [n.id, n.parents.map(p => p.id)]),
+		orderedLinks(map.nodes.map(n => n.id), map.edges),
+		graph.impLinks.toSorted((a, b) => compare(a.id, b.id)).map(l => [l.id, l.premises.toSorted(), l.conclusion]),
+	];
 }

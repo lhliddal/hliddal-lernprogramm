@@ -69,7 +69,7 @@ export class GraphCanvasRenderer {
 			const first = !this.data;
 			if (snapshotChanged || rearrange) {
 				const saved = new Map(Object.entries(data.snapshot.positions ?? {}));
-				const next = await graphLayout(data.snapshot, rearrange ? undefined : saved, rearrange ? this.positions : undefined);
+				const next = await graphLayout(data.snapshot, rearrange ? undefined : saved);
 				if (generation !== this.generation) return;
 				const moved = review && [...next].some(([id, p]) => {
 					const prior = this.positions.get(id);

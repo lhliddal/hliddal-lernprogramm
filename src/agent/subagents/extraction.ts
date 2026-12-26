@@ -30,7 +30,7 @@ import type {
 import { getGraph, mergeFindings, type DerivedGraph, type EmissionStats, type GraphDeps } from "../../core/graph.ts";
 import type { GraphStore } from "../../core/ports.ts";
 import { emit } from "../../core/events.ts";
-import { layoutInputs, settleGraphLayout } from "../../core/layout-settle.ts";
+import { settleGraphLayout } from "../../core/layout-settle.ts";
 import { batchRuns, coverageOf, messageViewLines, teachingEvidenceMessages } from "../../core/coverage.ts";
 import { failedOutputCallIds, type LhMessage } from "../../core/native-messages.ts";
 import { prepareAuditorReview } from "../tools/graph.ts";
@@ -1266,21 +1266,14 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 	}
 
 	// One layout per source, including committed parts of interrupted runs.
-	// An argument between existing statements changes forces even when every
-	// point already has coordinates. Growth uses the existing extension path.
 	function sourceLayout() {
-		let before: ReturnType<typeof layoutInputs>["input"] | undefined;
-		let growth = false, changed = false;
+		let changed = false;
 		return {
-			prepare(findings: SessionFindings) {
-				if (!growth && findings.chains.length) before ??= layoutInputs(graphStore, chatStore).input;
-			},
 			merged(stats: EmissionStats) {
-				growth ||= stats.nodes > 0;
-				changed ||= growth || !!stats.chains || !!stats.droppedChains;
+				changed ||= !!stats.nodes || !!stats.chains || !!stats.droppedChains;
 			},
 			async settle() {
-				if (changed) await settleGraphLayout(graphStore, chatStore, growth ? false : before);
+				if (changed) await settleGraphLayout(graphStore, chatStore);
 			},
 		};
 	}
@@ -1334,7 +1327,6 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 								// Checkpoint the snapshotted messages. A later mutation changes
 								// the fingerprint and honestly makes the prose uncovered again.
 								const foldedAt = new Date().toISOString();
-								layout.prepare(findings);
 								const batchStats = mergeFindings(chatId, findings, auditResult, { chatStore, graphStore }, {
 									foldedAt,
 									coverage: batch
@@ -1578,7 +1570,6 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 								setPhase(jobKey, "auditing", "notes", input.filePath, part);
 								const auditResult = await audit(jobKey, input.id, findings, input.comment);
 								setPhase(jobKey, "merging", "notes", input.filePath, part);
-								layout.prepare(findings);
 								const merged = mergeFindings(
 									id,
 									findings,

@@ -129,18 +129,18 @@ test("exact titles fill gaps only for unique active topics and never override ex
 	assert.deepEqual(clusters.find(c => c.id === "C")?.members, ["Root Locus"]);
 });
 
-test("only explicit regroup releases existing anchors", async () => {
+test("stale coordinates cannot anchor a new topic", async () => {
 	const previous = { a: { x: -1000, y: 0 }, b: { x: 1000, y: 0 }, c: { x: 0, y: 0 } };
-	async function spread(regroup: boolean) {
+	async function spread() {
 		let next: Record<string, Position> = {};
 		await settleGraphLayout({
-			readNodes: () => [node("a"), node("b"), node("c")], readChains: () => [], readPositions: () => previous,
+			readNodes: () => [node("a"), node("b"), node("c")], readChains: () => [], readPositions: key => key ? {} : previous,
 			readReviews: () => [run({ kind: "group", name: "Arbeit", members: ["a", "b", "c"] })],
 			writePositions: p => { next = p; },
-		}, undefined, regroup);
+		});
 		return Math.abs(next.a!.x - next.b!.x);
 	}
-	assert.ok(await spread(true) < (await spread(false)) / 2);
+	assert.ok(await spread() < 1000);
 });
 
 test("a local application follows the base rather than proof neighbours, without a placement cascade", () => {

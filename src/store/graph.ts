@@ -153,7 +153,6 @@ function isRun(value: unknown): value is ReviewRun {
 
 export const graphStore: GraphStore & {
 	readReviews(): ReviewRun[];
-	needsLayout(): boolean;
 	writeReviews(runs: ReviewRun[]): void;
 } = {
 	readReviews() {
@@ -246,14 +245,12 @@ export const graphStore: GraphStore & {
 	},
 
 	// ── the layout ledger (config.POSITIONS_FILE — a JSON map) ──
-	readPositions(): Record<string, Position> {
-		return readPositionMap().positions;
+	readPositions(layoutKey?: string): Record<string, Position> {
+		const cache = readPositionMap(!!layoutKey);
+		return !layoutKey || cache.key === layoutKey ? cache.positions : {};
 	},
-	needsLayout() {
-		return !readPositionMap(true).current;
-	},
-	writePositions(positions: Record<string, Position>): void {
-		writePositionMap(positions);
+	writePositions(positions: Record<string, Position>, key?: string): void {
+		writePositionMap(positions, key);
 	},
 
 	/** THE DESTRUCTIVE SEAM (wave 6 session deletion): atomic full-content
@@ -314,10 +311,9 @@ export const graphStore: GraphStore & {
 	},
 };
 
-/** The layout version belongs to the rebuildable position cache only.
- * An older map still provides useful initial coordinates for the first solve. */
-const LAYOUT = "canvas-1";
-function readPositionMap(initializing = false): { positions: Record<string, Position>; current: boolean } {
+/** The layout version belongs to the rebuildable position cache only. */
+const LAYOUT = "canvas-2";
+function readPositionMap(initializing = false): { positions: Record<string, Position>; key?: string } {
 	const positions: Record<string, Position> = {};
 	try {
 		const parsed: unknown = JSON.parse(fs.readFileSync(POSITIONS_FILE, "utf-8"));
@@ -325,17 +321,18 @@ function readPositionMap(initializing = false): { positions: Record<string, Posi
 			for (const [id, value] of Object.entries(parsed.positions)) {
 				if (isPosition(value)) positions[id] = { x: value.x, y: value.y };
 			}
-			return { positions, current: parsed.layout === LAYOUT && Object.keys(positions).length > 0 };
+			const key = parsed.layout === LAYOUT && typeof parsed.key === "string" ? parsed.key : undefined;
+			return { positions, key };
 		}
 	} catch (error) {
 		if (initializing && !(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 	}
-	return { positions, current: false };
+	return { positions };
 }
 
-function writePositionMap(positions: Record<string, Position>): void {
+function writePositionMap(positions: Record<string, Position>, key?: string): void {
 	fs.mkdirSync(path.dirname(POSITIONS_FILE), { recursive: true });
-	writeFileAtomicSync(POSITIONS_FILE, JSON.stringify({ positions, layout: LAYOUT, updatedAt: new Date().toISOString() }, null, "\t"));
+	writeFileAtomicSync(POSITIONS_FILE, JSON.stringify({ positions, key, layout: LAYOUT, updatedAt: new Date().toISOString() }, null, "\t"));
 }
 
 const isPosition = (v: unknown): v is Position =>

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { GraphNode, Position } from "../src/core/contracts.ts";
-import { graphLayout, reviewedLayout } from "../src/core/graph-layout.ts";
+import { graphLayout, layoutGeometry } from "../src/core/graph-layout.ts";
 import { settleGraphLayout } from "../src/core/layout-settle.ts";
 
 const createdAt = "2026-09-13T00:00:00.000Z";
@@ -42,21 +42,21 @@ test("splitting a subject across files and chats does not change its geometry", 
 	] }));
 });
 
-test("partial legacy coordinates seed one solve, then the saved map is reused exactly", async () => {
+test("partial legacy coordinates are discarded, then the saved map is reused exactly", async () => {
 	const graph = {
 		nodes: ["a", "b", "loose"].map(node), edges: [edge("a", "b")], impLinks: [],
 		clusters: [topic("one", "s", ["a", "b"])],
 	};
 	const seed = new Map([["a", { x: 400, y: -300 }], ["b", { x: NaN, y: 1 }]]);
-	const placed = await graphLayout(graph, undefined, seed);
+	const placed = await graphLayout(graph, seed);
 	assert.notDeepEqual(placed.get("a"), seed.get("a"));
 	assert.equal(placed.size, graph.nodes.length);
 	for (const { x, y } of placed.values()) assert.ok(Number.isFinite(x) && Number.isFinite(y));
-	assert.deepEqual(placed, await graphLayout(graph, undefined, seed));
+	assert.deepEqual(placed, await graphLayout(graph, seed));
 	assert.deepEqual(placed, await graphLayout(graph, placed));
 });
 
-test("growth preserves dragged anchors, skips deleted ids and places new neighbours and isolates locally", async () => {
+test("growth recomputes all points independent of previous anchors and import order", async () => {
 	const graph = {
 		nodes: ["a", "b", "c", "d", "e", "arg_bc", "loose"].map(node),
 		clusters: [topic("one", "s", ["a"]), topic("two", "t", ["b", "c", "d", "e", "loose"])],
@@ -65,33 +65,35 @@ test("growth preserves dragged anchors, skips deleted ids and places new neighbo
 	};
 	const previous = new Map([["a", { x: -400, y: 0 }], ["b", { x: 400, y: 0 }], ["gone", { x: 0, y: 0 }]]);
 	const p = await graphLayout(graph, previous);
-	assert.deepEqual(p.get("a"), previous.get("a"));
-	assert.deepEqual(p.get("b"), previous.get("b"));
+	assert.deepEqual(p, await graphLayout(graph));
 	assert.equal(p.has("gone"), false);
 	for (const id of ["c", "d", "e", "arg_bc", "loose"]) {
 		assert.ok(distance(p.get(id)!, p.get("b")!) < 200, id);
 	}
 	assert.equal(new Set([...p.values()].map(({ x, y }) => x + "," + y)).size, graph.nodes.length);
 	assert.deepEqual(await graphLayout(graph, p), p);
-	assert.deepEqual(await graphLayout({ ...graph, nodes: graph.nodes.toReversed() }, previous), p);
+	const reordered = {
+		...graph, nodes: graph.nodes.toReversed(), edges: graph.edges.toReversed(),
+		clusters: graph.clusters.toReversed().map(c => ({ ...c, members: c.members.toReversed() })),
+	};
+	assert.deepEqual(await graphLayout(reordered, previous), p);
+	assert.deepEqual(layoutGeometry(reordered), layoutGeometry(graph));
 });
 
-test("a new subject keeps its own internal layout and leaves the existing map intact", async () => {
+test("new subjects enter the same simulation as existing subjects", async () => {
 	const old = new Map([["a", { x: 25, y: 80 }], ["b", { x: 40, y: 100 }]]);
 	const fresh = {
 		nodes: ["c", "d", "e"].map(node), edges: [edge("c", "d")], impLinks: [],
 		clusters: [topic("two", "t", ["c", "d"]), topic("three", "t", ["e"])],
 	};
-	const island = await graphLayout(fresh);
-	const full = await graphLayout({
+	const graph = {
 		...fresh, nodes: [node("a"), node("b"), ...fresh.nodes], edges: [...fresh.edges, edge("b", "c")],
 		clusters: [topic("one", "s", ["a", "b"]), ...fresh.clusters],
-	}, old);
-	for (const [id, p] of old) assert.deepEqual(full.get(id), p);
-	for (const [id, p] of island) {
-		assert.ok(distance(full.get(id)!, old.get("b")!) >= 160);
-		assert.ok(Math.abs(distance(full.get(id)!, full.get("c")!) - distance(p, island.get("c")!)) < 1e-6);
-	}
+	};
+	const full = await graphLayout(graph, old);
+	assert.deepEqual(full, await graphLayout(graph));
+	assert.notDeepEqual(full.get("a"), old.get("a"));
+	assert.notDeepEqual(full, await graphLayout({ ...graph, edges: fresh.edges }));
 });
 
 test("server settles only live nodes and multi-premise junctions, rejecting a stale write after an intervening drag", async () => {
@@ -110,25 +112,22 @@ test("server settles only live nodes and multi-premise junctions, rejecting a st
 	assert.equal(written.length, 0);
 	await settleGraphLayout(store);
 	assert.deepEqual(Object.keys(written[0]!).sort(), ["a", "arg_bcd", "b", "c", "d"]);
-	const pending = settleGraphLayout(store, undefined, true);
+	const pending = settleGraphLayout(store);
 	previous = { a: { x: 1, y: 20 } };
 	await pending;
 	assert.equal(written.length, 1);
 });
 
-test("review batches compare projected geometry and only rerun the level that changed", async () => {
+test("cache identity follows projected geometry", () => {
 	const graph = {
 		nodes: ["a", "b", "c", "d", "e"].map(node), impLinks: [],
 		clusters: [topic("left", "s", ["a", "b", "c"]), topic("right", "t", ["d", "e"])],
 		edges: [edge("a", "b"), edge("d", "e")],
 	};
-	const saved = await graphLayout(graph);
+	const saved = layoutGeometry(graph);
 	const equivalent = { ...graph, edges: [edge("b", "a"), edge("d", "e")] };
-	assert.deepEqual(await reviewedLayout(graph, equivalent, saved), saved);
+	assert.deepEqual(layoutGeometry(equivalent), saved);
 	const local = { ...graph, edges: [...graph.edges, edge("b", "c")] };
-	const points = await reviewedLayout(graph, local, saved);
-	assert.notDeepEqual(points.get("c"), saved.get("c"));
-	assert.deepEqual(points.get("d"), saved.get("d"));
-	const global = { ...local, edges: [...local.edges, edge("a", "e")] };
-	assert.deepEqual(await reviewedLayout(local, global, points), await graphLayout(global, undefined, points));
+	assert.notDeepEqual(layoutGeometry(local), saved);
+	assert.notDeepEqual(layoutGeometry({ ...graph, clusters: [] }), saved);
 });

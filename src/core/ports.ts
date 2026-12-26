@@ -160,9 +160,9 @@ export interface GraphStore {
 
 	/** The layout ledger (config.POSITIONS_FILE): nodeId → resting {x,y}.
 	 *  Updated by extraction, regrouping and manual position changes. */
-	readPositions(): Record<string, Position>;
+	readPositions(layoutKey?: string): Record<string, Position>;
 	/** Replace the whole ledger (the settle is a full-graph computation). */
-	writePositions(positions: Record<string, Position>): void;
+	writePositions(positions: Record<string, Position>, layoutKey?: string): void;
 
 	/** THE DESTRUCTIVE SEAM (session-deletion wave 6, owner 2026-09-22 —
 	 *  the first non-append operation on these ledgers): atomically

@@ -12,6 +12,7 @@ fs.writeFileSync(process.env.LH_AUTH_FILE, "{}");
 after(() => fs.rmSync(root, { force: true, recursive: true }));
 
 const { stores: { graphStore, chatStore } } = await import("../src/server/stores.ts");
+const { commitPositions } = await import("../src/server/commit-positions.ts");
 const { graphReviewRequest } = await import("../src/server/graph-review.ts");
 const { graphView, deleteGraphNode } = await import("../src/server/graph.ts");
 const { GET, POST } = await import("../app/api/graph/review/route.ts");
@@ -134,8 +135,8 @@ it("limits deep evidence to tutor text, blocks duplicate starts and discards lat
 it("reviews headings and names independently of source identity and reverts without moving the graph", async () => {
 	graphStore.upsertSource({ id: "src_a", filePath: "notes/Original.pdf", importedAt: "now" });
 	const raw = graphStore.readNodes();
-	const positions = { n_a: { x: 8, y: 9 } };
-	graphStore.writePositions(positions);
+	await commitPositions({ n_a: { x: 8, y: 9 } });
+	const positions = graphStore.readPositions();
 	const review = await graphReviewRequest(request({ action: "start", level: "normal" }), async ({ clusters }) => {
 		assert.equal(clusters[0]?.label, "Original");
 		return [
@@ -240,7 +241,7 @@ it("applies clear decisions immediately and undoes the mixed run together withou
 	const chain = { id: "arg_source", premises: ["n_a"], conclusion: "n_c", provenance: [], createdAt: "now" };
 	graphStore.rewriteLedgers({ chains: [chain] });
 	const saved = Object.fromEntries(["n_a", "n_b", "n_c", "n_d"].map((id, i) => [id, { x: 10000 * i, y: 0 }]));
-	graphStore.writePositions(saved);
+	await commitPositions(saved);
 	const label = { kind: "rename", id: "n_d", name: "Dynamik", reason: "Mehrdeutig" } as const;
 	await graphReviewRequest(request({ action: "start", level: "normal" }), async () => [
 		{ kind: "remove", premises: ["n_a"], conclusion: "n_c", reason: "Keine Folgerung", clear: true },
