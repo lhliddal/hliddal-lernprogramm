@@ -10,7 +10,7 @@ import { PluginGraphActions } from "@/components/plugin-chrome";
 import { useGraphDisplay } from "./settings/graph-display";
 import Link from "next/link";
 import { BrandWordmark } from "@/components/brand-wordmark";
-import { FileTextIcon, ListTreeIcon, Loader2Icon, MaximizeIcon, SearchIcon } from "lucide-react";
+import { ArrowUpRightIcon, FileTextIcon, ListTreeIcon, Loader2Icon, MaximizeIcon, MessageSquareIcon, SearchIcon, XIcon } from "lucide-react";
 import {
 	filePathLabel, graphFolderIds, graphFolderVisibleIds, propositionSessionHref,
 	type GraphCostSummary, type GraphNode, type GraphSnapshot, type SourceOrganization,
@@ -395,7 +395,7 @@ export function GraphChromeRow({
  *  and Markdown, never streamed. `.lh-prose` sets the chat font and size
  *  in unlayered CSS that beats Tailwind's type utilities — the variable
  *  overrides are what keep the card's own type. */
-const NODE_CARD_TYPE = "[--font-prose:var(--font-ui)] " +
+const NODE_CARD_TYPE =
 	"[&_[data-streamdown=inline-code]]:[font-size:inherit] [&_[data-streamdown=inline-code]]:[color:inherit]";
 /** The empty graph keeps the first action clear without zero-valued statistics. */
 export function GraphEmptyState() {
@@ -416,18 +416,81 @@ export function GraphEmptyState() {
 export function NodeCardText({ name, statement }: Pick<GraphNode, "name" | "statement">) {
 	return (
 		<>
-			<ToolContentResponse
+			<div role="heading" aria-level={2} className="min-w-0 pr-8 [overflow-wrap:anywhere]">
+				<ToolContentResponse
+					mode="static"
+					className={`${NODE_CARD_TYPE} font-semibold [--font-prose:var(--font-ui)] [--lh-prose-size:var(--text-lg)] [--lh-prose-leading:1.3]`}
+				>
+					{name}
+				</ToolContentResponse>
+			</div>
+			{statement.trim() && <ToolContentResponse
 				mode="static"
-				className={`${NODE_CARD_TYPE} font-medium [--lh-prose-size:var(--text-sm)] [--lh-prose-leading:1.375]`}
-			>
-				{name}
-			</ToolContentResponse>
-			<ToolContentResponse
-				mode="static"
-				className={`${NODE_CARD_TYPE} mt-1 text-muted-foreground [--lh-prose-size:var(--text-xs)] [--lh-prose-leading:1.625]`}
+				className={`${NODE_CARD_TYPE} mt-2.5 [overflow-wrap:anywhere] [--lh-prose-size:var(--text-sm)] [--lh-prose-leading:1.6]`}
 			>
 				{statement}
-			</ToolContentResponse>
+			</ToolContentResponse>}
+		</>
+	);
+}
+
+function NodeCardDetails({ node, sourceIds, snapshot }: {
+	node: GraphNode;
+	sourceIds: readonly string[];
+	snapshot: GraphSnapshot;
+}) {
+	const name = (id: string) => snapshot.propositions.find(p => p.id === id)?.name ?? id;
+	const relations = snapshot.edges.filter(e => e.relation && (e.from === node.id || e.to === node.id));
+	const derivations = snapshot.chains.filter(c => c.inferred && (c.conclusion === node.id || c.premises.includes(node.id)));
+	const heading = "text-xs font-medium text-muted-foreground";
+	return (
+		<>
+			<NodeCardText name={node.name} statement={node.statement} />
+			{!!node.mergedIds?.length && <p className="mt-2 text-xs text-muted-foreground">{node.mergedIds.length + 1} Knoten zusammengeführt</p>}
+			{(relations.length > 0 || derivations.length > 0) && (
+				<div className="mt-4 grid gap-3 border-t pt-3 font-sans">
+					{relations.length > 0 && <section>
+						<h3 className={heading}>Beziehungen</h3>
+						<ul className="mt-1 grid gap-1.5 text-sm [overflow-wrap:anywhere]">
+							{relations.map(e => <li key={JSON.stringify([e.from, e.relation, e.to])}>
+								{name(e.from)} <span className="text-muted-foreground">· {e.relation} ·</span> {name(e.to)}
+							</li>)}
+						</ul>
+					</section>}
+					{derivations.length > 0 && <section>
+						<h3 className={heading}>Nachträglich abgeleitet</h3>
+						<ul className="mt-1 grid gap-1.5 text-sm [overflow-wrap:anywhere]">
+							{derivations.map(c => <li key={c.id}>
+								<span className="text-muted-foreground">{c.premises.map(name).join(" ∧ ")} ⇒ </span>
+								<span className="font-medium">{name(c.conclusion)}</span>
+							</li>)}
+						</ul>
+					</section>}
+				</div>
+			)}
+			{sourceIds.length > 0 && <section className="mt-4 border-t pt-3 font-sans">
+				<h3 className={heading}>Quellen</h3>
+				<ul className="mt-1 grid gap-0.5">
+					{sourceIds.map(sourceId => {
+						const path = snapshot.fileSources?.[sourceId];
+						return <li key={sourceId}>
+							{path !== undefined ? (
+								<div title={path} className="flex items-start gap-2 py-1 text-sm text-muted-foreground">
+									<FileTextIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+									<span className="min-w-0 [overflow-wrap:anywhere]">{filePathLabel(path)}</span>
+								</div>
+							) : (
+								<Link href={propositionSessionHref(node, sourceId)} scroll={false}
+									className="-mx-1.5 flex items-center gap-2 rounded-md px-1.5 py-1 text-sm hover:bg-accent focus-visible:outline focus-visible:outline-ring">
+									<MessageSquareIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+									<span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{snapshot.sessions[sourceId] ?? sourceId}</span>
+									<ArrowUpRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+								</Link>
+							)}
+						</li>;
+					})}
+				</ul>
+			</section>}
 		</>
 	);
 }
@@ -1037,71 +1100,20 @@ export function GraphView({
 			))}
 			</div>
 
-			{selected && !isEmpty && (
+			{selected && snapshot && !isEmpty && (
 				<div
 					ref={cardRef}
-					// Positioned imperatively in the layout effect above; hidden
-					// until placed so the flip never flashes in the wrong spot.
+					role="region"
+					aria-label="Wissensknoten"
+					// Measure before showing the card over the canvas.
 					style={{ visibility: "hidden", left: 0, top: 0 }}
-					// lh-no-drag: the card is placed anywhere on the canvas —
-					// when it lands in the top strip it must stay interactive
-					// over home.tsx's drag surface (2026-09-17).
-					className="lh-no-drag absolute z-10 max-h-[85%] w-80 max-w-[calc(100%-1rem)] overflow-y-auto rounded-xl border bg-card p-4 text-left shadow-lg"
+					className="lh-no-drag absolute z-10 max-h-[85%] w-96 max-w-[calc(100%-1rem)] overflow-y-auto overscroll-contain rounded-xl border bg-card p-4 text-left text-card-foreground shadow-xl"
 				>
-					<NodeCardText name={selected.node.name} statement={selected.node.statement} />
-					{selected.node.mergedIds?.length ? (
-						<p className="mt-2 text-xs text-muted-foreground">{selected.node.mergedIds.length + 1} Knoten zusammengeführt</p>
-					) : null}
-					{snapshot?.edges.filter(e => e.relation && (e.from === selected.node.id || e.to === selected.node.id)).map(e => {
-						const name = (id: string) => snapshot.propositions.find(p => p.id === id)?.name;
-						return (
-							<div key={JSON.stringify([e.from, e.relation, e.to])} className="mt-3 border-t border-dotted pt-2 text-xs">
-								{name(e.from)} <span className="text-muted-foreground">· {e.relation} ·</span> {name(e.to)}
-							</div>
-						);
-					})}
-					{snapshot?.chains.filter(c => c.inferred && (c.conclusion === selected.node.id || c.premises.includes(selected.node.id))).map(c => {
-						const name = (id: string) => snapshot.propositions.find(p => p.id === id)?.name;
-						return (
-							<div key={c.id} className="mt-3 border-t border-dashed pt-2 text-xs">
-								<div className="text-muted-foreground">Nachträglich abgeleitet</div>
-								{c.premises.map(name).join(" ∧ ")} ⟹ {name(c.conclusion)}
-							</div>
-						);
-					})}
-					{selected.sourceIds.length > 0 ? (
-						<div className="mt-3 flex flex-col gap-1">
-							<div className="text-xs text-muted-foreground">Sitzungen</div>
-							{selected.sourceIds.map((sourceId) => {
-								// An imported-notes file: a STATIC entry — the path,
-								// plain text, never a link (no session to open).
-								if (snapshot?.fileSources?.[sourceId] !== undefined) {
-									return (
-										<div key={sourceId} className="flex items-center gap-1.5">
-											<FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" />
-											<span className="min-w-0 flex-1 truncate px-2 py-1.5 text-sm text-muted-foreground">
-												{snapshot.fileSources[sourceId]}
-											</span>
-										</div>
-									);
-								}
-								// A real session: deep-linkable provenance.
-								return (
-									<div key={sourceId} className="flex items-center gap-1.5">
-										<Link
-											href={propositionSessionHref(selected.node, sourceId)}
-											scroll={false}
-											className="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-sm text-foreground transition-colors hover:bg-accent"
-										>
-											{snapshot?.sessions[sourceId] ?? sourceId}
-										</Link>
-									</div>
-								);
-							})}
-						</div>
-					) : (
-						<div className="mt-3 text-xs text-muted-foreground">Noch keine Sitzungen erfasst.</div>
-					)}
+					<button type="button" aria-label="Knotenansicht schliessen" onClick={() => setSelected(null)}
+						className="absolute right-2 top-2 grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-ring">
+						<XIcon aria-hidden="true" className="size-4" />
+					</button>
+					<NodeCardDetails node={selected.node} sourceIds={selected.sourceIds} snapshot={snapshot} />
 				</div>
 			)}
 			{/* The chain table overlay (chains-overlay plan, 2026-09-29):

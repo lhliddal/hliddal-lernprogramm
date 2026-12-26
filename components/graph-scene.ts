@@ -177,7 +177,7 @@ export class GraphScene {
 				ctx.stroke();
 			}
 		}
-		animate = this.labels.paint(view, point, neighbors, lit, delta) || animate;
+		animate = this.labels.paint(view, point, neighbors, lit, delta, selected) || animate;
 		for (const [n, value] of highlights) {
 			ctx.globalAlpha = smooth(value);
 			ctx.fillStyle = "#101a21";

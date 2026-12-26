@@ -72,7 +72,7 @@ export class MapLabels {
 		this.captions.delete(this.anchors.get(point.id)!);
 	}
 
-	paint(view: Frame, point: ScreenNode | undefined, neighbors: Neighbors, lit: Map<ScreenNode, number>, delta: number) {
+	paint(view: Frame, point: ScreenNode | undefined, neighbors: Neighbors, lit: Map<ScreenNode, number>, delta: number, selected: string | null) {
 		const { ctx, captions, data: { settings, colors } } = this;
 		const { zoom, level } = view;
 		const adjacent = [...neighbors.keys()];
@@ -82,8 +82,12 @@ export class MapLabels {
 		const inside = (x: number, y: number) => x >= left && x <= right && y >= top && y <= bottom;
 		const free = (u: number, v: number, w: number, h: number, pad: number) =>
 			!boxes.some(([a, b, c, d]) => u + w + pad > a && u - w - pad < c && v + h + pad > b && v - h - pad < d);
-		this.tip.hidden = !point;
-		if (point) this.tooltip(point, adjacent, boxes, view);
+		this.tip.hidden = !point || point.ids.has(selected ?? "");
+		if (point && !this.tip.hidden) this.tooltip(point, adjacent, boxes, view);
+		else if (point) {
+			boxes.push([point.u - 11, point.v - 11, point.u + 11, point.v + 11]);
+			this.captions.delete(this.anchors.get(point.id)!);
+		}
 
 		const sparse = this.nodes.length <= 8;
 		const density = 1 / (1 + 3 * settings.labelZoom);
