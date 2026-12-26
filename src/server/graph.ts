@@ -1,3 +1,4 @@
+import { previewSession } from "./graph-preview.ts";
 import { readSubjectCatalog } from "../agent/subjects.ts";
 import * as fs from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -29,6 +30,10 @@ export function graphView(): GraphSnapshot {
 		for (const subject of readSubjectCatalog().subjects) titles.set(subject.id, subject.title);
 	} catch {
 		// An unreadable subject catalogue must not hide the knowledge graph.
+	}
+	if (process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_LH_GRAPH_PREVIEW === "1") {
+		const chatStore = { getChat: (id: string) => stores.chatStore.getChat(id) ?? previewSession(id) };
+		return graphSnapshot({ graphStore: stores.graphStore, chatStore }, names, titles);
 	}
 	return graphSnapshot(stores, names, titles);
 }

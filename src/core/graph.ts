@@ -360,7 +360,10 @@ function regionTopics(names: string[]): string | null {
 }
 
 /** Everything the home graph view needs, in one fetch (shape: contracts). */
-export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<string, string>> = {}, subjectTitles?: ReadonlyMap<string, string>): GraphSnapshot {
+export function graphSnapshot(deps: {
+	graphStore: GraphStore;
+	chatStore: { getChat(id: string): { title: string; titlePending?: boolean; hybrid?: { subject?: string } } | null };
+}, sourceNames: Readonly<Record<string, string>> = {}, subjectTitles?: ReadonlyMap<string, string>): GraphSnapshot {
 	const reviews = deps.graphStore.readReviews?.() ?? [];
 	const graph = reviewedGraph(deps.graphStore, reviews);
 	const headings = new Map<string, string>();

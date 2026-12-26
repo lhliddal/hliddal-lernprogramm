@@ -627,6 +627,9 @@ export function GraphView({
 			readPipelineStatus();
 		}, 250);
 	});
+	useServerEvent("sources-changed", () => {
+		if (process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_LH_GRAPH_PREVIEW === "1") setRefreshTick(t => t + 1);
+	});
 	useServerResync(() => readPipelineStatus());
 	useEffect(() => {
 		readPipelineStatus();

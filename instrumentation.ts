@@ -10,6 +10,11 @@ export async function register() {
 		try { await initializePlugins(); }
 		catch (error) { console.error("[plugins] Initialization failed; plugin management will report the error:", error); }
 
+		if (process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_LH_GRAPH_PREVIEW === "1") {
+			const { followGraph } = await import("./src/server/graph-preview.ts");
+			followGraph();
+		}
+
 		// Keep Node-only imports directly in the runtime branch for Turbopack.
 		const { schedulePendingExtraction } = await import("./src/server/pending-extraction.ts");
 		if (process.env.NODE_ENV !== "test") {

@@ -16,9 +16,6 @@ export LH_DATA_DIR="$profile/data" LH_AUTH_FILE="$profile/auth.json" LH_IGNORE_E
 export NEXT_PUBLIC_LH_GRAPH_PREVIEW=1 LH_DEV_URL=http://127.0.0.1:48379
 if [[ ! -d "$LH_DATA_DIR" ]]; then
   snapshot=$(mktemp -d "$profile/snapshot.XXXXXX")
-  mkdir "$snapshot/graph"
-  cp "$source_dir"/graph/*.{json,jsonl} "$snapshot/graph/"
-  cp "$source_dir/subjects.json" "$snapshot/"
   if [[ -f "$source_dir/settings.json" ]]; then
     node -e '
       const fs = require("node:fs");
