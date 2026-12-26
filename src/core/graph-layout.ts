@@ -2,6 +2,8 @@ import { forceCollide, forceLink, forceSimulation, forceX, forceY } from "d3-for
 import type { GraphSnapshot, Position } from "./contracts/graph.ts";
 import { graphMap, type GraphMap } from "./graph-map.ts";
 
+export const GRAPH_SPACING = { subjects: 0.45, topics: 0.82, points: 0.94 };
+
 type LayoutInput = Pick<GraphSnapshot, "nodes" | "edges" | "clusters" | "impLinks">;
 type Coordinates = ReadonlyMap<string, Position>;
 
@@ -12,7 +14,7 @@ function valid(p?: Position): p is Position {
 /** Saved Canvas coordinates are anchors. A previous layout from another
  * renderer, or before regrouping, provides orientation but no constraints. */
 export async function graphLayout(
-	graph: LayoutInput, previous?: Coordinates, seed?: Coordinates,
+	graph: LayoutInput, previous?: Coordinates, seed?: Coordinates, spacing = GRAPH_SPACING,
 ): Promise<Map<string, Position>> {
 	const positions = new Map<string, Position>();
 	for (const { id } of graph.nodes) {
@@ -30,7 +32,7 @@ export async function graphLayout(
 			.flatMap(c => c.data.members));
 		if (fresh.size) {
 			for (const { id, conclusion } of graph.impLinks) if (fresh.has(conclusion)) fresh.add(id);
-			const island = arrange(graphMap(graph, fresh));
+			const island = arrange(graphMap(graph, fresh), undefined, spacing);
 			const a = graphBounds(positions.values()), b = graphBounds(island.values());
 			const beside = a.width < 1.5 * a.height;
 			const dx = a.x - b.x + (beside ? (a.width + b.width) / 2 + 160 : 0);
@@ -39,7 +41,7 @@ export async function graphLayout(
 		}
 		if (map.nodes.some(n => !positions.has(n.id))) extend(map, positions);
 	} else {
-		for (const [id, p] of arrange(map, seed)) positions.set(id, p);
+		for (const [id, p] of arrange(map, seed, spacing)) positions.set(id, p);
 	}
 
 	// Keep the ledger compatible with the complete argument view. Technical
@@ -58,8 +60,7 @@ type Point = Position & { home: Position };
 
 /** Project the same dependencies at each depth. Children inherit the
  * displacement of their parent and shorter branches keep their last topic. */
-function arrange(map: GraphMap, seed?: Coordinates) {
-	const subjects = 0.45, topics = 0.82, points = 0.94;
+function arrange(map: GraphMap, seed: Coordinates | undefined, { subjects, topics, points }: typeof GRAPH_SPACING) {
 	const initial = new Map<string, Position>();
 	for (const [index, { id }] of map.nodes.entries()) {
 		const p = seed?.get(id);

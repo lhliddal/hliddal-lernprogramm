@@ -1,4 +1,4 @@
-import { graphBounds, graphLayout, smooth, type GraphRenderSettings, type GraphSnapshot, type Position } from "@/src/core";
+import { type GRAPH_SPACING, graphBounds, graphLayout, smooth, type GraphRenderSettings, type GraphSnapshot, type Position } from "@/src/core";
 import { GraphScene, MAX_ZOOM, type ScreenNode } from "./graph-scene.ts";
 
 export const CLUSTER_LIGHTNESS = {
@@ -7,6 +7,7 @@ export const CLUSTER_LIGHTNESS = {
 };
 
 export interface CanvasData {
+	previewSpacing?: typeof GRAPH_SPACING;
 	snapshot: GraphSnapshot;
 	visible: ReadonlySet<string> | null;
 	settings: GraphRenderSettings;
@@ -66,9 +67,11 @@ export class GraphCanvasRenderer {
 			const filterChanged = data.visible !== prior && (!prior || !data.visible ||
 				prior.size !== data.visible.size || [...data.visible].some(id => !prior.has(id)));
 			const first = !this.data;
-			if (snapshotChanged || rearrange) {
+			if (snapshotChanged || rearrange || data.previewSpacing !== this.data?.previewSpacing) {
 				const saved = new Map(Object.entries(data.snapshot.positions ?? {}));
-				const next = await graphLayout(data.snapshot, rearrange ? undefined : saved, rearrange ? this.positions : undefined);
+				const next = data.previewSpacing && !rearrange
+					? await graphLayout(data.snapshot, undefined, saved, data.previewSpacing)
+					: await graphLayout(data.snapshot, rearrange ? undefined : saved, rearrange ? this.positions : undefined, data.previewSpacing);
 				if (generation !== this.generation) return;
 				const moved = review && [...next].some(([id, p]) => {
 					const prior = this.positions.get(id);

@@ -26,6 +26,7 @@
 		"plugins:build-authoring": "node scripts/build-plugin-authoring.mjs",
 		"plugins:build-core": "node scripts/build-core-plugins.mjs",
 		"desktop:dev": "concurrently -k \"npm run dev\" \"LH_DEV_URL=http://localhost:3000 electron .\"",
+		"dev:graph": "bash scripts/dev-graph.sh",
 		"dev:fresh": "bash scripts/dev-fresh.sh",
 		"desktop:prepare": "node scripts/build-server.mjs && node scripts/build-notices.mjs",
 		"desktop:dist": "npm run build && npm run desktop:prepare && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac --arm64 --dir --publish never -c.directories.output=dist-local && codesign --force --deep --sign - --timestamp=none \"dist-local/mac-arm64/Hliddal Lernprogramm.app\""

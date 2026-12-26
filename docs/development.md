@@ -10,6 +10,7 @@ CI and release builds use **Node 26**. Use the lockfile and a compatible native 
 npm ci
 npm run plugins:setup  # generate local SDKs and install locked source-plugin dependencies
 npm run dev            # normally http://localhost:3000
+npm run dev:graph      # macOS, isolated Electron Home preview on 127.0.0.1:48379
 npm run desktop:dev    # Next dev + Electron on localhost:3000
 ```
 
@@ -18,6 +19,8 @@ npm run desktop:dev    # Next dev + Electron on localhost:3000
 `npm run plugins:build-core` builds the IDs in `core-plugins.json` and stages complete app-owned packages in generated `core-plugins/<id>/`. `dev` and `build` run it automatically; `desktop:dev`, `desktop:dist` and `dev:fresh` use those entry points. Core code loads directly from this directory; restart the server after source edits/rebuilding (there is no plugin hot reload). Do not use raw `next dev`/`next build` without first staging core packages. Fresh checkouts need `plugins:setup` before these commands.
 
 `desktop:dev` waits for the development server to answer HTTP before opening its Electron window, including core-package staging and first-route compilation. Startup has a 30-second total budget; an unavailable server produces a terminal/log error and unsuccessful exit, while Next's development error pages remain visible normally.
+
+`npm run dev:graph` uses the real Home screen with hot reload. On first launch it copies graph records, subjects, appearance and model selections from the installed Mac app to `~/Library/Application Support/Hliddal Lernprogramm-dev/graph-preview/data`. This private copy persists between launches. Chats, source files and credentials are excluded. The “Layout” menu previews spacing in memory. To ship a chosen layout, change `GRAPH_SPACING` in `src/core/graph-layout.ts` and check a fresh layout. Saved positions stay anchored until regrouping.
 
 For a community/developer plugin, build in its source directory and follow the [installation guide](plugin-authoring.md#package-and-installation). Generated `core-plugins/`, plugin `dist/`, `.sdk/` and `node_modules/` stay out of Git. UI Showcase remains a developer example, not a shipped core package. Never install a community package using a reserved core ID.
 
