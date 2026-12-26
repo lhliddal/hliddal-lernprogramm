@@ -73,11 +73,13 @@ it("route keeps three-worker batching, request positions and mixed per-file outc
 it("real route plus in-memory ledgers and faux stages reprocess identical imports for all four filename cases", async () => {
 	const nodes: GraphNode[] = [];
 	const chains: GraphChain[] = [];
+	const relations: ReturnType<GraphStore["readRelations"]> = [];
 	const checkpoints: SessionCheckpoint[] = [];
 	const sources = new Map<string, NotesSource>();
 	const graphStore: GraphStore = {
 		appendNode: (node) => { nodes.push(node); }, readNodes: () => [...nodes],
 		appendChain: (chain) => { chains.push(chain); }, readChains: () => [...chains],
+		appendRelation: (relation) => { relations.push(relation); }, readRelations: () => [...relations],
 		appendCheckpoint: (checkpoint) => { checkpoints.push(checkpoint); }, readCheckpoints: () => [...checkpoints],
 		appendCoverage: () => {}, readCoverage: () => [],
 		upsertSource: (source) => { sources.set(source.id, { ...source, extractions: sources.get(source.id)?.extractions ?? [] }); },
@@ -101,8 +103,8 @@ it("real route plus in-memory ledgers and faux stages reprocess identical import
 					}
 				}
 				return fauxAssistantMessage([fauxToolCall(role === "extractor" ? "submit_findings" : "submit_review", role === "extractor" ? {
-					propositions: [{ id: "p1", name: "Synthetic import", statement: "Explicit notes imports process the whole file.", aliases: [] }], chains: [],
-				} : { links: [] })], { stopReason: "toolUse" });
+					propositions: [{ id: "p1", name: "Synthetic import", statement: "Explicit notes imports process the whole file.", aliases: [] }], chains: [], relations: [],
+				} : { links: [], relations: [] })], { stopReason: "toolUse" });
 			}]);
 			return { model: faux.getModel(), streamFn: faux.streamSimple };
 		},

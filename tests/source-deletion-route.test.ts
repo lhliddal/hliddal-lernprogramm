@@ -14,6 +14,7 @@ const { SOURCE_ORGANIZATION_FILE } = await import("../config.ts");
 const { beginTurn, endTurn } = await import("../src/server/turn-liveness.ts");
 const { sessionCoverage } = await import("../src/server/chats.ts");
 const { coverageSlots } = await import("../src/core/coverage.ts");
+const { deleteChatTraces, deleteNodeTraces } = await import("../src/core/graph-deletion.ts");
 beforeEach(() => { fs.rmSync(root, { recursive: true, force: true }); fs.mkdirSync(root); fs.writeFileSync(process.env.LH_AUTH_FILE!, "{}\n"); });
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 const remove = (sourceIds: string[], folderIds: string[] = [], deleteSessions = false) => DELETE(new Request("http://localhost/api/graph/sources", { method: "DELETE", body: JSON.stringify({ sourceIds, folderIds, deleteSessions }) }));
@@ -60,6 +61,36 @@ it("purges only selected source contributions; shared identity, foreign aliases 
 	assert.equal(stores.graphStore.readPositions().unique, undefined); assert.ok(stores.graphStore.readPositions().legacy);
 	assert.deepEqual(stores.graphStore.readSources().map((s) => s.id), ["b"]);
 	assert.equal((await remove(["b"])).status, 200); assert.deepEqual(stores.graphStore.readNodes().map((n) => n.id), ["legacy"]);
+});
+it("keeps independent relation evidence until its source or an endpoint disappears", async () => {
+	const { graphStore } = stores;
+	assert.deepEqual(graphStore.readRelations(), [], "an older graph needs no migration");
+	book("base"); book("example"); book("comparison");
+	graphStore.appendNode(node("rule", ["base", "example"]));
+	graphStore.appendNode(node("case", ["example"]));
+	graphStore.appendNode(node("other", ["base"]));
+	const link = { from: "case", to: "rule", relation: "Spezialfall von", reason: "The case restricts the rule." } as const;
+	const own = { ...link, sourceId: "example" };
+	const inferred = { ...link, sourceId: "comparison", inferred: true } as const;
+	const foreign = { ...link, from: "other", to: "case", sourceId: "base", inferred: true } as const;
+	for (const row of [own, inferred, foreign]) graphStore.appendRelation(row);
+	deleteChatTraces(graphStore, "comparison", "preserve-graph");
+	assert.deepEqual(graphStore.readRelations(), [own, inferred, foreign]);
+	assert.equal((await remove(["comparison"])).status, 200);
+	assert.deepEqual(graphStore.readRelations(), [own, foreign], "a relation-only contribution can be removed");
+	assert.equal((await remove(["example"])).status, 200);
+	assert.deepEqual(graphStore.readRelations(), [], "a relation from another source cannot keep a deleted endpoint");
+	assert.deepEqual(graphStore.readNodes().map(row => row.id), ["rule", "other"]);
+});
+it("deleting a merged node purges both directions for every raw id and keeps unrelated relations", () => {
+	const { graphStore } = stores;
+	for (const id of ["a", "b", "c", "d"]) graphStore.appendNode(node(id, ["book"]));
+	const kept = { from: "c", to: "d", relation: "Analogie zu", sourceId: "book", reason: "Same structure." } as const;
+	graphStore.appendRelation({ ...kept, from: "a" });
+	graphStore.appendRelation({ ...kept, to: "b" });
+	graphStore.appendRelation(kept);
+	deleteNodeTraces(graphStore, "a", ["b"]);
+	assert.deepEqual(graphStore.readRelations(), [kept]);
 });
 it("kept conversations retain messages and folder placement but lose contributions and extraction marks", async () => {
 	const chat = stores.chatStore.createChat("Kept session");

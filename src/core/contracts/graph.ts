@@ -1,37 +1,25 @@
-/**
- * Knowledge-graph contracts — nodes, ledgers, extraction findings
- *
- * The minimal implementation of the graph vision (docs/archive/vision.md §1, the
- * 2026-09-02 redesign): every node is a TRUE proposition; edges are follows
- * (derivable) and supports (grounds without entailing); provenance is
- * message-granular; extraction is free-form and post-hoc, fully decoupled
- * from the session's plan tree. The graph is an extraction of the reasoning
- * chains from all teaching sessions (and imported notes) — NOTHING else:
- * no quiz outcomes, no understanding assessments (2026-09-27 cleanup).
- * Anything not
- * yet decided (the state model, strength derivation, selection strategies) is deliberately NOT here — transitional
- * stubs carry the renderer until those land.
- *
- * Part of the domain-split contracts (src/core/contracts/): each domain file
- * is owned outright by its stream — cross-domain schema changes go through
- * master. Pure types + protocol docs + tiny pure helpers. See docs/archive/vision.md.
- */
-// ─── Knowledge graph (vision §1 — global, cross-session) ────────────────────
+/** Knowledge graph for teaching sessions and imported notes. Logical
+ * arguments and typed associations have distinct evidence and semantics. */
 
 import type { CallUsage, ExtractionRunUsage } from "./chat.ts";
 import { parseComposerTokens } from "../composer-tokens.ts";
 import { filePathLabel } from "../file-paths.ts";
 
-/** Reviewed associations are canvas links only. Directed labels read from → to. */
+/** Associations never imply entailment. Directed labels read from → to. */
 export const RELATIONS = ["Voraussetzung für", "Anwendung von", "Spezialfall von", "Analogie zu", "Gegensatz zu"] as const;
 export type GraphRelation = { from: string; to: string; relation: typeof RELATIONS[number] };
 
-/** Directed relation derived from stored reasoning chains, not an independent
- * ledger record. Canvas edges connect a single premise directly to its
- * conclusion, or multiple premises through a derived implication node.
- * Logical edges connect proposition premises directly to conclusions. */
+export type ExtractedRelation = GraphRelation & { reason: string };
+/** Source-scoped assertion. A comparison can later gain direct support.
+ * For an inference the source triggered a comparison of two statements. */
+export type RelationAssertion = ExtractedRelation & { sourceId: string; inferred?: true };
+
+/** A canvas edge is a typed association or part of a logical argument.
+ * Only the latter contributes to logicalEdges. */
 export interface GraphEdge {
 	relation?: GraphRelation["relation"];
+	/** Brief justification for an extracted association. */
+	reason?: string;
 	inferred?: true;
 	from: string;
 	to: string;
@@ -66,6 +54,8 @@ export interface EmissionStats {
 	nodes: number;
 	/** New reasoning chains appended. */
 	chains?: number;
+	/** Newly recorded association assertions. Absent for older runs and zero. */
+	relations?: number;
 	/** Chains removed by simplification during this merge, separate from new
 	 * appends counted in chains. Omitted when none are removed; records without
 	 * this field contribute zero removals. */
@@ -170,42 +160,10 @@ export interface CoverageEntry {
 	foldedAt: string;
 }
 
-/**
- * Store format (src/store/graph.ts): JSONL ledgers at config.LEDGER_FILES
- * (nodes/chains/sessions), all append-only. Edges are NEVER stored — the
- * derived view (implication nodes + untyped arrows) is rebuilt from chains
- * on every read (chains-primary, owner 2026-09-30).
- *
- *   nodes.jsonl    one line per node — the FIRST line for an id defines
- *                  name/statement/createdAt; later lines for the
- *                  same id are link-appends (a session's re-encounter):
- *                  their statements/aliases join `aliases`, their
- *                  provenance unions; the name stays the first line's.
- *                  getGraph merges by id.
- *   chains.jsonl   one line per chain ASSERTION; readers merge by
- *                  (premises, conclusion), unioning provenance — the
- *                  first line's arg_ id is the chain's identity.
- *
- * The derived graph is rebuilt by reading the ledgers — store events,
- * derive state. sessions.jsonl is the extraction checkpoint: which chats
- * the extraction pipeline has processed, and through which updatedAt
- * (never extract the same turns twice).
- *
- * The EXTRACTION PIPELINE is the sole graph writer (extractor → auditor →
- * merger), tree-blind and post-hoc (2026-09-27 cleanup — clear separation
- * of work): the extractor is the ONLY stage that sees the raw source
- * (whole session as readable markdown, or raw notes) and extracts the
- * reasoning chains — propositions (lonely relevant ones included) plus
- * follows/supports edges; the auditor NEVER sees
- * the source — its job is preparing the merge: identity verdicts
- * (link-or-create, merging equivalent forms of the same proposition) via
- * graph-exploration tools (find / list_sessions / list_propositions), and
- * it may draw BRIDGING edges from existing graph nodes to the new
- * propositions; the merger (core/graph.ts, deterministic) applies the
- * verdicts and appends. Quiz events and understanding observations are
- * GONE — the pipeline is the only session→graph bridge, and it carries
- * propositions + edges, nothing else.
- */
+/** First node line defines identity, later lines add aliases and provenance.
+ * Chain assertions fold by premise set and conclusion. Association assertions
+ * fold by canonical relation, with independent support per source. Only
+ * canvas arrows and junctions are derived. Reviews overlay these ledgers. */
 
 // ─── Extraction findings (extractor output → audit → merger input) ───────────
 
@@ -243,9 +201,8 @@ export interface ExtractedProposition {
 	messageId?: string;
 }
 
-/** One proposed argument (extractor redesign, 2026-09-30). Endpoints are
- *  extractor-local proposition ids ("p1", …) — the extractor is the ONLY
- *  stage that ever proposes chains; the merger resolves them to node ids. */
+/** A source argument may refer to local findings and earlier statements
+ * from the same source. The merger resolves both to node ids. */
 export interface ExtractedChain {
 	/** Proposition ids that JOINTLY entail the conclusion. */
 	premises: string[];
@@ -253,34 +210,24 @@ export interface ExtractedChain {
 	conclusion: string;
 }
 
-/** The extractor's output shape: the raw reasoning chains. */
+/** Source-backed findings. Existing endpoints come from the same-source digest. */
 export interface SessionFindings {
 	propositions: ExtractedProposition[];
 	chains: ExtractedChain[];
+	relations?: ExtractedRelation[];
 }
 
-/** One identity verdict: the extractor's local proposition id → the
- *  EXISTING graph node that proposition IS. On link, the session's
- *  phrasings (statement, aliases) join the node's aliases and the
- *  provenance unions. EQUIVALENCE BIAS (2026-09-27): paraphrases,
- *  rewordings, and compressions of the same claim MERGE — do not create
- *  a duplicate because the wording differs. Only genuinely distinct
- *  propositions stay apart. */
+/** The same claim under the same conditions, even when reworded. */
 export interface IdentityLink {
 	id: string;
 	linkTo: string;
 }
 
-/** The auditor's output — VERDICTS ONLY (owner, 2026-09-28): the auditor
- *  never alters the extractor's findings, so it does not restate them;
- *  the deterministic merger joins findings + verdicts. `links` = the
- *  identity verdicts (local id ⇄ existing node) — the auditor's ENTIRE
- *  deliverable (owner, 2026-09-28 evening: the edges argument is GONE —
- *  the auditor never mints edges; the graph connects across sources
- *  solely through identified equivalences). No drop channel — the
- *  auditor never rejects; the extractor is fully trusted (2026-09-27). */
+/** The auditor sees statements, never raw passages. Associations with
+ * existing candidates are inferences, separate from identity verdicts. */
 export interface AuditVerdicts {
 	links: IdentityLink[];
+	relations?: ExtractedRelation[];
 }
 
 /** Rendered cluster in a graph snapshot. Members are proposition node IDs;
@@ -312,9 +259,8 @@ export interface GraphSnapshot {
 	nodes: GraphNode[];
 	/** Propositions after confirmed merges, without geometric junctions. */
 	propositions: GraphNode[];
-	/** Derived canvas arrows: direct premise → conclusion for single-premise
-	 * chains, or premise → implication node → conclusion for multi-premise chains.
-	 * Rebuilt from chains, not stored separately. */
+	/** Typed associations plus derived canvas arrows: direct premise → conclusion for single-premise
+	 * chains, or premise → implication node → conclusion for multi-premise chains. */
 	edges: GraphEdge[];
 	/** Derived direct premise → conclusion arrows over proposition IDs only.
 	 * Depth calculations use these rather than implication-node geometry. */

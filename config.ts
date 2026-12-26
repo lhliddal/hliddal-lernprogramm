@@ -60,12 +60,13 @@ export type ModelRole =
 
 /**
  * The LIVE graph store (src/store/graph.ts) — owned by the app's extraction
- * pipeline. Line shapes: src/core/contracts.ts. CHAINS ARE THE STORED
- * TRUTH (owner, 2026-09-30): edges are a derived view, never stored.
+ * pipeline. Line shapes: src/core/contracts.ts. Canvas edges are derived
+ * from reasoning chains and typed relation assertions.
  */
 export const LEDGER_FILES = {
 	nodes: path.join(/* turbopackIgnore: true */ PATHS.graph, "nodes.jsonl"),
 	chains: path.join(/* turbopackIgnore: true */ PATHS.graph, "chains.jsonl"),
+	relations: path.join(/* turbopackIgnore: true */ PATHS.graph, "relations.jsonl"),
 	sessions: path.join(/* turbopackIgnore: true */ PATHS.graph, "sessions.jsonl"),
 	/** Per-message extraction coverage (contracts/graph.ts CoverageEntry;
 	 *  the checkpoint's replacement for chat extractions — notes keep

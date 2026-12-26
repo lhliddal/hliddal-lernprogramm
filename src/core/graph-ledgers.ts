@@ -1,5 +1,5 @@
 /** Shared folding of source records and projected review rows. */
-import type { GraphChain, GraphNode, GraphRelation, ProvenancePoint } from "./contracts.ts";
+import type { GraphChain, GraphEdge, GraphNode, GraphRelation, ProvenancePoint } from "./contracts.ts";
 import type { GraphStore } from "./ports.ts";
 
 /** A chain's merge key: sorted premises + conclusion — the identity an
@@ -12,6 +12,10 @@ export function chainKey(premises: ReadonlyArray<string>, conclusion: string): s
 export function canonicalRelation({ from, relation, to }: GraphRelation) {
 	if ((relation === "Analogie zu" || relation === "Gegensatz zu") && to < from) [from, to] = [to, from];
 	return [from, relation, to] as const;
+}
+
+export function relationKey(relation: GraphRelation) {
+	return JSON.stringify(canonicalRelation(relation));
 }
 
 const samePoint = (a: ProvenancePoint, b: ProvenancePoint): boolean =>
@@ -151,16 +155,16 @@ export function simplifyChains(lines: GraphChain[]): GraphChain[] {
 
 // ─── derivation (reads only — everything below is recomputable) ─────────────
 
-/** The merged STORED truth: propositions + chains (chains-primary, owner
- *  2026-09-30). `nodes` are PROPOSITIONS ONLY — no derived implication
- *  nodes; the auditor's and prober's views see the world, not the
- *  rendering. The canvas-facing VIEW (implication nodes + untyped
- *  arrows) is deriveView() in graph.ts — the lossy image. */
+/** Show a representative explanation without passing raw source records to the canvas. */
+export type ProjectedRelation = GraphRelation & Pick<GraphEdge, "reason" | "inferred">;
+
 export interface DerivedGraph {
-	relations?: GraphRelation[];
+	relations?: ProjectedRelation[];
 	nodes: GraphNode[];
 	chains: GraphChain[];
 }
+
+export type GraphReader = Pick<GraphStore, "readNodes" | "readChains"> & Partial<Pick<GraphStore, "readRelations">>;
 
 /**
  * The whole graph from the ledgers. Node LINES may repeat an id (link-
@@ -171,7 +175,7 @@ export interface DerivedGraph {
  * arg_ id / premises / createdAt are the chain's identity.
  * `store events, derive state` — this is the only reader that matters.
  */
-export function getGraph(graphStore: Pick<GraphStore, "readNodes" | "readChains">): DerivedGraph {
+export function getGraph(graphStore: GraphReader): DerivedGraph {
 	// Merge node lines by id (first line defines; later lines add phrasings).
 	const byId = new Map<string, GraphNode>();
 	for (const line of graphStore.readNodes()) {
@@ -206,5 +210,16 @@ export function getGraph(graphStore: Pick<GraphStore, "readNodes" | "readChains"
 			chains.push(chain);
 		}
 	}
-	return { nodes: [...byId.values()], chains };
+	// Source assertions stay independently deletable. The map only needs one
+	// association, irrespective of how many sources support it.
+	const relations = new Map<string, ProjectedRelation>();
+	for (const line of graphStore.readRelations?.() ?? []) {
+		const [from, relation, to] = canonicalRelation(line);
+		if (from === to || !byId.has(from) || !byId.has(to)) continue;
+		const key = relationKey(line);
+		const prior = relations.get(key);
+		if (prior && (!prior.inferred || line.inferred)) continue;
+		relations.set(key, { from, relation, to, reason: line.reason, ...(line.inferred && { inferred: true }) });
+	}
+	return { nodes: [...byId.values()], chains, ...(relations.size && { relations: [...relations.values()] }) };
 }

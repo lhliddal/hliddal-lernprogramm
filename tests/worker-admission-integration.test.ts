@@ -74,6 +74,7 @@ const headless: HeadlessApi = {
 function memoryLedgers(): GraphStore {
 	const nodes: ReturnType<GraphStore["readNodes"]> = [];
 	const chains: ReturnType<GraphStore["readChains"]> = [];
+	const relations: ReturnType<GraphStore["readRelations"]> = [];
 	const coverage: ReturnType<GraphStore["readCoverage"]> = [];
 	const checkpoints: ReturnType<GraphStore["readCheckpoints"]> = [];
 	const sources = new Map<string, ReturnType<GraphStore["readSources"]>[number]>();
@@ -81,6 +82,7 @@ function memoryLedgers(): GraphStore {
 	return {
 		appendNode: (value) => { nodes.push(value); }, readNodes: () => structuredClone(nodes),
 		appendChain: (value) => { chains.push(value); }, readChains: () => structuredClone(chains),
+		appendRelation: (value) => { relations.push(value); }, readRelations: () => structuredClone(relations),
 		appendCoverage: (value) => { coverage.push(value); }, readCoverage: () => structuredClone(coverage),
 		appendCheckpoint: (value) => { checkpoints.push(value); }, readCheckpoints: () => structuredClone(checkpoints),
 		upsertSource: (value) => { sources.set(value.id, { ...value, extractions: sources.get(value.id)?.extractions ?? [] }); },
@@ -116,19 +118,19 @@ test("actual audit lock: cancelling middle B cannot let C audit while A still ho
 	let cCalled = false, cSawAlpha = false, bCalled = false;
 	const pipeline = (id: string, label: string, auditor: PiEngine) => createExtractionPipeline({
 		chatStore, graphStore,
-		extractor: submit("submit_findings", { propositions: [{ id, name: label, statement: `${label} claim.`, aliases: [], messageId: "teach" }], chains: [] }),
+		extractor: submit("submit_findings", { propositions: [{ id, name: label, statement: `${label} claim.`, aliases: [], messageId: "teach" }], chains: [], relations: [] }),
 		auditor,
 	});
 	const runs: Promise<unknown>[] = [];
 	try {
-		runs.push(pipeline("pa", "Alpha", submit("submit_review", { links: [] }, undefined, gate.promise)).runExtraction(a));
+		runs.push(pipeline("pa", "Alpha", submit("submit_review", { links: [], relations: [] }, undefined, gate.promise)).runExtraction(a));
 		await until(() => extractionStatuses().some((row) => row.chatId === a && row.phase === "auditing"));
-		const runB = pipeline("pb", "Beta", submit("submit_review", { links: [] }, () => { bCalled = true; })).runExtraction(b);
+		const runB = pipeline("pb", "Beta", submit("submit_review", { links: [], relations: [] }, () => { bCalled = true; })).runExtraction(b);
 		runs.push(runB);
 		await until(() => extractionStatuses().some((row) => row.chatId === b && row.phase === "waiting"));
 		assert.equal(abortExtraction(b), true);
 		assert.deepEqual(await runB, { nodes: 0, chains: 0 });
-		runs.push(pipeline("pc", "Gamma", submit("submit_review", { links: [] }, () => {
+		runs.push(pipeline("pc", "Gamma", submit("submit_review", { links: [], relations: [] }, () => {
 			cCalled = true;
 			cSawAlpha = graphStore.readNodes().some((node) => node.name === "Alpha");
 		})).runExtraction(c));
@@ -207,8 +209,8 @@ test("chat and notes extraction share the configured request limit, not the old 
 	let extractCalls = 0;
 	const pipeline = (label: string, notes: boolean) => createExtractionPipeline({
 		chatStore, graphStore,
-		extractor: submit("submit_findings", { propositions: [{ id: "p1", name: label, statement: `${label} claim.`, aliases: [], ...(notes ? {} : { messageId: "teach" }) }], chains: [] }, () => { extractCalls++; }, gate.promise),
-		auditor: submit("submit_review", { links: [] }),
+		extractor: submit("submit_findings", { propositions: [{ id: "p1", name: label, statement: `${label} claim.`, aliases: [], ...(notes ? {} : { messageId: "teach" }) }], chains: [], relations: [] }, () => { extractCalls++; }, gate.promise),
+		auditor: submit("submit_review", { links: [], relations: [] }),
 	});
 	const work = [
 		pipeline("Chat one", false).runExtraction(teachingChat("Chat one")),
@@ -243,8 +245,8 @@ test("auditor model requests share admission with other workers, independently o
 	let called = false;
 	const pipeline = createExtractionPipeline({
 		chatStore, graphStore,
-		extractor: submit("submit_findings", { propositions: [{ id: "p1", name: "Audit", statement: "Audit claim.", aliases: [], messageId: "teach" }], chains: [] }),
-		auditor: submit("submit_review", { links: [] }, entered.resolve, gate.promise),
+		extractor: submit("submit_findings", { propositions: [{ id: "p1", name: "Audit", statement: "Audit claim.", aliases: [], messageId: "teach" }], chains: [], relations: [] }),
+		auditor: submit("submit_review", { links: [], relations: [] }, entered.resolve, gate.promise),
 	});
 	const extraction = pipeline.runExtraction(teachingChat("Audit"));
 	let sibling: Promise<unknown> | undefined;

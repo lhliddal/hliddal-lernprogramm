@@ -1,52 +1,8 @@
 /**
- * The knowledge graph: merger (the deterministic final stage of the
- * extraction pipeline — vision §1 construction) + derivation (reads).
- *
- * The extraction pipeline writes source evidence, tree-blind and post-hoc
- * (2026-09-27 cleanup — clear separation of work):
- *
- *   extractor (LLM)  → SessionFindings: the raw reasoning chains —
- *                      propositions (lonely relevant ones included) and
- *                      chains, from the stretch (one batch) PLUS the
- *                      same-source digest (digest-aware, 2026-09-30
- *                      evening: the extractor continues its own source,
- *                      references existing ids verbatim, assembles
- *                      cross-stretch itself). Session propositions carry
- *                      their passage's messageId (2026-10-13) — the
- *                      merger's provenance anchor. Fully trusted: no
- *                      stage re-checks it.
- *   auditor (LLM)    → AuditVerdicts: identity links (local id → an existing
- *                      node, or create) via graph-exploration tools —
- *                      links ONLY (owner, 2026-09-28 evening: the auditor
- *                      never mints edges; cross-source connection happens
- *                      solely through identified equivalences). Never sees
- *                      the source; never drops; never sees chains — its
- *                      input is the fresh propositions only.
- *   merger (HERE)    → mergeFindings(): deterministic ledger appends
- *                      + the chain-simplification maintenance pass
- *                      (2026-09-30 evening — simplifyChains in graph-ledgers.ts).
- *
- * The merger is deliberately the ONLY stage that touches the ledgers, and it
- * is pure code: the LLM supplies exactly the judgment calls (what the
- * propositions are, what follows/supports what, whether a proposition IS an
- * existing node), while timestamps/provenance — anything the model could
- * silently mis-copy — are rebuilt deterministically. Idempotent +
- * incremental: edges dedupe by (from,to,type)-already-asserted-by-this-chat,
- * mapping lines dedupe by (chat, sourceId), and coverage entries /
- * sessions.jsonl checkpoints which messages and chats have been extracted
- * (never the same turns twice). No events: the events ledger is GONE
- * (2026-09-27) — the graph carries propositions + edges, nothing else.
- *
- * Identity across re-encounters is the AUDITOR's judgment (link-or-create
- * with an equivalence bias — paraphrases merge), not string matching.
- * A re-extracted session's propositions link to the existing nodes; the
- * link appends a node line whose phrasings join `aliases` and whose
- * provenance unions (getGraph merges lines by id).
- *
- * Derivation below (getGraph / graphSnapshot) combines source records and confirmed
- * review operations at read time. Every function takes the storage ports
- * (core/ports.ts) as explicit parameters — pure core, no adapter imports;
- * the composition root (src/server/stores.ts) wires the fs adapters in.
+ * One deterministic merger for teaching sessions and notes. It resolves
+ * local ids once, keeps source assertions separate from comparisons and
+ * checkpoints only after all writes. The canvas and review agent share the
+ * same projection of that evidence plus reversible review decisions.
  */
 
 import { layoutGeometry, type LayoutInput } from "./graph-layout.ts";
@@ -55,6 +11,7 @@ import type { CoverageEntry } from "./contracts/graph.ts";
 import type {
 	AuditVerdicts,
 	ExtractedChain,
+	RelationAssertion,
 	SessionFindings,
 	Cluster,
 	EmissionStats,
@@ -63,9 +20,10 @@ import type {
 	ProvenancePoint,
 	GraphSnapshot,
 } from "./contracts.ts";
-import { chainKey, getGraph, simplifyChains, type DerivedGraph } from "./graph-ledgers.ts";
+import { canonicalRelation, chainKey, getGraph, relationKey, simplifyChains, type DerivedGraph, type GraphReader } from "./graph-ledgers.ts";
 export { getGraph, simplifyChains, type DerivedGraph } from "./graph-ledgers.ts";
-import { projectReviews } from "./graph-review.ts";
+import { projectReviews, validSuggestions } from "./graph-review.ts";
+import { connectionDecisions } from "./review-structure.ts";
 import { applySubjectPlacements, topicPartition } from "./graph-topics.ts";
 import { MIN_CLUSTER_SIZE } from "./clusters.ts";
 import { formatChainLine } from "./chains.ts";
@@ -150,97 +108,108 @@ export function mergeFindings(
 	//    dropped propositions and welded wrong edges). Dedupe across runs
 	//    is the coverage ledger (nothing re-extracts) and the auditor's
 	//    equivalence links (re-encountered knowledge merges in).
-	const existingIds = new Set(ledgers.readNodes().map((n) => n.id));
+	const nodes = ledgers.readNodes();
+	const reviews = ledgers.readReviews?.() ?? [];
+	const chains = ledgers.readChains();
+	const relations = ledgers.readRelations();
+	const graph = projectReviews(getGraph({
+		readNodes: () => nodes, readChains: () => chains, readRelations: () => relations,
+	}), reviews);
+	const decisions = connectionDecisions(reviews, graph.nodes);
+	const owner = decisions.resolve;
+	const existingIds = new Set(nodes.map(n => n.id));
 	const mapping = new Map<string, string>();
 	const now = new Date().toISOString();
 	const linkOf = new Map(verdicts.links.map((l) => [l.id, l.linkTo]));
 
-	// VERDICTS-ONLY (owner, 2026-09-28): the propositions come from the
-	// extractor's findings verbatim; the auditor's links join here by id.
 	for (const p of findings.propositions) {
-		if (mapping.has(p.id)) continue; // duplicate id WITHIN this submit — first resolution stands
-		// The anchor (2026-10-13): a session proposition may carry its
-		// passage's messageId — it rides BOTH the create and the link-append
-		// line (each re-encounter anchors to ITS passage); absent (notes,
-		// legacy/core callers) → "", chat-level as before.
-		const points = pointOf(chatId, p.messageId);
+		if (mapping.has(p.id)) continue;
 		const linkTo = linkOf.get(p.id);
-		let graphNodeId: string;
-		if (linkTo !== undefined && existingIds.has(linkTo)) {
-			// Identity verdict: this proposition IS that node. Append a link
-			// line — the session's phrasings (statement + aliases) join the
-			// node's aliases, the provenance unions. Reads merge by id.
-			graphNodeId = linkTo;
-			// Link-append: phrasings + provenance join at read time (the
-			// first line's name/statement/createdAt stand).
-			ledgers.appendNode({
-				id: graphNodeId,
-				name: p.name,
-				statement: p.statement,
-				aliases: [...p.aliases],
-				createdAt: now,
-				provenance: points,
-			});
-		} else {
-			const node: GraphNode = {
-				id: newGraphNodeId(),
-				name: p.name,
-				statement: p.statement,
-				aliases: [...p.aliases],
-				createdAt: now,
-				provenance: points,
-			};
-			ledgers.appendNode(node);
+		const id = linkTo && existingIds.has(linkTo) ? linkTo : newGraphNodeId();
+		const line = {
+			id, name: p.name, statement: p.statement, aliases: [...p.aliases],
+			createdAt: now, provenance: pointOf(chatId, p.messageId),
+		};
+		ledgers.appendNode(line);
+		if (id !== linkTo) {
+			graph.nodes.push(line);
 			stats.nodes++;
-			graphNodeId = node.id;
-			existingIds.add(graphNodeId);
 		}
-		mapping.set(p.id, graphNodeId);
+		mapping.set(p.id, id);
 	}
 
-	// 2. Chains — the extractor's alone since the digest-aware redesign
-	//    (owner, 2026-09-30 evening: the extractor continues its own
-	//    source, so ITS chains may span stretches and digests). Endpoints
-	//    resolve through the job-local map OR pass through verbatim when
-	//    they name an existing node (digest references, ids verbatim);
-	//    chains carry the run's chat-level provenance point and
-	//    dedupe by (premises, conclusion) already asserted by THIS chat —
-	//    an assertion by another chat stays untouched (provenance unions
-	//    at read time; a known argument re-stated appends under the SAME
-	//    arg_ id — link-style, exactly like node link-appends; the first
-	//    line's premises/createdAt stand at read time).
+	// Keep raw ids for evidence. Use the reviewed identities for conflict
+	// checks only. A later connection must not undo an approved split or
+	// attach a new meaning to a single fragment of a combined statement.
+	const visible = new Set(graph.nodes.map(n => n.id));
+	for (const run of reviews) for (const op of run.operations) {
+		if (op.kind === "merge" && op.combine && owner(op.from) !== op.from) visible.delete(owner(op.into));
+	}
+	function resolve(endpoint: string) {
+		const id = mapping.get(endpoint) ?? (existingIds.has(endpoint) ? endpoint : undefined);
+		if (id && visible.has(owner(id))) return id;
+	}
+
 	const assertedByChat = new Set<string>();
 	const idOfKey = new Map<string, string>();
-	for (const line of ledgers.readChains()) {
+	for (const line of chains) {
 		const key = chainKey(line.premises, line.conclusion);
 		if (!idOfKey.has(key)) idOfKey.set(key, line.id);
 		if (line.provenance.some((pt) => pt.chatId === chatId)) assertedByChat.add(key);
 	}
 	const emitChain = (chain: ExtractedChain): void => {
-		// Mixed namespace (digest-aware extraction, 2026-09-30): an
-		// endpoint resolves through the job-local map (this submit's
-		// propositions) OR passes through verbatim when it names an
-		// existing node (THE GRAPH SO FAR references, ids verbatim).
-		// Anything else is unresolvable — skip.
-		const resolve = (endpoint: string): string | undefined =>
-			mapping.get(endpoint) ?? (existingIds.has(endpoint) ? endpoint : undefined);
 		const conclusion = resolve(chain.conclusion);
-		if (conclusion === undefined) return; // unresolvable endpoint — skip
-		// Duplicate local ids resolving to one node (two phrasings of one
-		// premise) collapse; a premise equal to the conclusion is dropped.
-		const premises = [...new Set(chain.premises.map(resolve))].filter(
-			(p): p is string => p !== undefined && p !== conclusion,
-		);
-		if (premises.length === 0) return; // a chain IS an argument — bare propositions ride the node ledger alone
+		if (!conclusion || !chain.premises.length) return;
+		const premises: string[] = [];
+		for (const endpoint of chain.premises) {
+			const id = resolve(endpoint);
+			// Losing even one condition, or making the argument circular
+			// after identity resolution, invalidates the whole argument.
+			if (!id || owner(id) === owner(conclusion)) return;
+			if (!premises.includes(id)) premises.push(id);
+		}
 		const key = chainKey(premises, conclusion);
-		if (assertedByChat.has(key)) return; // this chat already asserted this argument
+		if (assertedByChat.has(key) || decisions.removed.has(decisions.key({ premises, conclusion }))) return;
 		const id = idOfKey.get(key) ?? newGraphChainId();
 		ledgers.appendChain({ id, premises, conclusion, createdAt: now, provenance: pointOf(chatId) });
 		idOfKey.set(key, id);
 		assertedByChat.add(key);
 		stats.chains!++;
 	};
-	for (const chain of findings.chains) emitChain(chain); // the extractor's chains — the one chain source (digest-aware, owner 2026-09-30)
+	for (const chain of findings.chains) emitChain(chain);
+
+	// Reuse the review's direction, identity and decision guards. Repeated
+	// independent evidence may support an already visible link. It never
+	// gives a candidate node the importing source's provenance.
+	const pending: RelationAssertion[] = [];
+	for (const [proposals, inferred] of [[findings.relations, false], [verdicts.relations, true]] as const) {
+		for (const item of proposals ?? []) {
+			const a = resolve(item.from), b = resolve(item.to);
+			if (!a || !b || owner(a) === owner(b) || !item.reason.trim()) continue;
+			if (inferred && mapping.has(item.from) === mapping.has(item.to)) continue;
+			const [from, relation, to] = canonicalRelation({ from: a, to: b, relation: item.relation });
+			if (decisions.removed.has(decisions.key({ from, relation, to }))) continue;
+			pending.push({ from, relation, to, reason: item.reason.trim(), sourceId: chatId, ...(inferred && { inferred: true }) });
+		}
+	}
+	if (pending.length) {
+		const proposals = pending.map(r => ({
+			kind: "link" as const, from: owner(r.from), to: owner(r.to), relation: r.relation, reason: r.reason,
+		}));
+		const allowed = new Set((graph.relations ?? []).map(relationKey));
+		for (const op of validSuggestions(graph, proposals)) if (op.kind === "link") allowed.add(relationKey(op));
+		// A later explicit assertion may strengthen an inferred comparison.
+		const recorded = new Map(relations.filter(r => r.sourceId === chatId).map(r => [relationKey(r), r]));
+		for (const row of pending) {
+			const key = relationKey(row);
+			const prior = recorded.get(key);
+			if (prior && (!prior.inferred || row.inferred)) continue;
+			if (!allowed.has(decisions.key(row))) continue;
+			ledgers.appendRelation(row);
+			recorded.set(key, row);
+			stats.relations = (stats.relations ?? 0) + 1;
+		}
+	}
 
 	// 2b. Simplification over the whole ledger, inside the serialized audit
 	//     section. Only drop a key if the ranked alternative works with the
@@ -268,10 +237,9 @@ export function mergeFindings(
 	return stats;
 }
 
-/** Manual changes affect exploration and practice only. Extraction always
- * reads getGraph directly, so an inference cannot become source evidence. */
+/** Overlay accepted decisions for the map. Raw evidence stays independent. */
 export function reviewedGraph(
-	store: Pick<GraphStore, "readNodes" | "readChains" | "readReviews">,
+	store: GraphReader & Pick<GraphStore, "readReviews">,
 	reviews = store.readReviews?.() ?? [],
 ): DerivedGraph {
 	return projectReviews(getGraph(store), reviews);

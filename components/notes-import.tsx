@@ -5,7 +5,7 @@ import { FilePlus2Icon, FolderPlusIcon, HistoryIcon, WaypointsIcon } from "lucid
 import { Hint } from "@/components/ui/hint";
 import { IMPORT_ACCEPT, type NotesImportProgress } from "@/lib/notes-import-limits.ts";
 import { useGraphPanel } from "./graph-panel";
-import type { ChatSettings, ModelCatalogEntry, SubjectCatalog } from "@/src/core";
+import type { ChatSettings, EmissionStats, ModelCatalogEntry, SubjectCatalog } from "@/src/core";
 import { GraphModelPicker } from "./graph-model-picker";
 import { SUBJECTS_CHANGED } from "./subject-catalog-ui";
 import { useSubjects } from "./hybrid-controls";
@@ -27,7 +27,7 @@ export interface NotesImportResult {
 	filePath: string;
 	ok: boolean;
 	outcome: "completed" | "failed" | "partial" | "aborted" | "busy";
-	stats?: { nodes: number; chains?: number; droppedChains?: number };
+	stats?: EmissionStats;
 	error?: string;
 	code?: string;
 	missing?: string[];
@@ -48,7 +48,12 @@ export function parseNotesImportResults(body: unknown, files: readonly File[], r
 		if (!Number.isInteger(r.requestIndex) || r.requestIndex < 0 || r.requestIndex >= files.length || seen.has(r.requestIndex) || r.filePath !== (resume?.filePath ?? notesPath(files[r.requestIndex]!))) throw invalid();
 		seen.add(r.requestIndex);
 		if (!["completed", "failed", "partial", "aborted", "busy"].includes(r.outcome) || typeof r.ok !== "boolean" || r.ok !== (r.outcome === "completed")) throw invalid();
-		if (r.stats !== undefined && (!r.stats || typeof r.stats !== "object" || !Number.isFinite(r.stats.nodes) || r.stats.nodes < 0 || (r.stats.chains !== undefined && (!Number.isFinite(r.stats.chains) || r.stats.chains < 0)))) throw invalid();
+		if (r.stats !== undefined) {
+			if (!r.stats || typeof r.stats !== "object" || !Number.isFinite(r.stats.nodes) || r.stats.nodes < 0) throw invalid();
+			for (const count of [r.stats.chains, r.stats.relations, r.stats.droppedChains]) {
+				if (count !== undefined && (!Number.isFinite(count) || count < 0)) throw invalid();
+			}
+		}
 		if (r.ok && !r.stats) throw invalid();
 		if (!r.ok && typeof r.error !== "string") throw invalid();
 		for (const field of ["error", "code", "provider", "notice"] as const) if (r[field] !== undefined && typeof r[field] !== "string") throw invalid();

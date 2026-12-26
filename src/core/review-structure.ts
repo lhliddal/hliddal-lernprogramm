@@ -1,5 +1,5 @@
-import type { Cluster, GraphNode } from "./contracts/graph.ts";
-import { canonicalRelation, chainKey, type DerivedGraph } from "./graph-ledgers.ts";
+import type { Cluster, GraphNode, GraphRelation, ExtractedChain } from "./contracts/graph.ts";
+import { relationKey, chainKey, type DerivedGraph } from "./graph-ledgers.ts";
 import { partId, topicParents, type ReviewOperation, type ReviewRun, type ReviewSuggestion } from "./graph-review-types.ts";
 
 type Placement = Extract<ReviewOperation, { kind: "group" | "ungroup" }>;
@@ -39,22 +39,30 @@ export function personalPlacements(runs: readonly ReviewRun[], nodes: readonly G
 	return ids;
 }
 
-/** An unattended review may revisit automatic edits, not reverse accepted
- * decisions. Include removed edges: their only record is the review ledger. */
-export function preserveReviewedConnections(runs: readonly ReviewRun[], graph: DerivedGraph, suggestions: readonly ReviewSuggestion[]) {
-	const owner = mergedOwners(graph.nodes);
-	const resolve = (id: string) => owner.get(id) ?? id;
-	function key(op: Extract<ReviewOperation, { premises: string[] } | { relation: string }>) {
-		if ("premises" in op) return chainKey(op.premises.map(resolve), resolve(op.conclusion));
-		return JSON.stringify(canonicalRelation({
-			from: resolve(op.from), relation: op.relation, to: resolve(op.to),
-		}));
+/** Resolve reviewed decisions against the same identities as the map.
+ * A later merge can otherwise bring back a removed link via an alias. */
+export function connectionDecisions(runs: readonly ReviewRun[], nodes: readonly GraphNode[]) {
+	const owners = mergedOwners(nodes);
+	const resolve = (id: string) => owners.get(id) ?? id;
+	function key(op: GraphRelation | ExtractedChain) {
+		if ("premises" in op) return chainKey([...new Set(op.premises.map(resolve))], resolve(op.conclusion));
+		return relationKey({ from: resolve(op.from), relation: op.relation, to: resolve(op.to) });
 	}
 	const protectedKeys = new Set<string>();
+	const removed = new Set<string>();
 	for (const run of runs) for (const op of run.operations) {
-		if (!("relation" in op || "premises" in op) || op.decidedBy === "automatic") continue;
-		protectedKeys.add(key(op));
+		if (!("relation" in op || "premises" in op)) continue;
+		const id = key(op);
+		if (op.decidedBy !== "automatic") protectedKeys.add(id);
+		if (op.kind === "unlink" || op.kind === "remove") removed.add(id);
+		else removed.delete(id);
 	}
+	return { resolve, key, protectedKeys, removed };
+}
+
+/** An unattended review may revisit automatic edits, not reverse accepted decisions. */
+export function preserveReviewedConnections(runs: readonly ReviewRun[], graph: DerivedGraph, suggestions: readonly ReviewSuggestion[]) {
+	const { key, protectedKeys } = connectionDecisions(runs, graph.nodes);
 	return suggestions.filter(op => !("relation" in op || "premises" in op) || !protectedKeys.has(key(op)));
 }
 

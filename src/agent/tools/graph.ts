@@ -21,12 +21,16 @@ export interface GraphToolContext {
 
 const listSessionsInput = Type.Object({});
 
-const listPropositionsInput = Type.Object({
-	session: Type.String({
-		minLength: 1,
-		description: "The session's id exactly as list_sessions reported it (a chat id or a notes source id)",
-	}),
+const sessionId = Type.String({
+	minLength: 1,
+	description: "The session's id exactly as list_sessions reported it (a chat id or a notes source id)",
 });
+const listPropositionsInput = Type.Object({ session: sessionId });
+const auditorListInput = Type.Object({
+	session: sessionId,
+	offset: Type.Optional(Type.Integer({ minimum: 0, description: "Start at zero or use nextOffset from the preceding page." })),
+});
+const SESSION_PAGE_SIZE = 20;
 
 export function proberGraphTools(ctx: GraphToolContext): Record<string, AgentTool<any>> {
 	const deps = { chatStore: ctx.chatStore, graphStore: ctx.graphStore };
@@ -74,7 +78,7 @@ export function proberGraphTools(ctx: GraphToolContext): Record<string, AgentToo
  * THE AUDITOR'S TOOLSET — the extraction auditor explores the graph to
  * place new propositions instead of receiving it injected (owner ruling
  * 2026-09-27: a full-graph dump bloats context as the graph grows; the
- * auditor looks up identity candidates itself). Auditor-specific
+ * auditor looks up matching and related statements itself). Auditor-specific
  * versions, deliberately different from the prober's:
  *
  *   find_candidates   batched, ranked lexical lookup using the proposed
@@ -82,7 +86,7 @@ export function proberGraphTools(ctx: GraphToolContext): Record<string, AgentToo
  *                     explicit pagination, full statements and matched
  *                     aliases, deduplicated within the returned batch.
  *   list_sessions     the birth-session index, no timestamps.
- *   list_propositions full proposition text (optional exploration fallback).
+ *   list_propositions paged proposition text (optional exploration fallback).
  *
  * No timestamps anywhere: identity work needs content, not chronology.
  * Read-only, pure core seams, same ports the snapshot reads.
@@ -105,9 +109,12 @@ interface CandidateLookup {
  * none of this suppresses previously returned records. */
 export function prepareAuditorReview(ctx: GraphToolContext, propositions: readonly CandidateProposition[] = []): {
 	initialCandidates: AuditorCandidateBatch;
+	/** Existing IDs whose full statements were supplied to this audit. */
+	seenNodeIds: ReadonlySet<string>;
 	tools: Record<string, AgentTool<any>>;
 } {
 	const deps = { chatStore: ctx.chatStore, graphStore: ctx.graphStore };
+	const seenNodeIds = new Set<string>();
 	const findInput = Type.Object({
 		propositions: Type.Array(Type.Object({
 			id: Type.String({ minLength: 1, description: "An id from the proposed findings. Its name, statement and aliases are searched automatically." }),
@@ -130,6 +137,7 @@ export function prepareAuditorReview(ctx: GraphToolContext, propositions: readon
 		});
 		search ??= createPropositionCandidateSearch(getGraph(deps.graphStore).nodes);
 		const batch = propositionCandidateBatch(search, propositions, queries);
+		for (const { id } of batch.candidates) seenNodeIds.add(id);
 		return {
 			matches: batch.matches.map((match, index) => {
 				let nextCursor: string | null = null;
@@ -152,7 +160,7 @@ export function prepareAuditorReview(ctx: GraphToolContext, propositions: readon
 			label: "find_candidates",
 			description:
 				"Find existing proposition candidates for a batch of proposed ids, using their full text and optional hints. " +
-				"Ranks word overlap across names, statements and aliases, not exact phrases or glob patterns. " +
+				"Ranks word overlap across names, statements and aliases, with weaker matches for compound words. " +
 				"The first page is already in your input. A new search returns five ranked candidates; nextCursor continues that exact query. " +
 				"Each candidate's full statement and relevant matched aliases appear once in candidates; matches lists its ids per finding. " +
 				"An unmatched finding can remain new; a continuation is an option, not a requirement to keep searching. " +
@@ -178,20 +186,23 @@ export function prepareAuditorReview(ctx: GraphToolContext, propositions: readon
 			name: "list_propositions",
 			label: "list_propositions",
 			description:
-				"List the propositions BORN in one session, with FULL statement text — the content-level view for identity work " +
-				"(deciding whether a new proposition is really one of these).",
-			parameters: listPropositionsInput,
-			execute: serverExecute("list_propositions", listPropositionsInput, async ({ session }): Promise<string> => {
+				`Read up to ${SESSION_PAGE_SIZE} full statements first recorded in one session. Use nextOffset only if another page is needed.`,
+			parameters: auditorListInput,
+			execute: serverExecute("list_propositions", auditorListInput, async ({ session, offset = 0 }): Promise<string> => {
 				const propositions = graphSessionPropositions(deps, session);
 				if (propositions.length === 0) return `No propositions born in session "${session}". Call list_sessions for the current ids.`;
+				if (offset >= propositions.length) return "No more propositions in this session.";
 				const nodes = new Map(getGraph(deps.graphStore).nodes.map((n) => [n.id, n]));
-				const lines = propositions.map((p) => {
+				const end = offset + SESSION_PAGE_SIZE;
+				const lines = propositions.slice(offset, end).map((p) => {
 					const node = nodes.get(p.nodeId);
+					if (node) seenNodeIds.add(node.id);
 					return `- ${p.nodeId} :: ${p.name}\n  statement: ${node?.statement ?? "(unknown)"}`;
 				});
+				if (end < propositions.length) lines.push(`nextOffset: ${end}`);
 				return `${propositions.length} proposition(s) born in this session:\n${lines.join("\n")}`;
 			}),
 		},
 	};
-	return { initialCandidates, tools };
+	return { initialCandidates, seenNodeIds, tools };
 }

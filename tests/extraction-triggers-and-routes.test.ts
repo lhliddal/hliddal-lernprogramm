@@ -161,9 +161,8 @@ it("real admitted run uses configured chunk size, observes single-flight, and ch
 	const model = { ...faux.getModel(), provider, id: "fixture" };
 	let release!: () => void;
 	const gate = new Promise<void>((resolve) => { release = resolve; });
-	const findings = () => fauxAssistantMessage([fauxToolCall("submit_findings", { propositions: [], chains: [] })], { stopReason: "toolUse" });
-	const review = () => fauxAssistantMessage([fauxToolCall("submit_review", { links: [] })], { stopReason: "toolUse" });
-	faux.setResponses([async () => { await gate; return findings(); }, review, findings, review]);
+	const findings = () => fauxAssistantMessage([fauxToolCall("submit_findings", { propositions: [], chains: [], relations: [] })], { stopReason: "toolUse" });
+	faux.setResponses([async () => { await gate; return findings(); }, findings]);
 	piModels().setProvider(createProvider({ id: provider, models: [model], auth: { apiKey: { name: "fixture", resolve: async () => ({ auth: {} }) } }, api: { stream: faux.streamSimple, streamSimple: faux.streamSimple } }));
 	stores.settingsStore.writeSettings({ version: 1, graph: { extractionChunkTokens: 500 }, models: { cheap: { model: { provider, id: model.id } } } });
 	// At 500 tokens each message goes in its own job; at the factory default both

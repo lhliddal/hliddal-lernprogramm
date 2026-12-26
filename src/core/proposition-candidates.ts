@@ -36,7 +36,7 @@ export const CANDIDATE_PAGE_SIZE = 5;
 
 // Keep negation and domain vocabulary. These are only common English function
 // words; Unicode words (including mathematical symbols expressed as letters)
-// remain searchable, with no English-only stemming or substring/glob syntax.
+// remain searchable, with no English-only stemming or glob syntax.
 const STOP_WORDS = new Set((
 	"a an the and or of to in on at by for from with as is are was were be been being " +
 	"it its this that these those which who whose their them they we our you your " +
@@ -61,6 +61,10 @@ function indexText(text: string, alias?: string): TextIndex {
 	for (const token of tokens) terms.set(token, (terms.get(token) ?? 0) + 1);
 	return { terms, length: tokens.length, alias };
 }
+
+// Only a complete, sufficiently long word may match the start of a compound.
+// A common prefix alone or a short fragment like "form" is too noisy.
+const MIN_COMPOUND_WORD = 7;
 
 /** One immutable, in-memory index per audit. Each canonical/alias phrasing is
  * scored separately so a node is not penalized for accumulating many aliases.
@@ -94,27 +98,50 @@ export function createPropositionCandidateSearch(nodes: readonly GraphNode[]) {
 		for (const term of nodeTerms) frequency.set(term, (frequency.get(term) ?? 0) + 1);
 	}
 	const averageLength = totalLength / textCount || 1;
+	const byPrefix = new Map<string, string[]>();
+	for (const word of frequency.keys()) {
+		if (word.length < MIN_COMPOUND_WORD) continue;
+		const key = word.slice(0, MIN_COMPOUND_WORD);
+		const group = byPrefix.get(key);
+		if (group) group.push(word);
+		else byPrefix.set(key, [word]);
+	}
+	function idf(term: string) {
+		const df = frequency.get(term) ?? 0;
+		return Math.log(1 + (indexed.length - df + 0.5) / (df + 0.5));
+	}
 
 	return (proposition: CandidateProposition, hints: readonly string[] = []) => {
 		const query = new Set(words([proposition.name, proposition.statement, ...proposition.aliases, ...hints].join(" ")));
+		// Expand once per query. Even a long source digest then scores each
+		// statement in time proportional to its own length.
+		const weights = new Map<string, number>();
+		for (const term of query) {
+			const weight = idf(term);
+			weights.set(term, weight);
+			for (const word of byPrefix.get(term.slice(0, MIN_COMPOUND_WORD)) ?? []) {
+				if (query.has(word) || !(word.startsWith(term) || term.startsWith(word))) continue;
+				// A rare compound must not outweigh an exact match for its base.
+				const partial = 0.5 * Math.min(weight, idf(word));
+				weights.set(word, Math.max(weights.get(word) ?? 0, partial));
+			}
+		}
 		const hits: Array<{ node: GraphNode; score: number; matchedAlias?: string }> = [];
 		for (const { node, texts } of indexed) {
 			let bestScore = 0;
 			let matchedAlias: string | undefined;
 			for (const text of texts) {
 				let score = 0;
-				for (const term of query) {
-					const tf = text.terms.get(term) ?? 0;
-					if (tf === 0) continue;
-					const df = frequency.get(term)!;
-					const idf = Math.log(1 + (indexed.length - df + 0.5) / (df + 0.5));
-					score += idf * (tf * 2.2) / (tf + 1.2 * (0.25 + 0.75 * text.length / averageLength));
+				for (const [term, tf] of text.terms) {
+					const weight = weights.get(term);
+					if (weight === undefined) continue;
+					score += weight * (tf * 2.2) / (tf + 1.2 * (0.25 + 0.75 * text.length / averageLength));
 				}
 				if (score > bestScore) {
 					bestScore = score;
 					// An alias is useful evidence only when its own wording
 					// matched, rather than just the repeated canonical name.
-					matchedAlias = text.alias && words(text.alias).some((term) => query.has(term)) ? text.alias : undefined;
+					matchedAlias = text.alias && words(text.alias).some((term) => weights.has(term)) ? text.alias : undefined;
 				}
 			}
 			if (bestScore > 0) hits.push({ node, score: bestScore, matchedAlias });

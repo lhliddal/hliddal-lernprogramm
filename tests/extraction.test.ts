@@ -36,7 +36,7 @@ import type {
 	ExtractionRunUsage,
 	GraphChain,
 	GraphNode,
-
+	RelationAssertion,
 	NotesSource,
 	SessionCheckpoint,
 	SessionFindings,
@@ -61,6 +61,7 @@ import {
 	EXTRACTOR_INSTRUCTIONS,
 	NOTES_EXTRACTOR_INSTRUCTIONS,
 } from "../src/agent/subagents/extraction.ts";
+import { noteSourceId } from "../src/agent/subagents/note-sections.ts";
 import { getGraph, graphSnapshot, mergeFindings, simplifyChains } from "../src/core/graph.ts";
 import { ModelsNotConfiguredError, ProviderKeyMissingError, providerKeyMissing, type ModelSlotName } from "../src/core/settings.ts";
 import { coverageOf, coverageSlots, messageViewLines } from "../src/core/coverage.ts";
@@ -86,13 +87,16 @@ function fauxEngine(steps: FauxResponseStep[]): PiEngine {
 function memoryLedgers() {
 	const nodes: GraphNode[] = [];
 	const chains: GraphChain[] = [];
+	const relations: RelationAssertion[] = [];
 	const checkpoints: SessionCheckpoint[] = [];
 	const coverage: CoverageEntry[] = [];
 	const sources = new Map<string, NotesSource>();
 	const positions = new Map<string, { x: number; y: number }>();
-		return {
+	return {
 		appendNode: (n: GraphNode) => void nodes.push(n),
 		readNodes: () => nodes.map((n) => ({ ...n })),
+		appendRelation: r => void relations.push(r),
+		readRelations: () => relations.map(r => ({ ...r })),
 		appendChain: (c: GraphChain) => void chains.push(c),
 		readChains: () => chains.map((c) => ({ ...c, premises: [...c.premises], provenance: [...c.provenance] })),
 		appendCheckpoint: (c: SessionCheckpoint) => void checkpoints.push(c),
@@ -126,6 +130,7 @@ function memoryLedgers() {
 		// store: replace the provided ledgers' full contents.
 		rewriteLedgers: (next) => {
 			if (next.nodes) nodes.splice(0, nodes.length, ...next.nodes.map((n) => ({ ...n, provenance: [...n.provenance], aliases: [...n.aliases] })));
+			if (next.relations) relations.splice(0, relations.length, ...next.relations);
 			if (next.chains) chains.splice(0, chains.length, ...next.chains.map((c) => ({ ...c, premises: [...c.premises], provenance: [...c.provenance] })));
 			if (next.coverage) coverage.splice(0, coverage.length, ...next.coverage.map((c) => ({ ...c })));
 			if (next.checkpoints) checkpoints.splice(0, checkpoints.length, ...next.checkpoints.map((c) => ({ ...c })));
@@ -239,6 +244,8 @@ after(() => {
 	}
 });
 
+const EMPTY_AUDIT = { links: [], relations: [] };
+
 /** What the extractor SUBMITS for the fixture session (owner redesign,
  *  2026-09-30): propositions + REASONING CHAINS on the wire — one chain
  *  (p1 ⟹ p2). Each proposition carries its passage anchor (2026-10-13):
@@ -261,6 +268,7 @@ const FINDINGS = {
 			messageId: "a1",
 		},
 	],
+	relations: [],
 	chains: [
 		{
 			premises: ["p1"],
@@ -401,7 +409,7 @@ describe("the extraction pipeline (extractor → auditor → merger)", () => {
 	it("push S5: every registry mutation announces activity-changed; reads stay silent", async () => {
 		const { chatId } = fixtureChat();
 		const ledgers = memoryLedgers();
-		const verdict: AuditVerdicts = { links: [] };
+		const verdict: AuditVerdicts = EMPTY_AUDIT;
 		const pipeline = createExtractionPipeline({
 			chatStore,
 			graphStore: ledgers,
@@ -431,7 +439,7 @@ describe("the extraction pipeline (extractor → auditor → merger)", () => {
 	it("stringified-payload heal (owner, 2026-09-28): propositions arriving as ONE JSON string still validate and merge", async () => {
 		const { chatId } = fixtureChat();
 		const ledgers = memoryLedgers();
-		const verdict: AuditVerdicts = { links: [] };
+		const verdict: AuditVerdicts = EMPTY_AUDIT;
 
 		// The weak-model failure from the OpenRouter log: the whole array
 		// emitted as a JSON-STRING ("propositions.0: must be object").
@@ -439,6 +447,7 @@ describe("the extraction pipeline (extractor → auditor → merger)", () => {
 		// heal parses it, validation passes, no retry burned.
 		const extractor = submitModel("submit_findings", {
 			propositions: JSON.stringify(FINDINGS.propositions),
+			relations: [],
 			chains: FINDINGS.chains,
 		});
 
@@ -452,13 +461,14 @@ describe("the extraction pipeline (extractor → auditor → merger)", () => {
 		const ledgers = memoryLedgers();
 		const extractor = submitModel("submit_findings", {
 			propositions: FINDINGS.propositions,
+			relations: [],
 			chains: JSON.stringify(FINDINGS.chains),
 		});
 		const pipeline = createExtractionPipeline({
 			chatStore,
 			graphStore: ledgers,
 			extractor,
-			auditor: submitModel("submit_review", { links: [] }),
+			auditor: submitModel("submit_review", EMPTY_AUDIT),
 		});
 		assert.deepEqual(await pipeline.runExtraction(chatId), { nodes: 2, chains: 1 });
 	});
@@ -479,7 +489,7 @@ describe("the extraction pipeline (extractor → auditor → merger)", () => {
 			provenance: [],
 		});
 		const verdict: AuditVerdicts = {
-			links: [{ id: FINDINGS.propositions[0]!.id, linkTo: existingId }],
+			relations: [], links: [{ id: FINDINGS.propositions[0]!.id, linkTo: existingId }],
 		};
 
 		const pipeline = createExtractionPipeline({
@@ -602,7 +612,7 @@ describe("the extraction pipeline (extractor → auditor → merger)", () => {
 		const { chatId } = fixtureChat();
 		const ledgers = memoryLedgers();
 		// Empty verdicts: everything creates (verdicts-only, 2026-09-28).
-		const verdict: AuditVerdicts = { links: [] };
+		const verdict: AuditVerdicts = EMPTY_AUDIT;
 		const pipeline = createExtractionPipeline({
 			chatStore,
 			graphStore: ledgers,
@@ -621,7 +631,7 @@ describe("the extraction pipeline (extractor → auditor → merger)", () => {
 	it("engineFor fills the stages (model slots wave): the chain replaces config pins", async () => {
 		const { chatId } = fixtureChat();
 		const ledgers = memoryLedgers();
-		const verdict: AuditVerdicts = { links: [] };
+		const verdict: AuditVerdicts = EMPTY_AUDIT;
 		const consulted: string[] = [];
 		const pipeline = createExtractionPipeline({
 			chatStore,
@@ -647,7 +657,7 @@ describe("the extraction pipeline (extractor → auditor → merger)", () => {
 	it("direct test values still WIN over engineFor (the priority pin)", async () => {
 		const { chatId } = fixtureChat();
 		const ledgers = memoryLedgers();
-		const verdict: AuditVerdicts = { links: [] };
+		const verdict: AuditVerdicts = EMPTY_AUDIT;
 		const pipeline = createExtractionPipeline({
 			chatStore,
 			graphStore: ledgers,
@@ -683,7 +693,7 @@ describe("the extraction pipeline (extractor → auditor → merger)", () => {
 			chatStore,
 			graphStore: ledgers,
 			extractor: silentModel(),
-			auditor: submitModel("submit_review", { links: [] }),
+			auditor: submitModel("submit_review", EMPTY_AUDIT),
 		});
 		assert.deepEqual(await failingExtractor.runExtraction(chatId), { nodes: 0, chains: 0 });
 		assert.equal(ledgers.readCheckpoints().length, 0);
@@ -711,7 +721,7 @@ describe("the extraction pipeline (extractor → auditor → merger)", () => {
 			engineFor: (role) =>
 				role === "extractor"
 					? fauxEngine([countingStep])
-						: submitModel("submit_review", { links: [] }),
+						: submitModel("submit_review", EMPTY_AUDIT),
 		});
 		assert.deepEqual(await mixed.runExtraction(chunkyId), { nodes: 2, chains: 1 }, "batch 1's merge survives batch 2's failure");
 		assert.equal(invocations, 2);
@@ -738,7 +748,7 @@ describe("the extraction pipeline (extractor → auditor → merger)", () => {
 		const seen: (string | undefined)[] = [];
 		const phaseOf = () => extractionStatuses().find((r) => r.chatId === chatId)?.phase;
 		const verdict: AuditVerdicts = {
-			links: [{ id: FINDINGS.propositions[0]!.id, linkTo: existingId }],
+			relations: [], links: [{ id: FINDINGS.propositions[0]!.id, linkTo: existingId }],
 		};
 		const pipeline = createExtractionPipeline({
 			chatStore,
@@ -760,6 +770,7 @@ describe("the extraction pipeline (extractor → auditor → merger)", () => {
 
 		const single = (id: string, name: string, statement: string) => ({
 			propositions: [{ id, name, statement, aliases: [], messageId: "a1" }],
+			relations: [],
 			chains: [],
 		});
 		const findingsA = single("pa", "Alpha claim", "Alpha statement, full precision");
@@ -772,7 +783,7 @@ describe("the extraction pipeline (extractor → auditor → merger)", () => {
 			chatStore,
 			graphStore: ledgers,
 			extractor: submitModel("submit_findings", findingsA),
-			auditor: gatedSubmitModel("submit_review", { links: [] }, gate, () => {
+			auditor: gatedSubmitModel("submit_review", EMPTY_AUDIT, gate, () => {
 				aAuditing = true;
 			}),
 		});
@@ -789,7 +800,7 @@ describe("the extraction pipeline (extractor → auditor → merger)", () => {
 			// THE pin: when B's auditor is finally invoked, A's merge must
 			// already be in the ledgers — B explores the post-merge graph,
 			// which is the entire point of the gate.
-			auditor: submitModel("submit_review", { links: [] }, () => {
+			auditor: submitModel("submit_review", EMPTY_AUDIT, () => {
 				bAuditorCalled = true;
 				bSawAlphasMerge = ledgers.readNodes().some((n) => n.name === "Alpha claim");
 			}),
@@ -817,6 +828,7 @@ describe("the extraction pipeline (extractor → auditor → merger)", () => {
 
 		const single = (id: string, name: string, statement: string) => ({
 			propositions: [{ id, name, statement, aliases: [], messageId: "a1" }],
+			relations: [],
 			chains: [],
 		});
 
@@ -826,7 +838,7 @@ describe("the extraction pipeline (extractor → auditor → merger)", () => {
 			chatStore,
 			graphStore: ledgers,
 			extractor: submitModel("submit_findings", single("pa", "Alpha claim", "Alpha statement")),
-			auditor: gatedSubmitModel("submit_review", { links: [] }, gate),
+			auditor: gatedSubmitModel("submit_review", EMPTY_AUDIT, gate),
 		});
 		const runA = pipelineA.runExtraction(a.chatId);
 		await until(() => extractionStatuses().some((r) => r.chatId === a.chatId && r.phase === "auditing"));
@@ -836,7 +848,7 @@ describe("the extraction pipeline (extractor → auditor → merger)", () => {
 			chatStore,
 			graphStore: ledgers,
 			extractor: submitModel("submit_findings", single("pb", "Beta claim", "Beta statement")),
-			auditor: submitModel("submit_review", { links: [] }, () => {
+			auditor: submitModel("submit_review", EMPTY_AUDIT, () => {
 				bAuditorCalled = true;
 			}),
 		});
@@ -858,7 +870,7 @@ describe("the extraction pipeline (extractor → auditor → merger)", () => {
 			chatStore,
 			graphStore: ledgers,
 			extractor: submitModel("submit_findings", single("pc", "Gamma claim", "Gamma statement")),
-			auditor: submitModel("submit_review", { links: [] }),
+			auditor: submitModel("submit_review", EMPTY_AUDIT),
 		});
 		assert.deepEqual(await pipelineC.runExtraction(c.chatId), { nodes: 1, chains: 0 });
 	});
@@ -877,7 +889,7 @@ describe("the extraction pipeline (extractor → auditor → merger)", () => {
 		});
 		const usageSeen: ({ inputTokens?: number; cacheWriteTokens?: number } | undefined)[] = [];
 		const verdict: AuditVerdicts = {
-			links: [{ id: FINDINGS.propositions[0]!.id, linkTo: existingId }],
+			relations: [], links: [{ id: FINDINGS.propositions[0]!.id, linkTo: existingId }],
 		};
 		const nativeUsage: Record<"extractor" | "auditor", Usage[]> = { extractor: [], auditor: [] };
 		const recordUsage = (stage: "extractor" | "auditor", engine: PiEngine): PiEngine => ({
@@ -943,7 +955,7 @@ describe("the extraction pipeline (extractor → auditor → merger)", () => {
 			chatStore,
 			graphStore: ledgers,
 			extractor: hangingModel(), // hangs until aborted — no step finishes
-			auditor: submitModel("submit_review", { links: [] }),
+			auditor: submitModel("submit_review", EMPTY_AUDIT),
 		});
 		const runPromise = pipeline.runExtraction(chatId);
 
@@ -1078,6 +1090,7 @@ describe("message anchors (session propositions carry their passage's id)", () =
 		propositions: [
 			{ id: "p1", name: "Anchor claim", statement: "Anchor claim, full precision.", aliases: [], messageId },
 		],
+		relations: [],
 		chains: [],
 	});
 
@@ -1100,6 +1113,7 @@ describe("message anchors (session propositions carry their passage's id)", () =
 				Array.from({ length: 4 }, () =>
 					submitStep({
 						propositions: [{ id: "p1", name: "Anchor claim", statement: "Anchor claim, full precision.", aliases: [] }],
+						relations: [],
 						chains: [],
 					}),
 				),
@@ -1107,7 +1121,7 @@ describe("message anchors (session propositions carry their passage's id)", () =
 		const pipeline = createExtractionPipeline({
 			chatStore,
 			graphStore: ledgers,
-			engineFor: (role) => (role === "extractor" ? bare() : submitModel("submit_review", { links: [] })),
+			engineFor: (role) => (role === "extractor" ? bare() : submitModel("submit_review", EMPTY_AUDIT)),
 		});
 		assert.deepEqual(await pipeline.runExtraction(chatId), { nodes: 0, chains: 0 });
 		assert.equal(ledgers.readNodes().length, 0, "nothing merged");
@@ -1130,7 +1144,7 @@ describe("message anchors (session propositions carry their passage's id)", () =
 			chatStore,
 			graphStore: ledgers,
 			extractor,
-			auditor: submitModel("submit_review", { links: [] }),
+			auditor: submitModel("submit_review", EMPTY_AUDIT),
 		});
 		assert.deepEqual(await pipeline.runExtraction(chatId), { nodes: 1, chains: 0 }, "the retry anchored and merged");
 		const node = ledgers.readNodes()[0]!;
@@ -1169,8 +1183,8 @@ describe("message anchors (session propositions carry their passage's id)", () =
 		const existingId = "n_anchor_existing";
 		ledgers.appendNode({
 			id: existingId,
-			name: "Derivative",
-			statement: "Derivatives measure rates of change",
+			name: "Anchor claim",
+			statement: "Anchor claim, full precision.",
 			aliases: [],
 			createdAt: "2026-08-01T00:00:00.000Z",
 			provenance: [],
@@ -1179,7 +1193,7 @@ describe("message anchors (session propositions carry their passage's id)", () =
 			chatStore,
 			graphStore: ledgers,
 			extractor: submitModel("submit_findings", anchored("a2")),
-			auditor: submitModel("submit_review", { links: [{ id: "p1", linkTo: existingId }] }),
+			auditor: submitModel("submit_review", { relations: [], links: [{ id: "p1", linkTo: existingId }] }),
 		});
 		await pipeline.runExtraction(chatId);
 		// The link-append line — the re-encounter — carries the passage id.
@@ -1201,7 +1215,7 @@ describe("message anchors (session propositions carry their passage's id)", () =
 			// NOTES_FINDINGS carries no messageId (the notes schema never
 			// asks for one) — the submit validates exactly as before.
 			extractor: submitModel("submit_findings", NOTES_FINDINGS),
-			auditor: submitModel("submit_review", { links: [] }),
+			auditor: submitModel("submit_review", EMPTY_AUDIT),
 		});
 		assert.deepEqual(await pipeline.importNotes({ filePath: "/vault/anchor-free.md", text: NOTES_TEXT }), { nodes: 1, chains: 0 });
 		assert.deepEqual(
@@ -1214,13 +1228,14 @@ describe("message anchors (session propositions carry their passage's id)", () =
 		// schema validation) is stripped at the notes fill seam.
 		const stray = {
 			propositions: [{ ...NOTES_FINDINGS.propositions[0], messageId: "made_up" }],
+			relations: [],
 			chains: [],
 		};
 		const second = createExtractionPipeline({
 			chatStore,
 			graphStore: ledgers,
 			extractor: submitModel("submit_findings", stray),
-			auditor: submitModel("submit_review", { links: [] }),
+			auditor: submitModel("submit_review", EMPTY_AUDIT),
 		});
 		assert.deepEqual(await second.importNotes({ filePath: "/vault/stray-anchor.md", text: NOTES_TEXT }), { nodes: 1, chains: 0 });
 		const secondSource = ledgers.readSources()[1]!;
@@ -1270,13 +1285,11 @@ const NOTES_FINDINGS = {
 			aliases: [],
 		},
 	],
+	relations: [],
 	chains: [],
 } as const;
 
-const NOTES_VERDICT = {
-	links: [],
-	edges: [],
-} as const;
+
 
 // ─── the extractor redesign (owner, 2026-09-30) ─────────────────────────────
 
@@ -1306,13 +1319,14 @@ describe("the extractor redesign (owner, 2026-09-30): chains are the deliverable
 				{ id: "p2", name: "B", statement: "B holds.", aliases: [], messageId: "a2" },
 				{ id: "p3", name: "C", statement: "A and B together entail C.", aliases: [], messageId: "a1" },
 			],
+			relations: [],
 			chains: [{ premises: ["p1", "p2"], conclusion: "p3" }],
 		});
 		const pipeline = createExtractionPipeline({
 			chatStore,
 			graphStore: ledgers,
 			extractor,
-			auditor: submitModel("submit_review", { links: [] }),
+			auditor: submitModel("submit_review", EMPTY_AUDIT),
 		});
 		assert.deepEqual(await pipeline.runExtraction(chatId), { nodes: 3, chains: 1 });
 		// The stored chain's premises are exactly the two premises; the
@@ -1338,6 +1352,7 @@ describe("the extractor redesign (owner, 2026-09-30): chains are the deliverable
 				{ id: "p3", name: "C", statement: "C follows.", aliases: [], messageId: "a1" },
 				{ id: "p4", name: "Lonely", statement: "A bare proposition no argument uses.", aliases: [], messageId: "a2" },
 			],
+			relations: [],
 			chains: [
 				{ premises: ["p1"], conclusion: "p3" },
 				{ premises: ["p2"], conclusion: "p3" },
@@ -1347,7 +1362,7 @@ describe("the extractor redesign (owner, 2026-09-30): chains are the deliverable
 			chatStore,
 			graphStore: ledgers,
 			extractor,
-			auditor: submitModel("submit_review", { links: [] }),
+			auditor: submitModel("submit_review", EMPTY_AUDIT),
 		});
 		// Independent arguments for the same conclusion are separate chains;
 		// the bare p4 rides the propositions list alone.
@@ -1361,13 +1376,14 @@ describe("the extractor redesign (owner, 2026-09-30): chains are the deliverable
 		const ledgers = memoryLedgers();
 		const extractor = submitModel("submit_findings", {
 			...FINDINGS,
+			relations: [],
 			chains: [FINDINGS.chains[0]!, FINDINGS.chains[0]!],
 		});
 		const pipeline = createExtractionPipeline({
 			chatStore,
 			graphStore: ledgers,
 			extractor,
-			auditor: submitModel("submit_review", { links: [] }),
+			auditor: submitModel("submit_review", EMPTY_AUDIT),
 		});
 		assert.deepEqual(await pipeline.runExtraction(chatId), { nodes: 2, chains: 1 });
 	});
@@ -1395,7 +1411,7 @@ describe("the extractor redesign (owner, 2026-09-30): chains are the deliverable
 		const pipeline = createExtractionPipeline({
 			chatStore,
 			graphStore: ledgers,
-			engineFor: (role) => (role === "extractor" ? oldShape() : submitModel("submit_review", { links: [] })),
+			engineFor: (role) => (role === "extractor" ? oldShape() : submitModel("submit_review", EMPTY_AUDIT)),
 		});
 		assert.deepEqual(await pipeline.runExtraction(chatId), { nodes: 0, chains: 0 });
 	});
@@ -1411,7 +1427,7 @@ describe("the extractor redesign (owner, 2026-09-30): chains are the deliverable
 			chatStore,
 			graphStore: ledgers,
 			extractor: retryEngine(bad, FINDINGS),
-			auditor: submitModel("submit_review", { links: [] }),
+			auditor: submitModel("submit_review", EMPTY_AUDIT),
 		});
 		// The first submit was schema-VALID — only the chain law caught it;
 		// the retry merges in full.
@@ -1429,7 +1445,7 @@ describe("the extractor redesign (owner, 2026-09-30): chains are the deliverable
 			chatStore,
 			graphStore: ledgers,
 			extractor: retryEngine(bad, FINDINGS),
-			auditor: submitModel("submit_review", { links: [] }),
+			auditor: submitModel("submit_review", EMPTY_AUDIT),
 		});
 		assert.deepEqual(await pipeline.runExtraction(chatId), { nodes: 2, chains: 1 });
 	});
@@ -1445,7 +1461,7 @@ describe("the extractor redesign (owner, 2026-09-30): chains are the deliverable
 			chatStore,
 			graphStore: ledgers,
 			extractor: retryEngine(bad, FINDINGS),
-			auditor: submitModel("submit_review", { links: [] }),
+			auditor: submitModel("submit_review", EMPTY_AUDIT),
 		});
 		assert.deepEqual(await pipeline.runExtraction(chatId), { nodes: 2, chains: 1 });
 	});
@@ -1470,7 +1486,7 @@ describe("the extractor redesign (owner, 2026-09-30): chains are the deliverable
 			for (const section of Object.values(EXTRACTION_CORE)) assert.ok(prompt.includes(section));
 		}
 		assert.match(EXTRACTOR_INSTRUCTIONS, /THE GOAL: uncover the source's CORE IDEAS/);
-		assert.match(EXTRACTOR_INSTRUCTIONS, /everything derives from the foundations/);
+		assert.match(EXTRACTOR_INSTRUCTIONS, /useful standalone concepts/);
 		assert.match(EXTRACTOR_INSTRUCTIONS, /what a reference on it would teach/);
 
 		// THE ANCHOR RULE (owner, 2026-10-13) is SESSION-ONLY: the exact
@@ -1499,13 +1515,15 @@ describe("the extractor redesign (owner, 2026-09-30): chains are the deliverable
 		}
 	});
 
-	it("preserves the complete teaching-session prompt byte-for-byte", () => {
-		// Original UTF-8 snapshot, including every newline, preamble and the
-		// session-only anchor rule. Notes-only changes must not alter it.
-		assert.equal(
-			createHash("sha256").update(EXTRACTOR_INSTRUCTIONS, "utf8").digest("hex"),
-			"cf47d837c90f3095998c69926531bc5645125dc03cba604dcf17dc522d44ce93",
-		);
+	it("both source types ask for directed, conditional connections without a density target", () => {
+		for (const prompt of [EXTRACTOR_INSTRUCTIONS, NOTES_EXTRACTOR_INSTRUCTIONS]) {
+			assert.match(prompt, /Voraussetzung für: genuinely required concept → what depends on it/);
+			assert.match(prompt, /Spezialfall von: restricted case → general rule/);
+			assert.match(prompt, /Anwendung von: concrete use → method actually used/);
+			assert.match(prompt, /Analogie zu.*structural correspondence/);
+			assert.match(prompt, /ALL necessary premises together/);
+			assert.match(prompt, /Leave uncertain ideas isolated/);
+		}
 	});
 
 	it("the notes framing records knowledge without requiring a foundational reconstruction", () => {
@@ -1517,7 +1535,7 @@ describe("the extractor redesign (owner, 2026-09-30): chains are the deliverable
 		assert.match(notes, /"chains": \[\] when the source makes no arguments/);
 	});
 
-	it("the session runner still receives the unchanged teaching-session instructions", async () => {
+	it("the session runner receives the teaching-session instructions", async () => {
 		const { chatId } = fixtureChat();
 		let calls = 0;
 		const pipeline = createExtractionPipeline({
@@ -1531,7 +1549,7 @@ describe("the extractor redesign (owner, 2026-09-30): chains are the deliverable
 				assert.equal(instructions, EXTRACTOR_INSTRUCTIONS);
 				return fauxAssistantMessage([fauxToolCall("submit_findings", FINDINGS, { id: "session-findings" })], { stopReason: "toolUse" });
 			}]),
-			auditor: submitModel("submit_review", { links: [] }),
+			auditor: submitModel("submit_review", EMPTY_AUDIT),
 		});
 		assert.deepEqual(await pipeline.runExtraction(chatId), { nodes: 2, chains: 1 });
 		assert.equal(calls, 1);
@@ -1545,9 +1563,9 @@ describe("the notes front door (importNotes — format-agnostic)", () => {
 		const pipeline = createExtractionPipeline({
 			chatStore, graphStore,
 			extractor: submitModel("submit_findings", {
-				propositions: [{ id: "p1", name: "Square root", statement: text, aliases: [text] }], chains: [],
+				propositions: [{ id: "p1", name: "Square root", statement: text, aliases: [text] }], chains: [], relations: [],
 			}),
-			auditor: submitModel("submit_review", { links: [] }),
+			auditor: submitModel("submit_review", EMPTY_AUDIT),
 		});
 		await pipeline.importNotes({ filePath: "math.md", text });
 		const [node] = graphStore.readNodes();
@@ -1564,7 +1582,7 @@ describe("the notes front door (importNotes — format-agnostic)", () => {
 				views.push(capturedView(context));
 				const extract = role === "extractor";
 				return fauxAssistantMessage([fauxToolCall(extract ? "submit_findings" : "submit_review",
-					(extract ? NOTES_FINDINGS : NOTES_VERDICT) as unknown as ToolCall["arguments"])], { stopReason: "toolUse" });
+					(extract ? NOTES_FINDINGS : EMPTY_AUDIT) as unknown as ToolCall["arguments"])], { stopReason: "toolUse" });
 			}]),
 		});
 		const input = { filePath: "Vim.md", text: "PRIVATE PASSAGE" };
@@ -1600,6 +1618,7 @@ describe("the notes front door (importNotes — format-agnostic)", () => {
 					{ id: "p2", name: "Normed spaces are metric", statement: "Every normed space is a metric space.", aliases: [] },
 					{ id: "p3", name: "Inner-product spaces are metric", statement: "Every inner-product space is a metric space.", aliases: [] },
 				],
+				relations: [],
 				chains: [{ premises: ["p1", "p2"], conclusion: "p3" }],
 			},
 			expected: { nodes: 3, chains: 1 },
@@ -1618,7 +1637,7 @@ describe("the notes front door (importNotes — format-agnostic)", () => {
 					assert.equal(instructions, NOTES_EXTRACTOR_INSTRUCTIONS);
 					return fauxAssistantMessage([fauxToolCall("submit_findings", example.findings, { id: "notes-findings" })], { stopReason: "toolUse" });
 				}]),
-				auditor: submitModel("submit_review", { links: [] }),
+				auditor: submitModel("submit_review", EMPTY_AUDIT),
 			});
 			assert.deepEqual(await pipeline.importNotes({ filePath: `synthetic-${example.label}.txt`, text: example.text }), example.expected);
 			assert.equal(calls, 1);
@@ -1633,7 +1652,7 @@ describe("the notes front door (importNotes — format-agnostic)", () => {
 			graphStore: ledgers,
 			extractor: submitModel("submit_findings", NOTES_FINDINGS),
 			// During the auditor's call the registry must show the notes run.
-			auditor: submitModel("submit_review", NOTES_VERDICT, () => {
+			auditor: submitModel("submit_review", EMPTY_AUDIT, () => {
 				const run = extractionStatuses().find((r) => r.chatId.startsWith("src_"));
 				seen.push({ kind: run?.kind, label: run?.label });
 			}),
@@ -1692,7 +1711,7 @@ describe("the notes front door (importNotes — format-agnostic)", () => {
 			engineFor: (role) =>
 				role === "extractor"
 					? extractorStep()
-						: submitModel("submit_review", { links: [] }),
+						: submitModel("submit_review", EMPTY_AUDIT),
 			getChunkTokens: () => 20, // 80 chars/line-groups → several chunks
 		});
 		const stats = await pipeline.importNotes({ filePath: "/vault/big.md", text });
@@ -1729,7 +1748,7 @@ describe("the notes front door (importNotes — format-agnostic)", () => {
 		const pipeline = createExtractionPipeline({
 			chatStore,
 			graphStore: ledgers,
-			engineFor: (role) => (role === "extractor" ? noEdges() : submitModel("submit_review", { links: [] })),
+			engineFor: (role) => (role === "extractor" ? noEdges() : submitModel("submit_review", EMPTY_AUDIT)),
 		});
 		// Isolated job failure (per-chunk jobs, owner 2026-09-28): the run
 		// resolves zeros — no throw — and still nothing merged.
@@ -1745,7 +1764,7 @@ describe("the notes front door (importNotes — format-agnostic)", () => {
 				chatStore,
 				graphStore: ledgers,
 					extractor: submitModel("submit_findings", NOTES_FINDINGS),
-				auditor: submitModel("submit_review", NOTES_VERDICT),
+				auditor: submitModel("submit_review", EMPTY_AUDIT),
 			});
 		const first = await mk().importNotes({ filePath: "/vault/learn vim.md", text: NOTES_TEXT });
 		assert.deepEqual(first, { nodes: 1, chains: 0 });
@@ -1773,7 +1792,7 @@ describe("the notes front door (importNotes — format-agnostic)", () => {
 			chatStore,
 			graphStore: ledgers,
 			extractor: hangingModel(),
-			auditor: submitModel("submit_review", NOTES_VERDICT),
+			auditor: submitModel("submit_review", EMPTY_AUDIT),
 		});
 		const runPromise = pipeline.importNotes({ filePath: "/vault/learn vim.md", text: NOTES_TEXT });
 
@@ -1819,22 +1838,8 @@ function findingsStep(capture?: (view: string) => void): FauxResponseStep {
 	};
 }
 
-/** An auditor step that passes p1 through (no linkTo — a fresh node), drops p2. */
 function passThroughAuditStep(): FauxResponseStep {
-	return () =>
-		fauxAssistantMessage(
-			[
-				fauxToolCall(
-					"submit_review",
-					{
-						links: [],
-						edges: [],
-					} as unknown as ToolCall["arguments"],
-					{ id: "review-call" },
-				),
-			],
-			{ stopReason: "toolUse" },
-		);
+	return () => fauxAssistantMessage([fauxToolCall("submit_review", EMPTY_AUDIT)], { stopReason: "toolUse" });
 }
 
 /** A session with UNCOVERED-multiple-batch mass: five long distinct messages
@@ -2072,7 +2077,7 @@ describe("per-chunk parallel jobs (owner, 2026-09-28)", () => {
 			chatStore,
 			graphStore: ledgers,
 			engineFor: (role) =>
-				role === "extractor" ? fauxEngine([abortingStep]) : submitModel("submit_review", { links: [] }),
+				role === "extractor" ? fauxEngine([abortingStep]) : submitModel("submit_review", EMPTY_AUDIT),
 			getChunkTokens: () => 20,
 		});
 		const runPromise = pipeline.importNotes({ filePath: "/vault/parallel.md", text: wideText() });
@@ -2109,7 +2114,7 @@ describe("per-chunk parallel jobs (owner, 2026-09-28)", () => {
 			{ stopReason: "toolUse" },
 		);
 		const reviewMessage = fauxAssistantMessage(
-			[fauxToolCall("submit_review", { links: [] } as unknown as ToolCall["arguments"], { id: "review-call" })],
+			[fauxToolCall("submit_review", EMPTY_AUDIT as unknown as ToolCall["arguments"], { id: "review-call" })],
 			{ stopReason: "toolUse" },
 		);
 		const slowExtract: FauxResponseStep = async () => {
@@ -2161,7 +2166,7 @@ describe("the session-deletion guard (chat deleted mid-run)", () => {
 			chatStore,
 			graphStore: ledgers,
 			extractor: submitModel("submit_findings", FINDINGS),
-			auditor: submitModel("submit_review", { links: [] }, () => chatStore.deleteChat(chatId)),
+			auditor: submitModel("submit_review", EMPTY_AUDIT, () => chatStore.deleteChat(chatId)),
 		});
 		const stats = await pipeline.runExtraction(chatId);
 
@@ -2193,8 +2198,8 @@ describe("digest-aware serialized extraction (the extractor is the assembler)", 
 		assert.match(EXTRACTION_CORE.entailment, /[Ee]ntailment is the\s+only link that earns a\s+chain/);
 		assert.match(EXTRACTION_CORE.continuation, /build\s+on it\. Reference an existing idea by its id/);
 		assert.match(EXTRACTION_CORE.submission, /OR existing ids from THE GRAPH SO FAR, verbatim/);
-		assert.match(EXTRACTOR_INSTRUCTIONS, /THE GOAL: uncover the source's CORE IDEAS and show how everything derives from the foundations/);
-		assert.match(EXTRACTOR_INSTRUCTIONS, /examples,\s+notation glosses, and restatements that no argument needs are not core ideas/);
+		assert.match(EXTRACTOR_INSTRUCTIONS, /CORE IDEAS and explain how they connect/);
+		assert.match(EXTRACTOR_INSTRUCTIONS, /reusable methods/);
 		for (const prompt of [EXTRACTOR_INSTRUCTIONS, NOTES_EXTRACTOR_INSTRUCTIONS]) {
 			for (const section of Object.values(EXTRACTION_CORE)) assert.ok(prompt.includes(section));
 		}
@@ -2219,19 +2224,24 @@ describe("digest-aware serialized extraction (the extractor is the assembler)", 
 			provenance: [{ chatId, messageId: "" }],
 		});
 		const graph = {
-			nodes: [seed("n_a", "Self-ownership", "src_1"), seed("n_x", "Foreign key", "src_2")],
-			chains: [chain("arg_1", ["n_a"], "n_x", "src_2")], // same NAME, other source — excluded
-			sessions: {},
-			sources: {},
-		} as unknown as Parameters<typeof sourceDigest>[0];
-		assert.equal(sourceDigest(graph, "src_9"), "", "a source owning nothing runs bare — no digest block");
-		const digest = sourceDigest(graph, "src_1");
+			readNodes: () => [seed("n_a", "Self-ownership", "src_1"), seed("n_x", "Foreign key", "src_2")],
+			readChains: () => [chain("arg_1", ["n_a"], "n_x", "src_2")],
+		};
+		assert.equal(sourceDigest(graph, "src_9").text, "", "a source owning nothing runs bare — no digest block");
+		const digest = sourceDigest(graph, "src_1").text;
 		assert.match(digest, /THE GRAPH SO FAR/);
 		assert.match(digest, /n_a \| Self-ownership \| statement of Self-ownership/);
 		assert.doesNotMatch(digest, /Foreign key/, "other sources' material never leaks into the digest");
 		assert.doesNotMatch(digest, /DERIVATIONS ALREADY RECORDED/, "no same-source chains → no chain block");
-		const large = { ...graph, nodes: [...graph.nodes, ...Array.from({ length: 400 }, (_, i) => seed("n_" + i, "Other term " + i, "src_1"))] };
-		const selected = sourceDigest(large, "src_1", "Self-ownership");
+		const large = { ...graph, readNodes: () => [
+			...graph.readNodes(), ...Array.from({ length: 400 }, (_, i) => seed("n_" + i, "Other term " + i, "src_1")),
+			seed("n_x", "Recent paraphrase", "src_1"),
+		] };
+		const scan = sourceDigest(large, "src_1");
+		assert.match(scan.text, /n_x \| Recent paraphrase/);
+		assert.doesNotMatch(scan.text, /Foreign key/);
+		assert.ok(!scan.included.has("n_a"), "older records outside the digest are not addressable");
+		const selected = sourceDigest(large, "src_1", "Self-ownership").text;
 		assert.ok(selected.length <= 6000);
 		assert.match(selected, /n_a \| Self-ownership/);
 		assert.match(selected, /n_399 \|/);
@@ -2239,11 +2249,11 @@ describe("digest-aware serialized extraction (the extractor is the assembler)", 
 
 	it("the production extractor and auditor both pass their former default turn caps", async () => {
 		const ledgers = memoryLedgers(); let extractionCalls = 0, auditCalls = 0;
-		const findings = { propositions: [{ id: "p1", name: "Evaporation", statement: "Liquid changes into vapor.", aliases: [] }], chains: [] };
+		const findings = { propositions: [{ id: "p1", name: "Evaporation", statement: "Liquid changes into vapor.", aliases: [] }], chains: [], relations: [] };
 		const extractor = fauxEngine([
 			...Array.from({ length: 6 }, (_, index) => () => {
 				extractionCalls++;
-				return fauxAssistantMessage([fauxToolCall("submit_findings", { propositions: [{ id: "p1", name: "Incomplete" }], chains: [] }, { id: `reject_${index}` })], { stopReason: "toolUse" });
+				return fauxAssistantMessage([fauxToolCall("submit_findings", { propositions: [{ id: "p1", name: "Incomplete" }], chains: [], relations: [] }, { id: `reject_${index}` })], { stopReason: "toolUse" });
 			}),
 			() => { extractionCalls++; return fauxAssistantMessage([fauxToolCall("submit_findings", findings, { id: "accepted" })], { stopReason: "toolUse" }); },
 		]);
@@ -2252,7 +2262,7 @@ describe("digest-aware serialized extraction (the extractor is the assembler)", 
 				auditCalls++;
 				return fauxAssistantMessage([fauxToolCall("find_candidates", { propositions: [{ id: "p1" }] }, { id: `lookup_${index}` })], { stopReason: "toolUse" });
 			}),
-			() => { auditCalls++; return fauxAssistantMessage([fauxToolCall("submit_review", { links: [] }, { id: "review" })], { stopReason: "toolUse" }); },
+			() => { auditCalls++; return fauxAssistantMessage([fauxToolCall("submit_review", EMPTY_AUDIT, { id: "review" })], { stopReason: "toolUse" }); },
 		]);
 		const pipeline = createExtractionPipeline({ chatStore, graphStore: ledgers, extractor, auditor });
 		const stats = await pipeline.importNotes({ filePath: "synthetic-uncapped.txt", text: "Liquid changes into vapor." });
@@ -2261,7 +2271,7 @@ describe("digest-aware serialized extraction (the extractor is the assembler)", 
 		assert.equal(getGraph(ledgers).nodes[0]!.statement, "Liquid changes into vapor.");
 	});
 
-	it("the real auditor receives the proposed ids, batched candidate tool and practical-equivalence prompt", async () => {
+	it("the auditor receives candidate statements and separates identity from relations", async () => {
 		const ledgers = memoryLedgers();
 		ledgers.appendNode({
 			id: "n_seed", name: "Evaporation", statement: "Liquid changes into vapor.", aliases: [],
@@ -2278,7 +2288,8 @@ describe("digest-aware serialized extraction (the extractor is the assembler)", 
 				assert.match(instructions, /CALLING the submit_review TOOL/);
 				assert.match(instructions, /JSON\s+printed as text, does not submit a review/);
 				assert.match(instructions, /statement AND its matched aliases are accepted knowledge/);
-				assert.doesNotMatch(instructions, /WHOLE proposition|majority of its clauses/);
+				assert.match(instructions, /SAME knowledge under the SAME conditions/);
+				assert.match(instructions, /Each relation joins one local finding id and one existing candidate id/);
 				const view = capturedView(context);
 				const initial = JSON.parse(view.slice(view.indexOf("{")));
 				assert.deepEqual(initial.matches[0].candidateIds, ["n_seed"], "the model starts with candidates, not an instruction to fetch them");
@@ -2294,12 +2305,12 @@ describe("digest-aware serialized extraction (the extractor is the assembler)", 
 				const candidates = JSON.parse(text.text);
 				assert.deepEqual(candidates.matches[0].candidateIds, ["n_seed"]);
 				assert.equal(candidates.candidates[0].statement, "Liquid changes into vapor.");
-				return fauxAssistantMessage([fauxToolCall("submit_review", { links: [{ id: "p1", linkTo: "n_seed" }] }, { id: "review" })], { stopReason: "toolUse" });
+				return fauxAssistantMessage([fauxToolCall("submit_review", { relations: [], links: [{ id: "p1", linkTo: "n_seed" }] }, { id: "review" })], { stopReason: "toolUse" });
 			},
 		]);
 		const pipeline = createExtractionPipeline({
 			chatStore, graphStore: ledgers, auditor,
-			extractor: submitModel("submit_findings", { propositions: [{ id: "p1", name: "Vaporization", statement: "Liquid changes into vapor.", aliases: [] }], chains: [] }),
+			extractor: submitModel("submit_findings", { propositions: [{ id: "p1", name: "Vaporization", statement: "Liquid changes into vapor.", aliases: [] }], chains: [], relations: [] }),
 		});
 		const stats = await pipeline.importNotes({ filePath: "synthetic-candidates.txt", text: "Liquid changes into vapor." });
 		assert.equal(stats.nodes, 0, "the candidate identity is used by the existing merger");
@@ -2317,14 +2328,14 @@ describe("digest-aware serialized extraction (the extractor is the assembler)", 
 		let calls = 0;
 		const pipeline = createExtractionPipeline({
 			chatStore, graphStore: ledgers,
-			extractor: submitModel("submit_findings", { propositions: [{ id: "p1", name: "Upstream travel", statement: "An amber canoe travels upstream.", aliases: [] }], chains: [] }),
+			extractor: submitModel("submit_findings", { propositions: [{ id: "p1", name: "Upstream travel", statement: "An amber canoe travels upstream.", aliases: [] }], chains: [], relations: [] }),
 			auditor: fauxEngine([(context) => {
 				calls++;
 				const view = capturedView(context);
 				const initial = JSON.parse(view.slice(view.indexOf("{")));
 				assert.deepEqual(initial.candidates[0].matchedAliases, ["An amber canoe travels upstream."]);
 				assert.doesNotMatch(view, /PRIVATE SOURCE PASSAGE/);
-				return fauxAssistantMessage([fauxToolCall("submit_review", { links: [{ id: "p1", linkTo: "n_seed" }] }, { id: "review" })], { stopReason: "toolUse" });
+				return fauxAssistantMessage([fauxToolCall("submit_review", { relations: [], links: [{ id: "p1", linkTo: "n_seed" }] }, { id: "review" })], { stopReason: "toolUse" });
 			}]),
 		});
 		const stats = await pipeline.importNotes({ filePath: "synthetic-alias.txt", text: "PRIVATE SOURCE PASSAGE" });
@@ -2355,6 +2366,7 @@ describe("digest-aware serialized extraction (the extractor is the assembler)", 
 				views.push(capturedView(context));
 				const submit = {
 					propositions: FINDINGS_B.propositions,
+					relations: [],
 					chains: [{ premises: ["n_a", "p1"], conclusion: "p1b" }],
 				};
 				// conclusion p1b must exist — real submit:
@@ -2366,7 +2378,7 @@ describe("digest-aware serialized extraction (the extractor is the assembler)", 
 			chatStore,
 			graphStore: ledgers,
 			extractor,
-			auditor: submitModel("submit_review", { links: [] }),
+			auditor: submitModel("submit_review", EMPTY_AUDIT),
 		});
 		const stats = await pipeline.runExtraction(chatId);
 
@@ -2393,7 +2405,7 @@ describe("digest-aware serialized extraction (the extractor is the assembler)", 
 					[
 						fauxToolCall(
 							"submit_findings",
-							{ propositions: [], chains: [{ premises: ["n_nope"], conclusion: "also_nope" }] } as unknown as ToolCall["arguments"],
+							{ propositions: [], relations: [], chains: [{ premises: ["n_nope"], conclusion: "also_nope" }] } as unknown as ToolCall["arguments"],
 							{ id: "bad" },
 						),
 					],
@@ -2406,6 +2418,7 @@ describe("digest-aware serialized extraction (the extractor is the assembler)", 
 							"submit_findings",
 							{
 								propositions: [{ id: "p1", name: "Axiom", statement: "s", aliases: [], messageId: "a1" }],
+								relations: [],
 								chains: [],
 							} as unknown as ToolCall["arguments"],
 							{ id: "good" },
@@ -2418,7 +2431,7 @@ describe("digest-aware serialized extraction (the extractor is the assembler)", 
 			chatStore,
 			graphStore: ledgers,
 			extractor: badThenGood,
-			auditor: submitModel("submit_review", { links: [] }),
+			auditor: submitModel("submit_review", EMPTY_AUDIT),
 		});
 		const stats = await pipeline.runExtraction(chatId);
 		assert.deepEqual(stats, { nodes: 1, chains: 0 }, "the refused attempt left nothing; the retry merged");
@@ -2450,7 +2463,7 @@ describe("digest-aware serialized extraction (the extractor is the assembler)", 
 			auditCalls++;
 			events.push(`audit${auditCalls}`);
 			return fauxAssistantMessage(
-				[fauxToolCall("submit_review", { links: [] } as unknown as ToolCall["arguments"], { id: `r${auditCalls}` })],
+				[fauxToolCall("submit_review", EMPTY_AUDIT as unknown as ToolCall["arguments"], { id: `r${auditCalls}` })],
 				{ stopReason: "toolUse" },
 			);
 		};
@@ -2466,6 +2479,198 @@ describe("digest-aware serialized extraction (the extractor is the assembler)", 
 		const stats = await pipeline.runExtraction(chatId);
 		assert.deepEqual(events, ["extract1", "audit1", "extract2", "audit2"], "strict per-source order: extract → audit → merge → NEXT extract");
 		assert.equal(stats.nodes, 4, "both batches merged (2 propositions each)");
+	});
+});
+
+describe("subject connections during extraction", () => {
+	const rule = {
+		id: "n_rule", name: "Substitutionsregel", aliases: [], createdAt: "2026-01-01",
+		statement: "Für stetiges f und stetig differenzierbares g ersetzt x = g(t) das Differential dx durch g′(t) dt im Integral.",
+		provenance: [{ chatId: "old", messageId: "m1" }],
+	};
+	const special = {
+		id: "p1", name: "Trigonometrische Substitution", aliases: [],
+		statement: "Bei stetigem Integranden setzt man zum Beispiel x = sin(t) und dx = cos(t) dt.",
+	};
+	const link = {
+		from: special.id, to: rule.id, relation: "Spezialfall von",
+		reason: "Die Wahl g(t) = sin(t) ist stetig differenzierbar und liefert dx = cos(t) dt.",
+	} as const;
+
+	it("connects a new case to an existing rule without merging it, inventing source evidence or a proof", async () => {
+		const graphStore = memoryLedgers();
+		graphStore.appendNode(rule);
+		graphStore.appendNode({ ...rule, id: "n_unseen", name: "Drehmoment", statement: "Moment entspricht Kraft mal Hebelarm." });
+		const input = { filePath: "Analysis.pdf", text: special.statement };
+		const pipeline = createExtractionPipeline({
+			chatStore, graphStore,
+			extractor: submitModel("submit_findings", { propositions: [special], relations: [], chains: [] }),
+			auditor: fauxEngine([context => {
+				const prompt = capturedView(context);
+				assert.deepEqual(JSON.parse(prompt).matches[0].candidateIds, [rule.id]);
+				return fauxAssistantMessage([fauxToolCall("submit_review", { links: [], relations: [link] })], { stopReason: "toolUse" });
+			}]),
+		});
+		assert.deepEqual(await pipeline.importNotes(input), { nodes: 1, chains: 0, relations: 1 });
+		assert.equal(graphStore.readSources()[0]!.extractions![0]!.stages.auditor.steps.length, 1);
+		const view = graphSnapshot({ chatStore, graphStore });
+		const id = view.propositions.find(n => n.name === special.name)!.id;
+		assert.deepEqual(view.edges, [{ ...link, from: id, inferred: true }]);
+		assert.deepEqual(view.logicalEdges, []);
+		assert.deepEqual(view.propositions.find(n => n.id === rule.id)!.provenance, rule.provenance);
+		assert.deepEqual(graphStore.readRelations(), [{ ...link, from: id, inferred: true, sourceId: graphStore.readSources()[0]!.id }]);
+	});
+
+	it("keeps the original source evidence when a continued import and its audit agree", async () => {
+		const graphStore = memoryLedgers();
+		const input = { filePath: "Analysis.md", text: rule.statement + "\n" + special.statement };
+		const first = createExtractionPipeline({
+			chatStore, graphStore, getChunkTokens: () => 10,
+			extractor: fauxEngine([() => fauxAssistantMessage([fauxToolCall("submit_findings", {
+				propositions: [{ id: "p1", name: rule.name, statement: rule.statement }], chains: [], relations: [],
+			})], { stopReason: "toolUse" }), () => fauxAssistantMessage("interrupted")]),
+			auditor: submitModel("submit_review", EMPTY_AUDIT),
+		});
+		await assert.rejects(first.importNotes(input), (e) => e instanceof NotesImportError && e.outcome === "partial");
+		const previous = graphStore.readNodes()[0]!;
+		const source = graphStore.readSources()[0]!;
+		const next = createExtractionPipeline({
+			chatStore, graphStore,
+			extractor: fauxEngine([context => {
+				assert.ok(capturedView(context).includes(previous.id));
+				return fauxAssistantMessage([fauxToolCall("submit_findings", {
+					propositions: [special], chains: [], relations: [{ ...link, to: previous.id }],
+				})], { stopReason: "toolUse" });
+			}]),
+			auditor: fauxEngine([
+				() => fauxAssistantMessage([fauxToolCall("submit_review", {
+					links: [{ id: special.id, linkTo: previous.id }], relations: [],
+				})], { stopReason: "toolUse" }),
+				() => fauxAssistantMessage([fauxToolCall("submit_review", {
+					links: [], relations: [{ ...link, to: previous.id }],
+				})], { stopReason: "toolUse" }),
+			]),
+		});
+		assert.deepEqual(await next.importNotes({ ...input, continueAt: source.importedAt }), { nodes: 1, chains: 0, relations: 1 });
+		assert.deepEqual(graphStore.readCheckpoints().map(c => c.notesPart), [1, 2]);
+		assert.deepEqual(graphStore.readRelations(), [{ ...link, sourceId: source.id, from: graphStore.readNodes()[1]!.id, to: previous.id }]);
+	});
+
+	it("a relation-only stretch needs no audit and can strengthen a comparison once, without changing node sources", async () => {
+		const store = memoryLedgers();
+		const filePath = "continued.md";
+		const sourceId = noteSourceId(filePath);
+		const provenance = [{ chatId: sourceId, messageId: "" }];
+		store.appendNode({ ...rule, provenance });
+		store.appendNode({ ...rule, ...special, id: "n_case", provenance });
+		const relation = { ...link, from: "n_case" };
+		store.appendRelation({ ...relation, inferred: true, sourceId });
+		const graphStore: GraphStore = { ...store, readReviews: () => [{
+			id: "r", createdAt: "now", level: "normal", operations: [{ kind: "rename", id: rule.id, name: "Allgemeine Regel" }],
+		}] };
+		const run = () => createExtractionPipeline({
+			chatStore, graphStore, auditor: silentModel(),
+			extractor: submitModel("submit_findings", { propositions: [], chains: [], relations: [relation] }),
+		}).importNotes({ filePath, text: special.statement });
+		assert.deepEqual(await run(), { nodes: 0, chains: 0, relations: 1 });
+		assert.deepEqual(await run(), { nodes: 0, chains: 0 });
+		assert.deepEqual(graphSnapshot({ chatStore, graphStore }).edges, [relation]);
+		assert.equal(store.readNodes().length, 2);
+		assert.equal(store.readRelations().length, 2);
+	});
+
+	it("preserves chat anchors and keeps analogies, applications and prerequisites out of logical arrows", async () => {
+		const graphStore = memoryLedgers();
+		const chat = chatStore.createChat("Analysis");
+		createdChats.push(chat.id);
+		const propositions = [
+			["Ableitung", "Die Ableitung ist der Grenzwert des Differenzenquotienten."],
+			["Kettenregel", "Die Ableitung einer Verkettung differenzierbarer Funktionen ist das Produkt der lokalen Ableitungen."],
+			["Ableitung von sin(2x)", "Mit der Kettenregel folgt für sin(2x) die Ableitung 2 cos(2x)."],
+			["Substitution", "Die Substitution beim Integrieren verwendet den Ableitungsfaktor der inneren Funktion wie die Kettenregel."],
+			["Primzahl", "Zwei ist die einzige gerade Primzahl."],
+		].map(([name, statement], i) => ({ name: name!, statement: statement!, messageId: "m" + i, id: "p" + i }));
+		chatStore.saveMessages(chat.id, propositions.flatMap(p => assistant(p.messageId, [{ type: "text", text: p.statement }])));
+		const relations = [
+			{ from: "p0", to: "p1", relation: "Voraussetzung für", reason: "Die Regel setzt den Begriff der Ableitung voraus." },
+			{ from: "p2", to: "p1", relation: "Anwendung von", reason: "Äussere Funktion Sinus und innere Funktion x ↦ 2x." },
+			{ from: "p1", to: "p3", relation: "Analogie zu", reason: "Beide verwenden den inneren Ableitungsfaktor." },
+			{ from: "p3", to: "p1", relation: "Analogie zu", reason: "Dieselbe Faktorstruktur." },
+		];
+		const pipeline = createExtractionPipeline({
+			chatStore, graphStore, extractor: submitModel("submit_findings", { propositions, chains: [], relations }),
+			auditor: submitModel("submit_review", EMPTY_AUDIT),
+		});
+		assert.deepEqual(await pipeline.runExtraction(chat.id), { nodes: 5, chains: 0, relations: 3 });
+		const view = graphSnapshot({ chatStore, graphStore });
+		assert.deepEqual(view.logicalEdges, []);
+		assert.deepEqual(view.propositions.map(n => n.provenance[0]!.messageId), propositions.map(p => p.messageId));
+		const ids = view.propositions.map(n => n.id);
+		assert.deepEqual(view.edges.slice(0, 2).map(e => [e.from, e.to]), [[ids[0], ids[1]], [ids[2], ids[1]]]);
+		assert.equal(view.edges.filter(e => e.relation === "Analogie zu").length, 1);
+		assert.ok(view.edges.every(e => e.from !== ids[4] && e.to !== ids[4]));
+		assert.deepEqual(await pipeline.runExtraction(chat.id), { nodes: 0, chains: 0 });
+	});
+
+	it("rejects foreign digest ids, missing reasons and unseen candidates without a premature checkpoint", async () => {
+		const graphStore = memoryLedgers();
+		graphStore.appendNode(rule);
+		graphStore.appendNode({ ...rule, id: "n_unseen", name: "Kraft", statement: "Kraft ist ein Vektor." });
+		const submit = (name: string, value: ToolCall["arguments"]): FauxResponseStep => () => {
+			assert.equal(graphStore.readCheckpoints().length, 0);
+			return fauxAssistantMessage([fauxToolCall(name, value)], { stopReason: "toolUse" });
+		};
+		const base = { propositions: [special], chains: [] };
+		const pipeline = createExtractionPipeline({
+			chatStore, graphStore,
+			extractor: fauxEngine([
+				submit("submit_findings", base),
+				submit("submit_findings", { ...base, relations: [link] }),
+				submit("submit_findings", { ...base, relations: [] }),
+			]),
+			auditor: fauxEngine([
+				submit("submit_review", { links: [], relations: [{ ...link, reason: " " }] }),
+				submit("submit_review", { links: [], relations: [{ ...link, to: "n_unseen" }] }),
+				submit("submit_review", { links: [{ id: special.id, linkTo: "n_unseen" }], relations: [] }),
+				submit("submit_review", EMPTY_AUDIT),
+			]),
+		});
+		assert.deepEqual(await pipeline.importNotes({ filePath: "unrelated.md", text: special.statement }), { nodes: 1, chains: 0 });
+		const usage = graphStore.readSources()[0]!.extractions![0]!;
+		assert.equal(usage.stages.extractor.steps.length, 3);
+		assert.equal(usage.stages.auditor.steps.length, 4);
+		assert.deepEqual(graphStore.readRelations(), []);
+	});
+
+	it("keeps a whole argument or none after identity matching, and respects reviewed connections through merged ids", () => {
+		const store = memoryLedgers();
+		for (const id of ["n_a", "n_b", "n_c", "n_alias"]) store.appendNode({ ...rule, id });
+		const graphStore: GraphStore = { ...store, readReviews: () => [{
+			id: "r", createdAt: "now", level: "normal", operations: [
+				{ kind: "unlink", from: "n_a", to: "n_b", relation: "Spezialfall von", decidedBy: "manual" },
+				{ kind: "remove", premises: ["n_a"], conclusion: "n_c", decidedBy: "confirmed" },
+				{ kind: "merge", from: "n_alias", into: "n_a" },
+				{ kind: "link", from: "n_b", to: "n_c", relation: "Voraussetzung für", decidedBy: "confirmed" },
+			],
+		}] };
+		mergeFindings("new", {
+			propositions: [special],
+			chains: [
+				{ premises: ["n_alias"], conclusion: "n_c" },
+				{ premises: ["n_a", "missing"], conclusion: "n_b" },
+				{ premises: ["n_a", "p1"], conclusion: "n_b" },
+				{ premises: ["n_a", "p1"], conclusion: "n_c" },
+			],
+			relations: [
+				{ ...link, from: "n_alias", to: "p1" },
+				{ ...link, from: "n_c", to: "p1", relation: "Voraussetzung für" },
+				{ ...link, from: "p1", to: "n_b" },
+			],
+		}, { links: [{ id: "p1", linkTo: "n_b" }] }, { graphStore, chatStore }, { foldedAt: "now" });
+		assert.deepEqual(store.readRelations(), []);
+		const view = graphSnapshot({ graphStore, chatStore });
+		assert.deepEqual(view.chains.map(c => c.premises), [["n_a", "n_b"]]);
+		assert.deepEqual(view.edges.filter(e => e.relation), [{ from: "n_b", to: "n_c", relation: "Voraussetzung für" }]);
 	});
 });
 
@@ -2590,11 +2795,11 @@ describe("chain simplification (the merger's maintenance pass, owner 2026-09-30 
 		const original = chain("arg_ay", ["n_a"], "n_y", "2026-09-30T03:00:00.000Z");
 		ledgers.appendChain(original);
 		const deps = { chatStore, graphStore: { ...ledgers, rewriteLedgers: () => assert.fail("unexpected chain-ledger rewrite") } };
-		const findings: SessionFindings = { propositions: [], chains: [{ premises: ["n_a"], conclusion: "n_y" }] };
+		const findings: SessionFindings = { propositions: [], relations: [], chains: [{ premises: ["n_a"], conclusion: "n_y" }] };
 		const first = { chatId: source, fp: "first", tokens: 10, foldedAt };
 		const second = { chatId: source, fp: "second", tokens: 10, foldedAt };
-		assert.deepEqual(mergeFindings(source, findings, { links: [] }, deps, { foldedAt, coverage: [first] }), { nodes: 0, chains: 1 });
-		assert.deepEqual(mergeFindings(source, findings, { links: [] }, deps, { foldedAt, coverage: [second] }), { nodes: 0, chains: 0 });
+		assert.deepEqual(mergeFindings(source, findings, EMPTY_AUDIT, deps, { foldedAt, coverage: [first] }), { nodes: 0, chains: 1 });
+		assert.deepEqual(mergeFindings(source, findings, EMPTY_AUDIT, deps, { foldedAt, coverage: [second] }), { nodes: 0, chains: 0 });
 		const assertions = ledgers.readChains().filter((c) => c.id === original.id);
 		assert.equal(assertions.length, 2);
 		assert.deepEqual(assertions[0], original);
@@ -2629,13 +2834,14 @@ describe("chain simplification (the merger's maintenance pass, owner 2026-09-30 
 		// ids, digest references) — redundant given what stands.
 		const redundant: SessionFindings = {
 			propositions: [],
+			relations: [],
 			chains: [{ premises: ["n_a", "n_b", "n_c"], conclusion: "n_y" }],
 		};
 		const pipeline = createExtractionPipeline({
 			chatStore,
 			graphStore: ledgers,
 			extractor: submitModel("submit_findings", redundant),
-			auditor: submitModel("submit_review", { links: [] }),
+			auditor: submitModel("submit_review", EMPTY_AUDIT),
 		});
 		const stats = await pipeline.runExtraction(chatId);
 		assert.equal(stats.chains, 1, "the append happened (stats count activity)");
@@ -2649,7 +2855,7 @@ describe("chain simplification (the merger's maintenance pass, owner 2026-09-30 
 describe("notes import completion and retry reliability", () => {
 	const input = { filePath: "reliability.md", text: NOTES_TEXT };
 	const make = (graphStore: GraphStore, extractor = submitModel("submit_findings", NOTES_FINDINGS)) =>
-		createExtractionPipeline({ chatStore, graphStore, extractor, auditor: submitModel("submit_review", NOTES_VERDICT) });
+		createExtractionPipeline({ chatStore, graphStore, extractor, auditor: submitModel("submit_review", EMPTY_AUDIT) });
 	const incomplete = (outcome: NotesImportError["outcome"], nodes: number) => (error: unknown) => {
 		assert.ok(error instanceof NotesImportError);
 		assert.equal(error.outcome, outcome);
@@ -2666,10 +2872,10 @@ describe("notes import completion and retry reliability", () => {
 
 	it("zero new nodes and an empty file are successful, but the readiness gate still applies", async () => {
 		const ledgers = memoryLedgers();
-		assert.deepEqual(await make(ledgers, submitModel("submit_findings", { propositions: [], chains: [] })).importNotes(input), { nodes: 0, chains: 0 });
+		assert.deepEqual(await make(ledgers, submitModel("submit_findings", { propositions: [], chains: [], relations: [] })).importNotes(input), { nodes: 0, chains: 0 });
 		assert.deepEqual(await make(ledgers).importNotes({ ...input, text: " \n" }), { nodes: 0, chains: 0 });
 		await assert.rejects(createExtractionPipeline({ chatStore, graphStore: ledgers }).importNotes({ ...input, text: "" }), ModelsNotConfiguredError);
-		await assert.rejects(createExtractionPipeline({ chatStore, graphStore: ledgers, extractor: submitModel("submit_findings", NOTES_FINDINGS), auditor: submitModel("submit_review", NOTES_VERDICT), providerKeyMissing: () => providerKeyMissing("openai", ["cheap"]) }).importNotes(input), ProviderKeyMissingError);
+		await assert.rejects(createExtractionPipeline({ chatStore, graphStore: ledgers, extractor: submitModel("submit_findings", NOTES_FINDINGS), auditor: submitModel("submit_review", EMPTY_AUDIT), providerKeyMissing: () => providerKeyMissing("openai", ["cheap"]) }).importNotes(input), ProviderKeyMissingError);
 	});
 
 	it("readiness refusals do not persist a phantom source record", async () => {
@@ -2683,7 +2889,7 @@ describe("notes import completion and retry reliability", () => {
 				chatStore,
 				graphStore: keyless,
 				extractor: submitModel("submit_findings", NOTES_FINDINGS),
-				auditor: submitModel("submit_review", NOTES_VERDICT),
+				auditor: submitModel("submit_review", EMPTY_AUDIT),
 				providerKeyMissing: () => providerKeyMissing("openai", ["cheap"]),
 			}).importNotes(input),
 			ProviderKeyMissingError,
@@ -2696,7 +2902,7 @@ describe("notes import completion and retry reliability", () => {
 		let calls = 0;
 		const pipeline = createExtractionPipeline({
 			chatStore, graphStore: ledgers, getChunkTokens: () => 1,
-			engineFor: (role) => role === "auditor" ? submitModel("submit_review", NOTES_VERDICT) : fauxEngine([() => {
+			engineFor: (role) => role === "auditor" ? submitModel("submit_review", EMPTY_AUDIT) : fauxEngine([() => {
 				calls++;
 				if (calls === 2) throw new Error("synthetic failed chunk");
 				return fauxAssistantMessage([fauxToolCall("submit_findings", NOTES_FINDINGS as unknown as ToolCall["arguments"])], { stopReason: "toolUse" });
@@ -2713,7 +2919,7 @@ describe("notes import completion and retry reliability", () => {
 		let calls = 0;
 		const pipeline = createExtractionPipeline({
 			chatStore, graphStore: ledgers, getChunkTokens: () => 1,
-			engineFor: (role) => role === "auditor" ? submitModel("submit_review", NOTES_VERDICT) : submitModel("submit_findings", NOTES_FINDINGS, () => {
+			engineFor: (role) => role === "auditor" ? submitModel("submit_review", EMPTY_AUDIT) : submitModel("submit_findings", NOTES_FINDINGS, () => {
 				calls++;
 				if (calls === 2) abortExtraction(ledgers.readSources()[0]!.id);
 			}),
@@ -2735,7 +2941,7 @@ describe("notes import completion and retry reliability", () => {
 		} };
 		const pipeline = createExtractionPipeline({
 			chatStore, graphStore, getChunkTokens: () => 1,
-			engineFor: (role) => role === "auditor" ? submitModel("submit_review", NOTES_VERDICT) : submitModel("submit_findings", NOTES_FINDINGS, () => {
+			engineFor: (role) => role === "auditor" ? submitModel("submit_review", EMPTY_AUDIT) : submitModel("submit_findings", NOTES_FINDINGS, () => {
 				calls++;
 				if (calls === abortAt) {
 					cancelled = true;
@@ -2767,7 +2973,7 @@ describe("notes import completion and retry reliability", () => {
 		} };
 		const pipeline = createExtractionPipeline({
 			chatStore, graphStore, getChunkTokens: () => 1,
-			engineFor: (role) => role === "auditor" ? submitModel("submit_review", NOTES_VERDICT) : submitModel("submit_findings", NOTES_FINDINGS, () => { calls++; }),
+			engineFor: (role) => role === "auditor" ? submitModel("submit_review", EMPTY_AUDIT) : submitModel("submit_findings", NOTES_FINDINGS, () => { calls++; }),
 		});
 		await assert.rejects(pipeline.importNotes({ ...input, text: "first chunk\nsecond chunk\nthird chunk" }), (error) => {
 			incomplete("partial", 3)(error);
@@ -2803,9 +3009,9 @@ describe("notes import completion and retry reliability", () => {
 		let calls = 0;
 		const pipeline = createExtractionPipeline({
 			chatStore, graphStore: ledgers, getChunkTokens: () => 1,
-			engineFor: (role) => role === "auditor" ? submitModel("submit_review", NOTES_VERDICT) : fauxEngine([() => {
+			engineFor: (role) => role === "auditor" ? submitModel("submit_review", EMPTY_AUDIT) : fauxEngine([() => {
 				if (++calls === 2) throw new Error("synthetic failed chunk");
-				return fauxAssistantMessage([fauxToolCall("submit_findings", { propositions: [], chains: [] })], { stopReason: "toolUse" });
+				return fauxAssistantMessage([fauxToolCall("submit_findings", { propositions: [], chains: [], relations: [] })], { stopReason: "toolUse" });
 			}]),
 		});
 		await assert.rejects(pipeline.importNotes({ ...input, text: "first chunk\nsecond chunk" }), incomplete("partial", 0));
@@ -2874,7 +3080,7 @@ describe("prepareStages, stageProvider readiness order, and sanitized errors (#9
 			},
 			engineFor: () => {
 				order.push("engineFor");
-				return submitModel("submit_findings", { propositions: [], chains: [] });
+				return submitModel("submit_findings", { propositions: [], chains: [], relations: [] });
 			},
 		});
 
@@ -2963,8 +3169,8 @@ describe("prepareStages, stageProvider readiness order, and sanitized errors (#9
 		const withOverride = createExtractionPipeline({
 			chatStore,
 			graphStore: ledgers,
-			extractor: submitModel("submit_findings", { propositions: [], chains: [] }),
-			auditor: submitModel("submit_review", { links: [] }),
+			extractor: submitModel("submit_findings", { propositions: [], chains: [], relations: [] }),
+			auditor: submitModel("submit_review", EMPTY_AUDIT),
 			stageProvider: () => undefined,
 		});
 		const started = await withOverride.startExtraction(chatId);
@@ -3011,13 +3217,13 @@ describe("formatExtractionError, lastError lifecycle, and 200-entry LRU (#934)",
 			graphStore: ledgers,
 			getChunkTokens: () => 4096,
 			engineFor: (role) => {
-				if (role === "auditor") return submitModel("submit_review", { links: [] });
+				if (role === "auditor") return submitModel("submit_review", EMPTY_AUDIT);
 				return fauxEngine([
 					() => {
 						calls++;
 						if (calls === 1) {
 							return fauxAssistantMessage(
-								[fauxToolCall("submit_findings", { propositions: [{ id: "p1", name: "B1", statement: "B1.", aliases: [], messageId: "a1" }], chains: [] })],
+								[fauxToolCall("submit_findings", { propositions: [{ id: "p1", name: "B1", statement: "B1.", aliases: [], messageId: "a1" }], chains: [], relations: [] })],
 								{ stopReason: "toolUse" },
 							);
 						}
@@ -3038,8 +3244,8 @@ describe("formatExtractionError, lastError lifecycle, and 200-entry LRU (#934)",
 			chatStore,
 			graphStore: ledgers,
 			getChunkTokens: () => 4096,
-			extractor: submitModel("submit_findings", { propositions: [{ id: "p2", name: "B2", statement: "B2.", aliases: [], messageId: "a4" }], chains: [] }),
-			auditor: submitModel("submit_review", { links: [] }),
+			extractor: submitModel("submit_findings", { propositions: [{ id: "p2", name: "B2", statement: "B2.", aliases: [], messageId: "a4" }], chains: [], relations: [] }),
+			auditor: submitModel("submit_review", EMPTY_AUDIT),
 		});
 		await recoverPipe.runExtraction(chatId);
 		assert.equal(extractionError(chatId), null, "successful run clears lastError");
@@ -3053,8 +3259,8 @@ describe("formatExtractionError, lastError lifecycle, and 200-entry LRU (#934)",
 			chatStore,
 			graphStore: abortLedgers,
 			getChunkTokens: () => 4096,
-			extractor: gatedSubmitModel("submit_findings", { propositions: [], chains: [] }, gate),
-			auditor: submitModel("submit_review", { links: [] }),
+			extractor: gatedSubmitModel("submit_findings", { propositions: [], chains: [], relations: [] }, gate),
+			auditor: submitModel("submit_review", EMPTY_AUDIT),
 		});
 		const started = await abortPipe.startExtraction(abortChatId);
 		assert.equal(started.status, "started");

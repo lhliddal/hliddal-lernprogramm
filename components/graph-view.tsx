@@ -461,7 +461,7 @@ const RELATION_LABELS = {
 	"Gegensatz zu": ["Im Gegensatz zu", "Im Gegensatz zu"],
 } as const;
 
-function NodeCardDetails({ node, sourceIds, snapshot, visible, onSelect }: {
+export function NodeCardDetails({ node, sourceIds, snapshot, visible, onSelect }: {
 	node: GraphNode;
 	sourceIds: readonly string[];
 	snapshot: GraphSnapshot;
@@ -478,11 +478,12 @@ function NodeCardDetails({ node, sourceIds, snapshot, visible, onSelect }: {
 		id = region?.combo;
 	}
 
-	function target(id: string, relation?: string) {
+	function target(id: string, relation?: string, reason?: string) {
 		const name = nodes.get(id)?.name ?? id;
 		const content = <span className="min-w-0">
 			<span className="block font-medium leading-snug">{name}</span>
 			{relation && <span className="mt-0.5 block text-xs text-muted-foreground">{relation}</span>}
+			{reason && <span className="mt-1 block text-xs leading-relaxed">{reason}</span>}
 		</span>;
 		return visible.has(id) && nodes.has(id) ? (
 			<button type="button" onClick={() => onSelect(id)}
@@ -521,12 +522,12 @@ function NodeCardDetails({ node, sourceIds, snapshot, visible, onSelect }: {
 			</>);
 		}
 	}
-	for (const { from, to, relation } of snapshot.edges) {
+	for (const { from, to, relation, reason, inferred } of snapshot.edges) {
 		if (!relation || (from !== node.id && to !== node.id)) continue;
 		const outgoing = from === node.id;
 		const id = outgoing ? to : from;
 		const label = RELATION_LABELS[relation][outgoing ? 0 : 1];
-		add("Fachliche Beziehungen", [id, label], target(id, label));
+		add("Fachliche Beziehungen", [id, label], target(id, inferred ? label + " · Aus Aussagen erschlossen" : label, reason));
 	}
 
 	return (

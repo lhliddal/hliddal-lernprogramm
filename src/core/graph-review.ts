@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { MIN_CLUSTER_SIZE } from "./clusters.ts";
-import { RELATIONS, type Cluster, type GraphChain, type GraphRelation } from "./contracts/graph.ts";
-import { canonicalRelation, chainKey, getGraph, simplifyChains, type DerivedGraph } from "./graph-ledgers.ts";
+import { RELATIONS, type Cluster, type GraphChain } from "./contracts/graph.ts";
+import { canonicalRelation, chainKey, getGraph, simplifyChains, type DerivedGraph, type ProjectedRelation } from "./graph-ledgers.ts";
 import { topicId } from "./graph-topics.ts";
 import { birthSessionOf } from "./session-clusters.ts";
 import { partId, topicParents, type ReviewOperation, type ReviewRun, type ReviewSuggestion } from "./graph-review-types.ts";
@@ -22,8 +22,8 @@ function reviewState(graph: DerivedGraph) {
 		return id;
 	};
 	let chains = [...graph.chains];
-	const links = new Map<string, GraphRelation>();
-	function setLink({ from, to, relation }: GraphRelation, remove = false) {
+	const links = new Map<string, ProjectedRelation>();
+	function setLink({ from, to, relation, reason, inferred }: ProjectedRelation, remove = false) {
 		from = resolve(from);
 		to = resolve(to);
 		if (!ids.has(from) || !ids.has(to) || from === to || !RELATIONS.includes(relation)) return false;
@@ -31,7 +31,7 @@ function reviewState(graph: DerivedGraph) {
 		const key = JSON.stringify([from, relation, to]);
 		if (remove) return links.delete(key);
 		if (links.has(key)) return false;
-		links.set(key, { from, to, relation });
+		links.set(key, { from, to, relation, ...(reason && { reason }), ...(inferred && { inferred }) });
 		return true;
 	}
 	for (const link of graph.relations ?? []) setLink(link);

@@ -17,13 +17,33 @@ import { describe, it } from "node:test";
 import { createElement } from "react";
 import { parseHTML } from "linkedom";
 import { renderWithInteractionLayers as renderToStaticMarkup } from "./interaction-layer-render.tsx";
-import { GraphChromeRow, GraphEmptyState, GraphView, NodeCardText } from "../components/graph-view.tsx";
+import { GraphChromeRow, GraphEmptyState, GraphView, NodeCardDetails, NodeCardText } from "../components/graph-view.tsx";
 import { ServerEventsProvider } from "../components/server-events.tsx";
 import { InteractionLayersProvider } from "../components/interaction-layers.tsx";
 import type { GraphSnapshot } from "../src/core/index.ts";
 
 /** Ref doubles — the SSR harness never attaches them. */
 const ref = { current: null };
+
+it("the node card explains an inferred special case from both ends without implying a proof", () => {
+	const nodes = ["Trigonometrische Substitution", "Substitutionsregel"].map((name, i) => ({
+		id: String(i), name, statement: "", aliases: [], provenance: [], createdAt: "",
+	}));
+	const reason = "Hier wird eine trigonometrische Funktion als Variablenwechsel gewählt.";
+	const snapshot: GraphSnapshot = {
+		nodes, propositions: nodes, logicalEdges: [], impLinks: [], chains: [],
+		edges: [{ from: "0", to: "1", relation: "Spezialfall von", inferred: true, reason }],
+		sessions: {}, fileSources: {}, nodeSessions: {}, clusters: [],
+	};
+	const visible = new Set(nodes.map(n => n.id));
+	for (const node of nodes) {
+		const html = renderToStaticMarkup(createElement(NodeCardDetails, { node, snapshot, visible, sourceIds: [], onSelect() {} }));
+		const label = node.id === "0" ? "Spezialfall von" : "Spezialfall";
+		assert.ok(html.includes(label + " · Aus Aussagen erschlossen"));
+		assert.ok(html.includes(reason));
+		assert.doesNotMatch(html, /Baut auf|Daraus folgt/);
+	}
+});
 
 const PROPS = {
 	query: "",

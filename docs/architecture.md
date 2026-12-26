@@ -128,12 +128,12 @@ Core extractor/auditor/research/demo/visual/PDF requests and all detached `ctx.w
 
 ## Knowledge graph and imports
 
-The graph records objective propositions and jointly-entailing reasoning chains, not learner understanding levels. Construction is post-hoc and independent of the lesson plan:
+The graph records propositions, joint arguments and typed associations. Extraction runs independently of the lesson plan.
 
 ```mermaid
 flowchart LR
     SOURCE[Teacher prose or imported notes] --> EXTRACT[Extractor]
-    EXTRACT --> AUDIT[Identity auditor]
+    EXTRACT --> AUDIT[Compare with existing statements]
     AUDIT --> MERGE[Deterministic merge and simplification]
     MERGE --> LEDGERS[Graph and coverage ledgers]
     LEDGERS --> VIEW[Canvas and chains view]
@@ -145,7 +145,11 @@ The pipeline batches oldest uncovered messages without splitting one message. Th
 
 Manual session extraction validates the session, holds a single-flight claim through subscription catalog preparation and model/key readiness, then returns `202` only after admitting work. Already-running sessions return `409`; readiness refusals return `503`; no uncovered prose returns `200` without a job. Catalog preparation has an abortable queued row; cancellation prevents admission even if the catalog request itself is still winding down. Coverage exposes the latest sanitized extraction failure in process memory (not saved); partial failures leave failed batches uncovered, and a later run clears the previous error. The sidebar menu and coverage ring refresh against this derived status, including fast failures that never appear as active rows in a client activity read. Overlapping reads coalesce into one trailing refresh without dropping slow responses.
 
-The [extractor](../src/agent/subagents/extraction.ts) reads source text and proposes anchored propositions/chains. The auditor sees propositions and the current graph, not source passages or chains, and submits identity links. The deterministic merger resolves identities/endpoints, unions provenance, deduplicates arguments, simplifies redundant chains, and checkpoints coverage after graph writes. Failed stages leave material uncovered; completed chunks and usage survive later failure/abort. Ordered ledger operations are not an atomic multi-file transaction.
+The [extractor](../src/agent/subagents/extraction.ts) reads the current stretch and up to 6,000 characters of earlier evidence from the same source. Only ids in that digest and the current submission may appear in its arguments and associations. All premises of a joint argument must resolve together. A prerequisite, application, special case, analogy or contrast can stand on its own without implying a proof.
+
+The auditor compares each new statement with up to five ranked candidates and can request targeted follow-ups. It may identify the same claim under the same conditions or justify a relation to a distinct candidate it has seen. With no new statements the comparison is skipped. No additional review run is created.
+
+The [merger](../src/core/graph.ts) resolves both kinds of endpoints, checks reviewed decisions and simplifies chains. The relation ledger records a short reason and the triggering source. Comparisons carry `inferred: true` and leave the other node’s attribution unchanged. The card shows one explanation, preferring direct evidence. Only successful graph writes advance coverage. Earlier chunks and usage survive later failure or cancellation. A crash during a merge can leave partial writes across files.
 
 ### Notes and source organization
 
@@ -163,9 +167,9 @@ Deleting sources removes their graph contributions while preserving knowledge su
 
 ### Manual graph review
 
-**Aufräumen** uses the configured auditor or the selected model. [Review context](../src/agent/subagents/graph-review-context.ts) keeps complete topics together within a call budget. It marks isolated statements and connected components using the actual knowledge edges. Related statements from other topics provide comparison evidence without replacing their own review. Quick samples likely duplicates, isolated statements and new unplaced material. Normal visits all statements. Deep adds cross-source comparisons, anchored tutor excerpts and a final review of proposed topic paths and source placements. Imported files contribute their extracted statements. [The reviewer](../src/agent/subagents/graph-review.ts) may change connections only from statement-level evidence. The overview sees representative terms and can propose whole-topic changes and moves of entire sources to existing subjects.
+**Aufräumen** uses the configured auditor or the selected model. [Review context](../src/agent/subagents/graph-review-context.ts) keeps complete topics together within a call budget. It marks isolated statements and connected components using the actual knowledge edges. Related statements from other topics provide comparison evidence without replacing their own review. Quick samples likely duplicates, isolated statements and new unplaced material. Normal visits new or changed statements since the last recorded review. Deep covers the whole graph and adds cross-source comparisons, anchored tutor excerpts and a final review of proposed topic paths and source placements. Imported files contribute their extracted statements. [The reviewer](../src/agent/subagents/graph-review.ts) may change connections only from statement-level evidence. The overview sees representative terms and can propose whole-topic changes and moves of entire sources to existing subjects.
 
-[The server](../src/server/graph-review.ts) keeps one cancellable job and preview in memory. It checks clear changes independently and saves them atomically to `graph/reviews.json`. Overriding an explicit topic placement, changing a source's subject, hiding a statement, combining complementary fragments or splitting a statement requires a preview. Both decisions share one undo entry. Reasons stay in the temporary preview. [The projection](../src/core/graph-review.ts) folds accepted operations over current evidence. Hiding excludes the statement and complete arguments that reference it. Splits require independent, unconnected text and preserve every passage in order. Parts inherit attribution and topic. Combining isolated fragments retains both wordings. Duplicate merges retain the target wording and source aliases. Undo removes the last run without losing subsequent extractions. The original source records, extractor and native auditor remain unchanged.
+[The server](../src/server/graph-review.ts) keeps one cancellable job and preview in memory. It checks clear changes independently and saves them atomically to `graph/reviews.json`. Overriding an explicit topic placement, changing a source's subject, hiding a statement, combining complementary fragments or splitting a statement requires a preview. Both decisions share one undo entry. Reasons stay in the temporary preview. [The projection](../src/core/graph-review.ts) folds accepted operations over current evidence. Hiding excludes the statement and complete arguments that reference it. Splits require independent, unconnected text and preserve every passage in order. Parts inherit attribution and topic. Combining isolated fragments retains both wordings. Duplicate merges retain the target wording and source aliases. Undo removes the last run without losing subsequent extractions. Earlier imports keep their existing evidence. Run a review to check for missing connections without reimporting.
 
 [Graph chat](../src/agent/subagents/graph-chat.ts) uses the selected review model and the latest four exchanges. It starts with subject metadata, a bounded list of source labels and topic headings. Search retrieves short matches on demand. Only structural requests trigger the usual graph reviewer, scoped by source or subject where possible. New messages replace outstanding proposals. The conversation lives in the graph panel and is excluded from learning extraction.
 
@@ -173,7 +177,7 @@ The user confirms catalog edits and graph placements together. [Catalog changes]
 
 ### Read model and other writers
 
-[`graphSnapshot`](../src/core/graph.ts) derives a view of the current statements, chains, accepted reviews and sources. [Topic assignment](../src/core/graph-topics.ts) honours the latest explicit placement or detachment. New topics need three distinct propositions across batches. Smaller existing topics can move intact. Empty topics disappear. For unassigned statements a unique exact title within the subject takes priority, followed by a shared local base for applications and special cases, then agreement among at least two explicit derivation neighbours. Automatic placements do not propagate along a chain. Search covers every topic level and source names within the folder filter.
+[`graphSnapshot`](../src/core/graph.ts) derives a view of the current statements, chains, associations, accepted reviews and sources. [Topic assignment](../src/core/graph-topics.ts) honours the latest explicit placement or detachment. New topics need three distinct propositions across batches. Smaller existing topics can move intact. Empty topics disappear. For unassigned statements a unique exact title within the subject takes priority, followed by a shared local base for applications and special cases, then agreement among at least two explicit derivation neighbours. Automatic placements do not propagate along a chain. Search covers every topic level and source names within the folder filter.
 
 [Layout](../src/core/graph-layout.ts) and [Canvas 2D](../components/graph-canvas.ts) use one [map](../src/core/graph-map.ts) and [hierarchy](../src/core/graph-hierarchy.ts). At startup the first solve uses prior coordinates as seeds, then records the layout version in the rebuildable position cache. D3 forces place regions from coarse to fine and then place statements. New subjects grow beside the map. Further additions find free space near their neighbours or nearest topic, preserving existing positions and manual moves. Explicit regrouping or rearrangement runs the solver again. The camera is stored locally, display settings on the server.
 
@@ -183,7 +187,7 @@ Only subjects and main topics have headings and [colour regions](../components/g
 
 Prober/practice graph tools require both graph and graph-tool switches; the teacher has no graph-reader registry. Explicit graph selections at session creation are a separate context path, not automatic semantic top-K injection.
 
-Extraction is the construction writer, not the only mutation: source/session/node deletion, simplification, and position commits also write graph files. Deleting a proposition removes chains using it; preserving graph on session deletion retains provenance while removing extraction bookkeeping.
+Extraction is the construction writer, not the only mutation: source/session/node deletion, simplification, and position commits also write graph files. Deleting a proposition removes all arguments and associations using it. Removing a source drops its own assertions and preserves independent support while both endpoints survive. Preserving the graph on session deletion keeps provenance and removes extraction bookkeeping.
 
 ## Storage and notifications
 
@@ -193,7 +197,7 @@ Extraction is the construction writer, not the only mutation: source/session/nod
 | --- | --- |
 | Conversations, plans, usage, image snapshots, side questions | `chats/*.json` |
 | Worker computation and delivery obligations | `jobs/*.json` |
-| Propositions, chains, checkpoints, coverage | `graph/{nodes,chains,sessions,coverage}.jsonl` |
+| Propositions, chains, associations, checkpoints, coverage | `graph/{nodes,chains,relations,sessions,coverage}.jsonl` |
 | Sources, organization, positions, render preferences | JSON maps under `graph/` |
 | Preferences and prompt overrides | `settings.json`, `prompts/` |
 | Core plugin writable records | `core-plugin-data/<id>/` |

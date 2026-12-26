@@ -1,3 +1,4 @@
+import type { GraphReader } from "./graph-ledgers.ts";
 import type { ChatStore, GraphStore } from "./ports.ts";
 import { graphLayout } from "./graph-layout.ts";
 import { isDeepStrictEqual } from "node:util";
@@ -5,7 +6,7 @@ import { birthSessionOf } from "./session-clusters.ts";
 import { applySubjectPlacements, topicPartition } from "./graph-topics.ts";
 import { deriveView, layoutKey, reviewedGraph } from "./graph.ts";
 
-type LayoutStore = Pick<GraphStore, "readNodes" | "readChains" | "readPositions" | "writePositions" | "readReviews"> & Partial<Pick<GraphStore, "readSources">>;
+type LayoutStore = GraphReader & Pick<GraphStore, "readPositions" | "writePositions" | "readReviews"> & Partial<Pick<GraphStore, "readSources">>;
 
 export function layoutInputs(
 	graphStore: LayoutStore,

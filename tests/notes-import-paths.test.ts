@@ -32,8 +32,8 @@ function fauxStages(beforeCall?: () => void | Promise<void>) {
 		faux.setResponses([async () => {
 			await beforeCall?.();
 			return fauxAssistantMessage([role === "extractor"
-				? fauxToolCall("submit_findings", { propositions: [], chains: [] })
-				: fauxToolCall("submit_review", { links: [] })], { stopReason: "toolUse" });
+				? fauxToolCall("submit_findings", { propositions: [], chains: [], relations: [] })
+				: fauxToolCall("submit_review", { links: [], relations: [] })], { stopReason: "toolUse" });
 		}]);
 		return { model: faux.getModel(), streamFn: faux.streamSimple };
 	};

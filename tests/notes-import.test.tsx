@@ -48,6 +48,7 @@ for (const [name, results] of [
 	["missing stats", [{ ...completed(), stats: undefined }, completed(1)]],
 	["unknown outcome", [{ ...completed(), outcome: "unchanged" }, completed(1)]],
 	["conflicting ok", [{ ...completed(), ok: false }, completed(1)]],
+	["invalid relation count", [{ ...completed(), stats: { nodes: 1, relations: -1 } }, completed(1)]],
 	["invalid stats", [{ ...completed(), stats: { nodes: "bad" } }, completed(1)]],
 	["invalid details", [{ ...completed(), slots: [42] }, completed(1)]],
 	["invalid provider", [{ ...completed(), provider: 42 }, completed(1)]],

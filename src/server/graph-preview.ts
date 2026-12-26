@@ -9,7 +9,7 @@ const support = join(homedir(), "Library/Application Support");
 const source = join(support, "Hliddal Lernprogramm/data");
 const preview = join(support, "Hliddal Lernprogramm-dev/graph-preview/data");
 const files = [
-	"subjects.json", ...["nodes.jsonl", "chains.jsonl", "sessions.jsonl", "coverage.jsonl",
+	"subjects.json", ...["nodes.jsonl", "chains.jsonl", "relations.jsonl", "sessions.jsonl", "coverage.jsonl",
 		"format.json", "reviews.json", "sources.json", "source-organization.json", "positions.json"]
 		.map(name => "graph/" + name),
 ];

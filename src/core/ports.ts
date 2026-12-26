@@ -19,6 +19,7 @@ import type {
 	ChatSummary,
 	GraphChain,
 	GraphNode,
+	RelationAssertion,
 	JobKind,
 	JobRecord,
 	PluginJobMetadata,
@@ -115,12 +116,8 @@ export interface ChatStore {
 }
 
 // ─── GraphStore — the append-only evidence ledgers (data/graph) ──────────────
-// Chains are the stored truth (owner, 2026-09-30): nodes + reasoning
-// chains; edges are a DERIVED view (core/graph.ts) and never touch this
-// seam. Reads return the raw append-order lines; merging chain assertions
-// by (premises, conclusion) is DERIVED in core/graph.ts — the store never
-// decides. The extraction pipeline is the sole writer; this read surface
-// stays.
+// Reads return raw append-order lines. Core folds repeated assertions
+// and derives canvas edges, keeping logical arguments and relations distinct.
 
 export interface GraphStore {
 	/** Append one GraphNode (ids are unique — no merging needed). */
@@ -132,6 +129,9 @@ export interface GraphStore {
 	 *  (premises, conclusion) appends another line; readers merge). */
 	appendChain(assertion: GraphChain): void;
 	readChains(): GraphChain[];
+	/** Source-scoped evidence for typed associations. */
+	appendRelation(assertion: RelationAssertion): void;
+	readRelations(): RelationAssertion[];
 	/** Optional on raw graph readers (e.g. extraction fixtures). */
 	readReviews?(): import("./graph-review-types.ts").ReviewRun[];
 
@@ -166,7 +166,7 @@ export interface GraphStore {
 
 	/** THE DESTRUCTIVE SEAM (session-deletion wave 6, owner 2026-09-22 —
 	 *  the first non-append operation on these ledgers): atomically
-	 *  replace the full contents of any subset of the six rewritable
+	 *  replace the full contents of any subset of the rewritable
 	 *  ledgers. Each provided array is written to a temp file and renamed
 	 *  over the ledger (crash-safe: a torn write never replaces the
 	 *  original); absent keys leave their ledger untouched. The pure
@@ -175,6 +175,7 @@ export interface GraphStore {
 	rewriteLedgers(next: {
 		nodes?: GraphNode[];
 		chains?: GraphChain[];
+		relations?: RelationAssertion[];
 		coverage?: CoverageEntry[];
 		checkpoints?: SessionCheckpoint[];
 	}): void;

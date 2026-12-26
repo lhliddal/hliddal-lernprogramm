@@ -66,7 +66,7 @@ function modified(file: string) {
 }
 
 export function graphContentRevision(): number {
-	return Math.max(modified(LEDGER_FILES.nodes), modified(LEDGER_FILES.chains), modified(GRAPH_REVIEWS_FILE));
+	return Math.max(modified(LEDGER_FILES.nodes), modified(LEDGER_FILES.chains), modified(LEDGER_FILES.relations), modified(GRAPH_REVIEWS_FILE));
 }
 
 export function graphRevision(): number {

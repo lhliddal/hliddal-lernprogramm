@@ -28,8 +28,19 @@ describe("proposition candidate retrieval", () => {
 		const search = createPropositionCandidateSearch([
 			node("yes", "Form", "A form consumes vectors."),
 			node("no", "Information", "Transformation preserves information."),
+			node("short", "Formel", "Formeln vereinfachen Rechnungen."),
 		]);
 		assert.deepEqual(search(proposition("p", "form")).map((hit) => hit.node.id), ["yes"]);
+	});
+
+	it("retrieves a related German compound in either direction, behind a direct match", () => {
+		const search = createPropositionCandidateSearch([
+			node("rule", "Substitutionsregel", "Die Variable wird gewechselt."),
+			node("method", "Trigonometrische Substitution", "Setze x = sin(t)."),
+			node("similar", "Substitutivität", "Aussagen sind austauschbar."),
+		]);
+		assert.deepEqual(search(proposition("p", "Substitution")).map(hit => hit.node.id), ["method", "rule"]);
+		assert.deepEqual(search(proposition("q", "Substitutionsregel")).map(hit => hit.node.id), ["rule", "method"]);
 	});
 
 	it("normalizes Unicode and case while retaining non-Latin words", () => {

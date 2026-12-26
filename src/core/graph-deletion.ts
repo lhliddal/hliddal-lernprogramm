@@ -9,17 +9,15 @@
  * orchestration) owns the cross-store choreography (chat record, jobs,
  * extraction wind-down); this module owns the LEDGERS.
  *
- * CHAINS-PRIMARY (owner, 2026-09-30): the stored truth is propositions +
- * reasoning chains; edges are a derived view. Deletion therefore operates
- * on CHAIN LINES where it used to operate on edge lines — a chain dies
- * when its provenance empties or any member node died — and the derived
- * view follows on the next read, never rewritten here.
+ * Chain and relation assertions depend on their source and all their
+ * endpoints. A relation with another source's node never keeps that
+ * node alive on its own. The derived view follows on the next read.
  *
  * Two modes (owner-locked semantics):
  *
  *   preserve-graph  the chat's extraction bookkeeping dies — its coverage
  *                   rows and its legacy checkpoint lines — and NOTHING else:
- *                   nodes and chains stay byte-identical.
+ *                   nodes, chains and relations stay byte-identical.
  *                   The graph keeps the session's contributions; the
  *                   snapshot simply no longer resolves the dead chatId to
  *                   a title (nodeSessions filters unknown ids at read
@@ -58,6 +56,7 @@ import type {
 	CoverageEntry,
 	GraphChain,
 	GraphNode,
+	RelationAssertion,
 	SessionCheckpoint,
 } from "./contracts.ts";
 import type { GraphStore } from "./ports.ts";
@@ -87,6 +86,14 @@ const EMPTY_STATS: ChatDeletionStats = {
 	checkpointsRemoved: 0,
 };
 
+/** Repeated assertions of the same relation have independent sources. */
+function relationChanges(store: GraphStore, deadNodes: ReadonlySet<string>, sources?: ReadonlySet<string>): { relations?: RelationAssertion[] } {
+	const lines = store.readRelations();
+	const relations = lines.filter(line =>
+		!sources?.has(line.sourceId) && !deadNodes.has(line.from) && !deadNodes.has(line.to));
+	return relations.length === lines.length ? {} : { relations };
+}
+
 /**
  * Remove one chat's traces from the graph ledgers. Synchronous by design
  * (the atomicity argument above); idempotent (a second run finds nothing
@@ -107,17 +114,23 @@ export function deleteSourcesTraces(graphStore: GraphStore, sourceIds: ReadonlyS
 	// are extraction state, not graph content (owner semantics: even
 	// preserve-graph deletes "the chat's coverage rows").
 	if (sourceIds.size === 0) return { ...EMPTY_STATS };
-	const coverage = graphStore.readCoverage().filter((row) => !sourceIds.has(row.chatId));
-	const checkpoints = graphStore.readCheckpoints().filter((row) => !sourceIds.has(row.chatId));
+	const coverageLines = graphStore.readCoverage();
+	const checkpointLines = graphStore.readCheckpoints();
+	const coverage = coverageLines.filter((row) => !sourceIds.has(row.chatId));
+	const checkpoints = checkpointLines.filter((row) => !sourceIds.has(row.chatId));
 	const stats: ChatDeletionStats = {
 		...EMPTY_STATS,
-		coverageRemoved: graphStore.readCoverage().length - coverage.length,
-		checkpointsRemoved: graphStore.readCheckpoints().length - checkpoints.length,
+		coverageRemoved: coverageLines.length - coverage.length,
+		checkpointsRemoved: checkpointLines.length - checkpoints.length,
+	};
+	const bookkeeping = {
+		...(stats.coverageRemoved ? { coverage } : {}),
+		...(stats.checkpointsRemoved ? { checkpoints } : {}),
 	};
 
 	if (mode === "preserve-graph") {
 		if (stats.coverageRemoved > 0 || stats.checkpointsRemoved > 0) {
-			graphStore.rewriteLedgers({ coverage, checkpoints });
+			graphStore.rewriteLedgers(bookkeeping);
 		}
 		return stats;
 	}
@@ -126,27 +139,8 @@ export function deleteSourcesTraces(graphStore: GraphStore, sourceIds: ReadonlyS
 	const nodeLines = graphStore.readNodes();
 	const chainLines = graphStore.readChains();
 
-	// Does the chat touch the graph at all? (A never-extracted chat still
-	// needs its coverage rows dropped above, but no ledger rewrite — keeps
-	// mtimes stable so the graph revision only moves when something really
-	// changed.)
-	const touched =
-		nodeLines.some((line) => line.provenance.some((pt) => sourceIds.has(pt.chatId))) ||
-		chainLines.some((line) => line.provenance.some((pt) => sourceIds.has(pt.chatId)));
-	if (!touched) {
-		if (stats.coverageRemoved > 0 || stats.checkpointsRemoved > 0) {
-			graphStore.rewriteLedgers({ coverage, checkpoints });
-		}
-		return stats;
-	}
-
 	// 1. Survival: a node lives iff a reference from ANY surviving source
 	//    remains — another chat/src's provenance point on any of its lines.
-	//    (Chain members are deliberately NOT survival references: a
-	//    chain's asserting session always left provenance on its endpoints,
-	//    so endpoint-only liveness cannot occur in a consistent ledger —
-	//    and counting it would keep nodes alive whose lines we would then
-	//    drop, dangling the chain.)
 	const survives = (points: ReadonlyArray<{ chatId: string }>): boolean =>
 		points.some((pt) => !sourceIds.has(pt.chatId));
 	const touchedNodes = new Set(nodeLines.filter((line) => line.provenance.some((pt) => sourceIds.has(pt.chatId))).map((line) => line.id));
@@ -155,6 +149,16 @@ export function deleteSourcesTraces(graphStore: GraphStore, sourceIds: ReadonlyS
 		// Unrelated provenance-free legacy nodes are outside this deletion's
 		// blast radius, not orphans created by removing this source.
 		if (!touchedNodes.has(line.id) || survives(line.provenance)) live.add(line.id);
+	}
+	const deadNodes = new Set([...touchedNodes].filter(id => !live.has(id)));
+	const links = relationChanges(graphStore, deadNodes, sourceIds);
+
+	// A source may contribute only a relation between existing nodes.
+	if (!touchedNodes.size && !chainLines.some(line => line.provenance.some(pt => sourceIds.has(pt.chatId)))) {
+		if (stats.coverageRemoved || stats.checkpointsRemoved || links.relations) {
+			graphStore.rewriteLedgers({ ...links, ...bookkeeping });
+		}
+		return stats;
 	}
 
 	// 2. Node lines. Per-line (each line is ONE extraction run's append, so
@@ -197,7 +201,6 @@ export function deleteSourcesTraces(graphStore: GraphStore, sourceIds: ReadonlyS
 	//    a chain whose members never resolved as nodes is foreign data the
 	//    deletion leaves alone: destructive rewriting may not exceed the
 	//    deleted chat's blast radius.)
-	const deadNodes = new Set([...new Set(nodeLines.map((line) => line.id))].filter((id) => !live.has(id)));
 	const outChains: GraphChain[] = [];
 	for (const line of chainLines) {
 		if (deadNodes.has(line.conclusion) || line.premises.some((premise) => deadNodes.has(premise))) continue;
@@ -209,14 +212,14 @@ export function deleteSourcesTraces(graphStore: GraphStore, sourceIds: ReadonlyS
 		outChains.push(points.length === line.provenance.length ? line : { ...line, provenance: points });
 	}
 
-	stats.nodesRemoved = [...new Set(nodeLines.map((line) => line.id))].filter((id) => !live.has(id)).length;
+	stats.nodesRemoved = deadNodes.size;
 	stats.chainsRemoved = chainLines.length - outChains.length;
 
 	graphStore.rewriteLedgers({
+		...links,
 		nodes: outNodes,
 		chains: outChains,
-		coverage,
-		checkpoints,
+		...bookkeeping,
 	});
 
 	// 4. Positions: prune dead nodes AND dead chains (an argument's derived
@@ -257,6 +260,7 @@ export function deleteSourcesTraces(graphStore: GraphStore, sourceIds: ReadonlyS
  *   - every line of the node (create + link lines)
  *   - every CHAIN referencing it (as premise or conclusion), whatever
  *     session asserted it — a chain with a dead member is not a chain
+ *   - every relation referencing it as either endpoint
  *   - its resting position (and every dead chain's)
  *
  * An ARGUMENT deletion is the same call with an arg_-prefixed id (owner,
@@ -317,6 +321,7 @@ export function deleteNodeTraces(graphStore: GraphStore, nodeId: string, mergedI
 	// must move), everything else rewrites only when rows actually drop.
 	const outNodes = nodeLines.filter((line) => !removed.has(line.id));
 	graphStore.rewriteLedgers({
+		...relationChanges(graphStore, removed),
 		nodes: outNodes,
 		...(outChains.length !== chainLines.length ? { chains: outChains } : {}),
 	});

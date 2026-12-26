@@ -44,6 +44,8 @@ function fakeStores(
 	const graphStore: GraphStore = {
 		readNodes: () => nodes,
 		readChains: () => chains,
+		readRelations: () => [],
+		appendRelation: () => {},
 		readCheckpoints: () => [],
 		readCoverage: () => [],
 		readSources: () => [],
@@ -248,18 +250,23 @@ describe("auditor graph tools", () => {
 			{ ...node("violet", "Other", [pt("c1")]), statement: "Violet kayak", aliases: [] }];
 		const findings = [{ id: "p", name: "Amber", statement: "Amber canoe", aliases: [] }];
 		const review = prepareAuditorReview(fakeStores(graph), findings);
+		assert.deepEqual([...review.seenNodeIds], ["n0", "n1", "n2", "n3", "n4"]);
 		const cursor = review.initialCandidates.matches[0]!.nextCursor!;
 		assert.ok(cursor);
 		const tool = review.tools.find_candidates!;
 		const next = (await tool.execute!("next", { propositions: [{ id: "p", cursor }] })).details as AuditorCandidateBatch;
 		assert.deepEqual(next.matches[0]!.candidateIds, ["n5", "n6"]);
+		assert.ok(review.seenNodeIds.has("n6"));
+		assert.ok(!review.seenNodeIds.has("violet"));
 		assert.equal(next.matches[0]!.nextCursor, null);
 		await assert.rejects(tool.execute!("mixed", { propositions: [{ id: "p", cursor, hints: ["violet kayak"] }] }), /Omit hints/);
 		const fresh = (await tool.execute!("fresh", { propositions: [{ id: "p", hints: ["violet kayak"] }] })).details as AuditorCandidateBatch;
 		assert.ok(fresh.matches[0]!.candidateIds.includes("violet"), "new wording cannot accidentally skip its first page");
+		assert.ok(review.seenNodeIds.has("violet"));
 		assert.deepEqual((await tool.execute!("repeat", { propositions: [{ id: "p", cursor }] })).details, next);
 		assert.deepEqual((await tool.execute!("first-again", { propositions: [{ id: "p" }] })).details, review.initialCandidates);
 		const other = prepareAuditorReview(fakeStores(graph), findings);
+		assert.ok(!other.seenNodeIds.has("n6"), "each audit has its own evidence boundary");
 		await assert.rejects(other.tools.find_candidates!.execute!("foreign", { propositions: [{ id: "p", cursor }] }), /Unknown cursor/);
 	});
 
@@ -302,5 +309,22 @@ describe("auditor graph tools", () => {
 		assert.ok(!out.includes("2026-09"), "no dates in the auditor's view");
 		const miss = (await tools.list_propositions!.execute!("tc", { session: "no-such" })).details as string;
 		assert.equal(miss, 'No propositions born in session "no-such". Call list_sessions for the current ids.');
+	});
+
+	it("only statements displayed on a session page qualify as seen by the auditor", async () => {
+		const graph = Array.from({ length: 21 }, (_, i) => node(`n${i.toString().padStart(2, "0")}`, "Rule", [pt("c1")]));
+		const { tools, seenNodeIds } = prepareAuditorReview(fakeStores(graph));
+		await tools.list_sessions!.execute!("index", {});
+		assert.equal(seenNodeIds.size, 0);
+		const list = tools.list_propositions!;
+		const first = (await list.execute!("first", { session: "c1" })).details as string;
+		assert.match(first, /nextOffset: 20/);
+		assert.doesNotMatch(first, /n20/);
+		assert.equal(seenNodeIds.size, 20);
+		assert.ok(!seenNodeIds.has("n20"));
+		const last = (await list.execute!("last", { session: "c1", offset: 20 })).details as string;
+		assert.match(last, /n20/);
+		assert.doesNotMatch(last, /nextOffset/);
+		assert.ok(seenNodeIds.has("n20"));
 	});
 });

@@ -11,6 +11,7 @@
  *                                      session asserting the same
  *                                      (premises, conclusion) appends
  *                                      another line; readers merge)
+ *   relations.jsonl RelationAssertion — a typed connection and its origin
  *   sessions.jsonl  SessionCheckpoint— emission checkpoints (foldedAt)
  *   coverage.jsonl  CoverageEntry    — per-message extraction coverage
  *
@@ -41,6 +42,7 @@ import { removeLeftoverTemps, writeFileAtomicSync } from "./atomic-write.ts";
 import type {
 	GraphChain,
 	GraphNode,
+	RelationAssertion,
 	ExtractionRunUsage,
 	NotesSource,
 	Position,
@@ -124,6 +126,13 @@ const isGraphChain = (v: unknown): v is GraphChain =>
 	v.provenance.every(isProvenancePoint) &&
 	isString(v.createdAt);
 
+const isRelationAssertion = (v: unknown): v is RelationAssertion =>
+	isRecord(v) && isString(v.from) && isString(v.to) && v.from !== v.to &&
+	RELATIONS.some(label => label === v.relation) &&
+	isString(v.sourceId) && v.sourceId.trim().length > 0 &&
+	isString(v.reason) && v.reason.trim().length > 0 &&
+	(v.inferred === undefined || v.inferred === true);
+
 const isCheckpoint = (v: unknown): v is SessionCheckpoint =>
 	isRecord(v) && isString(v.chatId) && isString(v.foldedAt);
 
@@ -192,6 +201,13 @@ export const graphStore: GraphStore & {
 		return readValid(LEDGER_FILES.chains, isGraphChain);
 	},
 
+	appendRelation(assertion: RelationAssertion): void {
+		appendLine(LEDGER_FILES.relations, assertion);
+	},
+	readRelations(): RelationAssertion[] {
+		return readValid(LEDGER_FILES.relations, isRelationAssertion);
+	},
+
 	appendCheckpoint(checkpoint: SessionCheckpoint): void {
 		appendLine(LEDGER_FILES.sessions, checkpoint);
 	},
@@ -258,12 +274,7 @@ export const graphStore: GraphStore & {
 	 *  leave the original ledger and orphan .tmp-* files, never torn
 	 *  ledger). Empty arrays write an empty file — a purged ledger reads
 	 *  as "nothing yet", same as never-emitted. */
-	rewriteLedgers(next: {
-		nodes?: GraphNode[];
-		chains?: GraphChain[];
-		coverage?: CoverageEntry[];
-		checkpoints?: SessionCheckpoint[];
-	}): void {
+	rewriteLedgers(next): void {
 		// Deletion can remove a whole source. A later import at the same
 		// path reuses its source id and must not inherit its former heading.
 		if (next.nodes) {
@@ -296,6 +307,7 @@ export const graphStore: GraphStore & {
 		const files = {
 			nodes: LEDGER_FILES.nodes,
 			chains: LEDGER_FILES.chains,
+			relations: LEDGER_FILES.relations,
 			coverage: LEDGER_FILES.coverage,
 			checkpoints: LEDGER_FILES.sessions,
 		} as const;
