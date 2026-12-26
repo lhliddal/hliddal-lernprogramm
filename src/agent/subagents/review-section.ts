@@ -24,14 +24,22 @@ const submissionProblems = {
 export function reviewProblem(error: unknown) {
 	if (error instanceof SubmissionError) return { text: submissionProblems[error.reason], delay: 1000 };
 	const raw = error instanceof Error ? error.message : "";
-	if (/\b(401|403)\b|unauthorized|forbidden|authentication|invalid.?api.?key/i.test(raw))
+	if (/\b(401|403)\b|not signed in|unauthorized|forbidden|authentication|invalid.?api.?key/i.test(raw))
 		return { text: "Der Anbieter verweigert den Zugriff. Prüfe die Anmeldung." };
 	if (/context.?length|maximum context|too many tokens|prompt is too long/i.test(raw))
 		return { text: "Der Abschnitt überschreitet das Kontextlimit des Modells." };
-	if (/quota|usage limit|insufficient credits|billing/i.test(raw))
+	if (/\b413\b|(?:request|payload|image).{0,30}too large|too many images|image dimensions exceed/i.test(raw))
+		return { text: "Der Anbieter lehnt die Grösse der Anfrage oder der Seitenbilder ab." };
+	if (/quota|usage limit|hit your (?:\w+ )?limit|(?:weekly|session|plan) limit|insufficient credits|billing/i.test(raw))
 		return { text: "Kontingent beim Anbieter ausgeschöpft. Prüfe dein Nutzungslimit." };
 	if (/\b429\b|rate.?limit/i.test(raw))
 		return { text: "Nutzungslimit beim Anbieter erreicht.", delay: 15000 };
+	if (/claude CLI (?:not found|failed to start)/i.test(raw))
+		return { text: "Claude Code konnte nicht gestartet werden. Prüfe die Installation." };
+	if (/model refused to complete/i.test(raw))
+		return { text: "Das Modell hat die Bearbeitung dieses Abschnitts abgelehnt." };
+	if (/claude CLI (?:finished without streaming|ended the message without|emitted malformed stream|stdin closed early)/i.test(raw))
+		return { text: "Claude Code hat die Antwort unvollständig übertragen.", delay: 2000 };
 	if (/timeout|timed out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|network|fetch failed|EAI_AGAIN/i.test(raw))
 		return { text: "Zeitüberschreitung oder Verbindungsfehler beim Modellaufruf.", delay: 2000 };
 	if (/\b(408|500|502|503|504|529)\b|overloaded|temporarily unavailable/i.test(raw))
@@ -71,7 +79,8 @@ export async function reviewSection<T>(progress: ReviewProgress, index: number, 
 			signal?.throwIfAborted();
 			if (error instanceof Error && error.name === "AbortError") throw error;
 			const { text, delay } = reviewProblem(error);
-			const message = section + (delay ? " · Versuch " + attempt + " von 3" : "") + ". " + text;
+			const detail = calls ? "" : " Keine Verbrauchsdaten für diesen Versuch erhalten.";
+			const message = section + (delay ? " · Versuch " + attempt + " von 3" : "") + ". " + text + detail;
 			console.warn("[graph-review]", message);
 			if (!delay || attempt === 3) throw new ReviewSectionError(message);
 			const ms = delay * 3 ** (attempt - 1);

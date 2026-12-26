@@ -412,3 +412,19 @@ it("stops a pending retry immediately on cancellation and never retries authenti
 		assert.equal(retries, transient ? 1 : 0);
 	}
 });
+
+it("distinguishes persistent Claude limits from retryable stream failures without exposing provider text", async () => {
+	const { reviewProblem } = await import("../src/agent/subagents/review-section.ts");
+	for (const [raw, expected] of [
+		["You've hit your limit · resets 3am", /Kontingent/],
+		["not signed in", /Anmeldung/],
+		["413 request too large", /Grösse/],
+		["The model refused to complete the request", /abgelehnt/],
+	] as const) {
+		const problem = reviewProblem(new Error(raw + " private"));
+		assert.match(problem.text, expected);
+		assert.doesNotMatch(problem.text, /private/);
+		assert.equal(problem.delay, undefined);
+	}
+	assert.ok(reviewProblem(new Error("claude CLI finished without streaming its response")).delay);
+});
