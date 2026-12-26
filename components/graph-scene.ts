@@ -21,7 +21,7 @@ export interface ScreenNode extends MapNode, Position {
 }
 
 export type Neighbors = Map<ScreenNode, { link: RoadLink; source: ScreenNode }>;
-export type Frame = RoadView & { w: number; h: number; level: number };
+export type Frame = RoadView & { w: number; h: number; level: number; inspectorLeft?: number };
 export const MAX_ZOOM = 128;
 
 function screenNode(node: MapNode, p: Position): ScreenNode {
@@ -101,6 +101,13 @@ export class GraphScene {
 			if (d < distance) { distance = d; best = n; }
 		}
 		return best;
+	}
+
+	regionInk(id: string) {
+		for (const region of this.get.get(id)?.parents ?? []) {
+			const ink = this.areas.inks.get(region.id);
+			if (ink) return ink;
+		}
 	}
 
 	paint(time: number, view: Frame, pointer: Position | undefined, selected: string | null, dragged?: ScreenNode, revealed?: string) {
@@ -184,8 +191,9 @@ export class GraphScene {
 			}
 		}
 		const focusInk = dark ? "#82ffe1" : "#007362";
-		animate = this.labels.paint(view, point, neighbors, lit, delta, selected, focusInk) || animate;
-		for (const [n, value] of highlights) {
+		animate = this.labels.paint(view, point, neighbors, lit, delta, locked?.hit ? locked : undefined, focusInk) || animate;
+		const rings = locked?.hit && locked !== point ? new Map(highlights).set(locked, 1) : highlights;
+		for (const [n, value] of rings) {
 			ctx.globalAlpha = smooth(value);
 			ctx.fillStyle = "#101a21";
 			ctx.strokeStyle = focusInk;

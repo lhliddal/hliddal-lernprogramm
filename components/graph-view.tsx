@@ -125,9 +125,8 @@ interface Selection {
 	/** The sources that touched this node: chat ids (deep-linkable sessions)
 	 *  and notes-source ids ("src_…" — imported files, static entries). */
 	sourceIds: string[];
-	/** Node position in container pixels (at click time; camera moves
-	 *  dismiss the card, so it never needs re-anchoring). */
-	anchor: { x: number; y: number };
+	anchorX: number;
+	regionInk?: string;
 }
 
 /** Compact token display: 45231 → "45.2k"; absent → "—". */
@@ -567,51 +566,27 @@ function NodeCardDetails({ node, sourceIds, snapshot, visible, onSelect }: {
 	);
 }
 
-/** Keep the existing placement policy as static Markdown finishes rendering:
- * diagrams, plugin blocks and font reflow can resize a card after selection. */
-export function observeNodeCardPosition(card: HTMLDivElement, container: HTMLDivElement, anchor: { x: number; y: number }): () => void {
-	const place = () => {
-		const width = card.offsetWidth;
-		const height = card.offsetHeight;
-		const margin = 8;
-		const gap = 12;
-		const left = Math.min(
-			Math.max(anchor.x - width / 2, margin),
-			Math.max(container.clientWidth - width - margin, margin),
-		);
-		let top = anchor.y + gap;
-		if (top + height > container.clientHeight - margin) {
-			top = Math.max(anchor.y - gap - height, margin);
-		}
-		card.style.left = `${left}px`;
-		card.style.top = `${top}px`;
-		card.style.visibility = "visible";
-	};
-	place();
-	const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(place);
-	observer?.observe(card);
-	observer?.observe(container);
-	return () => observer?.disconnect();
-}
-
-function NodeCard({ selection, snapshot, containerRef, visible, onSelect, onClose }: {
+function NodeCard({ selection, snapshot, onLayout, visible, onSelect, onClose }: {
 	selection: Selection;
 	snapshot: GraphSnapshot;
-	containerRef: { current: HTMLDivElement | null };
+	onLayout: (left: number, anchorX: number) => void;
 	visible: ReadonlySet<string>;
 	onSelect: (id: string) => void;
 	onClose: () => void;
 }) {
 	const cardRef = useRef<HTMLDivElement>(null);
+	const placed = useRef(false);
 	const present = useIsPresent();
 	const reducedMotion = useReducedMotion();
-	const { x, y } = selection.anchor;
+	const { anchorX, regionInk } = selection;
 	useLayoutEffect(() => {
 		const card = cardRef.current;
-		const container = containerRef.current;
-		if (!present || !card || !container) return;
-		return observeNodeCardPosition(card, container, { x, y });
-	}, [containerRef, present, x, y]);
+		if (!card || placed.current) return;
+		placed.current = true;
+		onLayout(card.offsetLeft, anchorX);
+	}, [anchorX, onLayout]);
+
+	const ink = regionInk ?? "var(--primary)";
 
 	return (
 		<motion.div
@@ -623,8 +598,11 @@ function NodeCard({ selection, snapshot, containerRef, visible, onSelect, onClos
 			animate={{ opacity: 1 }}
 			exit={{ opacity: 0, transition: { duration: reducedMotion ? 0 : 0.1 } }}
 			transition={{ duration: reducedMotion ? 0 : 0.16, ease: "easeOut" }}
-			style={{ visibility: "hidden", left: 0, top: 0 }}
-			className="lh-no-drag absolute z-10 max-h-[85%] w-96 max-w-[calc(100%-1rem)] overflow-y-auto overscroll-contain rounded-xl border bg-card p-4 text-left text-card-foreground shadow-xl"
+			style={{
+				borderColor: `color-mix(in srgb, ${ink} 56%, var(--border))`,
+				boxShadow: `0 0 16px color-mix(in srgb, ${ink} 17%, transparent), 0 12px 32px rgb(0 0 0 / 24%)`,
+			}}
+			className="lh-no-drag absolute right-3 top-14 z-10 max-h-[calc(100%-4.25rem)] w-96 max-w-[48%] overflow-y-auto overscroll-contain rounded-xl border bg-card p-4 text-left text-card-foreground"
 		>
 			<button type="button" aria-label="Knotenansicht schliessen" onClick={onClose}
 				className="absolute right-2 top-2 grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-ring">
@@ -656,7 +634,6 @@ export function GraphView({
 	onPracticeSelectionChange?: (nodes: { id: string; name: string; statement: string }[]) => void;
 	onChainSelectClose?: () => void;
 }) {
-	const containerRef = useRef<HTMLDivElement | null>(null);
 	const interactions = useInteractionLayers();
 	const canvasRef = useRef<HTMLDivElement | null>(null);
 	const [level, setLevel] = useState(0);
@@ -677,6 +654,9 @@ export function GraphView({
 	const searchInputRef = useRef<HTMLInputElement>(null);
 	const { settings = DEFAULT_RENDER_SETTINGS } = useGraphDisplay();
 	const rendererRef = useRef<GraphCanvasRenderer | null>(null);
+	const placeInspector = useCallback((left: number, anchorX: number) => {
+		rendererRef.current?.placeInspector(left, anchorX);
+	}, []);
 
 	// FOLDER FILTER (approved plan): view only. The shared organization's
 	// placements map sources to folders; a proposition shows when ANY of its
@@ -940,14 +920,14 @@ export function GraphView({
 		const renderer = new GraphCanvasRenderer(
 			canvas,
 			{
-				onSelect: (nodeId, pos) => {
+				onSelect: (nodeId, anchorX, regionInk) => {
 					const snap = snapshotRef.current;
 					const node = snap?.nodes.find((n) => n.id === nodeId);
 					if (!snap || !node) return;
 					setSelected({
 						node,
 						sourceIds: snap.nodeSessions[node.id] ?? [],
-						anchor: pos,
+						anchorX, regionInk,
 					});
 				},
 				onStageClick: () => { setSelected(null); setCtxNode(null); },
@@ -965,10 +945,7 @@ export function GraphView({
 					if (!node) return;
 					setCtxNode({ id: node.id, x: pos.x, y: pos.y });
 				},
-				// Any camera move detaches the card from its node — close
-				// it, and (debounced) remember where the camera stands. The
-				// context menu closes with it: a menu floating over a moved
-				// graph is anchored to nothing.
+				// Clear selection and the context menu on deliberate camera moves.
 				onCameraMove: (t) => {
 					setSelected(null);
 					setCtxNode(null);
@@ -1060,7 +1037,7 @@ export function GraphView({
 			) : isEmpty ? (
 				<GraphEmptyState />
 			) : (
-				<div ref={containerRef} className="relative h-full w-full">
+				<div className="relative h-full w-full">
 					<div ref={canvasRef} data-knowledge-map="" className="relative h-full w-full touch-none overflow-hidden" />
 					{mapError && <p role="status" className="absolute inset-x-0 top-1/2 text-center text-sm text-muted-foreground">
 						Die Karte konnte nicht dargestellt werden. Deine Wissensdaten bleiben erhalten.
@@ -1205,7 +1182,7 @@ export function GraphView({
 
 			<AnimatePresence>
 				{selected && snapshot && !isEmpty && (
-					<NodeCard key={selected.node.id} selection={selected} snapshot={snapshot} containerRef={containerRef}
+					<NodeCard key={selected.node.id} selection={selected} snapshot={snapshot} onLayout={placeInspector}
 						visible={visibleIds} onSelect={id => rendererRef.current?.selectNode(id)} onClose={() => setSelected(null)} />
 				)}
 			</AnimatePresence>

@@ -4,7 +4,7 @@ import type { CanvasData } from "./graph-canvas.ts";
 import type { Frame, Neighbors, ScreenNode } from "./graph-scene.ts";
 
 type Anchor = {
-	id: string; label: string; font: string; halfWidth: number; halfHeight: number;
+	id: string; label: string; font: string; focusFont: string; halfWidth: number; halfHeight: number;
 	point?: ScreenNode; group?: GraphCombo; x: number; y: number;
 };
 type Candidate = {
@@ -12,7 +12,7 @@ type Candidate = {
 };
 type Arrow = "left" | "right" | "up" | "down";
 type Caption = Position & {
-	alpha: number; target: number; color: string; text?: string; maxWidth?: number; slot?: number; arrow?: Arrow;
+	alpha: number; target: number; color: string; text?: string; font?: string; maxWidth?: number; slot?: number; arrow?: Arrow;
 };
 type Box = [number, number, number, number];
 
@@ -33,7 +33,8 @@ export class MapLabels {
 			const size = point ? 13 * settings.labelSize / 3 : (subject ? 26 : 17) * settings.clusterLabelSize / 14;
 			ctx.font = `${point ? 400 : subject ? 700 : 600} ${size}px ${fontFamily}`;
 			const halfWidth = ctx.measureText(label).width / 2 + (subject ? 4 : 9);
-			this.anchors.set(id, { id, label, font: ctx.font, halfWidth, halfHeight: size * 0.68, point, group, x: pos.x, y: pos.y });
+			this.anchors.set(id, { id, label, font: ctx.font, focusFont: `650 ${size * 1.14}px ${fontFamily}`,
+				halfWidth, halfHeight: size * 0.68, point, group, x: pos.x, y: pos.y });
 		};
 		for (const n of nodes) add(n.id, n.data.label, n, n);
 		if (settings.clusterLabels) for (const g of groups) {
@@ -48,7 +49,7 @@ export class MapLabels {
 		}
 	}
 
-	paint(view: Frame, point: ScreenNode | undefined, neighbors: Neighbors, lit: Map<ScreenNode, number>, delta: number, selected: string | null, focusInk: string) {
+	paint(view: Frame, point: ScreenNode | undefined, neighbors: Neighbors, lit: Map<ScreenNode, number>, delta: number, locked: ScreenNode | undefined, focusInk: string) {
 		const { ctx, captions, data: { settings, colors } } = this;
 		const { zoom, level } = view;
 		const adjacent = [...neighbors.keys()];
@@ -58,14 +59,15 @@ export class MapLabels {
 		const inside = (x: number, y: number) => x >= left && x <= right && y >= top && y <= bottom;
 		const free = (u: number, v: number, w: number, h: number, pad: number) =>
 			!boxes.some(([a, b, c, d]) => u + w + pad > a && u - w - pad < c && v + h + pad > b && v - h - pad < d);
-		const focus = point && !point.ids.has(selected ?? "") ? point : undefined;
 		if (point) boxes.push([point.u - 11, point.v - 11, point.u + 11, point.v + 11]);
+		if (locked && locked !== point) boxes.push([locked.u - 11, locked.v - 11, locked.u + 11, locked.v + 11]);
 
 		const sparse = this.nodes.length <= 8;
 		const density = 1 / (1 + 3 * settings.labelZoom);
 		const gap = 8 + 32 * (1 - density) * (1 - smooth((zoom - 6) / 12));
 		const labels: Candidate[] = [];
 		for (const [n, { link, source }] of neighbors) {
+			if (n === locked) continue;
 			let exit: Position | undefined;
 			if (!inside(n.u, n.v)) {
 				if (!point || !inside(point.u, point.v)) continue;
@@ -80,9 +82,8 @@ export class MapLabels {
 			if (n) {
 				a.x = n.u;
 				a.y = n.v;
-				if (n === point) {
-					if (n === focus) labels.push({ anchor: a, opacity: 1, rank: 100 });
-					else captions.delete(a);
+				if (n === point || n === locked) {
+					labels.push({ anchor: a, opacity: 1, rank: n === locked ? 101 : 100 });
 					continue;
 				}
 				if (!n.hit || neighbors.has(n)) continue;
@@ -106,20 +107,23 @@ export class MapLabels {
 			const w = a.halfWidth + (exit ? 9 : 0), h = a.halfHeight;
 			let u = a.x + (n ? w + 3 : 0), v = a.y;
 			let arrow: Arrow | undefined, slot: number | undefined;
-			let text: string | undefined, maxWidth: number | undefined;
-			if (n && n === focus) {
+			if (n && (n === point || n === locked)) {
 				const extra = n.ids.size - 1;
-				text = extra > 0 ? `${a.label} · +${extra}` : a.label;
-				ctx.font = a.font;
-				maxWidth = Math.max(1, view.w - 24);
+				const text = extra > 0 ? `${a.label} · +${extra}` : a.label;
+				ctx.font = a.focusFont;
+				const h = a.halfHeight * 1.14;
+				const edge = view.inspectorLeft && n.u < view.inspectorLeft ? view.inspectorLeft : view.w;
+				const maxWidth = Math.max(1, edge - 24);
 				const hw = Math.min(maxWidth, ctx.measureText(text).width) / 2 + 3;
-				const dx = hw + n.radius + 6, dy = h + n.radius + 6;
-				const limit = (x: number) => Math.min(view.w - hw - 6, Math.max(hw + 6, x));
+				const gap = Math.max(12, n.radius + 6);
+				const dx = hw + gap, dy = h + gap;
+				const limit = (x: number) => Math.min(edge - hw - 6, Math.max(hw + 6, x));
 				const positions: [number, number][] = [
 					[n.u + dx, n.v], [n.u - dx, n.v],
 					[limit(n.u), n.v - dy], [limit(n.u), n.v + dy],
 				];
-				const fits = ([x, y]: [number, number]) => x - hw >= 6 && x + hw <= view.w - 6 && y - h >= 4 && y + h <= view.h - 4;
+				const fits = ([x, y]: [number, number]) => x - hw >= 6 && x + hw <= edge - 6 &&
+					y - h >= 4 && y + h <= view.h - 4 && free(x, y, hw, h, 0);
 				slot = [prev?.slot, 0, 1, 2, 3].find(i => i !== undefined && fits(positions[i]!));
 				if (slot !== undefined) {
 					[u, v] = positions[slot]!;
@@ -128,7 +132,8 @@ export class MapLabels {
 					v = n.v > view.h / 2 ? Math.max(h + 4, n.v - dy) : Math.min(view.h - h - 4, n.v + dy);
 				}
 				boxes.push([u - hw, v - h, u + hw, v + h]);
-				captions.set(a, { alpha: prev?.alpha ?? 0, target: opacity, color: focusInk, text, maxWidth, slot, x: u - a.x, y: v - a.y });
+				captions.set(a, { alpha: prev?.alpha ?? 0, target: opacity, color: focusInk,
+					text, font: a.focusFont, maxWidth, slot, x: u - a.x, y: v - a.y });
 				continue;
 			}
 			if (exit) {
@@ -177,9 +182,9 @@ export class MapLabels {
 			c.alpha += (c.target - c.alpha) * f;
 			if (Math.abs(c.target - c.alpha) > 0.005) animate = true;
 			else if (!c.target) { captions.delete(a); continue; }
-			ctx.font = a.font;
+			ctx.font = c.font ?? a.font;
 			ctx.globalAlpha = c.alpha;
-			ctx.fillStyle = a.point && a.point !== focus && lit.has(a.point) ? relatedInk : c.color;
+			ctx.fillStyle = !c.font && a.point && lit.has(a.point) ? relatedInk : c.color;
 			const x = c.arrow ? c.x : a.x + c.x, y = c.arrow ? c.y : a.y + c.y;
 			if (c.arrow) {
 				ctx.save();
