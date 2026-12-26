@@ -25,7 +25,7 @@ import { deriveView, reviewedGraph } from "./graph.ts";
  * src/core/index.ts.
  */
 export function settleGraphLayout(
-	graphStore: Pick<GraphStore, "readNodes" | "readChains" | "readPositions" | "writePositions" | "readReviews">,
+	graphStore: Pick<GraphStore, "readNodes" | "readChains" | "readPositions" | "writePositions" | "readReviews"> & Partial<Pick<GraphStore, "readSources">>,
 	chatStore?: Pick<ChatStore, "getChat">,
 	regroup = false,
 ): void {
@@ -35,6 +35,9 @@ export function settleGraphLayout(
 	const view = deriveView(graph);
 	const previous = new Map(Object.entries(graphStore.readPositions()));
 	const subjects: Record<string, string> = {};
+	for (const source of graphStore.readSources?.() ?? []) {
+		if (source.subject) subjects[source.id] = source.subject;
+	}
 	if (chatStore) for (const id of new Set(graph.nodes.map(birthSessionOf))) {
 		if (!id || id.startsWith("src_")) continue;
 		const subject = chatStore.getChat(id)?.hybrid?.subject;

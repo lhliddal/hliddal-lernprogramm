@@ -858,6 +858,9 @@ export type StartChatExtractionResult =
 	| { status: "not_found" };
 
 export interface NotesImportInput {
+	subject?: string;
+	/** Per-import context for both model stages. Never source material. */
+	comment?: string;
 	/** The source's file path — its identity (deterministic src id) AND its
 	 *  provenance label in the detail card. */
 	filePath: string;
@@ -1113,7 +1116,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 		return findings;
 	}
 
-	async function audit(jobKey: string, sourceId: string, findings: SessionFindings): Promise<AuditVerdicts> {
+	async function audit(jobKey: string, sourceId: string, findings: SessionFindings, comment?: string): Promise<AuditVerdicts> {
 		const signal = runningExtractions.get(jobKey)?.controller.signal;
 		signal?.throwIfAborted(); // an abort during the extract→audit gap ends here
 		const graph = getGraph(graphStore);
@@ -1133,7 +1136,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 		const auditResult = await runAuditor(
 			stageEngine("auditor", deps.auditor),
 			sourceId,
-			`Review these proposed findings against the supplied existing records. matches points from finding ids to candidateIds; candidates contains those records:\n\n` +
+			`${notesContext(comment)}Review these proposed findings against the supplied existing records. matches points from finding ids to candidateIds; candidates contains those records:\n\n` +
 				`${JSON.stringify(
 					{
 						propositions: findings.propositions.map((p) => ({
@@ -1436,6 +1439,10 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 
 	// ── the notes front door (format-agnostic: raw text in, same graph out) ──
 
+	function notesContext(comment?: string): string {
+		return comment ? `Author’s interpretation hint for this import: ${comment}\n\n` : "";
+	}
+
 	/** The raw source view the notes stages see: the file path + the text
 	 *  VERBATIM. No message ids — provenance is the file itself. */
 	function notesView(input: { filePath: string; text: string; part?: { i: number; n: number } }): string {
@@ -1467,14 +1474,14 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 
 	async function notesExtract(
 		jobKey: string,
-		input: { id: string; filePath: string; text: string; part?: { i: number; n: number } },
+		input: NotesImportInput & { id: string; part?: { i: number; n: number } },
 	): Promise<NotesFindings> {
 		// jobKey (per-chunk jobs, owner 2026-09-28): the registry key —
 		// "src#i" for chunk jobs — so the abort signal reaches the call.
 		// input.id stays the SOURCE id for the view and store ledgers.
 		const signal = runningExtractions.get(jobKey)?.controller.signal;
 		signal?.throwIfAborted(); // an abort during a sync gap ends the job here
-		const view = notesView(input);
+		const view = notesContext(input.comment) + notesView(input);
 		// Same digest law as the chat door (owner, 2026-09-30 evening): the
 		// chunk extractor continues its own source, ids verbatim.
 		const graph = getGraph(graphStore);
@@ -1503,7 +1510,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 	// The notes auditor is the SAME identity-linker as the chat one (one
 	// schema now that attribution is gone) — audit() above, verbatim.
 
-	async function runNotesExtraction(input: { id: string; filePath: string; text: string; importedAt: string }): Promise<EmissionStats> {
+	async function runNotesExtraction(input: NotesImportInput & { id: string; importedAt: string }): Promise<EmissionStats> {
 		const { id } = input;
 		// importNotes owns the source exclusion, including metadata and cleanup.
 		const t0 = performance.now();
@@ -1554,7 +1561,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 							// per chunk so cross-source runs interleave fairly.
 							return withAuditLock(jobKey, "notes", input.filePath, async () => {
 								setPhase(jobKey, "auditing", "notes", input.filePath, part);
-								const auditResult = await audit(jobKey, input.id, findings);
+								const auditResult = await audit(jobKey, input.id, findings, input.comment);
 								setPhase(jobKey, "merging", "notes", input.filePath, part);
 								const merged = mergeFindings(
 									id,
@@ -1645,9 +1652,16 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			}
 			// Both readiness refusals and busy refusals precede persistent writes.
 			refuseIfStagesUnready();
+			// A path identifies one source across imports. Never silently move
+			// earlier findings when two subjects use the same filename.
+			const previous = graphStore.readSources().find(s => s.id === id)?.subject;
+			if (previous && input.subject && previous !== input.subject) {
+				throw new Error("Diese Datei gehört bereits zu einem anderen Fach. Wähle einen eigenen Dateinamen oder importiere den Fachordner.");
+			}
+			const subject = input.subject ?? previous;
 			onAdmitted?.();
 			const importedAt = new Date().toISOString();
-			graphStore.upsertSource({ id, filePath: input.filePath, importedAt });
+			graphStore.upsertSource({ id, filePath: input.filePath, importedAt, ...(subject && { subject }) });
 			return await runNotesExtraction({ id, ...input, importedAt });
 		} catch (err) {
 			if (err instanceof NotesImportError || err instanceof ModelsNotConfiguredError || err instanceof ProviderKeyMissingError) throw err;

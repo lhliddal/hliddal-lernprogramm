@@ -20,10 +20,12 @@
  * healthy. The dock's chips + graph refetch track progress live through
  * /api/graph/status, as with session runs.
  */
-import { convertPdf, extraction, joinPages, NotesImportError, sourceDirectory } from "@/src/server";
+import { convertPdf, extractionForImport, joinPages, NotesImportError, parseSettingsBody, sourceDirectory, subjects } from "@/src/server";
 import { IMPORT_EXTENSIONS, MAX_IMPORT_BODY_BYTES, MAX_IMPORT_BYTES, UNSUPPORTED_TYPE_MESSAGE, validNotesPath } from "@/lib/notes-import-limits.ts";
 import { FormBodyLimitError, readBoundedFormData } from "@/lib/bounded-form-data.ts";
 import {
+	ANTIGRAVITY_PROVIDER,
+	THINKING_LEVELS,
 	emit,
 	ModelsNotConfiguredError,
 	PROVIDER_KEY_MISSING_CODE,
@@ -109,6 +111,26 @@ export async function POST(request: Request) {
 	if (files.some((file, i) => !validNotesPath(paths[i]!, file.name))) {
 		return Response.json({ results: [], error: "Import contains an unsafe or mismatched relative path" }, { status: 400 });
 	}
+	const invalid = () => Response.json({ error: "Ungültige Einstellungen für die Auswertung." }, { status: 400 });
+	const raw = form.get("options") ?? "{}";
+	if (typeof raw !== "string") return invalid();
+	let options: { subject?: unknown; comment?: unknown };
+	try { options = JSON.parse(raw); } catch { return invalid(); }
+	const parsed = parseSettingsBody(options);
+	if (!parsed.ok) return invalid();
+	const { model, thinkingLevel } = parsed.settings;
+	if (model && (!model.id.trim() || !model.provider.trim() || model.provider === ANTIGRAVITY_PROVIDER)) return invalid();
+	if (thinkingLevel !== undefined && !THINKING_LEVELS.includes(thinkingLevel)) return invalid();
+	const { subject, comment } = options;
+	if (comment !== undefined && typeof comment !== "string") return invalid();
+	if (subject !== undefined) {
+		const catalog = await subjects().catch(() => null);
+		if (!catalog) return Response.json({ error: "Fachliste nicht lesbar." }, { status: 503 });
+		if (typeof subject !== "string" || !catalog.some(s => s.id === subject)) {
+			return Response.json({ error: "Das gewählte Fach ist nicht verfügbar." }, { status: 400 });
+		}
+	}
+	const extraction = extractionForImport(parsed.settings);
 	const results: ImportResult[] = [];
 	const queue = files.map((file, requestIndex) => ({ file, requestIndex, filePath: paths[requestIndex]! }));
 	const workers = Array.from({ length: Math.min(3, files.length) }, async () => {
@@ -122,7 +144,7 @@ export async function POST(request: Request) {
 					results.push({ filePath, requestIndex, outcome: "failed", ok: false, error: notes.error });
 					continue;
 				}
-				const stats = await extraction.importNotes({ filePath, text: notes.text }, () => sourceDirectory.registerImport(filePath));
+				const stats = await extraction.importNotes({ filePath, text: notes.text, subject, comment: comment?.trim() }, () => sourceDirectory.registerImport(filePath));
 				results.push({ filePath, requestIndex, outcome: "completed", ok: true, stats, ...(notes.notice ? { notice: notes.notice } : {}) });
 			} catch (err) {
 				if (err instanceof ModelsNotConfiguredError) {

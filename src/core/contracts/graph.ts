@@ -85,6 +85,7 @@ export interface ProvenancePoint {
 export interface NotesSource {
 	id: string;
 	filePath: string;
+	subject?: string;
 	/** ISO — when this file was imported (the checkpoint's foldedAt). */
 	importedAt: string;
 	/** Legacy content fingerprint. Accepted when reading old records, but
@@ -297,7 +298,7 @@ export interface Cluster {
 /** Graph projection containing stored propositions/chains and derived rendering,
  * layout and provenance data. Derived arrows/junctions are not stored arguments. */
 export interface GraphSnapshot {
-	/** Subject scope by chat id, including sources too small for a region. */
+	/** Subject scope by chat or notes source id, including sources too small for a region. */
 	sourceSubjects?: Record<string, string>;
 	/** Canvas nodes: propositions plus derived implication nodes for multi-premise
 	 * chains. Each implication node uses its chain's ID. */

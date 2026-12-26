@@ -61,7 +61,7 @@ import {
 	EXTRACTOR_INSTRUCTIONS,
 	NOTES_EXTRACTOR_INSTRUCTIONS,
 } from "../src/agent/subagents/extraction.ts";
-import { getGraph, mergeFindings, simplifyChains } from "../src/core/graph.ts";
+import { getGraph, graphSnapshot, mergeFindings, simplifyChains } from "../src/core/graph.ts";
 import { ModelsNotConfiguredError, ProviderKeyMissingError, providerKeyMissing, type ModelSlotName } from "../src/core/settings.ts";
 import { coverageOf, coverageSlots, messageViewLines } from "../src/core/coverage.ts";
 import { chatStore } from "../src/store/chats.ts";
@@ -1539,6 +1539,33 @@ describe("the extractor redesign (owner, 2026-09-30): chains are the deliverable
 });
 
 describe("the notes front door (importNotes — format-agnostic)", () => {
+	it("gives both notes stages temporary context and groups the source under its lasting subject", async () => {
+		const graphStore = memoryLedgers();
+		const views: string[] = [];
+		const pipeline = createExtractionPipeline({
+			chatStore, graphStore,
+			engineFor: role => fauxEngine([context => {
+				views.push(capturedView(context));
+				const extract = role === "extractor";
+				return fauxAssistantMessage([fauxToolCall(extract ? "submit_findings" : "submit_review",
+					(extract ? NOTES_FINDINGS : NOTES_VERDICT) as unknown as ToolCall["arguments"])], { stopReason: "toolUse" });
+			}]),
+		});
+		const input = { filePath: "Vim.md", text: "PRIVATE PASSAGE" };
+		await pipeline.importNotes({ ...input, subject: "editor", comment: "N means normal" });
+		assert.equal(views.length, 2);
+		assert.ok(views.every(view => view.includes("N means normal")));
+		assert.doesNotMatch(views[1]!, /PRIVATE PASSAGE/);
+		await assert.rejects(pipeline.importNotes({ ...input, subject: "other" }), /anderen Fach/);
+		await pipeline.importNotes(input);
+		assert.equal(views.length, 4);
+		assert.ok(views.slice(2).every(view => !view.includes("N means normal")));
+		assert.doesNotMatch(JSON.stringify(graphStore.readSources()), /N means normal/);
+		const snapshot = graphSnapshot({ chatStore, graphStore }, {}, new Map([["editor", "Editoren"]]));
+		assert.equal(snapshot.sourceSubjects?.[graphStore.readSources()[0]!.id], "editor");
+		assert.equal(snapshot.clusters[0]?.subjectTitle, "Editoren");
+	});
+
 	// These faux responses verify prompt routing and the unchanged wire/merge
 	// contracts, not whether a real model follows the new instructions.
 	for (const example of [

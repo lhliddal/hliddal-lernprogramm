@@ -19,6 +19,19 @@ function request(names: string[]) {
 	return new Request("http://localhost/api/graph/import", { method: "POST", body: form });
 }
 
+it("rejects malformed options before admission and sends notes context separately from source text", async () => {
+	const calls: unknown[] = [];
+	extraction.importNotes = async input => { calls.push(input); return { nodes: 0 }; };
+	for (const options of [{ thinkingLevel: "unknown" }, { model: {} }, { comment: 42 }, { comment: "  my notation  " }]) {
+		const form = new FormData();
+		form.set("options", JSON.stringify(options));
+		form.append("files", new File(["notes"], "notes.md"));
+		const response = await POST(new Request("http://localhost/api/graph/import", { method: "POST", body: form }));
+		assert.equal(response.status, typeof options.comment === "string" ? 200 : 400);
+	}
+	assert.deepEqual(calls, [{ filePath: "notes.md", text: "notes", subject: undefined, comment: "my notation" }]);
+});
+
 it("route keeps three-worker batching, request positions and mixed per-file outcomes/config details", async () => {
 	let active = 0;
 	let peak = 0;

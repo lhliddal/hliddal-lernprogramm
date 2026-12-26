@@ -20,7 +20,8 @@ import { chatGPTStreamError } from "../agent/chatgpt-stream.ts";
 import { SubscriptionRequestCycle, type SubscriptionDispatchLifecycle } from "../agent/subscription-request-cycle.ts";
 import { reconstructRequestCause } from "../core/native-messages.ts";
 import { createJobRunner } from "../agent/subagents/runner.ts";
-import { createExtractionPipeline } from "../agent/subagents/extraction.ts";
+import type { ChatSettings } from "../core/contracts/chat.ts";
+import { createExtractionPipeline, type ExtractionPipelineDeps } from "../agent/subagents/extraction.ts";
 import type { ModelRole } from "../../config.ts";
 import {
 	deliverJobResult,
@@ -80,7 +81,7 @@ import { readPluginQuestionMessageAnnotation, samePluginQuestionOccurrence, type
 import { composeInstructions } from "../agent/teacher-agent.ts";
 import { awaitCompaction, ensureCompacted, kickCompaction, effectiveThresholdTokens, projectedContextTokens, compactionInFlight } from "./compaction.ts";
 import { COMPACTION_RESERVE_TOKENS, claudeDialogueBudget, compactionModel } from "../core/compaction.ts";
-import { catalogContextLimits, refreshCliConnectionCatalog, refreshConnectionCatalog } from "./model-catalog.ts";
+import { catalogContextLimits, refreshCliConnectionCatalog, refreshConnectionCatalog, validateChatSettings } from "./model-catalog.ts";
 import { emit } from "../core/events.ts";
 import { asAgentMessages, type LhMessage } from "../core/native-messages.ts";
 import { QUERY_SESSIONS_TOOL, QUESTION_TOOLS } from "../core/pending.ts";
@@ -197,10 +198,7 @@ const jobRunner = createJobRunner({
 	// same signal so keyless servers never see the research tool at all.
 	searchProvider,
 });
-/** The app's ONE extraction pipeline instance — both front doors share it:
- *  quiz-triggered session runs (turn-service) and notes imports
- *  (/api/graph/import) hit the same single-flight registry. */
-export const extraction = createExtractionPipeline({
+const extractionDeps: ExtractionPipelineDeps = {
 	...stores,
 	getChunkTokens: () => effectiveSettings().graph.extractionChunkTokens,
 	stageProvider: (role) => resolveStageProvider(role),
@@ -231,8 +229,28 @@ export const extraction = createExtractionPipeline({
 	// refuses BEFORE any batch runs (the typed throw), never mid-run.
 	providerKeyMissing: (provider, tier) =>
 		providerKeyPresent(provider) ? null : providerKeyMissingEnvelope(provider, [tier]),
-});
+};
 
+export const extraction = createExtractionPipeline(extractionDeps);
+
+/** Scope both stages to this pick. Pipelines share the source lock, audit
+ * queue and cancellation registry, never mutable model preferences. */
+export function extractionForImport({ model, thinkingLevel }: ChatSettings) {
+	if (!model && !thinkingLevel) return extraction;
+	return createExtractionPipeline({
+		...extractionDeps,
+		stageProvider: role => model?.provider ?? resolveStageProvider(role),
+		prepareStages: model ? async () => {
+			await refreshConnectionCatalog(model.provider);
+			if (!validateChatSettings({ model }).ok) throw new Error("Das gewählte Modell ist nicht mehr verfügbar.");
+			if (!connectionBackgroundAllowed(model.provider)) throw new Error("Aktiviere für diese Verbindung die Hintergrundnutzung.");
+		} : extractionDeps.prepareStages,
+		engineFor: role => {
+			const spec = model ?? resolveRoleSpec(role, stores.settingsStore.readSettings());
+			return spec && piEngineForSpec({ ...spec, thinkingLevel }, true, undefined, retentionForSlot(ROLE_SLOT[role]));
+		},
+	});
+}
 
 // Wake-pipeline wiring (contracts.ts "THE ASYNC PROTOCOL" §4): the pipeline
 // delivers its steers through THIS composition root (one event: the steer

@@ -8,9 +8,14 @@ const file = (name: string, path?: string) => { const f = new File(["notes"], na
 const success = (name: string): NotesImportResult => ({ requestIndex: 0, filePath: name, ok: true, outcome: "completed", stats: { nodes: 0 } });
 
 it("one appendable queue stays three-wide across same-tick selections, refilling behind a slow first file", async () => {
+	const subjects: (string | undefined)[] = [];
 	const calls: { file: File; resolve: (rows: NotesImportResult[]) => void; reject: (error: Error) => void }[] = [];
-	const queue = createNotesImportQueue(async (files) => new Promise((resolve, reject) => { assert.equal(files.length, 1); calls.push({ file: files[0]!, resolve, reject }); }));
-	queue.append([file("a.md"), file("b.md"), file("c.md"), file("d.md")]);
+	const queue = createNotesImportQueue(async (files, options) => new Promise((resolve, reject) => {
+		subjects.push(options?.subject);
+		assert.equal(files.length, 1);
+		calls.push({ file: files[0]!, resolve, reject });
+	}));
+	queue.append([file("a.md"), file("b.md"), file("c.md"), file("d.md")], { subject: "mat" });
 	queue.append([file("e.md"), file("f.md")]);
 	assert.equal(calls.length, 3);
 	calls[1]!.resolve([success("b.md")]); await tick();
@@ -26,6 +31,7 @@ it("one appendable queue stays three-wide across same-tick selections, refilling
 	assert.equal(queue.getSnapshot().importing, false); assert.equal(queue.getSnapshot().completion, 1);
 	assert.deepEqual(queue.getSnapshot().errors, ["c.md: lost response"]);
 	assert.equal(calls.length, 6, "no automatic retry");
+	assert.deepEqual(subjects, ["mat", "mat", "mat", "mat", undefined, undefined]);
 });
 
 it("errors/notices keep selection order across appends even when requests settle backwards", async () => {

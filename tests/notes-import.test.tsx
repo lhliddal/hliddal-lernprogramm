@@ -56,16 +56,18 @@ for (const [name, results] of [
 
 it("POST includes captured files and relative identities, preserving provider details", async () => {
 	const file = new File(["two"], "same.md"); Object.defineProperty(file, "webkitRelativePath", { value: "Course/Week/same.md" });
+	const options = { subject: "mat", comment: "N = normal", model: { provider: "test", id: "m" }, thinkingLevel: "high" } as const;
 	const refused: NotesImportResult = { requestIndex: 0, filePath: file.webkitRelativePath, ok: false, outcome: "failed", code: "provider_key_missing", provider: "openai", slots: ["cheap"], error: "No key is set" };
 	globalThis.fetch = async (url, init) => {
 		assert.equal(url, "/api/graph/import"); assert.equal(init?.method, "POST");
 		const form = init?.body as FormData;
+		assert.deepEqual(JSON.parse(String(form.get("options"))), options);
 		const sent = form.getAll("files") as File[];
 		assert.equal(sent.length, 1); assert.equal(await sent[0]!.text(), "two");
 		assert.deepEqual(form.getAll("paths"), [file.webkitRelativePath]);
 		return Response.json({ results: [refused] });
 	};
-	assert.deepEqual(await postNotesImport([file]), [refused]);
+	assert.deepEqual(await postNotesImport([file], options), [refused]);
 });
 
 for (const outcome of ["completed", "failed", "partial", "aborted", "busy"] as const) it(`${outcome} preserves escaped raw failure details without result/retry controls`, async () => {
@@ -178,6 +180,37 @@ it("graph menu clearly distinguishes extraction from lesson material, above unch
 	assert.equal(folderClicks, 1);
 	assert.deepEqual(selected, [], "opening either picker itself never enqueues work");
 });
+it("chooses an archived subject and optional model for one confirmed selection only", async () => {
+	const calls: unknown[] = [];
+	globalThis.fetch = async url => url === "/api/subjects"
+		? Response.json([{ id: "mat", title: "Mathematik", archived: true, sources: [] }])
+		: Response.json({ providers: [{ id: "fixture", keyPresent: true }], models: [{
+			provider: "fixture", id: "m", name: "Testmodell", input: ["text"], supportedLevels: ["medium", "high"],
+			reasoning: true, cost: null, contextWindow: 8192, maxTokens: 1024,
+		}] });
+	host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
+	await act(async () => root!.render(<InteractionLayersProvider><NotesImportControl importing={false}
+		onImportFiles={(_, options) => calls.push(JSON.parse(JSON.stringify(options)))} /></InteractionLayersProvider>));
+	const input = host.querySelector<HTMLInputElement>("input[type=file]")!;
+	Object.defineProperty(input, "files", { value: files });
+	const pick = () => act(async () => { input.dispatchEvent(new dom.window.Event("change", { bubbles: true })); });
+	const click = (text: string) => act(async () => { [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!.click(); });
+	await pick();
+	assert.equal(calls.length, 0);
+	assert.match(document.body.textContent!, /Mathematik \(archiviert\)/);
+	const subject = document.querySelector("select")!;
+	Object.defineProperty(subject, "value", { value: "mat", configurable: true });
+	await act(async () => { subject.dispatchEvent(new dom.window.Event("change", { bubbles: true })); });
+	await click("Modell auswählen");
+	await act(async () => document.querySelector<HTMLElement>('[data-testid="model-option-m"]')!.click());
+	await click("Standard · Mittel");
+	await act(async () => document.querySelector<HTMLElement>('[data-testid="thinking-option-high"]')!.click());
+	await click("Auswertung starten");
+	await pick();
+	await click("Auswertung starten");
+	assert.deepEqual(calls, [{ subject: "mat", model: { provider: "fixture", id: "m" }, thinkingLevel: "high" }, {}]);
+});
+
 it("busy graph action names extraction, and preserves the enabled queue picker", () => {
 	const html = renderToStaticMarkup(<NotesImportControl importing onImportFiles={() => {}} />);
 	assert.match(html, /Wird ausgewertet…/);

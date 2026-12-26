@@ -406,7 +406,7 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 	const fileSources: Record<string, string> = {};
 	// One read of the sources map per snapshot: readSources() re-reads and
 	// re-parses sources.json on every call.
-	const sourcePaths = new Map(deps.graphStore.readSources().map((s) => [s.id, s.filePath]));
+	const sources = new Map(deps.graphStore.readSources().map(s => [s.id, s]));
 	for (const id of sourceIds) {
 		const chat = deps.chatStore.getChat(id);
 		if (chat) {
@@ -417,8 +417,11 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 			if (chat.hybrid?.subject) sourceSubjects[id] = chat.hybrid.subject;
 			continue;
 		}
-		const filePath = sourcePaths.get(id);
-		if (filePath !== undefined) fileSources[id] = filePath;
+		const source = sources.get(id);
+		if (source) {
+			fileSources[id] = source.filePath;
+			if (source.subject) sourceSubjects[id] = source.subject;
+		}
 	}
 
 	const nodeSessions: Record<string, string[]> = {};

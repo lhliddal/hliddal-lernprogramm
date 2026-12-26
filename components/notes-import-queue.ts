@@ -1,5 +1,5 @@
 import { IMPORT_EXTENSIONS, MAX_IMPORT_BYTES, validNotesPath } from "@/lib/notes-import-limits";
-import type { NotesImportResult } from "./notes-import";
+import type { NotesImportOptions, NotesImportResult } from "./notes-import";
 
 export const notesPath = (file: File): string => file.webkitRelativePath || file.name;
 /** Folder imports silently exclude dot-prefixed files and directories below
@@ -26,9 +26,9 @@ export const EMPTY_IMPORT_QUEUE: ImportQueueSnapshot = { importing: false, error
 /** PR198's refill-on-completion, one-request-per-file transport, extended to
  * accept later selections. One instance per page, NOT three workers per click.
  * Only pending/in-flight Files are retained; no retry or persisted upload queue. */
-export function createNotesImportQueue(post: (files: readonly File[]) => Promise<NotesImportResult[]>) {
+export function createNotesImportQueue(post: (files: readonly File[], options?: NotesImportOptions) => Promise<NotesImportResult[]>) {
 	const listeners = new Set<() => void>();
-	const pending: { file: File; index: number }[] = [];
+	const pending: { file: File; index: number; options?: NotesImportOptions }[] = [];
 	const failures = new Map<number, string>();
 	const notices = new Map<number, string>();
 	let active = 0, sequence = 0;
@@ -38,15 +38,15 @@ export function createNotesImportQueue(post: (files: readonly File[]) => Promise
 		snapshot = { importing: active > 0 || pending.length > 0, errors: ordered(failures), notices: ordered(notices), completion: snapshot.completion + Number(completed) };
 		for (const listener of [...listeners]) listener();
 	};
-	// Normalize a synchronously throwing transport to the same async settlement.
-	const send = async (file: File) => post([file]);
+	// Keep synchronous transport failures from recursing through the queue.
+	const send = async (file: File, options?: NotesImportOptions) => post([file], options);
 	function pump(): void {
 		while (active < 3 && pending.length > 0) {
-			const { file, index } = pending.shift()!;
+			const { file, index, options } = pending.shift()!;
 			active++;
 			void (async () => {
 				try {
-					const [r] = await send(file);
+					const [r] = await send(file, options);
 					if (!r) throw new Error("Ungültige Antwort beim Import. Prüfe vor einem neuen Versuch den Graphen.");
 					if (!r.ok) {
 						const details = [r.provider, r.missing?.join(", "), r.slots?.join(", ")].filter(Boolean);
@@ -66,7 +66,7 @@ export function createNotesImportQueue(post: (files: readonly File[]) => Promise
 	return {
 		getSnapshot: () => snapshot,
 		subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
-		append(files: readonly File[]) {
+		append(files: readonly File[], options?: NotesImportOptions) {
 			if (files.length === 0) return;
 			if (!snapshot.importing) { failures.clear(); notices.clear(); sequence = 0; }
 			// Unsafe names and unsupported types are summed up per pick; each summary sits where its first file was.
@@ -78,7 +78,7 @@ export function createNotesImportQueue(post: (files: readonly File[]) => Promise
 				if (!validNotesPath(path, file.name)) unsafe.push(index);
 				else if (!IMPORT_EXTENSIONS.test(file.name)) unsupported.push({ index, extension: extensionLabel(file.name) });
 				else if (file.size > MAX_IMPORT_BYTES) failures.set(index, `${path}: Too big. Max 25 MB.`);
-				else pending.push({ file, index });
+				else pending.push({ file, index, options });
 			}
 			if (unsafe.length > 0) failures.set(unsafe[0]!, unsafeSummary(unsafe.length));
 			if (unsupported.length > 0) failures.set(unsupported[0]!.index, unsupportedSummary(unsupported.map(({ extension }) => extension)));
