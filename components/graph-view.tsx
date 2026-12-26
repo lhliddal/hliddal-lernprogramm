@@ -2,6 +2,7 @@
 
 /** React owns graph data, controls and cards. The canvas owns projection and pointer input. */
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { createPortal } from "react-dom";
 import { GraphFolderFilterControl, useGraphFolderSelection } from "@/components/graph-folder-filter";
 import { useSourceDirectory } from "@/components/source-directory";
@@ -10,7 +11,7 @@ import { PluginGraphActions } from "@/components/plugin-chrome";
 import { useGraphDisplay } from "./settings/graph-display";
 import Link from "next/link";
 import { BrandWordmark } from "@/components/brand-wordmark";
-import { ArrowUpRightIcon, FileTextIcon, ListTreeIcon, Loader2Icon, MaximizeIcon, MessageSquareIcon, SearchIcon, XIcon } from "lucide-react";
+import { ArrowUpRightIcon, ChevronRightIcon, FileTextIcon, ListTreeIcon, Loader2Icon, MaximizeIcon, MessageSquareIcon, SearchIcon, XIcon } from "lucide-react";
 import {
 	filePathLabel, graphFolderIds, graphFolderVisibleIds, propositionSessionHref,
 	type GraphCostSummary, type GraphNode, type GraphSnapshot, type SourceOrganization,
@@ -468,9 +469,12 @@ function NodeCardDetails({ node, sourceIds, snapshot }: {
 					</section>}
 				</div>
 			)}
-			{sourceIds.length > 0 && <section className="mt-4 border-t pt-3 font-sans">
-				<h3 className={heading}>Quellen</h3>
-				<ul className="mt-1 grid gap-0.5">
+			{sourceIds.length > 0 && <details className="group mt-3 font-sans">
+				<summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded px-1 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+					<ChevronRightIcon aria-hidden="true" className="size-3.5 group-open:rotate-90" />
+					{sourceIds.length} {sourceIds.length === 1 ? "Quelle" : "Quellen"}
+				</summary>
+				<ul className="mt-1.5 grid gap-0.5 pl-2">
 					{sourceIds.map(sourceId => {
 						const path = snapshot.fileSources?.[sourceId];
 						return <li key={sourceId}>
@@ -490,7 +494,7 @@ function NodeCardDetails({ node, sourceIds, snapshot }: {
 						</li>;
 					})}
 				</ul>
-			</section>}
+			</details>}
 		</>
 	);
 }
@@ -522,6 +526,45 @@ export function observeNodeCardPosition(card: HTMLDivElement, container: HTMLDiv
 	return () => observer?.disconnect();
 }
 
+function NodeCard({ selection, snapshot, containerRef, onClose }: {
+	selection: Selection;
+	snapshot: GraphSnapshot;
+	containerRef: { current: HTMLDivElement | null };
+	onClose: () => void;
+}) {
+	const cardRef = useRef<HTMLDivElement>(null);
+	const present = useIsPresent();
+	const reducedMotion = useReducedMotion();
+	const { x, y } = selection.anchor;
+	useLayoutEffect(() => {
+		const card = cardRef.current;
+		const container = containerRef.current;
+		if (!present || !card || !container) return;
+		return observeNodeCardPosition(card, container, { x, y });
+	}, [containerRef, present, x, y]);
+
+	return (
+		<motion.div
+			ref={cardRef}
+			role="region"
+			aria-label="Wissensknoten"
+			inert={!present}
+			initial={reducedMotion ? false : { opacity: 0 }}
+			animate={{ opacity: 1 }}
+			exit={{ opacity: 0, transition: { duration: reducedMotion ? 0 : 0.1 } }}
+			transition={{ duration: reducedMotion ? 0 : 0.16, ease: "easeOut" }}
+			style={{ visibility: "hidden", left: 0, top: 0 }}
+			className="lh-no-drag absolute z-10 max-h-[85%] w-96 max-w-[calc(100%-1rem)] overflow-y-auto overscroll-contain rounded-xl border bg-card p-4 text-left text-card-foreground shadow-xl"
+		>
+			<button type="button" aria-label="Knotenansicht schliessen" onClick={onClose}
+				className="absolute right-2 top-2 grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-ring">
+				<XIcon aria-hidden="true" className="size-4" />
+			</button>
+			<NodeCardDetails node={selection.node} sourceIds={selection.sourceIds} snapshot={snapshot} />
+		</motion.div>
+	);
+}
+
 export function GraphView({
 	chainSelectOpen = false,
 	practiceSelection,
@@ -547,7 +590,6 @@ export function GraphView({
 	const canvasRef = useRef<HTMLDivElement | null>(null);
 	const [level, setLevel] = useState(0);
 	const [mapError, setMapError] = useState(false);
-	const cardRef = useRef<HTMLDivElement | null>(null);
 	const { resolvedMode, colors } = useAppearance();
 	const [snapshot, setSnapshot] = useState<GraphSnapshot | null>(null);
 	// Until the first successful /api/graph answer, the graph is unknown, not empty.
@@ -929,16 +971,6 @@ export function GraphView({
 		});
 	}, [visibleIds, filtering, isEmpty, snapshot]);
 
-	// Position the detail card: below the clicked node, flipped above near
-	// the bottom edge, clamped horizontally. Measure before paint, then keep
-	// the same placement policy when rich content or the container resizes.
-	useLayoutEffect(() => {
-		const card = cardRef.current;
-		const container = containerRef.current;
-		if (!selected || !card || !container) return;
-		return observeNodeCardPosition(card, container, selected.anchor);
-	}, [selected, isEmpty]);
-
 	const folderFilter = folderFilterSlot && !isEmpty && organization ? createPortal(
 		<GraphFolderFilterControl organization={organization} listed={listedFolders}
 			selected={folderSelection} onChange={setFolderSelection} />,
@@ -1100,22 +1132,12 @@ export function GraphView({
 			))}
 			</div>
 
-			{selected && snapshot && !isEmpty && (
-				<div
-					ref={cardRef}
-					role="region"
-					aria-label="Wissensknoten"
-					// Measure before showing the card over the canvas.
-					style={{ visibility: "hidden", left: 0, top: 0 }}
-					className="lh-no-drag absolute z-10 max-h-[85%] w-96 max-w-[calc(100%-1rem)] overflow-y-auto overscroll-contain rounded-xl border bg-card p-4 text-left text-card-foreground shadow-xl"
-				>
-					<button type="button" aria-label="Knotenansicht schliessen" onClick={() => setSelected(null)}
-						className="absolute right-2 top-2 grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-ring">
-						<XIcon aria-hidden="true" className="size-4" />
-					</button>
-					<NodeCardDetails node={selected.node} sourceIds={selected.sourceIds} snapshot={snapshot} />
-				</div>
-			)}
+			<AnimatePresence>
+				{selected && snapshot && !isEmpty && (
+					<NodeCard key={selected.node.id} selection={selected} snapshot={snapshot} containerRef={containerRef}
+						onClose={() => setSelected(null)} />
+				)}
+			</AnimatePresence>
 			{/* The chain table overlay (chains-overlay plan, 2026-09-29):
 			    ABSOLUTE INSIDE the graph area (the session-overlay idiom —
 			    never a body portal) so the app chrome stays sharp and
