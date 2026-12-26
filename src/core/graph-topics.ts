@@ -13,10 +13,13 @@ export function applySubjectPlacements(subjects: Record<string, string>, operati
 	}
 }
 
+function normalizedTitle(text = "") {
+	return text.normalize().trim().replace(/\s+/gu, " ").toLowerCase();
+}
+
 /** Repeated approvals from different chats can extend the same topic. */
 export function topicId(subject: string | undefined, name: string, parent?: string): string {
-	const key = (text = "") => text.normalize().trim().replace(/\s+/gu, " ").toLowerCase();
-	const path = JSON.stringify([subject, key(parent), key(name)]);
+	const path = JSON.stringify([subject, normalizedTitle(parent), normalizedTitle(name)]);
 	return "topic_" + createHash("sha256").update(path).digest("hex").slice(0, 20);
 }
 
@@ -61,11 +64,13 @@ export function topicPartition(
 		}
 	}
 
-	// One hop only. Two distinct approved neighbours must agree and no
-	// other topic may compete. Automatic placements never vote in turn.
+	// Collect votes before placing anyone. Cross-subject links stay visible,
+	// but only local neighbours vote when the statement has a subject.
 	const neighbours = new Map<string, Set<string>>();
 	function consider(id: string, neighbour: string) {
 		if (detached.has(id) || assigned.has(id) || !assigned.has(neighbour)) return;
+		const subject = subjects.get(id);
+		if (subject && subject !== subjects.get(neighbour)) return;
 		if (!neighbours.has(id)) neighbours.set(id, new Set());
 		neighbours.get(id)!.add(neighbour);
 	}
@@ -81,6 +86,22 @@ export function topicPartition(
 		const candidates = new Set([...evidence].map(neighbour => assigned.get(neighbour)!));
 		const [topic] = candidates;
 		if (candidates.size === 1 && topic && topic.subjectId === subjects.get(id)) assigned.set(id, topic);
+	}
+
+	// Fall back to an exact title in the same subject. Ignore empty topics
+	// and leave duplicate titles under different parents ambiguous.
+	const titles = new Map<string, Cluster | null>();
+	const titleKey = (subject: string, name: string) => JSON.stringify([subject, normalizedTitle(name)]);
+	for (const topic of new Set(assigned.values())) {
+		if (!topic.subjectId || !topic.label) continue;
+		const key = titleKey(topic.subjectId, topic.label);
+		titles.set(key, titles.has(key) ? null : topic);
+	}
+	for (const { id, name } of graph.nodes) {
+		const subject = subjects.get(id);
+		if (!subject || assigned.has(id) || detached.has(id)) continue;
+		const match = titles.get(titleKey(subject, name));
+		if (match) assigned.set(id, match);
 	}
 	for (const [id, topic] of assigned) topic.members.push(id);
 	const regions = [...topics.values()].filter(topic => topic.members.length > 0);

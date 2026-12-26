@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { displayCostTotals, graphVisibleIds, isNodeVisible, renameSourcePatch, seedMissingNodePositions } from "../components/graph-view.tsx";
+import { displayCostTotals, graphVisibleIds, isNodeVisible, renameSourcePatch } from "../components/graph-view.tsx";
 import { graphFolderVisibleIds, type GraphNode, type SourceOrganization } from "../src/core/index.ts";
 import { deriveView } from "../src/core/graph.ts";
 
@@ -89,23 +89,7 @@ describe("displayCostTotals (naming-free cost fold)", () => {
 	});
 });
 
-/**
- * Rename-shuffle fix tests (2026-09-23 fix wave): the live-rename label
- * path must be LABEL-ONLY — it can never build a new snapshot object,
- * because the [snapshot]-keyed data feed (renderer.setData) treats any
- * identity change as "the server spoke": the geometry rebuild makes the
- * last-fetched ledger authoritative and cancels any pending drag
- * commit, rewinding the graph whenever display had drifted.
- *
- * The pinned contracts here:
- *   - renameSourcePatch changes display state IN PLACE (no identity
- *     change → the data feed cannot re-fire);
- *   - seedMissingNodePositions gives ledger-unknown nodes a seeded ring
- *     instead of the old ?? 0 origin dump;
- *   - applyClusterLabels (the renderer's label-only channel) has its own
- *     suite in graph-canvas.test.ts.
- */
-
+// Renames change search labels in place without replacing the snapshot.
 const snapshot = (): {
 	sessions: Record<string, string>;
 	fileSources: Record<string, string>;
@@ -166,60 +150,5 @@ describe("renameSourcePatch (in-place, identity-preserving)", () => {
 		renameSourcePatch(snap, "chat", "chat_other", "Some other chat");
 		assert.equal(snap.sessions.chat_other, "Some other chat");
 		assert.equal(snap.sessions.chat_a, "Old title");
-	});
-});
-
-describe("seedMissingNodePositions (ledger stragglers)", () => {
-	const positions = (): Map<string, { x: number; y: number }> =>
-		new Map([
-			["n1", { x: -100, y: 0 }],
-			["n2", { x: 100, y: 40 }],
-		]);
-
-	it("known positions are byte-identical; missing nodes are seeded off the origin", () => {
-		const nodes = [{ id: "n1" }, { id: "n2" }, { id: "n_new" }, { id: "n_newer" }];
-		const out = seedMissingNodePositions(nodes, positions());
-		// the two known entries untouched (same objects, same values)
-		assert.equal(out.get("n1"), out.get("n1"));
-		assert.equal(out.get("n1")!.x, -100);
-		assert.equal(out.get("n2")!.y, 40);
-		// every node has a position now — no ?? 0 origin dump
-		assert.equal(out.size, 4);
-		for (const id of ["n_new", "n_newer"]) {
-			const p = out.get(id)!;
-			assert.ok(p.x !== 0 || p.y !== 0, `${id} not at the origin`);
-		}
-	});
-
-	it("deterministic across runs (same ids → same ring spots)", () => {
-		const nodes = [{ id: "n1" }, { id: "n2" }, { id: "n_new" }];
-		const a = seedMissingNodePositions(nodes, positions());
-		const b = seedMissingNodePositions(nodes, positions());
-		assert.deepEqual(
-			[...a.entries()].map(([id, p]) => [id, p.x, p.y]),
-			[...b.entries()].map(([id, p]) => [id, p.x, p.y]),
-		);
-	});
-
-	it("seeds land on the ring around the centroid (off the known mass)", () => {
-		const nodes = [{ id: "n1" }, { id: "n2" }, { id: "n_new" }];
-		const out = seedMissingNodePositions(nodes, positions());
-		const p = out.get("n_new")!;
-		// centroid (0, 20); radius = max(200, 40, 40) * 0.7 + 20 = 160
-		const dist = Math.hypot(p.x - 0, p.y - 20);
-		assert.ok(Math.abs(dist - 160) < 1e-9, `seed on the 160-unit ring, got ${dist}`);
-	});
-
-	it("nothing missing → the map comes back untouched (early exit)", () => {
-		const pos = positions();
-		const out = seedMissingNodePositions([{ id: "n1" }, { id: "n2" }], pos);
-		assert.equal(out, pos);
-		assert.equal(out.size, 2);
-	});
-
-	it("empty known map → early exit (the bootstrap fallback owns that case)", () => {
-		const pos = new Map<string, { x: number; y: number }>();
-		const out = seedMissingNodePositions([{ id: "n1" }], pos);
-		assert.equal(out.size, 0);
 	});
 });

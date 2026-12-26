@@ -336,9 +336,7 @@ export interface GraphSnapshot {
 	/** Topic or birth-source groups, including derived junctions.
 	 * Small source groups can contribute to a subject without a label. */
 	clusters: Cluster[];
-	/** Resting layout positions per node id, when a positions ledger
-	 *  exists (core/layout.ts settle writes it). Absent on a fresh graph —
-	 *  the view then falls back to its own one-shot d3-force pass. */
+	/** World coordinates of statements and joint arguments. */
 	positions?: Record<string, Position>;
 }
 

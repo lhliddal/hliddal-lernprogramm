@@ -137,11 +137,12 @@ async function run(review: Review, { graph, clusters, sourceSubjects }: ReturnTy
 			if (automatic.length) {
 				const labels = new Map(graph.nodes.map(n => [n.id, n.name]));
 				for (const c of clusters) labels.set(c.id, c.label ?? "Ohne Titel");
-				save(graphStore.readReviews(), job, automatic);
+				const settling = save(graphStore.readReviews(), job, automatic);
+				review.revision = graphContentRevision();
+				await settling;
 				job.applied = automatic.map(op => ({
 					label: reviewLabel(op, id => labels.get(id) ?? id), reason: op.reason,
 				}));
-				review.revision = graphContentRevision();
 				if (job.suggestions.length) {
 					const next = reviewInput();
 					job.suggestions = validSuggestions(next.graph, job.suggestions, next.clusters, next.sourceSubjects);
@@ -175,8 +176,7 @@ function write(runs: ReviewRun[], changed: ReviewRun["operations"]) {
 	graphStore.writeReviews(runs);
 	const regroup = changed.some(op => op.kind === "group" || op.kind === "ungroup" || op.kind === "assign");
 	if (changed.some(op => op.kind !== "title" && op.kind !== "rename")) {
-		try { settleGraphLayout(graphStore, chatStore, regroup); }
-		catch (err) { console.warn("Graph layout could not be refreshed", err); }
+		return settleGraphLayout(graphStore, chatStore, regroup).catch(err => console.warn("Graph layout could not be refreshed", err));
 	}
 }
 
@@ -187,14 +187,13 @@ function save(runs: ReviewRun[], job: Job, suggestions: ReviewSuggestion[], extr
 	const last = runs.at(-1);
 	if (last?.id === job.id) last.operations.push(...operations);
 	else runs.push({ id: job.id, level: job.level, createdAt: new Date().toISOString(), operations });
-	write(runs, operations);
+	return write(runs, operations);
 }
 
 export async function graphReviewRequest(request: Request, execute = analyze) {
 	const body = request.method === "GET" ? null : await request.json().catch(() => null);
 	try {
-		// All decisions after body parsing, including revision checks and the
-		// atomic write, are synchronous with respect to extraction and deletion.
+		// Validate and write reviews synchronously before awaiting layout.
 		const runs = graphStore.readReviews();
 		const current = registry.__lhGraphReview;
 		if (request.method === "GET") return status(runs);
@@ -229,8 +228,9 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 		if (action === "undo") {
 			const last = runs.at(-1);
 			if ((current && current.job.id !== id) || !last || id !== last.id) return problem("Lade den aktuellen Stand, bevor du den Durchlauf rückgängig machst.");
-			write(runs.slice(0, -1), last.operations);
+			const layout = write(runs.slice(0, -1), last.operations);
 			delete registry.__lhGraphReview;
+			await layout;
 			return status(runs.slice(0, -1));
 		}
 		if (!current || current.job.id !== id) return problem("Prüfung nicht mehr verfügbar. Lade den Stand erneut.");
@@ -267,7 +267,8 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 				if (!saved.ok) return problem(saved.error, saved.status);
 			}
 		}
-		try { save(runs, job, valid, preview?.assignments); }
+		let layout;
+		try { layout = save(runs, job, valid, preview?.assignments); }
 		catch (error) {
 			if (!preview?.subjects) throw error;
 			// The catalog has its own atomic write. Retrying must never recreate a subject.
@@ -276,6 +277,7 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 			return problem("Fachliste gespeichert. Graph konnte nicht gespeichert werden. Übernahme erneut versuchen.", 500);
 		}
 		delete registry.__lhGraphReview;
+		await layout;
 		return status(runs);
 	} catch {
 		return problem("Die Graphprüfung konnte nicht gelesen oder gespeichert werden.", 500);

@@ -58,5 +58,5 @@ export function graphConnections(edges: readonly GraphEdge[], visible: ReadonlyS
 		return [...pairs.values()];
 	}
 
-	return { edges: units.flat(), focus, project };
+	return { units, edges: units.flat(), focus, project };
 }

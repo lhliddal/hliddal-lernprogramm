@@ -200,7 +200,7 @@ it("the graph folder filter and its open panel become ineligible under a page su
 			const saved = new Map(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
 			Object.assign(globalThis, globals);
 			t.mock.method(dom.window.HTMLCanvasElement.prototype, "getContext", () => ({ setTransform() {} }));
-			t.mock.method(GraphCanvasRenderer.prototype as unknown as { draw(): void }, "draw", () => {});
+			t.mock.method(GraphCanvasRenderer.prototype, "setData", () => {});
 			return () => {
 				for (const [key, descriptor] of saved) {
 					if (descriptor) Object.defineProperty(globalThis, key, descriptor); else Reflect.deleteProperty(globalThis, key);

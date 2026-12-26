@@ -5,7 +5,6 @@ import { graphSnapshot, type GraphDeps } from "../src/core/graph.ts";
 import { topicId, topicPartition } from "../src/core/graph-topics.ts";
 import type { ReviewOperation, ReviewRun } from "../src/core/graph-review-types.ts";
 import { settleGraphLayout } from "../src/core/layout-settle.ts";
-import { createGraphSimulation } from "../src/core/layout.ts";
 
 const createdAt = "2026-12-26T00:00:00Z";
 const node = (id: string, chatId = "A"): GraphNode => ({
@@ -42,7 +41,7 @@ test("reviewed topic follows merged ids across chats, including junctions, while
 	assert.equal(remaining?.subjectTitle, "mech");
 });
 
-test("automatic assignments require two agreeing direct neighbours, respect subjects and never cascade", () => {
+test("neighbour votes require two agreeing direct neighbours, respect subjects and never cascade", () => {
 	const nodes = ["a", "b", "c", "u", "v", "w", "mixed", "next"].map(id => node(id));
 	nodes.push(node("clear", "B"), node("foreign", "C"));
 	const chains = [
@@ -61,30 +60,51 @@ test("automatic assignments require two agreeing direct neighbours, respect subj
 	}
 });
 
-test("subject and parent pull bring siblings closer, explicit regroup releases existing anchors", () => {
-	function moved(parent?: string, subjectId?: string) {
-		const points = [{ id: "a", x: -100, y: 0 }, { id: "b", x: 100, y: 0 }];
-		createGraphSimulation(points, [], {
-			chargeStrength: 0, gravity: { x: 0, y: 0, strength: 0 },
-			clusterPull: { strength: 0.15, clusters: [
-				{ members: ["a"], subjectId: "mech", parent: "Energie" },
-				{ members: ["b"], subjectId, parent },
-			] },
-		}).tick();
-		return points[0]!.x;
-	}
-	assert.ok(moved("Energie", "mech") > moved(undefined, "mech"));
-	assert.ok(moved(undefined, "mech") > moved("Energie", "foreign"));
+test("two agreeing neighbours in the subject take precedence over a foreign vote and a title match", () => {
+	const nodes = [node("a"), node("b"), node("c"), node("foreign", "B"), node("Spur")];
+	const reviews = [run(
+		{ kind: "group", name: "Eigenwerte", members: ["a", "b"] },
+		{ kind: "group", name: "Spur", members: ["c"] },
+		{ kind: "group", name: "Drehungen", members: ["foreign"] },
+	)];
+	const chains = [chain(["a", "b", "foreign"], "Spur")];
+	const local = topicPartition({ nodes, chains }, reviews, { A: "algebra", B: "mechanics" });
+	assert.deepEqual(local.find(c => c.label === "Eigenwerte")?.members, ["Spur", "a", "b"]);
+	const noSubject = topicPartition({ nodes, chains }, reviews, { B: "mechanics" });
+	assert.deepEqual(noSubject.find(c => c.id === "A")?.members, ["Spur"]);
+});
 
+test("exact titles fill gaps only for unique active topics and never override explicit choices", () => {
+	const nodes = [
+		node("a"), { ...node("b"), name: "Root Locus" }, node("c"),
+		{ ...node("mixed"), name: "  root   LOCUS " }, { ...node("removed"), name: "Root Locus" },
+		node("next"), node("Spur"), node("Empty"), node("Root locus rule"),
+		node("foreign", "B"), node("Root Locus", "C"),
+	];
+	const reviews = [run(
+		{ kind: "group", name: "Root Locus", members: ["a", "removed", "foreign"] },
+		{ kind: "group", name: "Spur", parent: "I", members: ["b"] },
+		{ kind: "group", name: "Spur", parent: "II", members: ["c"] },
+		{ kind: "group", name: "Empty", members: ["removed"] },
+		{ kind: "ungroup", members: ["removed"] },
+	)];
+	const chains = [chain(["a", "b"], "mixed"), chain(["a", "mixed"], "next")];
+	const clusters = topicPartition({ nodes, chains }, reviews, { A: "controls", B: "other" });
+	assert.deepEqual(clusters.find(c => c.id === topicId("controls", "Root Locus"))?.members, ["a", "mixed"]);
+	assert.deepEqual(clusters.find(c => c.id === "A")?.members, ["Empty", "Root locus rule", "Spur", "next", "removed"]);
+	assert.deepEqual(clusters.find(c => c.id === "C")?.members, ["Root Locus"]);
+});
+
+test("only explicit regroup releases existing anchors", async () => {
 	const previous = { a: { x: -1000, y: 0 }, b: { x: 1000, y: 0 }, c: { x: 0, y: 0 } };
-	function spread(regroup: boolean) {
+	async function spread(regroup: boolean) {
 		let next: Record<string, Position> = {};
-		settleGraphLayout({
+		await settleGraphLayout({
 			readNodes: () => [node("a"), node("b"), node("c")], readChains: () => [], readPositions: () => previous,
 			readReviews: () => [run({ kind: "group", name: "Arbeit", members: ["a", "b", "c"] })],
 			writePositions: p => { next = p; },
 		}, undefined, regroup);
 		return Math.abs(next.a!.x - next.b!.x);
 	}
-	assert.ok(spread(true) < spread(false) / 2);
+	assert.ok(await spread(true) < (await spread(false)) / 2);
 });

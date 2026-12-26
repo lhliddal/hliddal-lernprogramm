@@ -1,23 +1,5 @@
-/**
- * Server-side commit for the live physics drag (PUT /api/graph/positions).
- * The client's renderer anneals a drag to rest and PUTs the new rest
- * state; the server trusts it for the nodes it knows about and, if the
- * graph grew while the user was dragging (a merge landed), runs ONE
- * incremental settle (settleGraphLayout) so the fresh nodes are absorbed
- * into the frame the user just arranged — client positions act as
- * anchors, never as a clobber.
- *
- * Every body is sanitized: garbage coordinates clamp or drop, unknown
- * ids are discarded, nothing throws.
- *
- * KNOWN IDS = THE CANVAS'S WORLD (owner fix, 2026-10-06 — the splatter
- * bug): the derived view's nodes — stored propositions AND the derived
- * arg_ implication nodes. The canvas persists all of them; stripping
- * the args here purged their ledger entries on every drag-commit, so
- * each mount re-seeded them on a giant ring (the "splattered from the
- * middle" report) until a drag annealed them back. arg_ ids are stable
- * (minted from the chain ledger), so persisting them is sound.
- */
+/** Save the coordinates of the visible map, including argument junctions.
+ * If a merge landed during the drag, extend those coordinates with new nodes. */
 import type { Position } from "../core/contracts.ts";
 import { deriveView, reviewedGraph } from "../core/graph.ts";
 import { settleGraphLayout } from "../core/layout-settle.ts";
@@ -31,7 +13,7 @@ const MAX_COORD = 1e6;
  * sanitized positions actually persisted (empty object = nothing written,
  * e.g. a body with no known ids — the caller reports but never fails).
  */
-export function commitPositions(input: unknown): Record<string, Position> {
+export async function commitPositions(input: unknown): Promise<Record<string, Position>> {
 	if (typeof input !== "object" || input === null) return {};
 	const raw = input as Record<string, unknown>;
 
@@ -55,18 +37,10 @@ export function commitPositions(input: unknown): Record<string, Position> {
 	}
 	if (Object.keys(positions).length === 0) return {};
 
-	stores.graphStore.writePositions(positions);
-
-	// The graph grew past what the client knew (a merge landed mid-drag):
-	// absorb the new nodes with the client's rest state as anchors. The
-	// honest test: some node of the CURRENT view is absent from the
-	// client's payload — proposition or arg_ alike (the old count
-	// comparison broke once args counted as persistable).
-	for (const id of known) {
-		if (!(id in positions)) {
-			settleGraphLayout(stores.graphStore, stores.chatStore);
-			break;
-		}
-	}
+	const current = stores.graphStore.readPositions();
+	const next = { ...positions };
+	for (const id of known) if (!next[id] && current[id]) next[id] = current[id];
+	stores.graphStore.writePositions(next);
+	if (Object.keys(next).length < known.size) await settleGraphLayout(stores.graphStore, stores.chatStore);
 	return positions;
 }

@@ -57,7 +57,6 @@ it("same-mode theme/override changes feed new paint to the mounted graph without
 	} });
 	const feeds: CanvasData[] = [], renderers: GraphCanvasRenderer[] = [];
 	t.mock.method(GraphCanvasRenderer.prototype, "setData", function (this: GraphCanvasRenderer, data: CanvasData) { feeds.push(data); renderers.push(this); });
-	for (const method of ["setSettings", "setVisible", "setRegionTuning", "setPhysicsTuning"] as const) t.mock.method(GraphCanvasRenderer.prototype, method, () => {});
 	const { createRoot } = await import("react-dom/client");
 	const root = createRoot(document.getElementById("root")!);
 	let live!: ReturnType<typeof useAppearance>;
@@ -71,7 +70,7 @@ it("same-mode theme/override changes feed new paint to the mounted graph without
 			</ServerEventsProvider></InteractionLayersProvider>,
 		));
 		assert.ok(feeds.length > 0, "real GraphView reaches its canvas feed");
-		assert.equal(feeds.at(-1)!.colors.label, mocha.colors.textMuted);
+		assert.equal(feeds.at(-1)!.colors.edge, mocha.colors.textMuted);
 		const count = feeds.length;
 		await act(async () => live.onAppearanceChange({ theme: gruvbox.id }));
 		assert.equal(live.resolvedMode, "dark");
@@ -80,16 +79,16 @@ it("same-mode theme/override changes feed new paint to the mounted graph without
 		assert.equal(feeds.at(-1)!.colors.edge, gruvbox.colors.textMuted);
 		await act(async () => live.onAppearanceChange({ theme: gruvbox.id, colors: { text: "#123456", textMuted: "#654321" } }));
 		assert.equal(feeds.at(-1)!.colors.hoverText, "#123456");
-		assert.equal(feeds.at(-1)!.colors.label, "#654321");
+		assert.equal(feeds.at(-1)!.colors.edge, "#654321");
 		assert.equal(new Set(renderers).size, 1, "palette changes preserve the renderer/camera instance");
 		assert.equal(graphReads, 1, "no snapshot event is needed to refresh the palette");
-		const canvas = document.querySelector("canvas");
+		const canvas = document.querySelector("[data-knowledge-map]");
 		assert.ok(canvas);
 		failGraphRead = true;
 		t.mock.method(console, "error", () => {});
 		await act(async () => window.dispatchEvent(new dom.window.Event("lh:graph-revision")));
 		assert.equal(graphReads, 2, "revision triggers a refresh");
-		assert.equal(document.querySelector("canvas"), canvas, "failed refresh preserves the populated canvas");
+		assert.equal(document.querySelector("[data-knowledge-map]"), canvas, "failed refresh preserves the populated canvas");
 		assert.ok(!document.body.textContent?.includes("Unable to load knowledge graph."));
 	} finally {
 		await act(async () => root.unmount());

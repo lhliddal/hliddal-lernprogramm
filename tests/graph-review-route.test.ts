@@ -223,6 +223,18 @@ it("suppresses displaced source headings and refuses a topic preview after a sub
 	assert.deepEqual(graphStore.readReviews(), []);
 });
 
+// Starting a review returns before AntV has necessarily loaded or settled.
+// Observe the same readiness signal as the graph panel.
+async function finishedReview() {
+	for (let i = 0; i < 100; i++) {
+		const { job } = await state();
+		assert.ok(job);
+		if (job.phase !== "running") return job;
+		await new Promise(resolve => setTimeout(resolve, 10));
+	}
+	throw new Error("Review still running");
+}
+
 it("applies clear decisions immediately and undoes the mixed run together without touching the source", async () => {
 	const chain = { id: "arg_source", premises: ["n_a"], conclusion: "n_c", provenance: [], createdAt: "now" };
 	graphStore.rewriteLedgers({ chains: [chain] });
@@ -232,7 +244,7 @@ it("applies clear decisions immediately and undoes the mixed run together withou
 		{ kind: "link", relation: "Analogie zu", from: "n_c", to: "n_a", reason: "Gemeinsame Struktur", clear: true },
 		label,
 	]);
-	const job = (await state()).job!;
+	const job = await finishedReview();
 	assert.equal(job.applied?.length, 2);
 	assert.deepEqual(job.suggestions, [label]);
 	assert.deepEqual(graphView().edges, [{ from: "n_a", to: "n_c", relation: "Analogie zu" }]);
@@ -253,7 +265,7 @@ it("undo is available immediately and stale automatic decisions never write", as
 	const clear = { ...suggestions[0]!, clear: true };
 	const start = { action: "start", level: "quick" };
 	await graphReviewRequest(request(start), async () => [clear]);
-	const job = (await state()).job!;
+	const job = await finishedReview();
 	assert.equal(job.applied?.length, 1);
 	const lateCancel = await POST(request({ action: "cancel", id: job.id }));
 	assert.deepEqual((await lateCancel.json()).job.applied, job.applied);

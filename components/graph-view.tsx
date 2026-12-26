@@ -1,25 +1,6 @@
 "use client";
 
-/**
- * The home knowledge-graph view (W4; vision §1 "Rendering (DECIDED)").
- *
- * The server supplies a resting layout. Without saved coordinates the
- * view runs the same layout once locally. GraphCanvasRenderer handles
- * camera, picking and motion in a single requestAnimationFrame loop.
- * This component owns the data, controls, filters and detail card.
- *
- * Zoom reveals subjects, optional parent topics, leaf groups and node
- * names. Hover highlights a node independently of the current level.
- *   - Click a node -> the detail card anchored just below it (flipping
- *     above near the bottom edge); any camera move dismisses it.
- *     Clicking the empty stage closes it. Search filtering hides nodes
- *     (and their edges) from rendering, picking, hover, AND labels;
- *     an open card closes if its node is filtered out.
- *
- * Display and layout settings are shared through /api/graph/render-settings.
- * Reading saved settings never re-runs the layout on its own.
- */
-
+/** React owns graph data, controls and cards. AntV G6 owns the scene and camera. */
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { GraphFolderFilterControl, useGraphFolderSelection } from "@/components/graph-folder-filter";
@@ -31,7 +12,7 @@ import Link from "next/link";
 import { BrandWordmark } from "@/components/brand-wordmark";
 import { FileTextIcon, ListTreeIcon, Loader2Icon, MaximizeIcon, SearchIcon } from "lucide-react";
 import {
-	filePathLabel, graphFolderIds, graphFolderVisibleIds, incrementalLayout, propositionSessionHref,
+	filePathLabel, graphFolderIds, graphFolderVisibleIds, propositionSessionHref,
 	type GraphCostSummary, type GraphNode, type GraphSnapshot, type SourceOrganization,
 } from "@/src/core";
 import { planCostLabel } from "@/components/usage-format";
@@ -51,13 +32,8 @@ import { ToolContentResponse } from "@/components/ai-elements/message";
 import { Hint } from "@/components/ui/hint";
 import { DEFAULT_RENDER_SETTINGS } from "@/src/core";
 
-/** The uniform node look (no state classes — canvas wants hex, not oklch):
- *  the accent color, until the state model lands. */
-const NODE_COLOR_TOKEN = "--primary";
-
-/** Per-device graph camera persistence (zoom+pan view state). v1 in the
- *  key: the stored shape is the renderer's d3 transform {k, x, y}. */
-const CAMERA_STORAGE_KEY = "lh.graph.camera.v1";
+/** G6 stores world-space camera centers. Earlier entries used screen translations. */
+const CAMERA_STORAGE_KEY = "lh.graph.camera.v2";
 
 /**
  * Pure filter predicate for the search panel: a node is visible when the
@@ -116,49 +92,6 @@ export function renameSourcePatch(snapshot: Pick<GraphSnapshot, "sessions" | "cl
 	if (!cluster || cluster.reviewedTitle || cluster.label === null) return false;
 	cluster.label = title;
 	return true;
-}
-
-/** Seed positions for nodes the ledger doesn't know yet (hygiene,
- *  2026-09-23 fix wave): they used to fall through to a ?? 0 and dump
- *  at the origin. Place them on a deterministic ring around the known
- *  positions' centroid — angle hashed from the id (FNV-1a), golden-angle
- *  spiral offset so even hash collisions spread. Stable across
- *  remounts, far enough off the mass to see, and they relax with the
- *  pack on the next drag. In-place on the provided map; pure otherwise. */
-export function seedMissingNodePositions(
-	nodes: readonly { id: string }[],
-	positions: Map<string, { x: number; y: number }>,
-): Map<string, { x: number; y: number }> {
-	if (positions.size === 0 || nodes.every((n) => positions.has(n.id))) return positions;
-	let minX = Infinity;
-	let minY = Infinity;
-	let maxX = -Infinity;
-	let maxY = -Infinity;
-	for (const p of positions.values()) {
-		if (p.x < minX) minX = p.x;
-		if (p.y < minY) minY = p.y;
-		if (p.x > maxX) maxX = p.x;
-		if (p.y > maxY) maxY = p.y;
-	}
-	const cx = (minX + maxX) / 2;
-	const cy = (minY + maxY) / 2;
-	const radius = Math.max(maxX - minX, maxY - minY, 40) * 0.7 + 20;
-	const missing = nodes.filter((n) => !positions.has(n.id));
-	missing.forEach((n, i) => {
-		// FNV-1a hash → [0,1) → angle; the golden-angle spiral offset
-		// both spreads collisions and staggers long paths deterministically.
-		let h = 0x811c9dc5;
-		for (let c = 0; c < n.id.length; c++) {
-			h ^= n.id.charCodeAt(c);
-			h = (h * 0x01000193) >>> 0;
-		}
-		const angle = ((h / 0xffffffff) * 2 * Math.PI + i * 2.39996323) % (2 * Math.PI);
-		positions.set(n.id, {
-			x: cx + Math.cos(angle) * radius,
-			y: cy + Math.sin(angle) * radius,
-		});
-	});
-	return positions;
 }
 
 // ---- Color helpers (canvas wants hex, not oklch) ---------------------------
@@ -536,7 +469,8 @@ export function GraphView({
 }) {
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const interactions = useInteractionLayers();
-	const canvasRef = useRef<HTMLCanvasElement | null>(null);
+	const canvasRef = useRef<HTMLDivElement | null>(null);
+	const [mapError, setMapError] = useState(false);
 	const cardRef = useRef<HTMLDivElement | null>(null);
 	const { resolvedMode, colors } = useAppearance();
 	const [snapshot, setSnapshot] = useState<GraphSnapshot | null>(null);
@@ -553,13 +487,7 @@ export function GraphView({
 	// Surface-scoped Find: the chains overlay owns it while open.
 	const searchInputRef = useRef<HTMLInputElement>(null);
 	const { settings = DEFAULT_RENDER_SETTINGS } = useGraphDisplay();
-	const regionTuning = settings.regions;
-
-	// The renderer instance lives across snapshot refetches and settings
-	// changes (its camera is never reset by either); `posRef` carries the
-	// frozen layout out of the layout effect.
 	const rendererRef = useRef<GraphCanvasRenderer | null>(null);
-	const posRef = useRef<Map<string, { x: number; y: number }> | null>(null);
 
 	// FOLDER FILTER (approved plan): view only. The shared organization's
 	// placements map sources to folders; a proposition shows when ANY of its
@@ -776,48 +704,6 @@ export function GraphView({
 		return () => document.removeEventListener("pointerdown", onPointerDown);
 	}, [ctxNode, interactions]);
 
-	// Layout (Option A): the positions ledger (written by the server's
-	// incremental settle after every merge) IS the layout — the renderer
-	// receives it as frozen data. The local one-shot d3 pass runs
-	// ONLY as a fallback when the ledger is absent (a graph never merged
-	// through the pipeline, e.g. tests or a fresh install).
-	useEffect(() => {
-		if (!snapshot || snapshot.nodes.length === 0) return;
-		// The ledger path: every positioned node uses its resting position;
-		// nodes the ledger doesn't know yet (raced mid-settle) fall through
-		// to seeded scatter below.
-		const ledger = snapshot.positions;
-		if (ledger) {
-			const positions = new Map<string, { x: number; y: number }>();
-			for (const node of snapshot.nodes) {
-				const p = ledger[node.id];
-				if (p) positions.set(node.id, { x: p.x, y: p.y });
-			}
-			if (positions.size > 0) {
-				// Hygiene (2026-09-23 fix wave): nodes the ledger doesn't know
-				// yet (raced mid-settle) get seeded ring positions instead of
-				// the old ?? 0 origin dump.
-				posRef.current = seedMissingNodePositions(snapshot.nodes, positions);
-				return () => {
-					posRef.current = null;
-				};
-			}
-		}
-		// Bootstrap fallback: the ledger is absent (fresh graph) — run
-		// the SAME engine the server settle uses (d3-force via
-		// incrementalLayout, seeded deterministic) and freeze the result.
-		// Deterministic for a given node set across remounts.
-		posRef.current = incrementalLayout(snapshot.nodes, snapshot.edges, new Map(), {
-			clusters: snapshot.clusters, logicalEdges: snapshot.logicalEdges, impLinks: snapshot.impLinks,
-		});
-		return () => {
-			posRef.current = null;
-		};
-	}, [snapshot]);
-
-	// Construct the renderer once the canvas exists; destroy when it goes
-	// away (the empty-graph placeholder replaces it). The callbacks are
-	// created once and read through refs, so they never go stale.
 	const isEmpty = snapshot === null || snapshot.nodes.length === 0;
 	const loading = snapshot === null && !loadFailed;
 	useEffect(() => {
@@ -895,10 +781,11 @@ export function GraphView({
 					setCtxNode(null);
 					persistCamera(t);
 				},
-				// Live physics settled: persist the new rest state. Fire-and-
-				// forget — the next snapshot fetch carries the ledger anyway.
+				onError: error => {
+					console.error("[graph] map rendering failed", error);
+					setMapError(true);
+				},
 				onCommit: (positions) => {
-					posRef.current = new Map(Object.entries(positions));
 					void fetch("/api/graph/positions", {
 						method: "PUT",
 						headers: { "Content-Type": "application/json" },
@@ -926,32 +813,18 @@ export function GraphView({
 		};
 	}, [isEmpty]);
 
-	// Feed #1 — data: positions + edges + clusters + resolved colors. Runs
-	// after the layout effect (same commit, declaration order) and after
-	// the construct effect, so the renderer exists and positions are fresh.
-	// Palette changes (including same-mode theme switches and overrides)
-	// must refresh the canvas's captured paint, not just DOM CSS. The
-	// provider applies tokens in a layout effect before this passive feed.
+	const deferredSettings = useDeferredValue(settings);
+	const filter = useDeferredValue(filtering ? visibleIds : null);
 	useEffect(() => {
 		const renderer = rendererRef.current;
-		const positions = posRef.current;
-		if (!renderer || !snapshot || snapshot.nodes.length === 0 || !positions) return;
+		if (!renderer || !snapshot || !snapshot.nodes.length) return;
+		setMapError(false);
 		renderer.setData({
-			nodes: snapshot.nodes.map((n) => ({
-				id: n.id,
-				x: positions.get(n.id)?.x ?? 0,
-				y: positions.get(n.id)?.y ?? 0,
-				label: n.name,
-			})),
-			edges: snapshot.edges,
-			logicalEdges: snapshot.logicalEdges.map((e) => ({ from: e.from, to: e.to })),
-			impLinks: snapshot.impLinks,
-			clusters: snapshot.clusters.map(c => ({ ...c })),
+			snapshot, settings: deferredSettings, visible: filter,
 			colors: {
 				background: tokenHex("--background"),
-				node: tokenHex(NODE_COLOR_TOKEN),
+				node: tokenHex("--primary"),
 				edge: tokenHex("--muted-foreground"),
-				label: tokenHex("--muted-foreground"),
 				hoverText: tokenHex("--foreground"),
 				clusterLightness: CLUSTER_LIGHTNESS[resolvedMode],
 			},
@@ -959,23 +832,13 @@ export function GraphView({
 			fontFamily: getComputedStyle(document.body).fontFamily,
 		}, animateReview.current);
 		animateReview.current = false;
-	}, [snapshot, isEmpty, resolvedMode, colors]);
-
-	// Feed #2 — settings: just marks the frame dirty. No rebuild, no
-	// re-layout, no camera touch (the whole point of the new renderer).
-	const deferredSettings = useDeferredValue(settings);
-	useEffect(() => {
-		rendererRef.current?.setSettings(deferredSettings);
-	}, [deferredSettings, isEmpty]);
+	}, [snapshot, isEmpty, resolvedMode, colors, deferredSettings, filter]);
 
 	useEffect(() => {
 		rendererRef.current?.setSelected(selected?.node.id ?? null);
 	}, [selected?.node.id, isEmpty]);
 
-	// Feed #3 — visibility: hidden nodes drop out of rendering, picking,
-	// hover, AND labels; edges drop when either endpoint is hidden.
 	useEffect(() => {
-		rendererRef.current?.setVisible(filtering ? visibleIds : null);
 		// The open detail card cannot outlive its node's visibility.
 		setSelected(sel => {
 			if (!sel || !visibleIds.has(sel.node.id)) return null;
@@ -983,14 +846,6 @@ export function GraphView({
 			return node && snapshot ? { ...sel, node, sourceIds: snapshot.nodeSessions[node.id] ?? [] } : null;
 		});
 	}, [visibleIds, filtering, isEmpty, snapshot]);
-
-	// Feed #4 — region tuning. `isEmpty` in the deps (same as Feed #2):
-	// the settings fetch resolves BEFORE the snapshot creates the renderer,
-	// so the load-time run hits a null renderer and would never re-fire —
-	// the renderer would silently keep the default tuning forever.
-	useEffect(() => {
-		rendererRef.current?.setRegionTuning(regionTuning);
-	}, [regionTuning, isEmpty]);
 
 	// Position the detail card: below the clicked node, flipped above near
 	// the bottom edge, clamped horizontally. Measure before paint, then keep
@@ -1021,9 +876,10 @@ export function GraphView({
 				<GraphEmptyState />
 			) : (
 				<div ref={containerRef} className="relative h-full w-full">
-					{/* THE single canvas: every layer (hulls, edges, nodes, both
-					    label systems, hover) draws into it, once per frame. */}
-					<canvas ref={canvasRef} className="block h-full w-full touch-none" />
+					<div ref={canvasRef} data-knowledge-map="" className="relative h-full w-full touch-none overflow-hidden" />
+					{mapError && <p role="status" className="absolute inset-x-0 top-1/2 text-center text-sm text-muted-foreground">
+						Die Karte konnte nicht dargestellt werden. Deine Wissensdaten bleiben erhalten.
+					</p>}
 					{/* The context menu's anchor: a zero-size point at the
 					    right-click position (canvas-relative == container-relative,
 					    the canvas fills this div). */}

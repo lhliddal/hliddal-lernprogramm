@@ -283,8 +283,7 @@ export function reviewedGraph(
  *  implication node, the implication node → the conclusion — the
  *  canvas renders imp nodes as pure geometry (owner, rendering arc:
  *  invisible, unpickable; co-premise lines converge headless to a
- *  point, one arrowed line leaves it). Physics keeps imp nodes as
- *  regular citizens (half link distance — layout.ts). Dangling chains
+ *  point, one arrowed line leaves it). Dangling chains
  *  (a member node missing) drop here — the deletion cascades should
  *  prevent them; this is the honest belt. */
 export function deriveView(graph: DerivedGraph): {
@@ -447,9 +446,7 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 	// the proposition count that determines whether a source is visible.
 	attachImpToCommunities(clusters, graph.nodes, graph.chains);
 
-	// Resting layout (Option A): the positions ledger, when the settle has
-	// ever run. Absent on a fresh graph — the view falls back to its own
-	// one-shot pass until the first merge writes the ledger.
+	// The client can place missing points using the same layout as the server.
 	const positions = deps.graphStore.readPositions();
 
 	return {

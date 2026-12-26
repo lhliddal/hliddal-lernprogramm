@@ -159,8 +159,7 @@ export interface GraphStore {
 	appendSourceUsage(id: string, entry: ExtractionRunUsage): void;
 
 	/** The layout ledger (config.POSITIONS_FILE): nodeId → resting {x,y}.
-	 *  WRITTEN ONLY by the incremental settle after a merge (core/layout.ts
-	 *  settleGraphLayout) — read-only for everything else. */
+	 *  Updated by extraction, regrouping and manual position changes. */
 	readPositions(): Record<string, Position>;
 	/** Replace the whole ledger (the settle is a full-graph computation). */
 	writePositions(positions: Record<string, Position>): void;

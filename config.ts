@@ -84,7 +84,7 @@ export const GRAPH_REVIEWS_FILE = path.join(/* turbopackIgnore: true */ PATHS.gr
 /** Presentation-only source names/folder placement; never extraction identity. */
 export const SOURCE_ORGANIZATION_FILE = path.join(/* turbopackIgnore: true */ PATHS.graph, "source-organization.json");
 /** The layout ledger (read-modify-write like sources.json): nodeId →
- *  {x,y} resting positions from the incremental settle (core/layout.ts).
+ *  {x,y} resting positions from the incremental settle (core/graph-layout.ts).
  *  Carries an updatedAt stamp for future live-physics conflict handling. */
 export const POSITIONS_FILE = path.join(/* turbopackIgnore: true */ PATHS.graph, "positions.json");
 

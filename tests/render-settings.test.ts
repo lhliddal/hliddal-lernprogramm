@@ -9,37 +9,23 @@ import assert from "node:assert/strict";
 import { describe, it as test } from "node:test";
 import {
 	ARROW_LENGTH_LADDER,
-	CHARGE_RANGE,
 	CLUSTER_LABEL_SIZE_LADDER,
-	CLUSTER_PULL_RANGE,
+	DEFAULT_REGION_TUNING,
 	DEFAULT_RENDER_SETTINGS,
-	DEPTH_BASE_RADIUS_RANGE,
-	DEPTH_SPACING_RANGE,
-	DEPTH_STRENGTH_RANGE,
 	EDGE_WIDTH_LADDER,
-	GRAVITY_RANGE,
 	LABEL_SIZE_LADDER,
 	LABEL_ZOOM_LADDER,
-	LINK_DISTANCE_RANGE,
-	LINK_STRENGTH_RANGE,
 	NODE_SIZE_LADDER,
 	REGION_BLUR_LADDER,
-	sanitizeRegionTuning,
 	REGION_DILATION_LADDER,
 	REGION_EDGE_ALPHA_LADDER,
-	VELOCITY_DECAY_RANGE,
-	DEFAULT_PHYSICS_TUNING,
-	DEFAULT_REGION_TUNING,
 	fromLadderPosition,
-	fromOffSliderPosition,
-	fromSliderPosition,
 	labelZoomDisplay,
 	ladderIndex,
+	sanitizeRegionTuning,
 	sanitizeRenderSettings,
 	snapToLadder,
 	toLadderPosition,
-	toOffSliderPosition,
-	toSliderPosition,
 } from "../src/core/render-settings.ts";
 
 describe("sanitizeRenderSettings", () => {
@@ -121,43 +107,34 @@ describe("sanitizeRenderSettings", () => {
 			clusterLabels: false,
 			clusterLabelSize: 20,
 			regions: DEFAULT_REGION_TUNING,
-			physics: DEFAULT_PHYSICS_TUNING,
 		};
 		assert.deepEqual(sanitizeRenderSettings(valid), valid); // every value a ladder member
 	});
 
-	test("supports settings are GONE (chains-primary, 2026-09-30): stale keys silently drop", () => {
-		// Supports edges were retired; showSupports/supportsWidth no longer
-		// exist. A legacy file carrying them loads without the keys — the
-		// sanitizer drops unknown fields by construction.
-		const cleaned = sanitizeRenderSettings({ showSupports: false, supportsWidth: 0.9 } as never);
-		assert.equal("showSupports" in cleaned, false);
-		assert.equal("supportsWidth" in cleaned, false);
+	test("retired renderer fields drop without changing current display settings", () => {
+		const regions = { dilation: 30, blur: 50, edgeAlpha: 0.4, enabled: false };
+		const clean = sanitizeRenderSettings({
+			sizeUnits: "world", nodeSize: 4, clusterLabels: false,
+			physics: { linkStrength: 2, depthMode: "vertical" },
+			regions: { ...regions, bitmap: 512 },
+			showSupports: false, supportsWidth: 0.9,
+		});
+		assert.deepEqual(clean, { ...DEFAULT_RENDER_SETTINGS, nodeSize: 4, clusterLabels: false, regions });
 	});
 
-	test("the pre-2026-09-13 stored shape (flat, no regions/physics) still loads", () => {
-		// data/render-settings.json on disk predates the nested sections —
-		// those loads must get defaults, not crash, not shift anything.
-		// It also predates sizeUnits — the sizes reset (below), the flat
-		// fields keep their stored values (snapped to the nearest stop).
+	test("flat legacy settings get region defaults", () => {
 		const s = sanitizeRenderSettings({ nodeSize: 4, edgeWidth: 1, arrowLength: 5, labelZoom: 0.5, clusterLabels: true });
 		assert.deepEqual(s.regions, DEFAULT_REGION_TUNING);
-		assert.deepEqual(s.physics, DEFAULT_PHYSICS_TUNING);
 		assert.equal(s.nodeSize, DEFAULT_RENDER_SETTINGS.nodeSize); // legacy sizes reset
 		assert.equal(s.edgeWidth, 1);
-		assert.equal(s.labelZoom, 0.5); // 0.5 IS the dead-center stop now (owner, 2026-10-07)
+		assert.equal(s.labelZoom, 0.5);
 	});
 
-	test("the 2026-09-15 world-unit pivot: legacy files reset ONLY the size fields", () => {
-		// Pre-pivot files stored sizes as "screen px at fit zoom" — a unit
-		// whose meaning depended on the graph's own extent. Those values
-		// cannot be carried into world units honestly → reset; everything
-		// whose semantics did NOT change keeps its stored value.
+	test("pre-world files reset only the four incompatible sizes", () => {
 		const s = sanitizeRenderSettings({
-			nodeSize: 2, labelSize: 2, arrowLength: 2,
+			nodeSize: 4, labelSize: 2, arrowLength: 6,
 			edgeWidth: 3, labelZoom: 0.75, clusterLabelSize: 21,
-			regions: { dilation: 28, blur: 8.1, bitmap: 512, edgeAlpha: 0.6, enabled: false },
-			physics: { linkStrength: 2 },
+			regions: { dilation: 28, blur: 8.1, edgeAlpha: 0.6, enabled: false },
 		});
 		assert.equal(s.sizeUnits, "world"); // the sanitizer always stamps
 		assert.equal(s.nodeSize, DEFAULT_RENDER_SETTINGS.nodeSize);
@@ -168,11 +145,9 @@ describe("sanitizeRenderSettings", () => {
 		assert.equal(s.edgeWidth, 3);
 		assert.equal(s.labelZoom, 0.75);
 		assert.equal(s.clusterLabelSize, 20); // 21 snaps to 20
-		assert.equal(s.regions.blur, 10); // 8.1 snaps to the new floor (owner, 2026-10-07)
-		assert.equal(s.regions.bitmap, 512);
+		assert.equal(s.regions.blur, 10);
 		assert.equal(s.regions.edgeAlpha, 0.6);
 		assert.equal(s.regions.enabled, false);
-		assert.equal(s.physics.linkStrength, 2);
 	});
 
 	test("a stamped world-unit file keeps its size values", () => {
@@ -182,37 +157,27 @@ describe("sanitizeRenderSettings", () => {
 		assert.equal(s.labelSize, 3);
 	});
 
-	test("the 2026-09-17 defaults are the user's live-tuned bake", () => {
-		// nodeSize 2, edgeWidth 1, arrowLength 2, labelSize 3, labelZoom
-		// 0.5 (displays 1×), dilation 20, blur 40, edgeAlpha 0.2, bitmap
-		// 256 — each dead-center on its re-centered ladder (owner, 2026-10-07).
+	test("the display defaults remain unchanged", () => {
 		assert.equal(DEFAULT_RENDER_SETTINGS.nodeSize, 2);
 		assert.equal(DEFAULT_RENDER_SETTINGS.edgeWidth, 1);
 		assert.equal(DEFAULT_RENDER_SETTINGS.arrowLength, 2);
 		assert.equal(DEFAULT_RENDER_SETTINGS.labelSize, 3);
-		assert.equal(DEFAULT_RENDER_SETTINGS.labelZoom, 0.5); // displays 1× (owner, 2026-10-07)
+		assert.equal(DEFAULT_RENDER_SETTINGS.labelZoom, 0.5);
 		assert.equal(DEFAULT_REGION_TUNING.dilation, 20);
-		assert.equal(DEFAULT_REGION_TUNING.blur, 40); // new default (owner, 2026-10-07)
+		assert.equal(DEFAULT_REGION_TUNING.blur, 40);
 		assert.equal(DEFAULT_REGION_TUNING.edgeAlpha, 0.2);
-		assert.equal(DEFAULT_REGION_TUNING.bitmap, 256);
 	});
 
 	test("nested sections sanitize: garbage snaps inside them without touching the rest", () => {
 		const s = sanitizeRenderSettings({
 			sizeUnits: "world",
 			nodeSize: 3,
-			regions: { blur: -5, bitmap: 999, edgeAlpha: 9 },
-			physics: { linkStrength: 99, gravity: 7, depthMode: "sideways" },
+			regions: { blur: -5, dilation: Number.NaN, edgeAlpha: 9 },
 		});
 		assert.equal(s.nodeSize, 3);
 		assert.equal(s.regions.blur, REGION_BLUR_LADDER[0]); // snapped to the ladder floor
-		assert.equal(s.regions.bitmap, 512); // snaps to the nearest fixed option
 		assert.equal(s.regions.edgeAlpha, 1); // snapped to the ladder top
 		assert.equal(s.regions.dilation, DEFAULT_REGION_TUNING.dilation);
-		assert.equal(s.physics.linkStrength, 4); // sweep-validated cap
-		assert.equal(s.physics.gravity, 0.48);
-		assert.equal(s.physics.depthMode, "off"); // unknown mode → off
-		assert.equal(s.physics.chargeStrength, DEFAULT_PHYSICS_TUNING.chargeStrength);
 	});
 
 	test("the pre-wave stored shape (no labelSize) still loads", () => {
@@ -220,7 +185,7 @@ describe("sanitizeRenderSettings", () => {
 		const s = sanitizeRenderSettings({ sizeUnits: "world", nodeSize: 4, edgeWidth: 1, arrowLength: 5, labelZoom: 0.5, clusterLabels: true });
 		assert.equal(s.labelSize, DEFAULT_RENDER_SETTINGS.labelSize);
 		assert.equal(s.nodeSize, 4);
-		assert.equal(s.labelZoom, 0.5); // 0.5 IS the dead-center stop now
+		assert.equal(s.labelZoom, 0.5);
 	});
 });
 
@@ -237,9 +202,6 @@ describe("ladder mapping (11 stops, default-centered)", () => {
 		["regions.edgeAlpha", REGION_EDGE_ALPHA_LADDER, DEFAULT_REGION_TUNING.edgeAlpha],
 	];
 
-	// The dead-center law is restored (owner, 2026-10-07 round 2): the
-	// ladders themselves were re-centered so the new defaults — labelZoom
-	// 0.5 (displays 1×) and regions.blur 40 — sit at stop #5 again.
 	test("every ladder has 11 stops; every default is stop #5 (dead-center)", () => {
 		for (const [name, ladder, dflt] of LADDERS) {
 			assert.equal(ladder.length, 11, name);
@@ -281,9 +243,9 @@ describe("ladder mapping (11 stops, default-centered)", () => {
 		}
 	});
 
-	test("display units are absolute (ratio / 0.5): 8× is the tuned default", () => {
+	test("display units are absolute (ratio / 0.5)", () => {
 		assert.equal(labelZoomDisplay(0.5), "1×");
-		assert.equal(labelZoomDisplay(4), "8×"); // plain math (ratio/0.5) — 4 was the old default, 0.5 is the new one
+		assert.equal(labelZoomDisplay(4), "8×");
 		assert.equal(labelZoomDisplay(0.75), "1.5×");
 		assert.equal(labelZoomDisplay(24), "48×");
 		assert.equal(labelZoomDisplay(0.25), "0.5×");
@@ -291,71 +253,17 @@ describe("ladder mapping (11 stops, default-centered)", () => {
 	});
 });
 
-describe("physics sliders (fine-grained log, unchanged 2026-09-17)", () => {
-	test("every region/physics default sits dead-center at position 50", () => {
-		// Physics keeps the log-slider law: default = geometric mean of the
-		// range ends (repulsion maps |charge|; friction tolerates the
-		// sub-0.5° drift).
-		const pairs: [number, number, number][] = [
-			[-CHARGE_RANGE.max, -CHARGE_RANGE.min, -DEFAULT_PHYSICS_TUNING.chargeStrength],
-			[LINK_STRENGTH_RANGE.min, LINK_STRENGTH_RANGE.max, DEFAULT_PHYSICS_TUNING.linkStrength],
-			[LINK_DISTANCE_RANGE.min, LINK_DISTANCE_RANGE.max, DEFAULT_PHYSICS_TUNING.linkDistance],
-			[GRAVITY_RANGE.min, GRAVITY_RANGE.max, DEFAULT_PHYSICS_TUNING.gravity],
-			[VELOCITY_DECAY_RANGE.min, VELOCITY_DECAY_RANGE.max, DEFAULT_PHYSICS_TUNING.velocityDecay],
-			[DEPTH_STRENGTH_RANGE.min, DEPTH_STRENGTH_RANGE.max, DEFAULT_PHYSICS_TUNING.depthStrength],
-			[DEPTH_SPACING_RANGE.min, DEPTH_SPACING_RANGE.max, DEFAULT_PHYSICS_TUNING.depthSpacing],
-			[DEPTH_BASE_RADIUS_RANGE.min, DEPTH_BASE_RADIUS_RANGE.max, DEFAULT_PHYSICS_TUNING.depthBaseRadius],
-		];
-		for (const [min, max, d] of pairs) {
-			assert.ok(Math.abs(toSliderPosition(d, min, max) - 50) < 0.6, `default ${d} in [${min}, ${max}]`);
-		}
-		// Off-zone fields: the default sits at 50 INSIDE the on-part.
-		assert.ok(Math.abs(toOffSliderPosition(DEFAULT_PHYSICS_TUNING.clusterPull, CLUSTER_PULL_RANGE.min, CLUSTER_PULL_RANGE.max) - 50) < 0.6);
-	});
-
-	test("the 2026-09-17 charge bump: default −240, dead-center", () => {
-		// User: "repulsion default too weak". −240 is the gm of [120, 480] —
-		// the range stays inside the sweep-validated [30, 480].
-		assert.equal(DEFAULT_PHYSICS_TUNING.chargeStrength, -240);
-		assert.ok(Math.abs(toSliderPosition(240, 120, 480) - 50) < 1e-9);
-	});
-
-	test("off-slider mapping: position 0 ↔ value 0; the log part round-trips", () => {
-		assert.equal(toOffSliderPosition(0, CLUSTER_PULL_RANGE.min, CLUSTER_PULL_RANGE.max), 0);
-		assert.equal(fromOffSliderPosition(0, CLUSTER_PULL_RANGE.min, CLUSTER_PULL_RANGE.max), 0);
-		const v = fromOffSliderPosition(toOffSliderPosition(0.15, CLUSTER_PULL_RANGE.min, CLUSTER_PULL_RANGE.max), CLUSTER_PULL_RANGE.min, CLUSTER_PULL_RANGE.max);
-		assert.ok(Math.abs(v - 0.15) < 1e-9);
-		// One step in (position 5) sits just above the log floor:
-		// min * (max/min)^(5/100), NOT the floor itself (that's position 0,
-		// the off zone).
-		const stepIn = CLUSTER_PULL_RANGE.min * (CLUSTER_PULL_RANGE.max / CLUSTER_PULL_RANGE.min) ** (5 / 100);
-		assert.ok(Math.abs(fromOffSliderPosition(5, CLUSTER_PULL_RANGE.min, CLUSTER_PULL_RANGE.max) - stepIn) < 1e-9);
-	});
-
-	test("blur is WORLD units (2026-09-15): free values, snapped to the ladder", () => {
-		// The bitmap-px era ended: the old reach scaled with the graph's
-		// span, so a value tuned on a big graph read far too sharp on a
-		// small one. It's a canonical world reach now — any stored value
-		// snaps to the nearest stop.
-		assert.equal(DEFAULT_REGION_TUNING.blur, 40); // new default (owner, 2026-10-07)
-		assert.equal(sanitizeRegionTuning({ blur: 3.7 }).blur, 10); // the new floor
-		assert.equal(sanitizeRegionTuning({ blur: 7.2 }).blur, 10);
-		assert.equal(sanitizeRegionTuning({ blur: -5 }).blur, REGION_BLUR_LADDER[0]);
-		assert.equal(sanitizeRegionTuning({ blur: 999 }).blur, REGION_BLUR_LADDER[REGION_BLUR_LADDER.length - 1]);
-		assert.equal(sanitizeRegionTuning({ blur: 99 }).blur, 100); // inside the span → nearest stop, not the top
-		// Stored blur 0 (the old off zone) snaps back into the ladder.
+describe("region settings", () => {
+	test("blur snaps to the nearest stop and clamps out-of-range values", () => {
 		assert.equal(sanitizeRegionTuning({ blur: 0 }).blur, REGION_BLUR_LADDER[0]);
+		assert.equal(sanitizeRegionTuning({ blur: 99 }).blur, 100);
+		assert.equal(sanitizeRegionTuning({ blur: 999 }).blur, REGION_BLUR_LADDER.at(-1));
 	});
 
-	test("enabled is the compute off switch: only an explicit false turns it off", () => {
-		// Default on; old persisted files predate the field (missing → on);
-		// garbage falls back to on (fail toward the tuned look).
-		assert.equal(DEFAULT_REGION_TUNING.enabled, true);
+	test("only an explicit false turns off the region tints", () => {
 		assert.equal(sanitizeRegionTuning({}).enabled, true);
-		assert.equal(sanitizeRegionTuning({ enabled: false }).enabled, false);
 		assert.equal(sanitizeRegionTuning({ enabled: true }).enabled, true);
-		assert.equal(sanitizeRegionTuning({ enabled: "no" as unknown as boolean }).enabled, true);
-		// An explicit false survives even alongside garbage in other fields.
-		assert.equal(sanitizeRegionTuning({ enabled: false, blur: 99, bitmap: 99999 }).enabled, false);
+		assert.equal(sanitizeRenderSettings({ regions: { enabled: "no" } }).regions.enabled, true);
+		assert.equal(sanitizeRegionTuning({ enabled: false, blur: Number.NaN }).enabled, false);
 	});
 });
