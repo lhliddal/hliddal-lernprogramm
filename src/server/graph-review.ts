@@ -4,7 +4,12 @@ import { importExcerptReader } from "./review-sources.ts";
 import { planGraphChat, reviewScope, type GraphConversation, type GraphPlan } from "../agent/subagents/graph-chat.ts";
 import { graphConversation, subjectPreview } from "./graph-chat.ts";
 import { saveSubjectCatalog } from "./subject-catalog.ts";
-import { readSubjectCatalog } from "../agent/subjects.ts";
+import { readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { PATHS } from "../../config.ts";
+import { writeFileAtomicSync } from "../store/atomic-write.ts";
+import { reviewProblem, ReviewSectionError } from "../agent/subagents/review-section.ts";
+import { digest, readSubjectCatalog } from "../agent/subjects.ts";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { piEngineForSpec } from "../agent/models.ts";
@@ -44,6 +49,52 @@ const registry = globalThis as typeof globalThis & { __lhGraphReview?: Review };
 const { graphStore, chatStore, settingsStore } = stores;
 
 class ReviewError extends Error {}
+
+const checkpointFile = join(PATHS.graph, "review-checkpoint.json");
+
+// Only the validated section results and resume metadata belong on disk.
+// Do not persist prompts, model transcripts, source images or credentials.
+function checkpoint(review: Review) {
+	const { job, revision, selection, completed, sourceSubjects } = review;
+	if (!completed?.length || review.controller.signal.aborted || registry.__lhGraphReview !== review) return;
+	delete job.saveError;
+	const payload = { job, revision, selection, completed, sourceSubjects };
+	try {
+		writeFileAtomicSync(checkpointFile, JSON.stringify({ checksum: digest(JSON.stringify(payload)), payload }), { mode: 0o600 });
+	} catch {
+		job.saveError = "Der aktuelle Zwischenstand konnte nicht gespeichert werden. Lass die App offen und prüfe den freien Speicherplatz.";
+	}
+}
+
+function discardCheckpoint() {
+	rmSync(checkpointFile, { force: true });
+}
+
+function restoreReview(): Review | undefined {
+	let data: string;
+	try { data = readFileSync(checkpointFile, "utf8"); }
+	catch (err) {
+		if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+		throw err;
+	}
+	let saved: Omit<Review, "controller">;
+	try {
+		const { checksum, payload } = JSON.parse(data);
+		if (digest(JSON.stringify(payload)) !== checksum) throw new Error();
+		saved = payload;
+	} catch {
+		console.warn("[graph-review] Beschädigter Zwischenstand wird ignoriert.");
+		return;
+	}
+	const { job } = saved;
+	const unchanged = saved.revision === graphContentRevision() &&
+		isDeepStrictEqual(saved.sourceSubjects, reviewInput().sourceSubjects);
+	job.phase = "failed";
+	job.canResume = unchanged;
+	delete job.retry;
+	job.error = unchanged ? job.error ?? "Die Prüfung wurde beim Beenden der App unterbrochen." : stale;
+	return { ...saved, controller: new AbortController() };
+}
 
 // Use anchored chat passages or excerpts captured at import, never a path from a label.
 function excerptReader(graph: DerivedGraph) {
@@ -142,17 +193,32 @@ async function run(review: Review, { view, graph, clusters, sourceSubjects }: Re
 			},
 			excerpt: excerptReader(graph),
 			onProgress(done, total) {
-				job.done = done;
-				job.total = total;
+				if (done >= job.done) {
+					job.done = done;
+					job.total = total;
+					delete job.retry;
+				}
 				if (review.revision !== graphContentRevision()) throw new ReviewError(stale);
 			},
+			onCheckpoint(done) {
+				if (done !== undefined) job.done = Math.max(done, job.done);
+				checkpoint(review);
+			},
+			onRetry(message) {
+				job.retries = (job.retries ?? 0) + 1;
+				job.retry = message;
+			},
 			onUsage(usage) {
-				job.tokens += (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0)
-					+ (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0);
+				const sum = job.usage ??= { calls: 0, input: 0, output: 0, read: 0, write: 0 };
+				sum.calls++;
+				sum.input += usage.inputTokens ?? 0;
+				sum.output += usage.outputTokens ?? 0;
+				sum.read += usage.cacheReadTokens ?? 0;
+				sum.write += usage.cacheWriteTokens ?? 0;
+				job.tokens = sum.input + sum.output + sum.read + sum.write;
 			},
 		});
-		if (signal.aborted) return;
-		delete review.completed;
+		if (signal.aborted || registry.__lhGraphReview !== review) return;
 		if (review.revision !== graphContentRevision()) throw new ReviewError(stale);
 		const runs = graphStore.readReviews();
 		const eligible = job.chat ? proposals : preserveReviewedConnections(runs, graph, proposals);
@@ -189,28 +255,37 @@ async function run(review: Review, { view, graph, clusters, sourceSubjects }: Re
 			}
 		}
 		if (track && review.revision === graphContentRevision()) recordReview(clear.length ? reviewInput() : input);
+		if (signal.aborted || registry.__lhGraphReview !== review) return;
+		if (review.completed) {
+			delete job.saveError;
+			try { discardCheckpoint(); } catch { job.saveError = "Zwischenstand konnte nicht gelöscht werden."; }
+		}
+		delete review.completed;
+		delete job.retry;
 		job.phase = "ready";
 	} catch (error) {
-		if (signal.aborted) return;
+		if (signal.aborted || registry.__lhGraphReview !== review) return;
 		job.phase = "failed";
+		delete job.retry;
 		job.error = reviewFailure(error);
-		if (error instanceof ReviewInputChanged) delete review.completed;
-		if (review.completed?.length && review.revision === graphContentRevision()) job.canResume = true;
+		if (review.completed && (error instanceof ReviewInputChanged || review.revision !== graphContentRevision() || job.applied)) {
+			delete review.completed;
+			try { discardCheckpoint(); } catch { job.saveError = "Zwischenstand konnte nicht gelöscht werden."; }
+		}
+		if (review.completed?.length) {
+			job.canResume = true;
+			checkpoint(review);
+		}
 	}
 }
 
 // Provider messages can contain credentials or excerpts. Only display known categories.
 function reviewFailure(error: unknown) {
 	if (error instanceof ReviewInputChanged) return "Modell oder Prüfinhalt geändert. Starte die Prüfung neu.";
-	if (error instanceof ReviewImageError || error instanceof ReviewError) return error.message;
+	if (error instanceof ReviewImageError || error instanceof ReviewError || error instanceof ReviewSectionError) return error.message;
 	const message = error instanceof Error ? error.message : "";
-	if (/keine Graphprüfung eingereicht|keine Strukturprüfung eingereicht|keine gültige Zweitprüfung eingereicht|keine Antwort des Graph-Chats/i.test(message))
-		return "Das Modell hat keine gültige Antwort für diesen Abschnitt geliefert.";
-	if (/\b429\b|rate.?limit|quota|usage limit/i.test(message)) return "Nutzungslimit beim Anbieter erreicht. Versuche es später erneut.";
-	if (/\b(401|403)\b|unauthorized|forbidden|authentication|invalid.?api.?key/i.test(message)) return "Der Anbieter verweigert den Zugriff. Prüfe die Anmeldung.";
-	if (/context.?length|maximum context|too many tokens|prompt is too long/i.test(message)) return "Der Abschnitt überschreitet das Kontextlimit des Modells.";
-	if (/timeout|timed out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|network|fetch failed/i.test(message)) return "Zeitüberschreitung oder Verbindungsfehler beim Modellaufruf.";
-	return "Prüfung fehlgeschlagen. Die Ursache ist unbekannt.";
+	if (/keine Antwort des Graph-Chats/i.test(message)) return "Der Graph-Chat hat keine gültige Antwort geliefert.";
+	return reviewProblem(error).text;
 }
 
 const stale = "Der Graph hat sich geändert. Starte die Prüfung erneut.";
@@ -253,7 +328,7 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 	try {
 		// Validate and write reviews synchronously before awaiting layout.
 		const runs = graphStore.readReviews();
-		const current = registry.__lhGraphReview;
+		const current = registry.__lhGraphReview ??= restoreReview();
 		if (request.method === "GET") return status(runs);
 		if (!body || typeof body !== "object") return problem("Ungültige Anfrage.", 400);
 		const { action, level, id, indices } = body;
@@ -287,6 +362,7 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 		if (action === "undo") {
 			const last = runs.at(-1);
 			if ((current && current.job.id !== id) || !last || id !== last.id) return problem("Lade den aktuellen Stand, bevor du den Durchlauf rückgängig machst.");
+			if (current?.completed) discardCheckpoint();
 			const layout = write(runs.slice(0, -1), last.operations);
 			delete registry.__lhGraphReview;
 			await layout;
@@ -308,6 +384,7 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 		// applied changes and undo action instead of discarding the receipt.
 		if (action === "cancel" && current.job.applied?.length) return status(runs);
 		if (action === "cancel" || action === "dismiss") {
+			if (current.completed) discardCheckpoint();
 			current.controller.abort();
 			delete registry.__lhGraphReview;
 			return status(runs);

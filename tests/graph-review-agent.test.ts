@@ -376,3 +376,39 @@ it("plans distinct work for changed sources, paths and dependencies without assi
 	assert.deepEqual(batches.flatMap(b => [...b.focus]).sort(), ["n_0", "n_1", "n_2"]);
 	assert.deepEqual(batches.find(b => b.role === "connections")?.chains[0]?.premises, chains[0]!.premises);
 });
+
+it("retries missing submissions locally and restores compact subject references before validation", async () => {
+	const subject = "670da843-05ea-40da-89bb-f3b28de1b625";
+	const nodes = Array.from({ length: 10 }, (_, i) => node(i));
+	const retries: string[] = [];
+	const suggestions = await reviewGraph({
+		graph: { nodes, chains: [] }, clusters: [], sourceSubjects: { a: subject }, level: "normal",
+		signal: new AbortController().signal, excerpt: () => undefined, onProgress() {},
+		onRetry: message => retries.push(message),
+		engine: engine([() => fauxAssistantMessage([{ type: "text", text: "private" }]), ctx => {
+			const batch = prompt(ctx);
+			assert.equal(batch.nodes[0].subject, "F1");
+			assert.equal(batch.nodes[0].subjects, undefined);
+			return submit([], [], { groups: [{ name: "Analysis", members: nodes.map(n => n.id), subjectId: "F1", reason: "Inhalt" }] });
+		}]),
+	});
+	assert.equal(retries.length, 1);
+	assert.match(retries[0]!, /Abschnitt 1.*keine strukturierte/);
+	assert.doesNotMatch(retries[0]!, /private/);
+	assert.equal(suggestions.find(s => s.kind === "group")?.subjectId, subject);
+});
+
+it("stops a pending retry immediately on cancellation and never retries authentication errors", async () => {
+	for (const transient of [true, false]) {
+		const controller = new AbortController();
+		let retries = 0;
+		const errorMessage = transient ? "503 private" : "401 private";
+		await assert.rejects(reviewGraph({
+			graph: { nodes: [node(1)], chains: [] }, clusters: [], level: "normal",
+			signal: controller.signal, excerpt: () => undefined, onProgress() {},
+			onRetry() { retries++; controller.abort(); },
+			engine: engine([fauxAssistantMessage("", { stopReason: "error", errorMessage })]),
+		}), transient ? { name: "AbortError" } : /Anmeldung/);
+		assert.equal(retries, transient ? 1 : 0);
+	}
+});

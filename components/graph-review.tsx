@@ -207,11 +207,22 @@ export function GraphReviewControl({ nodes, clusters, onRearrange }: { onRearran
 							{levels[job.level][0]}{job.total > 0 && ` · ${job.done} von ${job.total} Abschnitten geprüft`}
 							{job.tokens > 0 && ` · ${job.tokens.toLocaleString("de-CH")} Tokens`}
 						</div>
+						{job.usage && <details className="text-xs text-foreground/75">
+							<summary className="cursor-pointer">{job.usage.calls} Modellaufrufe · {job.retries ?? 0} automatische Wiederholungen</summary>
+							<dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 tabular-nums">
+								<dt>Eingabe ohne Cache</dt><dd>{job.usage.input.toLocaleString("de-CH")}</dd>
+								<dt>Ausgabe</dt><dd>{job.usage.output.toLocaleString("de-CH")}</dd>
+								<dt>Aus Cache gelesen</dt><dd>{job.usage.read.toLocaleString("de-CH")}</dd>
+								<dt>In Cache geschrieben</dt><dd>{job.usage.write.toLocaleString("de-CH")}</dd>
+							</dl>
+						</details>}
 						{running && <div className="space-y-2">
 							<progress aria-label="Prüffortschritt" value={job.total ? job.done : undefined} max={job.total || 1} className="h-1 w-full accent-primary" />
+							{job.retry && <p role="status">{job.retry}</p>}
 							<p>Du kannst das Fenster schliessen. Die Prüfung läuft weiter.</p>
 						</div>}
-						{job.canResume && <p>Die geprüften Abschnitte bleiben bis zum Beenden der App oder Verwerfen dieser Prüfung erhalten.</p>}
+						{job.saveError && <p role="alert">{job.saveError}</p>}
+						{job.canResume && !job.saveError && <p>Die geprüften Abschnitte sind lokal gespeichert. Du kannst nach einem Neustart mit demselben Modell fortsetzen, solange der Graph unverändert bleibt.</p>}
 						{job.phase === "failed" && <p role="alert">{job.error || "Prüfung fehlgeschlagen."}</p>}
 						{applied > 0 && <details open={!hasPreview} className="border-y py-2 text-xs">
 							<summary className="cursor-pointer font-medium">{applied} automatisch übernommen</summary>

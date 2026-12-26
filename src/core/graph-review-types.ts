@@ -52,6 +52,10 @@ export interface ReviewStatus {
 		error?: string;
 		canResume?: boolean;
 		tokens: number;
+		usage?: { calls: number; input: number; output: number; read: number; write: number };
+		retries?: number;
+		retry?: string;
+		saveError?: string;
 	};
 }
 

@@ -45,6 +45,10 @@ export function healStringifiedArrays(raw: unknown): unknown {
 	return out;
 }
 
+export class SubmissionError extends Error {
+	reason: "length" | "validation" | "schema" | "turns" | "missing" = "missing";
+}
+
 export async function runSubmitAgent<T>(opts: {
 	role: ModelRole;
 	toolName: string;
@@ -77,6 +81,7 @@ export async function runSubmitAgent<T>(opts: {
 	validate?: (value: T) => string | null;
 }): Promise<T> {
 	let submitted: T | undefined;
+	let rejected = false;
 	const result = await runSubagent(
 		[
 			// healToolRecord (owner, 2026-10-09): the standard argument heal
@@ -99,7 +104,10 @@ export async function runSubmitAgent<T>(opts: {
 				execute: async (_toolCallId, input) => {
 					const value = opts.fill(input);
 					const problem = opts.validate?.(value) ?? null;
-					if (problem) return invalidInputResult(opts.toolName, [problem]);
+					if (problem) {
+						rejected = true;
+						return invalidInputResult(opts.toolName, [problem]);
+					}
 					submitted = value;
 					return toToolResult(submitted);
 				},
@@ -127,7 +135,13 @@ export async function runSubmitAgent<T>(opts: {
 			shouldStop: (_message, toolResults) => toolResults.some((r) => r.toolName === opts.toolName && !r.isError),
 		},
 	);
-	void result;
-	if (!submitted) throw new Error(opts.neverSubmitted);
+	if (!submitted) {
+		const messages = result.newMessages.filter(m => m.role === "assistant");
+		const invalid = result.newMessages.some(m => m.role === "toolResult" && m.toolName === opts.toolName && m.isError);
+		const error = new SubmissionError(opts.neverSubmitted);
+		error.reason = messages.at(-1)?.stopReason === "length" ? "length" : rejected ? "validation" :
+			invalid ? "schema" : messages.length === opts.maxTurns ? "turns" : "missing";
+		throw error;
+	}
 	return submitted;
 }

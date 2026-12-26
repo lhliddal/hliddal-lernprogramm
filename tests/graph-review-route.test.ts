@@ -456,3 +456,49 @@ it("records a clean review without an undo entry, skips model setup and detects 
 	await review();
 	assert.equal(calls.length, 3);
 });
+
+it("recovers a private checkpoint after process loss and clears it on completion or discard", async () => {
+	const file = path.join(root, "graph", "review-checkpoint.json");
+	for (const action of ["resume", "dismiss"]) {
+		await graphReviewRequest(request({ action: "start", level: "deep" }), async options => {
+			options.onProgress(0, 3);
+			options.completed![0] = { key: "first", result: { links: [] } };
+			options.onUsage?.({ inputTokens: 10, outputTokens: 2, cacheReadTokens: 4, cacheWriteTokens: 0, reasoningTokens: 0 });
+			options.onCheckpoint?.(1);
+			throw new Error("ETIMEDOUT private");
+		});
+		assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+		assert.doesNotMatch(fs.readFileSync(file, "utf8"), /private/);
+		Reflect.deleteProperty(globalThis, "__lhGraphReview");
+		const job = (await state()).job!;
+		assert.equal(job.canResume, true);
+		assert.equal(job.done, 1);
+		assert.equal(job.usage?.read, 4);
+		const response = await graphReviewRequest(request({ action, id: job.id }), async options => {
+			assert.equal(options.completed![0]?.key, "first");
+			return suggestions;
+		});
+		assert.equal(response.status, 200);
+		assert.equal(fs.existsSync(file), false);
+		if (action === "resume") await POST(request({ action: "dismiss", id: job.id }));
+	}
+});
+
+it("restores an interrupted running review without automatically calling the model", async () => {
+	const pending = Promise.withResolvers<ReviewSuggestion[]>();
+	await graphReviewRequest(request({ action: "start", level: "normal" }), async options => {
+		options.onProgress(0, 4);
+		options.completed![0] = { key: "first", result: {} };
+		options.onCheckpoint?.(1);
+		return pending.promise;
+	});
+	assert.equal((await state()).job?.phase, "running");
+	Reflect.deleteProperty(globalThis, "__lhGraphReview");
+	const job = (await state()).job!;
+	assert.equal(job.phase, "failed");
+	assert.equal(job.canResume, true);
+	assert.equal(job.done, 1);
+	assert.match(job.error!, /unterbrochen/);
+	pending.resolve([]);
+	await POST(request({ action: "dismiss", id: job.id }));
+});
