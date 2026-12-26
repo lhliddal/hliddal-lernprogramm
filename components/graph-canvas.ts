@@ -598,7 +598,7 @@ function graphLayer() {
 }
 
 function edgePaths() {
-	return { solid: new Path2D(), inferred: null as Path2D | null, heads: new Path2D() };
+	return { solid: new Path2D(), related: null as Path2D | null, inferred: null as Path2D | null, heads: new Path2D() };
 }
 
 export class GraphCanvasRenderer {
@@ -1391,6 +1391,12 @@ export class GraphCanvasRenderer {
 			if (!g) continue;
 			const layer = front?.members.has(e.from) && front.members.has(e.to) ? front : base;
 			const paths = bundled.has(e) ? (layer.bridges ??= edgePaths()) : layer.local;
+			if (e.relation) {
+				const line = paths.related ??= new Path2D();
+				line.moveTo(a.x, a.y);
+				line.lineTo(b.x, b.y);
+				continue;
+			}
 			const { heads } = paths;
 			const shafts = e.inferred ? (paths.inferred ??= new Path2D()) : paths.solid;
 			shafts.moveTo(g.shaftFrom.x, g.shaftFrom.y);
@@ -1738,6 +1744,11 @@ export class GraphCanvasRenderer {
 			if (alpha <= 0) return;
 			ctx.globalAlpha = alpha;
 			ctx.stroke(layer.solid);
+			if (layer.related) {
+				ctx.setLineDash([1 / k, 4 / k]);
+				ctx.stroke(layer.related);
+				ctx.setLineDash([]);
+			}
 			if (layer.inferred) {
 				ctx.setLineDash([5 / k, 4 / k]);
 				ctx.stroke(layer.inferred);

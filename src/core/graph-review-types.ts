@@ -1,14 +1,19 @@
+import type { GraphRelation } from "./contracts/graph.ts";
+
 export type ReviewLevel = "quick" | "normal" | "deep";
 
 // Names are display overrides for existing ids. The preview explanation is transient.
 export type ReviewOperation =
+	| ({ kind: "link" | "unlink" } & GraphRelation)
+	| { kind: "remove"; premises: string[]; conclusion: string }
+	| { kind: "ungroup"; members: string[] }
 	| { kind: "group"; name: string; parent?: string; members: string[] }
 	| { kind: "rename"; id: string; name: string }
 	| { kind: "title"; id: string; name: string }
 	| { kind: "merge"; from: string; into: string }
 	| { kind: "derive"; premises: string[]; conclusion: string };
 
-export type ReviewSuggestion = ReviewOperation & { reason: string };
+export type ReviewSuggestion = ReviewOperation & { reason: string; clear?: boolean };
 
 export interface ReviewRun {
 	id: string;
@@ -26,7 +31,23 @@ export interface ReviewStatus {
 		done: number;
 		total: number;
 		suggestions: ReviewSuggestion[];
+		applied?: { label: string; reason: string }[];
 		error?: string;
 		tokens: number;
 	};
+}
+
+/** Capture display names before a merge or rename makes the previous label disappear. */
+export function reviewLabel(op: ReviewOperation, name: (id: string) => string) {
+	switch (op.kind) {
+		case "group": return `${[op.parent, op.name].filter(Boolean).join(" › ")} · ${op.members.length} Knoten`;
+		case "ungroup": return `${op.members.length} Knoten aus Themen lösen`;
+		case "rename": return `Knoten · «${name(op.id)}» → «${op.name}»`;
+		case "title": return `Thementitel · «${name(op.id)}» → «${op.name}»`;
+		case "merge": return `«${name(op.from)}» mit «${name(op.into)}» zusammenführen`;
+		case "link":
+		case "unlink": return `${op.kind === "unlink" ? "Entfernen · " : ""}${name(op.from)} — ${op.relation} — ${name(op.to)}`;
+		case "remove":
+		case "derive": return `${op.kind === "remove" ? "Entfernen · " : ""}${op.premises.map(name).join(" ∧ ")} ⟹ ${name(op.conclusion)}`;
+	}
 }

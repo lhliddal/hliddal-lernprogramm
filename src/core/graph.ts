@@ -306,7 +306,7 @@ export function deriveView(graph: DerivedGraph): {
 	for (const node of graph.nodes) names[node.id] = { name: node.name };
 	const live = new Set(graph.nodes.map((node) => node.id));
 	const impNodes: GraphNode[] = [];
-	const edges: GraphEdge[] = [];
+	const edges: GraphEdge[] = [...(graph.relations ?? [])];
 	// The LOGICAL edge set (owner, 2026-09-30): every chain contracted to
 	// direct premise→conclusion arrows over PROPOSITION ids only —
 	// what inference semantics (the depth pass) consumes. The drawn edges

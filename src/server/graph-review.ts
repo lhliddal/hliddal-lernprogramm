@@ -9,7 +9,7 @@ import { messageViewLines, teachingEvidenceMessages } from "../core/coverage.ts"
 import { failedOutputCallIds } from "../core/native-messages.ts";
 import type { DerivedGraph } from "../core/graph.ts";
 import { validSuggestions } from "../core/graph-review.ts";
-import type { ReviewRun, ReviewStatus } from "../core/graph-review-types.ts";
+import { reviewLabel, type ReviewRun, type ReviewStatus, type ReviewSuggestion } from "../core/graph-review-types.ts";
 import { settleGraphLayout } from "../core/layout-settle.ts";
 import { THINKING_LEVELS } from "../core/settings.ts";
 import { resolveRoleSpec } from "../core/settings-resolution.ts";
@@ -74,8 +74,9 @@ async function analyze({ model, thinkingLevel, ...options }: Analysis) {
 
 // Use exactly the names, subject titles and proposition ids shown in the graph.
 function reviewInput() {
-	const { propositions, chains, clusters, sourceSubjects } = graphView();
-	return { graph: { nodes: propositions, chains }, clusters, sourceSubjects };
+	const { propositions, chains, edges, clusters, sourceSubjects } = graphView();
+	const relations = edges.flatMap(({ from, to, relation }) => relation ? [{ from, to, relation }] : []);
+	return { graph: { nodes: propositions, chains, relations }, clusters, sourceSubjects };
 }
 
 async function run(review: Review, { graph, clusters, sourceSubjects }: ReturnType<typeof reviewInput>, execute: typeof analyze, selection: ChatSettings) {
@@ -95,7 +96,30 @@ async function run(review: Review, { graph, clusters, sourceSubjects }: ReturnTy
 			},
 		});
 		if (signal.aborted) return;
-		job.suggestions = validSuggestions(graph, proposals, clusters, sourceSubjects);
+		if (review.revision !== graphContentRevision()) throw new ReviewError(stale);
+		const valid = validSuggestions(graph, proposals, clusters, sourceSubjects);
+		// Recheck the automatic subset independently. It must stand on its own
+		// even if the user declines every outstanding suggestion.
+		const clear = valid.filter(op => op.clear);
+		job.suggestions = valid.filter(op => !op.clear);
+		if (clear.length) {
+			const current = reviewInput();
+			if (!isDeepStrictEqual(sourceSubjects, current.sourceSubjects)) throw new ReviewError(stale);
+			const automatic = validSuggestions(current.graph, clear, current.clusters, sourceSubjects);
+			if (automatic.length) {
+				const labels = new Map(graph.nodes.map(n => [n.id, n.name]));
+				for (const c of clusters) labels.set(c.id, c.label ?? "Ohne Titel");
+				save(graphStore.readReviews(), job, automatic);
+				job.applied = automatic.map(op => ({
+					label: reviewLabel(op, id => labels.get(id) ?? id), reason: op.reason,
+				}));
+				review.revision = graphContentRevision();
+				if (job.suggestions.length) {
+					const next = reviewInput();
+					job.suggestions = validSuggestions(next.graph, job.suggestions, next.clusters, next.sourceSubjects);
+				}
+			}
+		}
 		job.phase = "ready";
 	} catch (error) {
 		if (signal.aborted) return;
@@ -111,7 +135,7 @@ const problem = (error: string, status = 409) => Response.json({ error }, { stat
 function status(runs: ReviewRun[]) {
 	const last = runs.at(-1);
 	const review = registry.__lhGraphReview;
-	if (review?.job.phase === "ready" && review.revision !== graphContentRevision()) {
+	if (review?.job.phase === "ready" && review.job.suggestions.length && review.revision !== graphContentRevision()) {
 		review.job = { ...review.job, phase: "failed", error: stale, suggestions: [] };
 	}
 	const result: ReviewStatus = { job: review?.job };
@@ -119,17 +143,22 @@ function status(runs: ReviewRun[]) {
 	return Response.json(result);
 }
 
-function commit(runs: ReviewRun[], changed: ReviewRun) {
-	// Only the confirmed ids persist. Undo removes one run, never replaces
-	// the graph with an old snapshot or touches later source contributions.
+function write(runs: ReviewRun[], changed: ReviewRun["operations"]) {
 	graphStore.writeReviews(runs);
-	delete registry.__lhGraphReview;
-	const regroup = changed.operations.some(op => op.kind === "group");
-	if (regroup || changed.operations.some(op => op.kind === "merge" || op.kind === "derive")) {
+	const regroup = changed.some(op => op.kind === "group" || op.kind === "ungroup");
+	if (changed.some(op => op.kind !== "title" && op.kind !== "rename")) {
 		try { settleGraphLayout(graphStore, chatStore, regroup); }
 		catch (err) { console.warn("Graph layout could not be refreshed", err); }
 	}
-	return status(runs);
+}
+
+// Both decisions belong to one undo step. Persist only graph operations.
+function save(runs: ReviewRun[], job: Job, suggestions: ReviewSuggestion[]) {
+	const operations = suggestions.map(({ reason: _reason, clear: _clear, ...op }) => op);
+	const last = runs.at(-1);
+	if (last?.id === job.id) last.operations.push(...operations);
+	else runs.push({ id: job.id, level: job.level, createdAt: new Date().toISOString(), operations });
+	write(runs, operations);
 }
 
 export async function graphReviewRequest(request: Request, execute = analyze) {
@@ -163,10 +192,15 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 		if (typeof id !== "string") return problem("Prüfung fehlt.", 400);
 		if (action === "undo") {
 			const last = runs.at(-1);
-			if (current || !last || id !== last.id) return problem("Lade den aktuellen Stand, bevor du den Durchlauf rückgängig machst.");
-			return commit(runs.slice(0, -1), last);
+			if ((current && current.job.id !== id) || !last || id !== last.id) return problem("Lade den aktuellen Stand, bevor du den Durchlauf rückgängig machst.");
+			write(runs.slice(0, -1), last.operations);
+			delete registry.__lhGraphReview;
+			return status(runs.slice(0, -1));
 		}
 		if (!current || current.job.id !== id) return problem("Prüfung nicht mehr verfügbar. Lade den Stand erneut.");
+		// Completion may win the race with a click on "cancel". Show the
+		// applied changes and undo action instead of discarding the receipt.
+		if (action === "cancel" && current.job.applied?.length) return status(runs);
 		if (action === "cancel" || action === "dismiss") {
 			current.controller.abort();
 			delete registry.__lhGraphReview;
@@ -183,12 +217,12 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 		const proposals = job.suggestions.filter((_, i) => selected.has(i));
 		const { graph, clusters, sourceSubjects } = reviewInput();
 		// Moving a chat between subjects leaves the graph ledgers untouched.
-		if (proposals.some(op => op.kind === "group") && !isDeepStrictEqual(current.sourceSubjects, sourceSubjects)) return problem(stale);
+		if (proposals.some(op => op.kind === "group" || op.kind === "ungroup") && !isDeepStrictEqual(current.sourceSubjects, sourceSubjects)) return problem(stale);
 		const valid = validSuggestions(graph, proposals, clusters, sourceSubjects);
 		if (valid.length !== proposals.length) return problem("Diese Auswahl ist nicht mehr anwendbar. Prüfe die Vorschläge erneut.");
-		const operations = valid.map(({ reason: _reason, ...op }) => op);
-		const accepted = { id, level: job.level, createdAt: new Date().toISOString(), operations };
-		return commit([...runs, accepted], accepted);
+		save(runs, job, valid);
+		delete registry.__lhGraphReview;
+		return status(runs);
 	} catch {
 		return problem("Die Graphprüfung konnte nicht gelesen oder gespeichert werden.", 500);
 	}

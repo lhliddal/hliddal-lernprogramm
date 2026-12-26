@@ -26,12 +26,19 @@ export function topicPartition(
 	// Resolve against today's surviving nodes and subjects. Last approval
 	// wins, even when two earlier group members have since been merged.
 	const topics = new Map<string, Cluster>();
+	const detached = new Set<string>();
 	const assigned = new Map<string, Cluster>();
 	for (const run of reviews) for (const op of run.operations) {
-		if (op.kind !== "group") continue;
+		if (op.kind !== "group" && op.kind !== "ungroup") continue;
 		for (const member of op.members) {
 			const id = owner.get(member) ?? member;
 			if (!subjects.has(id)) continue;
+			if (op.kind === "ungroup") {
+				assigned.delete(id);
+				detached.add(id);
+				continue;
+			}
+			detached.delete(id);
 			const subjectId = subjects.get(id);
 			const key = topicId(subjectId, op.name, op.parent);
 			let topic = topics.get(key);
@@ -49,7 +56,7 @@ export function topicPartition(
 	// other topic may compete. Automatic placements never vote in turn.
 	const neighbours = new Map<string, Set<string>>();
 	function consider(id: string, neighbour: string) {
-		if (assigned.has(id) || !assigned.has(neighbour)) return;
+		if (detached.has(id) || assigned.has(id) || !assigned.has(neighbour)) return;
 		if (!neighbours.has(id)) neighbours.set(id, new Set());
 		neighbours.get(id)!.add(neighbour);
 	}

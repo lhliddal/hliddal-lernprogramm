@@ -103,3 +103,14 @@ test("topics stay within subjects, skip conflicting members and allow adding a s
 	const extension = { ...group, members: ["d"] };
 	assert.deepEqual(validSuggestions(graph, [valid, extension], existing, subjects), [extension]);
 });
+
+test("dissolving topics and removing associations survives projection without mutating sources", () => {
+	const graph = { nodes: ["a", "b", "c"].map(node), chains: [chain("ab", ["a"], "b"), chain("ac", ["a"], "c")] };
+	const link = { kind: "link", from: "c", to: "b", relation: "Gegensatz zu" } as const;
+	const before = run({ kind: "group", members: ["a", "b", "c"], name: "Alt" }, link);
+	const detach = run({ kind: "ungroup", members: ["a"] }, { ...link, kind: "unlink", from: "b", to: "c" });
+	assert.equal(projectReviews(graph, [before]).relations?.length, 1);
+	assert.deepEqual(projectReviews(graph, [before, detach]), graph);
+	assert.deepEqual(topicPartition(graph, [before, detach], {}).find(c => c.topic)?.members, ["b", "c"]);
+	assert.ok(!topicPartition(graph, [before, detach, run({ kind: "ungroup", members: ["b", "c"] })], {}).some(c => c.topic));
+});

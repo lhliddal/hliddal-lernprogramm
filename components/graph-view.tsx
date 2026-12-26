@@ -1680,6 +1680,14 @@ export function GraphView({
 					{selected.node.mergedIds?.length ? (
 						<p className="mt-2 text-xs text-muted-foreground">{selected.node.mergedIds.length + 1} Knoten zusammengeführt</p>
 					) : null}
+					{snapshot?.edges.filter(e => e.relation && (e.from === selected.node.id || e.to === selected.node.id)).map(e => {
+						const name = (id: string) => snapshot.propositions.find(p => p.id === id)?.name;
+						return (
+							<div key={JSON.stringify([e.from, e.relation, e.to])} className="mt-3 border-t border-dotted pt-2 text-xs">
+								{name(e.from)} <span className="text-muted-foreground">· {e.relation} ·</span> {name(e.to)}
+							</div>
+						);
+					})}
 					{snapshot?.chains.filter(c => c.inferred && (c.conclusion === selected.node.id || c.premises.includes(selected.node.id))).map(c => {
 						const name = (id: string) => snapshot.propositions.find(p => p.id === id)?.name;
 						return (

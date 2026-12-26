@@ -1,5 +1,5 @@
 /** Shared folding of source records and projected review rows. */
-import type { GraphChain, GraphNode, ProvenancePoint } from "./contracts.ts";
+import type { GraphChain, GraphNode, GraphRelation, ProvenancePoint } from "./contracts.ts";
 import type { GraphStore } from "./ports.ts";
 
 /** A chain's merge key: sorted premises + conclusion — the identity an
@@ -151,6 +151,7 @@ export function simplifyChains(lines: GraphChain[]): GraphChain[] {
  *  rendering. The canvas-facing VIEW (implication nodes + untyped
  *  arrows) is deriveView() in graph.ts — the lossy image. */
 export interface DerivedGraph {
+	relations?: GraphRelation[];
 	nodes: GraphNode[];
 	chains: GraphChain[];
 }

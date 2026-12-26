@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { MIN_CLUSTER_SIZE } from "./clusters.ts";
-import type { Cluster, GraphChain } from "./contracts/graph.ts";
-import { getGraph, simplifyChains, type DerivedGraph } from "./graph-ledgers.ts";
+import { RELATIONS, type Cluster, type GraphChain, type GraphRelation } from "./contracts/graph.ts";
+import { chainKey, getGraph, simplifyChains, type DerivedGraph } from "./graph-ledgers.ts";
 import { topicId } from "./graph-topics.ts";
 import { birthSessionOf } from "./session-clusters.ts";
 import type { ReviewOperation, ReviewRun, ReviewSuggestion } from "./graph-review-types.ts";
@@ -21,6 +21,19 @@ function reviewState(graph: DerivedGraph) {
 		return id;
 	};
 	let chains = [...graph.chains];
+	const links = new Map<string, GraphRelation>();
+	function setLink({ from, to, relation }: GraphRelation, remove = false) {
+		from = resolve(from);
+		to = resolve(to);
+		if (!ids.has(from) || !ids.has(to) || from === to || !RELATIONS.includes(relation)) return false;
+		if ((relation === "Analogie zu" || relation === "Gegensatz zu") && to < from) [from, to] = [to, from];
+		const key = JSON.stringify([from, relation, to]);
+		if (remove) return links.delete(key);
+		if (links.has(key)) return false;
+		links.set(key, { from, to, relation });
+		return true;
+	}
+	for (const link of graph.relations ?? []) setLink(link);
 	const outgoing = new Map<string, GraphChain[]>();
 	function index(chain: GraphChain) {
 		for (const premise of chain.premises) {
@@ -46,7 +59,17 @@ function reviewState(graph: DerivedGraph) {
 		return false;
 	}
 
-	function apply(op: Extract<ReviewOperation, { kind: "merge" | "derive" }>, run: Pick<ReviewRun, "id" | "createdAt">): boolean {
+	function apply(op: ReviewOperation, run: Pick<ReviewRun, "id" | "createdAt">): boolean {
+		if (op.kind === "link" || op.kind === "unlink") return setLink(op, op.kind === "unlink");
+		if (op.kind === "remove") {
+			const key = chainKey(op.premises.map(resolve), resolve(op.conclusion));
+			const kept = chains.filter(c => chainKey(c.premises, c.conclusion) !== key);
+			if (kept.length === chains.length) return false;
+			chains = kept;
+			outgoing.clear();
+			chains.forEach(index);
+			return true;
+		}
 		if (op?.kind === "merge") {
 			const { from, into } = op;
 			if (!ids.has(from) || !ids.has(into) || from === into) return false;
@@ -56,6 +79,9 @@ function reviewState(graph: DerivedGraph) {
 			if (outgoing.get(from)?.some(c => c.inferred && c.premises.includes(into))) return false;
 			ids.delete(from);
 			redirects.set(from, into);
+			const previous = [...links.values()];
+			links.clear();
+			for (const link of previous) setLink(link);
 			outgoing.clear();
 			chains = chains.map(chain => {
 				if (chain.conclusion === from) return { ...chain, conclusion: into };
@@ -97,7 +123,7 @@ function reviewState(graph: DerivedGraph) {
 		const originals = simplifyChains(merged.chains.filter(chain => !chain.inferred));
 		return { nodes: merged.nodes, chains: originals.concat(merged.chains.filter(chain => chain.inferred)) };
 	}
-	return { apply, project, ids };
+	return { apply, project, ids, links };
 }
 
 export function projectReviews(graph: DerivedGraph, runs: readonly ReviewRun[]): DerivedGraph {
@@ -106,9 +132,10 @@ export function projectReviews(graph: DerivedGraph, runs: readonly ReviewRun[]):
 	const names = new Map<string, string>();
 	for (const run of runs) for (const op of run.operations) {
 		if (op.kind === "rename") names.set(op.id, op.name);
-		else if (op.kind === "merge" || op.kind === "derive") state.apply(op, run);
+		else state.apply(op, run);
 	}
 	const projected = state.project();
+	if (state.links.size) projected.relations = [...state.links.values()];
 	if (!names.size) return projected;
 	// Keep the original term searchable. The raw names and aliases used by
 	// the extraction pipeline stay exactly as they were.
@@ -117,7 +144,7 @@ export function projectReviews(graph: DerivedGraph, runs: readonly ReviewRun[]):
 		if (!name || name === node.name) return node;
 		return { ...node, name, aliases: [...new Set([...node.aliases, node.name])] };
 	});
-	return { nodes, chains: projected.chains };
+	return { ...projected, nodes };
 }
 
 function cleanName(value: unknown) {
@@ -136,13 +163,22 @@ export function validSuggestions(
 	const regions = new Map(clusters.map(c => [c.id, c]));
 	const subjects = new Map(graph.nodes.map(n => [n.id, sourceSubjects[birthSessionOf(n) ?? ""]]));
 	const groups = new Map<string, Extract<ReviewSuggestion, { kind: "group" }>>();
+	const grouped = new Set(clusters.filter(c => c.topic).flatMap(c => c.members));
 	const target = new Map<string, string | null>();
 	const seen = new Set<string>();
-	// Resolve identities first. A removed node must not rename its survivor.
-	const ordered = [...suggestions].sort((a, b) => Number(b?.kind === "merge") - Number(a?.kind === "merge"));
+	// Remove the exact reviewed edge before merging its endpoints. Then
+	// resolve identities so a discarded node cannot rename its survivor.
+	const order = (op: ReviewSuggestion) => op?.kind === "remove" || op?.kind === "unlink" ? 0 : op?.kind === "merge" ? 1 : 2;
+	const ordered = [...suggestions].sort((a, b) => order(a) - order(b));
 	for (const op of ordered) {
 		if (typeof op?.reason !== "string" || !op.reason.trim()) continue;
-		const reason = op.reason.trim();
+		const meta = { reason: op.reason.trim(), ...(op.clear === true && { clear: true }) };
+		if (op.kind === "ungroup") {
+			const members = [...new Set(op.members)].filter(id => grouped.has(id) && state.ids.has(id) && !seen.has("detach:" + id));
+			for (const id of members) seen.add("detach:" + id);
+			if (members.length) accepted.push({ kind: "ungroup", members, ...meta });
+			continue;
+		}
 		if (op.kind === "group") {
 			const name = cleanName(op.name);
 			const parent = cleanName(op.parent);
@@ -153,7 +189,8 @@ export function validSuggestions(
 			const id = topicId(subject, name, parent);
 			// A topic can span batches. Combine the proposed changes into one
 			// decision and leave conflicting assignments open.
-			if (!groups.has(id)) groups.set(id, { kind: "group", name, ...(parent && { parent }), members: [], reason });
+			if (!groups.has(id)) groups.set(id, { kind: "group", name, ...(parent && { parent }), members: [], ...meta });
+			else if (!op.clear) delete groups.get(id)!.clear;
 			for (const member of op.members) {
 				if (!state.ids.has(member)) continue;
 				target.set(member, target.has(member) && target.get(member) !== id ? null : id);
@@ -171,27 +208,35 @@ export function validSuggestions(
 				if (!region || region.topic || region.label === name || region.subjectTitle === name) continue;
 			}
 			seen.add(key);
-			accepted.push({ kind: op.kind, id: op.id, name, reason });
+			accepted.push({ kind: op.kind, id: op.id, name, ...meta });
 			continue;
 		}
 		if (!state.apply(op, { id: "preview", createdAt: "" })) continue;
-		accepted.push(op.kind === "merge"
-			? { kind: op.kind, from: op.from, into: op.into, reason }
-			: { kind: op.kind, premises: op.premises, conclusion: op.conclusion, reason });
+		if (op.kind === "link" || op.kind === "unlink") {
+			accepted.push({ kind: op.kind, from: op.from, to: op.to, relation: op.relation, ...meta });
+		} else if (op.kind === "merge") accepted.push({ kind: op.kind, from: op.from, into: op.into, ...meta });
+		else if (op.kind === "derive" || op.kind === "remove") {
+			accepted.push({ kind: op.kind, premises: op.premises, conclusion: op.conclusion, ...meta });
+		}
 	}
 	for (const [member, id] of target) if (id) groups.get(id)!.members.push(member);
 	const moving = new Set<string>();
 	for (const [id, group] of groups) {
+		if (!group.members.length) continue;
 		const existing = regions.get(id);
 		if (existing) {
 			const current = new Set(existing.members);
 			group.members = group.members.filter(member => !current.has(member));
 			if (!group.members.length) continue;
-		} else if (group.members.length < MIN_CLUSTER_SIZE) continue;
+		} else if (group.members.length < MIN_CLUSTER_SIZE) {
+			// Small surviving topics must still be movable as a whole.
+			const prior = clusters.find(c => c.topic && c.members.includes(group.members[0]!));
+			if (!prior || !prior.members.every(id => !state.ids.has(id) || group.members.includes(id))) continue;
+		}
 		for (const member of group.members) moving.add(member);
 		accepted.push(group);
 	}
 	// A heading for a source region that disappears would have no visible effect.
-	return accepted.filter(op => op.kind !== "title" ||
+	return accepted.filter(op => op.kind === "ungroup" ? !op.members.some(id => moving.has(id)) : op.kind !== "title" ||
 		regions.get(op.id)!.members.filter(id => state.ids.has(id) && !moving.has(id)).length >= MIN_CLUSTER_SIZE);
 }

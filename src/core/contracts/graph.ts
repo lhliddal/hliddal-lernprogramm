@@ -22,11 +22,16 @@ import type { CallUsage, ExtractionRunUsage } from "./chat.ts";
 import { parseComposerTokens } from "../composer-tokens.ts";
 import { filePathLabel } from "../file-paths.ts";
 
+/** Reviewed associations are canvas links only. Directed labels read from → to. */
+export const RELATIONS = ["Voraussetzung für", "Anwendung von", "Spezialfall von", "Analogie zu", "Gegensatz zu"] as const;
+export type GraphRelation = { from: string; to: string; relation: typeof RELATIONS[number] };
+
 /** Directed relation derived from stored reasoning chains, not an independent
  * ledger record. Canvas edges connect a single premise directly to its
  * conclusion, or multiple premises through a derived implication node.
  * Logical edges connect proposition premises directly to conclusions. */
 export interface GraphEdge {
+	relation?: GraphRelation["relation"];
 	inferred?: true;
 	from: string;
 	to: string;
@@ -38,7 +43,7 @@ export interface GraphEdge {
  * arg_ ID; single-premise chains render as direct arrows. Removing a
  * proposition cascades to chains referencing it. */
 export interface GraphChain {
-	/** Manually accepted inference. Never attributed to a source. */
+	/** Reviewed inference. Never attributed to a source. */
 	inferred?: true;
 	/** "arg_" + nanoid-like (store-assigned, the node-minting pattern). */
 	id: string;

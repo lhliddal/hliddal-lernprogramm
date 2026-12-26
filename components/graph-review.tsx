@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrushCleaningIcon, Loader2Icon, Undo2Icon } from "lucide-react";
-import { type ChatSettings, type Cluster, type GraphNode, type ModelCatalogEntry, type ReviewLevel, type ReviewStatus, type ReviewSuggestion } from "@/src/core";
+import { reviewLabel, type ChatSettings, type Cluster, type GraphNode, type ModelCatalogEntry, type ReviewLevel, type ReviewStatus, type ReviewSuggestion } from "@/src/core";
 import { ToolContentResponse } from "./ai-elements/message";
 import { HostCloseButton } from "./host-close-button";
 import { HostDialog } from "./host-dialog";
@@ -12,8 +12,8 @@ import { Hint } from "./ui/hint";
 
 const levels = {
 	quick: ["Zügig", "Auffällige Knoten und naheliegende Verbindungen"],
-	normal: ["Normal", "Alle Aussagen in thematischen Gruppen"],
-	deep: ["Ausführlich", "Gesamter Graph, auch über Quellen hinweg und mit verfügbaren Chatstellen · hoher Tokenverbrauch"],
+	normal: ["Normal", "Alle Themen, Zuordnungen und Zusammenhänge"],
+	deep: ["Ausführlich", "Gesamtstruktur, fachübergreifende Bezüge und verfügbare Chatstellen · hoher Tokenverbrauch"],
 } satisfies Record<ReviewLevel, string[]>;
 
 type Action =
@@ -60,6 +60,8 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 			}
 			if (change === "apply" || change === "undo") {
 				setOpen(false);
+			}
+			if (change === "apply" || change === "undo" || (next.job?.applied?.length && !job?.applied?.length)) {
 				window.dispatchEvent(new CustomEvent("lh:graph-revision", { detail: { review: true } }));
 			}
 			const grouped = action?.action === "apply" && action.indices.some(i => job?.suggestions[i]?.kind === "group");
@@ -85,6 +87,7 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 	}, [running, busy, error, load, status]);
 
 	const title = "Wissensgraph aufräumen";
+	const applied = job?.applied?.length ?? 0;
 	const hasPreview = job?.phase === "ready" && job.suggestions.length > 0;
 	const byId = useMemo(() => new Map(hasPreview ? nodes.map(n => [n.id, n] as const) : []), [nodes, hasPreview]);
 	const topics = useMemo(() => new Map(clusters.map(c => [c.id, c])), [clusters]);
@@ -103,8 +106,8 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 					className="relative flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent"
 					onClick={() => { setOpen(true); void load(); }}>
 					{running ? <Loader2Icon className="size-3.5 animate-spin" /> : <BrushCleaningIcon className="size-3.5" />}
-					<span className="@max-[48rem]/graph:sr-only">{hasPreview ? "Vorschläge" : "Aufräumen"}</span>
-					{hasPreview && <span className="absolute top-0 right-0 size-1.5 rounded-full bg-primary" />}
+					<span className="@max-[48rem]/graph:sr-only">{hasPreview ? "Vorschläge" : applied ? "Änderungen" : "Aufräumen"}</span>
+					{(hasPreview || applied > 0) && <span className="absolute top-0 right-0 size-1.5 rounded-full bg-primary" />}
 				</button>
 			</Hint>
 			{open && <HostDialog open aria-label={title} onClose={() => {
@@ -123,7 +126,7 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 				{!status && !error && <p role="status">Laden…</p>}
 				{status && !job && <>
 					<div className="min-h-0 space-y-3 overflow-y-auto">
-						<p className="text-muted-foreground">Die KI prüft Themengruppen, Namen, Duplikate und Herleitungen im gesamten Graphen. Du wählst aus, was du übernimmst.</p>
+						<p className="text-muted-foreground">Die KI ordnet Themen, vereinheitlicht Namen, führt Duplikate zusammen und prüft Verbindungen. Eindeutige Änderungen übernimmt sie direkt, bei Unsicherheit entscheidest du. Du kannst den Durchlauf rückgängig machen.</p>
 						<fieldset disabled={busy} className="space-y-1 disabled:opacity-50">
 							<legend className="sr-only">Prüftiefe</legend>
 							{(Object.keys(levels) as ReviewLevel[]).map(key => (
@@ -158,8 +161,15 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 						<p>Du kannst das Fenster schliessen. Die Prüfung läuft weiter.</p>
 					</div>}
 					{job.phase === "failed" && <p role="alert">{job.error || "Prüfung fehlgeschlagen."}</p>}
-					{job.phase === "ready" && !hasPreview && <p>Keine Änderungen vorgeschlagen.</p>}
+					{applied > 0 && <details open={!hasPreview} className="min-h-12 overflow-y-auto border-y py-2 text-xs">
+						<summary className="cursor-pointer font-medium">{applied} automatisch übernommen</summary>
+						{job.applied?.map(({ label, reason }, index) => <div key={index} className="mt-2 wrap-anywhere">
+							{label}<p className="text-muted-foreground">{reason}</p>
+						</div>)}
+					</details>}
+					{job.phase === "ready" && !hasPreview && !applied && <p>Keine Änderungen vorgeschlagen.</p>}
 					{hasPreview && (missing ? <p role="alert">Der Graph hat sich geändert. Verwirf die Vorschläge und prüfe erneut.</p> : <>
+						<p className="text-xs font-medium">Deine Entscheidung</p>
 						{job.suggestions.some(s => s.kind === "group") ?
 							<p className="text-xs text-muted-foreground">Der Graph ordnet eindeutig verknüpfte Knoten automatisch den bestätigten Themen zu. Deine Quellen bleiben erhalten.</p>
 							: job.suggestions.some(s => s.kind === "title") && <p className="text-xs text-muted-foreground">Thementitel gelten nur im Graphen. Chat- und Dateinamen bleiben erhalten.</p>}
@@ -179,8 +189,10 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 						</div>
 					</>)}
 					<footer className="flex flex-wrap justify-end gap-2">
+						{applied > 0 && last?.id === job.id && <Button size="sm" variant="ghost" disabled={busy}
+							onClick={() => void load({ action: "undo", id: job.id })}><Undo2Icon /> Durchlauf rückgängig</Button>}
 						<Button size="sm" variant="ghost" disabled={busy} onClick={() => void load({ action: running ? "cancel" : "dismiss", id: job.id })}>
-							{running ? "Prüfung abbrechen" : hasPreview ? "Vorschläge verwerfen" : "Zurück"}
+							{running ? "Prüfung abbrechen" : hasPreview ? "Offene verwerfen" : applied ? "Fertig" : "Zurück"}
 						</Button>
 						{hasPreview && !missing && <Button size="sm" disabled={busy || !selection.length}
 							onClick={() => void load({ action: "apply", id: job.id, indices: selection })}>Auswahl übernehmen</Button>}
@@ -192,7 +204,8 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 }
 
 function idsFor(s: Exclude<ReviewSuggestion, { kind: "title" }>) {
-	if (s.kind === "group") return s.members;
+	if ("members" in s) return s.members;
+	if ("relation" in s) return [s.from, s.to];
 	if (s.kind === "rename") return [s.id];
 	return s.kind === "merge" ? [s.from, s.into] : [...s.premises, s.conclusion];
 }
@@ -203,28 +216,18 @@ function ReviewItem({ suggestion: s, nodes, membership, cluster, checked, disabl
 }) {
 	const name = (id: string) => nodes.get(id)?.name;
 	const [expanded, setExpanded] = useState(false);
-	const label = () => {
-		switch (s.kind) {
-			case "group": {
-				const path = [membership.get(s.members[0]!)?.subjectTitle, s.parent].filter(Boolean).join(" › ");
-				return <>{path && <span className="font-normal text-muted-foreground">{path} › </span>}{s.name}</>;
-			}
-			case "rename": return `Knoten · «${name(s.id)}» → «${s.name}»`;
-			case "title": return `Thementitel · «${cluster?.label ?? "Ohne Titel"}» → «${s.name}»`;
-			case "merge": return `«${name(s.from)}» mit «${name(s.into)}» zusammenführen`;
-			case "derive": return `${s.premises.map(name).join(" ∧ ")} ⟹ ${name(s.conclusion)}`;
-		}
-	};
+	const label = reviewLabel(s, id => s.kind === "title" ? cluster?.label ?? "Ohne Titel" : name(id) ?? id);
+	const subject = s.kind === "group" && membership.get(s.members[0]!)?.subjectTitle;
 	return (
 		<div className="space-y-1 py-3 pr-2 wrap-anywhere">
 			<label className="flex cursor-pointer items-start gap-2">
 				<input type="checkbox" checked={checked} disabled={disabled} onChange={e => onToggle(e.target.checked)} className="mt-1 accent-primary" />
-				<span className="font-medium">{label()}</span>
+				<span className="font-medium">{subject && <span className="font-normal text-muted-foreground">{subject} › </span>}{label}</span>
 			</label>
 			<p className="ml-5 text-xs text-muted-foreground">{s.reason}</p>
 			<details className="ml-5 text-xs" onToggle={event => setExpanded(event.currentTarget.open)}>
-				<summary className="cursor-pointer">{s.kind === "group" ? `${s.members.length} Knoten ansehen` : s.kind === "title" ? "Zugehörige Knoten" : s.kind === "rename" ? "Aussage anzeigen" : "Aussagen vergleichen"}</summary>
-				{expanded && (s.kind === "group" ? <ul className="mt-2 space-y-1">
+				<summary className="cursor-pointer">{"members" in s ? "Knoten ansehen" : s.kind === "title" ? "Zugehörige Knoten" : s.kind === "rename" ? "Aussage anzeigen" : "Aussagen vergleichen"}</summary>
+				{expanded && ("members" in s ? <ul className="mt-2 space-y-1">
 					{s.members.map(id => {
 						const previous = membership.get(id);
 						return <li key={id}>{name(id)}{previous?.label && <span className="text-muted-foreground"> · bisher {[previous.parent, previous.label].filter(Boolean).join(" › ")}</span>}</li>;

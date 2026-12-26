@@ -137,3 +137,32 @@ it("reuses subject-specific topic paths across batches and accepts one addition 
 	assert.equal(calls, 3);
 	assert.deepEqual(suggestions, [{ kind: "group", ...addition }, { kind: "group", ...next }]);
 });
+
+it("reviews a large topic once, resolves only visible connection numbers and keeps clear decisions", async () => {
+	const nodes = Array.from({ length: 60 }, (_, i) => node(i));
+	const members = nodes.map(n => n.id);
+	const reason = "Präziser";
+	const step: FauxResponseStep = context => {
+		const batch = prompt(context);
+		if (!batch.clusters.length) return submit();
+		assert.equal(batch.clusters[0].topic, true);
+		assert.equal(batch.links[0].number, 1);
+		return submit([], [], {
+			remove: [{ number: 1, reason, clear: true }],
+			links: [{ from: "n_0", to: "n_1", relation: "Spezialfall von", reason }],
+			groups: [{ name: "Dynamik", members: ["topic_a"], reason, clear: true }],
+		});
+	};
+	const proposals = await reviewGraph({
+		graph: { nodes, chains: [], relations: [{ from: "n_0", to: "n_1", relation: "Analogie zu" }] },
+		clusters: [{ id: "topic_a", topic: true, label: "Alt", members }],
+		level: "normal", signal: new AbortController().signal,
+		engine: engine([() => submit([], [], { remove: [{ number: 2, reason }] }), step, step]),
+		excerpt: () => undefined, onProgress: () => {},
+	});
+	assert.deepEqual(proposals, [
+		{ kind: "unlink", from: "n_0", to: "n_1", relation: "Analogie zu", reason, clear: true },
+		{ kind: "link", from: "n_0", to: "n_1", relation: "Spezialfall von", reason },
+		{ kind: "group", name: "Dynamik", members, reason, clear: true },
+	]);
+});

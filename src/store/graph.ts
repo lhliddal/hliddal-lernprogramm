@@ -47,6 +47,7 @@ import type {
 	CoverageEntry,
 	SessionCheckpoint,
 } from "../core/contracts.ts";
+import { RELATIONS } from "../core/contracts/graph.ts";
 import type { ReviewRun } from "../core/graph-review-types.ts";
 import type { GraphStore } from "../core/ports.ts";
 
@@ -134,11 +135,14 @@ function isRun(value: unknown): value is ReviewRun {
 	if (!isRecord(value) || !isString(value.id) || !isString(value.createdAt)
 		|| (value.level !== "quick" && value.level !== "normal" && value.level !== "deep") || !Array.isArray(value.operations)) return false;
 	return value.operations.every(op => isRecord(op) && (
+		((op.kind === "link" || op.kind === "unlink") && isString(op.from) && isString(op.to)
+			&& RELATIONS.some(label => label === op.relation)) ||
+		(op.kind === "ungroup" && Array.isArray(op.members) && op.members.every(isString)) ||
 		((op.kind === "rename" || op.kind === "title") && isString(op.id) && isString(op.name)) ||
 		(op.kind === "group" && isString(op.name) && (op.parent === undefined || isString(op.parent))
 			&& Array.isArray(op.members) && op.members.every(isString)) ||
 		(op.kind === "merge" && isString(op.from) && isString(op.into)) ||
-		(op.kind === "derive" && isString(op.conclusion) && Array.isArray(op.premises) && op.premises.every(isString))
+		((op.kind === "derive" || op.kind === "remove") && isString(op.conclusion) && Array.isArray(op.premises) && op.premises.every(isString))
 	));
 }
 
@@ -259,7 +263,7 @@ export const graphStore: GraphStore & {
 				let changed = false;
 				for (const run of runs) {
 					const kept = run.operations.filter(op => {
-						if (op.kind === "group") {
+						if (op.kind === "group" || op.kind === "ungroup") {
 							const members = op.members.filter(id => nodes.has(id));
 							if (members.length !== op.members.length) changed = true;
 							op.members = members;

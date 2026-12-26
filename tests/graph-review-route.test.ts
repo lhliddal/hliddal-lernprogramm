@@ -30,7 +30,7 @@ const suggestions: ReviewSuggestion[] = [
 
 beforeEach(async () => {
 	const { job } = await state();
-	if (job) await POST(request({ action: "cancel", id: job.id }));
+	if (job) await POST(request({ action: "dismiss", id: job.id }));
 	graphStore.writeReviews([]);
 	graphStore.rewriteLedgers({ nodes: ["n_a", "n_b", "n_c", "n_d"].map(id => node(id)), chains: [] });
 });
@@ -220,5 +220,50 @@ it("suppresses displaced source headings and refuses a topic preview after a sub
 	assert.deepEqual(job.suggestions, [group]);
 	chatStore.saveHybrid(chat.id, { ...hybrid, subject: "math" });
 	assert.equal((await POST(request({ action: "apply", id: job.id, indices: [0] }))).status, 409);
+	assert.deepEqual(graphStore.readReviews(), []);
+});
+
+it("applies clear decisions immediately and undoes the mixed run together without touching the source", async () => {
+	const chain = { id: "arg_source", premises: ["n_a"], conclusion: "n_c", provenance: [], createdAt: "now" };
+	graphStore.rewriteLedgers({ chains: [chain] });
+	const label = { kind: "rename", id: "n_d", name: "Dynamik", reason: "Mehrdeutig" } as const;
+	await graphReviewRequest(request({ action: "start", level: "normal" }), async () => [
+		{ kind: "remove", premises: ["n_a"], conclusion: "n_c", reason: "Keine Folgerung", clear: true },
+		{ kind: "link", relation: "Analogie zu", from: "n_c", to: "n_a", reason: "Gemeinsame Struktur", clear: true },
+		label,
+	]);
+	const job = (await state()).job!;
+	assert.equal(job.applied?.length, 2);
+	assert.deepEqual(job.suggestions, [label]);
+	assert.deepEqual(graphView().edges, [{ from: "n_a", to: "n_c", relation: "Analogie zu" }]);
+	assert.deepEqual(graphView().logicalEdges, []);
+	assert.equal(graphView().chains.length, 0);
+	assert.deepEqual(graphStore.readChains(), [chain]);
+	assert.equal((await POST(request({ action: "apply", id: job.id, indices: [0] }))).status, 200);
+	assert.equal(graphStore.readReviews().length, 1);
+	assert.equal((await state()).last?.count, 3);
+	assert.equal(graphView().propositions.find(n => n.id === "n_d")?.name, "Dynamik");
+	assert.equal((await POST(request({ action: "undo", id: job.id }))).status, 200);
+	assert.deepEqual(graphView().chains, [chain]);
+	assert.deepEqual(graphView().edges, [{ from: "n_a", to: "n_c" }]);
+	assert.equal(graphView().propositions.find(n => n.id === "n_d")?.name, "n_d");
+});
+
+it("undo is available immediately and stale automatic decisions never write", async () => {
+	const clear = { ...suggestions[0]!, clear: true };
+	const start = { action: "start", level: "quick" };
+	await graphReviewRequest(request(start), async () => [clear]);
+	const job = (await state()).job!;
+	assert.equal(job.applied?.length, 1);
+	const lateCancel = await POST(request({ action: "cancel", id: job.id }));
+	assert.deepEqual((await lateCancel.json()).job.applied, job.applied);
+	assert.equal(graphView().propositions.length, 3);
+	assert.equal((await POST(request({ action: "undo", id: job.id }))).status, 200);
+	assert.equal(graphView().propositions.length, 4);
+	await graphReviewRequest(request(start), async () => {
+		graphStore.appendNode(node("n_fresh"));
+		return [clear];
+	});
+	assert.equal((await state()).job?.phase, "failed");
 	assert.deepEqual(graphStore.readReviews(), []);
 });
