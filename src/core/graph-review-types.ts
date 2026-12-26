@@ -10,6 +10,7 @@ export function partId(run: string, id: string, index: number) {
 	return `part_${run}_${id}_${index}`;
 }
 
+export type PlacementOrigin = "automatic" | "confirmed" | "manual";
 export type ReviewLevel = "quick" | "normal" | "deep";
 
 // Names are display overrides for existing ids. The preview explanation is transient.
@@ -19,8 +20,8 @@ export type ReviewOperation =
 	| { kind: "split"; id: string; parts: { name: string; statement: string }[] }
 	| ({ kind: "link" | "unlink" } & GraphRelation)
 	| { kind: "remove"; premises: string[]; conclusion: string }
-	| { kind: "ungroup"; members: string[] }
-	| { kind: "group"; name: string; parent?: string; members: string[] }
+	| { kind: "ungroup"; members: string[]; origin?: PlacementOrigin }
+	| { kind: "group"; name: string; parent?: string; members: string[]; origin?: PlacementOrigin }
 	| { kind: "rename"; id: string; name: string }
 	| { kind: "title"; id: string; name: string }
 	| { kind: "merge"; from: string; into: string; combine?: true }

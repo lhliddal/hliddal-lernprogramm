@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import type { Cluster } from "./contracts/graph.ts";
 import type { DerivedGraph } from "./graph-ledgers.ts";
-import { partId, type ReviewRun } from "./graph-review-types.ts";
+import type { ReviewRun } from "./graph-review-types.ts";
+import { latestPlacements } from "./review-structure.ts";
 import { birthSessionOf, birthSessionPartition } from "./session-clusters.ts";
 
 /** An explicit graph placement leaves the learning chat and original import intact. */
@@ -28,11 +29,9 @@ export function topicPartition(
 	graph: DerivedGraph, reviews: readonly ReviewRun[], sourceSubjects: Readonly<Record<string, string>>,
 ): Cluster[] {
 	const subjects = new Map<string, string | undefined>();
-	const owner = new Map<string, string>();
 	for (const node of graph.nodes) {
 		const birth = birthSessionOf(node);
 		subjects.set(node.id, birth ? sourceSubjects[birth] : undefined);
-		for (const id of node.mergedIds ?? []) owner.set(id, node.id);
 	}
 
 	// Resolve against today's surviving nodes and subjects. Last approval
@@ -40,32 +39,21 @@ export function topicPartition(
 	const topics = new Map<string, Cluster>();
 	const detached = new Set<string>();
 	const assigned = new Map<string, Cluster>();
-	const parts = new Map<string, string[]>();
-	for (const run of reviews) for (const op of run.operations) {
-		if (op.kind === "split" && !subjects.has(op.id)) parts.set(op.id, op.parts.map((_, i) => partId(run.id, op.id, i)));
-	}
-	for (const run of reviews) for (const op of run.operations) {
-		if (op.kind !== "group" && op.kind !== "ungroup") continue;
-		for (const member of op.members.flatMap(id => parts.get(id) ?? [id])) {
-			const id = owner.get(member) ?? member;
-			if (!subjects.has(id)) continue;
-			if (op.kind === "ungroup") {
-				assigned.delete(id);
-				detached.add(id);
-				continue;
-			}
-			detached.delete(id);
-			const subjectId = subjects.get(id);
-			const key = topicId(subjectId, op.name, op.parent);
-			let topic = topics.get(key);
-			if (!topic) {
-				topic = { id: key, topic: true, label: op.name, members: [] };
-				if (subjectId) topic.subjectId = subjectId;
-				if (op.parent) topic.parent = op.parent;
-				topics.set(key, topic);
-			}
-			assigned.set(id, topic);
+	for (const [id, op] of latestPlacements(reviews, graph.nodes)) {
+		if (op.kind === "ungroup") {
+			detached.add(id);
+			continue;
 		}
+		const subjectId = subjects.get(id);
+		const key = topicId(subjectId, op.name, op.parent);
+		let topic = topics.get(key);
+		if (!topic) {
+			topic = { id: key, topic: true, label: op.name, members: [] };
+			if (subjectId) topic.subjectId = subjectId;
+			if (op.parent) topic.parent = op.parent;
+			topics.set(key, topic);
+		}
+		assigned.set(id, topic);
 	}
 
 	// Collect votes before placing anyone. Cross-subject links stay visible,

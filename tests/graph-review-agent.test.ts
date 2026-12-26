@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { createFauxCore, fauxAssistantMessage, fauxToolCall, type FauxResponseStep, type JsonObject, type TranscriptContext } from "@earendil-works/pi-ai";
-import { reviewGraph } from "../src/agent/subagents/graph-review.ts";
+import { reviewGraph, verifyReview } from "../src/agent/subagents/graph-review.ts";
 import type { GraphNode } from "../src/core/contracts.ts";
 
 function node(i: number): GraphNode {
@@ -217,7 +217,9 @@ it("keeps a dispersed topic intact, exposes disconnected ideas and assesses path
 			})], { stopReason: "toolUse" });
 		}]),
 	});
-	assert.ok(proposals.some(p => p.kind === "group" && p.members.length === 60 && !p.clear));
+	const moved = proposals.filter(p => p.kind === "group");
+	assert.deepEqual(moved.map(p => p.name).sort(), ["Drehmoment", "Energie"]);
+	assert.ok(moved.every(p => p.parent === "Mechanik" && p.members.length === 30 && !p.clear));
 	assert.ok(proposals.some(p => p.kind === "assign" && p.id === "a" && p.subject === "A" && !p.clear));
 });
 
@@ -245,4 +247,37 @@ it("reuses completed sections and their suggestions when a later section fails",
 	assert.ok(total > 1);
 	assert.equal(completed.length, total);
 	assert.equal(result[0]?.kind, "rename");
+});
+
+it("checks only open proposals and reserves questions for personal choices", async () => {
+	const nodes = [node(0), node(1), node(2), node(3)];
+	const decisions = await verifyReview({
+		graph: { nodes, chains: [] }, level: "normal", signal: new AbortController().signal,
+		clusters: [], excerpt: id => "Original " + id, onProgress() {},
+		engine: engine([context => {
+			const batch = prompt(context);
+			assert.equal(batch.cases.length, 3);
+			assert.equal(batch.statements[0].excerpt, "Original n_1");
+			return fauxAssistantMessage([fauxToolCall("verify_review", { results: [
+				{ number: 1, decision: "apply", reason: "Aus Original belegt" },
+				{ number: 2, decision: "keep", reason: "Zu wenig Evidenz" },
+				{ number: 3, decision: "personal", reason: "Zwei eigene Konventionen" },
+			] })], { stopReason: "toolUse" });
+		}]),
+	}, nodes.map((n, i) => ({ kind: "rename", id: n.id, name: "Neu " + i, reason: "Name", clear: !i })), new Set());
+	assert.deepEqual(decisions.map(op => ["id" in op && op.id, op.clear]), [["n_0", true], ["n_1", true], ["n_3", false]]);
+});
+
+it("keeps all incoming links and complete premises for a changed node across batches", async () => {
+	const { reviewContext } = await import("../src/agent/subagents/graph-review-context.ts");
+	const nodes = Array.from({ length: 62 }, (_, i) => node(i));
+	const relations = nodes.slice(1).map(n => ({ from: n.id, to: "n_0", relation: "Anwendung von" as const }));
+	const chains = [{ id: "arg_a", premises: ["n_1", "n_61"], conclusion: "n_0", provenance: [], createdAt: "" }];
+	const { batches } = reviewContext({ nodes, chains, relations }, [], new Map(), "normal", 14000, new Set(["n_0"]));
+	const links = batches.flatMap(b => b.links);
+	assert.equal(links.length, relations.length);
+	assert.equal(new Set(links.map(l => l.from)).size, links.length);
+	assert.deepEqual(batches.flatMap(b => b.chains.map(c => c.premises)), [chains[0]!.premises]);
+	for (const b of batches) for (const chain of b.chains)
+		for (const id of [...chain.premises, chain.conclusion]) assert.ok(b.nodes.some(n => n.id === id));
 });

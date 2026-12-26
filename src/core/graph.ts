@@ -92,6 +92,7 @@ function newGraphChainId(): string {
 /** Chat batches mark individual messages as covered. Notes batches
  * checkpoint the part number under the source id and import timestamp. */
 export interface MergeSource {
+	onNotesMerged?: (resolved: ReadonlyMap<string, string>) => void;
 	notesPart?: number;
 	foldedAt: string;
 	/** The batch being merged (chat path): one entry per message in the
@@ -261,6 +262,7 @@ export function mergeFindings(
 		for (const entry of source.coverage) ledgers.appendCoverage(entry);
 	} else {
 		ledgers.appendCheckpoint({ chatId, foldedAt: source.foldedAt, ...(source.notesPart && { notesPart: source.notesPart }) });
+		source.onNotesMerged?.(mapping);
 	}
 	return stats;
 }

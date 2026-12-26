@@ -1,3 +1,4 @@
+import { captureImportExcerpts } from "./review-sources.ts";
 import { savePendingNotes, clearPendingNotes } from "../store/pending-notes.ts";
 import { callUsage } from "../core/prices.ts";
 import { newMessageId, newUserMessage, activeProblemCallOf, practiceConclusionPair } from "../core/native-messages.ts";
@@ -202,6 +203,7 @@ const jobRunner = createJobRunner({
 const extractionDeps: ExtractionPipelineDeps = {
 	saveNotes: (id, input) => savePendingNotes(id, { ...input, settings: {} }),
 	clearNotes: clearPendingNotes,
+	captureImportExcerpts,
 	...stores,
 	getChunkTokens: () => effectiveSettings().graph.extractionChunkTokens,
 	stageProvider: (role) => resolveStageProvider(role),

@@ -1,3 +1,5 @@
+import { placementOrigins } from "../core/review-structure.ts";
+import { importExcerptReader } from "./review-sources.ts";
 import { planGraphChat, reviewScope, type GraphConversation, type GraphPlan } from "../agent/subagents/graph-chat.ts";
 import { graphConversation, subjectPreview } from "./graph-chat.ts";
 import { saveSubjectCatalog } from "./subject-catalog.ts";
@@ -5,7 +7,7 @@ import { readSubjectCatalog } from "../agent/subjects.ts";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { piEngineForSpec } from "../agent/models.ts";
-import { reviewGraph, ReviewInputChanged, type ReviewCheckpoint } from "../agent/subagents/graph-review.ts";
+import { verifyReview, reviewGraph, ReviewInputChanged, type ReviewCheckpoint } from "../agent/subagents/graph-review.ts";
 import { connectionBackgroundAllowed } from "../agent/subscription-connections.ts";
 import { ANTIGRAVITY_PROVIDER } from "../core/contracts/antigravity.ts";
 import type { ChatSettings } from "../core/contracts/chat.ts";
@@ -42,8 +44,9 @@ const { graphStore, chatStore, settingsStore } = stores;
 
 class ReviewError extends Error {}
 
-// Only use anchored tutor prose. Import paths are labels, not file access grants.
+// Use anchored chat passages or excerpts captured at import, never a path from a label.
 function excerptReader(graph: DerivedGraph) {
+	const imported = importExcerptReader(graph);
 	const nodes = new Map(graph.nodes.map(node => [node.id, node]));
 	const texts = new Map<string, Map<string, string>>();
 	return (id: string) => {
@@ -63,6 +66,7 @@ function excerptReader(graph: DerivedGraph) {
 			const text = texts.get(chatId)?.get(messageId);
 			if (text) return text;
 		}
+		return imported(id);
 	};
 }
 
@@ -79,7 +83,27 @@ async function analyze({ model, thinkingLevel, chat, onPlan, ...options }: Analy
 	const engine = piEngineForSpec({ ...spec, thinkingLevel: thinkingLevel ?? spec.thinkingLevel },
 		true, undefined, () => settings?.models?.cheap?.cacheRetention);
 	const input = { ...options, engine };
-	if (!chat) return reviewGraph(input);
+	if (!chat) {
+		const runs = graphStore.readReviews();
+		const last = runs.findLast(r => r.level === "deep" || r.level === "normal");
+		const changed = new Set<string>();
+		if (last && input.level === "normal") {
+			for (const node of input.graph.nodes) if (node.createdAt > last.createdAt) changed.add(node.id);
+			for (const chain of input.graph.chains) if (chain.createdAt > last.createdAt) {
+				changed.add(chain.conclusion);
+				for (const id of chain.premises) changed.add(id);
+			}
+		}
+		let sections = 0;
+		const proposals = await reviewGraph({ ...input, changed: changed.size ? changed : undefined,
+			onProgress(done, total) {
+				sections = total;
+				input.onProgress(done, total);
+			},
+		});
+		const valid = validSuggestions(input.graph, proposals, input.clusters, input.sourceSubjects, new Set(input.catalog?.subjects.map(s => s.id)));
+		return verifyReview(input, valid, previousPlacements(runs, input.graph), sections);
+	}
 	const plan = await planGraphChat(chat, input);
 	onPlan(plan);
 	if (!plan.review) return [];
@@ -94,6 +118,10 @@ function reviewInput() {
 	const { propositions, chains, edges, clusters, sourceSubjects } = view;
 	const relations = edges.flatMap(({ from, to, relation }) => relation ? [{ from, to, relation }] : []);
 	return { view, graph: { nodes: propositions, chains, relations }, clusters, sourceSubjects };
+}
+
+function previousPlacements(runs: ReviewRun[], graph: DerivedGraph) {
+	return new Set([...placementOrigins(runs, graph.nodes)].flatMap(([id, origin]) => origin === "automatic" ? [] : [id]));
 }
 
 async function run(review: Review, { view, graph, clusters, sourceSubjects }: ReturnType<typeof reviewInput>, execute: typeof analyze) {
@@ -117,7 +145,7 @@ async function run(review: Review, { view, graph, clusters, sourceSubjects }: Re
 					job.chat.changes = preview.changes;
 				}
 			},
-			excerpt: job.level === "deep" ? excerptReader(graph) : () => undefined,
+			excerpt: excerptReader(graph),
 			onProgress(done, total) {
 				job.done = done;
 				job.total = total;
@@ -135,8 +163,7 @@ async function run(review: Review, { view, graph, clusters, sourceSubjects }: Re
 		// Previous explicit placements include legacy runs without a marker
 		// distinguishing a manual choice. Ask before overriding them.
 		const runs = graphStore.readReviews();
-		const placed = new Set(runs.flatMap(run => run.operations.flatMap(op =>
-			op.kind === "group" || op.kind === "ungroup" ? op.members : [])));
+		const placed = previousPlacements(runs, graph);
 		for (const op of valid) {
 			if ("members" in op && op.members.some(id => placed.has(id))) delete op.clear;
 		}
@@ -181,7 +208,7 @@ function reviewFailure(error: unknown) {
 	if (error instanceof ReviewInputChanged) return "Modell oder Prüfinhalt geändert. Starte die Prüfung neu.";
 	if (error instanceof ReviewError) return error.message;
 	const message = error instanceof Error ? error.message : "";
-	if (/keine Graphprüfung eingereicht|keine Strukturprüfung eingereicht|keine Antwort des Graph-Chats/i.test(message))
+	if (/keine Graphprüfung eingereicht|keine Strukturprüfung eingereicht|keine gültige Zweitprüfung eingereicht|keine Antwort des Graph-Chats/i.test(message))
 		return "Das Modell hat keine gültige Antwort für diesen Abschnitt geliefert.";
 	if (/\b429\b|rate.?limit|quota|usage limit/i.test(message)) return "Nutzungslimit beim Anbieter erreicht. Versuche es später erneut.";
 	if (/\b(401|403)\b|unauthorized|forbidden|authentication|invalid.?api.?key/i.test(message)) return "Der Anbieter verweigert den Zugriff. Prüfe die Anmeldung.";
@@ -215,7 +242,10 @@ function write(runs: ReviewRun[], changed: ReviewRun["operations"]) {
 
 // Both decisions belong to one undo step. Persist only graph operations.
 function save(runs: ReviewRun[], job: Job, suggestions: ReviewSuggestion[], extra: ReviewRun["operations"] = []) {
-	const operations = [...extra, ...suggestions.map(({ reason: _reason, clear: _clear, ...op }) => op)];
+	const operations: ReviewRun["operations"] = [...extra, ...suggestions.map(({ reason: _reason, clear, ...op }) => {
+		if ("members" in op) op.origin = job.chat ? "manual" : clear ? "automatic" : "confirmed";
+		return op;
+	})];
 	if (!operations.length) return;
 	const last = runs.at(-1);
 	if (last?.id === job.id) last.operations.push(...operations);

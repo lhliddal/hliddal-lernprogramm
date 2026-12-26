@@ -1,15 +1,50 @@
-import type { Cluster, GraphNode } from "../../core/contracts.ts";
+import type { Cluster, GraphChain, GraphNode, GraphRelation } from "../../core/contracts.ts";
 import type { DerivedGraph } from "../../core/graph.ts";
 import type { ReviewLevel } from "../../core/graph-review-types.ts";
 import { createPropositionCandidateSearch } from "../../core/proposition-candidates.ts";
 import { birthSessionOf } from "../../core/session-clusters.ts";
 
-type Batch = { nodes: GraphNode[]; focus: Set<string> };
+type Argument = Pick<GraphChain, "premises" | "conclusion" | "inferred">;
+type Batch = {
+	role: "knowledge" | "connections";
+	nodes: GraphNode[];
+	focus: Set<string>;
+	links: (GraphRelation & { number: number })[];
+	chains: (Argument & { number: number })[];
+};
+
+function batch(role: Batch["role"], nodes: GraphNode[]): Batch {
+	return { role, nodes, focus: new Set(nodes.map(n => n.id)), links: [], chains: [] };
+}
+
+/** A compact topology for the planner. Topic numbers are local to this summary.
+ * Count an argument only once for each contributing topic, even when several
+ * premises are from there. The exact premise sets stay in the review batches. */
+function topology(regions: Cluster[], graph: DerivedGraph) {
+	const owner = new Map<string, number>();
+	const topics = regions.map((c, i) => {
+		for (const id of c.members) owner.set(id, i + 1);
+		return [i + 1, c.subjectTitle ?? c.subjectId, c.parent, c.label, c.members.length];
+	});
+	const counts = new Map<string, number[]>();
+	function count(from: number | undefined, to: number | undefined, kind: 2 | 3) {
+		if (!from || !to) return;
+		const key = from + ":" + to;
+		const row = counts.get(key) ?? [from, to, 0, 0];
+		row[kind] = row[kind]! + 1;
+		counts.set(key, row);
+	}
+	for (const { premises, conclusion } of graph.chains) {
+		for (const source of new Set(premises.map(p => owner.get(p)))) count(source, owner.get(conclusion), 2);
+	}
+	for (const { from, to } of graph.relations ?? []) count(owner.get(from), owner.get(to), 3);
+	return { topics, connections: [...counts.values()] };
+}
 
 /** Review complete topics where possible. Context nodes can explain a missing
  * link without losing their own turn in the topic where they belong. */
 export function reviewContext(graph: DerivedGraph, clusters: readonly Cluster[], subjects: Map<string, string | undefined>,
-	level: ReviewLevel, budget: number) {
+	level: ReviewLevel, budget: number, changed?: ReadonlySet<string>) {
 	const { nodes, chains, relations = [] } = graph;
 	const search = createPropositionCandidateSearch(nodes);
 	const byId = new Map(nodes.map(n => [n.id, n]));
@@ -57,6 +92,7 @@ export function reviewContext(graph: DerivedGraph, clusters: readonly Cluster[],
 	const pending = new Set(quick ? ranked : [
 		...regions.flatMap(c => c.members.flatMap(id => byId.get(id) ?? [])), ...ranked,
 	]);
+	if (changed) for (const n of pending) if (!changed.has(n.id)) pending.delete(n);
 	while (pending.size) {
 		const group = new Set<GraphNode>();
 		let remaining = budget;
@@ -97,34 +133,77 @@ export function reviewContext(graph: DerivedGraph, clusters: readonly Cluster[],
 			if (group.size >= limit) break;
 		}
 		if (!group.size) throw new Error("Die Aussage ist für die Graphprüfung zu lang.");
-		const focus = new Set([...group].map(n => n.id));
-		if (!quick) {
-			// Reserve room for comparison across topic and source boundaries.
-			const extra = deep ? 20 : 10;
-			let room = Math.min(budget / 2, 400 * extra);
-			function compare(n?: GraphNode) {
-				if (!n || group.has(n) || group.size >= focus.size + extra || cost.get(n.id)! > room) return;
-				group.add(n);
-				room -= cost.get(n.id)!;
-			}
-			for (const { from, to } of relations) {
-				if (focus.has(from)) compare(byId.get(to));
-				if (focus.has(to)) compare(byId.get(from));
-			}
-			const seeds = [...group].filter(n => focus.has(n.id));
-			seeds.sort((a, b) => sizes[component.get(a.id)!]! - sizes[component.get(b.id)!]!);
-			for (const seed of seeds) {
-				if (group.size >= focus.size + extra) break;
-				if (!deep && !isolated(seed) && labels.get(seed.name) === 1) continue;
-				const hits = search(seed).map(hit => hit.node).filter(n => !focus.has(n.id));
-				compare(hits.find(n => n.name === seed.name));
-				compare(hits.find(n => component.get(n.id) !== component.get(seed.id)));
-				if (deep) compare(hits.find(n => subjects.get(n.id) !== subjects.get(seed.id)) ??
-					hits.find(n => birthSessionOf(n) !== birthSessionOf(seed)));
-			}
-		}
-		batches.push({ nodes: [...group], focus });
+		batches.push(batch("knowledge", [...group]));
 		if (quick) break;
 	}
-	return { batches, component, isolated };
+
+	// Spend comparison space on complete arguments before lexical matches.
+	// An argument belongs to one batch, never to separate premise slices.
+	const owners = new Map<string, Batch>();
+	const extra = quick ? 0 : deep ? 20 : 10;
+	const room = new Map<Batch, number>();
+	const edgeRoom = new Map<Batch, number>();
+	for (const b of batches) {
+		for (const id of b.focus) owners.set(id, b);
+		room.set(b, Math.min(budget / 2, 400 * extra));
+		edgeRoom.set(b, budget / 2);
+	}
+	function include(b: Batch, members: GraphNode[]) {
+		const add = members.filter(n => !b.nodes.includes(n));
+		if (b.nodes.length + add.length > (b.role === "knowledge" ? b.focus.size + extra : limit + extra)) return false;
+		const size = add.reduce((sum, n) => sum + cost.get(n.id)!, 0);
+		if (size > room.get(b)!) return false;
+		room.set(b, room.get(b)! - size);
+		b.nodes.push(...add);
+		if (b.role === "connections") for (const n of add) b.focus.add(n.id);
+		return true;
+	}
+	const overflow: Batch[] = [];
+	function place(edge: Argument | GraphRelation) {
+		const ids = "from" in edge ? [edge.from, edge.to] : [edge.conclusion, ...edge.premises];
+		const members = ids.map(id => byId.get(id)!);
+		if (!members.every(Boolean)) return; // A scoped review may omit an endpoint.
+		const targets = new Set(ids.flatMap(id => owners.get(id) ?? []));
+		if (!targets.size) return;
+		const missing = (b: Batch) => members.filter(n => !b.nodes.includes(n)).length;
+		const size = JSON.stringify(edge).length + 16;
+		const fits = (b: Batch) => edgeRoom.get(b)! >= size && include(b, members);
+		let destination = [...targets].sort((a, b) => missing(a) - missing(b)).find(fits);
+		if (!destination) {
+			if (quick) return;
+			destination = overflow.find(fits);
+			if (!destination) {
+				destination = batch("connections", members);
+				overflow.push(destination);
+				room.set(destination, budget - members.reduce((sum, n) => sum + cost.get(n.id)!, 0));
+				edgeRoom.set(destination, budget / 2);
+			}
+		}
+		edgeRoom.set(destination, edgeRoom.get(destination)! - size);
+		if ("from" in edge) destination.links.push({ ...edge, number: 0 });
+		else destination.chains.push({ ...edge, number: 0 });
+	}
+	for (const { premises, conclusion, inferred } of chains) place({ premises, conclusion, inferred });
+	for (const edge of relations) place(edge);
+	for (const b of batches) {
+		if (quick) break;
+		const seeds = b.nodes.filter(n => b.focus.has(n.id));
+		seeds.sort((a, b) => sizes[component.get(a.id)!]! - sizes[component.get(b.id)!]!);
+		for (const seed of seeds) {
+			if (b.nodes.length >= b.focus.size + extra) break;
+			if (!deep && !isolated(seed) && labels.get(seed.name) === 1) continue;
+			const hits = search(seed).map(hit => hit.node).filter(n => !b.focus.has(n.id));
+			const compare = (n?: GraphNode) => n && include(b, [n]);
+			compare(hits.find(n => n.name === seed.name));
+			compare(hits.find(n => component.get(n.id) !== component.get(seed.id)));
+			if (deep) compare(hits.find(n => subjects.get(n.id) !== subjects.get(seed.id)) ??
+				hits.find(n => birthSessionOf(n) !== birthSessionOf(seed)));
+		}
+	}
+	batches.push(...overflow);
+	for (const b of batches) {
+		let number = 0;
+		for (const edge of [...b.links, ...b.chains]) edge.number = ++number;
+	}
+	return { batches, component, isolated, overview: topology(regions, graph) };
 }

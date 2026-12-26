@@ -12,8 +12,8 @@ import { Hint } from "./ui/hint";
 
 const levels = {
 	quick: ["Zügig", "Prüft auffällige, isolierte und mögliche doppelte Knoten."],
-	normal: ["Normal", "Prüft Themen, Lernwert und fehlende Verbindungen."],
-	deep: ["Ausführlich", "Vergleicht zusätzlich Fächer und Chatstellen und prüft die Gesamtstruktur. Braucht mehr Tokens."],
+	normal: ["Normal", "Prüft neue Aussagen und ihre Verbindungen. Ohne Zuwachs prüft es alle Themen."],
+	deep: ["Ausführlich", "Prüft die ganze Karte mit Quellen, fachübergreifenden Herleitungen und Themenstruktur. Braucht mehr Tokens."],
 } satisfies Record<ReviewLevel, string[]>;
 
 type Action =
@@ -253,7 +253,7 @@ export function GraphReviewControl({ nodes, clusters, onRearrange }: { onRearran
 					</details>}
 				</div>
 				{status && !job && !chat && <footer className="flex shrink-0 flex-col gap-3 border-t p-4">
-					<p className="font-sans text-sm text-foreground/80">Eindeutige Änderungen gelten sofort. Bei Unsicherheit entscheidest du. Du kannst den Lauf rückgängig machen.</p>
+					<p className="font-sans text-sm text-foreground/80">Eindeutige Änderungen gelten sofort. Bei fehlenden Belegen bleibt die Karte unverändert. Persönliche Entscheidungen triffst du. Du kannst den Lauf rückgängig machen.</p>
 					<Button disabled={busy} onClick={() => void load({
 						action: "start", level, model: model && { provider: model.provider, id: model.id }, thinkingLevel,
 					})}>Prüfung starten</Button>

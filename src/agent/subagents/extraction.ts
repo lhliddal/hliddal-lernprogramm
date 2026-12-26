@@ -836,6 +836,8 @@ export interface ExtractionModels {
 export interface ExtractionPipelineDeps extends GraphDeps, ExtractionModels {
 	saveNotes?: (id: string, input: { importedAt: string; chunks: string[]; comment?: string }) => void;
 	clearNotes?: (id: string) => void;
+	captureImportExcerpts?: (id: string, importedAt: string, part: number, chunk: string,
+		propositions: SessionFindings["propositions"], resolved: ReadonlyMap<string, string>) => void;
 	/** The chunk budget — the transcript-token share of the extractor's
 	 *  context; batches fill to it (the trigger fires on the same number,
 	 *  read fresh per turn by the composition root). OPTIONAL with the
@@ -1575,7 +1577,16 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 									findings,
 									auditResult,
 									{ chatStore, graphStore },
-									{ foldedAt: input.importedAt, notesPart: chunkIndex + 1 },
+									{
+										foldedAt: input.importedAt, notesPart: chunkIndex + 1,
+										onNotesMerged: resolved => {
+											try {
+												deps.captureImportExcerpts?.(id, input.importedAt, chunkIndex + 1, chunk, findings.propositions, resolved);
+											} catch {
+												console.warn(`[extraction ${id}] Unable to cache review excerpts for part ${chunkIndex + 1}`);
+											}
+										},
+									},
 								);
 								// Capture the committed merge BEFORE layout/usage can fail.
 								mergedStats.nodes += merged.nodes;

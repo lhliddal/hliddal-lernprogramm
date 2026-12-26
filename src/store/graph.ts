@@ -35,6 +35,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { GRAPH_REVIEWS_FILE, LEDGER_FILES, POSITIONS_FILE, SOURCES_FILE } from "../../config.ts";
+import { clearNoteExcerpts } from "./note-excerpts.ts";
 import { assertGraphFormat, ensureGraphFormat } from "./graph-format.ts";
 import { removeLeftoverTemps, writeFileAtomicSync } from "./atomic-write.ts";
 import type {
@@ -212,6 +213,7 @@ export const graphStore: GraphStore & {
 	upsertSource(source: NotesSource): void {
 		const all = readSourceMap();
 		const prev = all[source.id];
+		if (prev && prev.importedAt !== source.importedAt) clearNoteExcerpts(source.id);
 		all[source.id] = prev ? { ...source, extractions: prev.extractions } : source;
 		writeSourceMap(all);
 	},
@@ -222,7 +224,11 @@ export const graphStore: GraphStore & {
 		if (ids.size === 0) return 0;
 		const all = readSourceMap();
 		let removed = 0;
-		for (const id of ids) if (Object.hasOwn(all, id)) { delete all[id]; removed++; }
+		for (const id of ids) if (Object.hasOwn(all, id)) {
+			clearNoteExcerpts(id);
+			delete all[id];
+			removed++;
+		}
 		if (removed === 0) return 0;
 		writeFileAtomicSync(SOURCES_FILE, JSON.stringify(all, null, "\t"));
 		removeLeftoverTemps(SOURCES_FILE); // crash leftovers would still hold the deleted sources
