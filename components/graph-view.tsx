@@ -7,7 +7,7 @@ import { GraphFolderFilterControl, useGraphFolderSelection } from "@/components/
 import { useSourceDirectory } from "@/components/source-directory";
 import { NotesImportControl, NotesImportErrors, NotesImportNotices, useNotesImport } from "@/components/notes-import.tsx";
 import { PluginGraphActions } from "@/components/plugin-chrome";
-import { GraphDisplay, useGraphDisplay } from "./settings/graph-display";
+import { useGraphDisplay } from "./settings/graph-display";
 import Link from "next/link";
 import { BrandWordmark } from "@/components/brand-wordmark";
 import { FileTextIcon, ListTreeIcon, Loader2Icon, MaximizeIcon, SearchIcon } from "lucide-react";
@@ -30,7 +30,7 @@ import { GraphReviewControl } from "@/components/graph-review";
 import { ChainTableOverlay } from "@/components/chain-table.tsx";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { Hint } from "@/components/ui/hint";
-import { DEFAULT_RENDER_SETTINGS, GRAPH_SPACING } from "@/src/core";
+import { DEFAULT_RENDER_SETTINGS } from "@/src/core";
 
 /** The new layout has its own world coordinates. Fit on the first visit. */
 const CAMERA_STORAGE_KEY = "lh.graph.camera.v3";
@@ -500,7 +500,6 @@ export function GraphView({
 	// Surface-scoped Find: the chains overlay owns it while open.
 	const searchInputRef = useRef<HTMLInputElement>(null);
 	const { settings = DEFAULT_RENDER_SETTINGS } = useGraphDisplay();
-	const [previewSpacing, setPreviewSpacing] = useState<typeof GRAPH_SPACING>();
 	const rendererRef = useRef<GraphCanvasRenderer | null>(null);
 
 	// FOLDER FILTER (approved plan): view only. The shared organization's
@@ -840,7 +839,7 @@ export function GraphView({
 		if (!renderer || !snapshot || !snapshot.nodes.length) return;
 		setMapError(false);
 		renderer.setData({
-			snapshot, previewSpacing, settings: deferredSettings, visible: filter,
+			snapshot, settings: deferredSettings, visible: filter,
 			colors: {
 				background: tokenHex("--background"),
 				node: tokenHex("--primary"),
@@ -852,7 +851,7 @@ export function GraphView({
 			fontFamily: getComputedStyle(document.body).fontFamily,
 		}, animateReview.current);
 		animateReview.current = false;
-	}, [snapshot, isEmpty, resolvedMode, colors, deferredSettings, filter, previewSpacing]);
+	}, [snapshot, isEmpty, resolvedMode, colors, deferredSettings, filter]);
 
 	useEffect(() => {
 		rendererRef.current?.setSelected(selected?.node.id ?? null);
@@ -1016,9 +1015,6 @@ export function GraphView({
 				/>
 			</div>
 
-			{process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_LH_GRAPH_PREVIEW === "1" && !isEmpty && (
-				<PreviewLayout onChange={setPreviewSpacing} />
-			)}
 			<NotesImportErrors errors={notesImport.errors} />
 			<NotesImportNotices notices={notesImport.notices} />
 			{/* Top-right tail (owner, 2026-09-20): the pipeline cost number —
@@ -1145,38 +1141,5 @@ export function GraphView({
 					onPracticeSelectionChange?.(picked);
 				}}
 			/>		</div>
-	);
-}
-
-function PreviewLayout({ onChange }: { onChange: (value?: typeof GRAPH_SPACING) => void }) {
-	const [draft, setDraft] = useState<typeof GRAPH_SPACING>();
-	// Run the force simulation once the slider pauses.
-	useEffect(() => {
-		const timer = setTimeout(() => onChange(draft), 180);
-		return () => clearTimeout(timer);
-	}, [draft, onChange]);
-
-	return (
-		<details className="relative z-10 text-sm">
-			<summary className="w-fit ml-auto cursor-pointer list-none rounded-lg border bg-card px-3 py-1.5 shadow-sm">Layout</summary>
-			<div className="absolute right-0 mt-2 max-h-[65vh] w-[min(24rem,80vw)] overflow-auto rounded-xl border bg-card p-4 shadow-lg">
-				<div className="mb-3 flex items-center justify-between">
-					<strong>Abstände</strong>
-					<button type="button" className="text-xs underline" onClick={() => setDraft(undefined)}>Zurücksetzen</button>
-				</div>
-				{([["subjects", "Fächer"], ["topics", "Themen"], ["points", "Knoten"]] as const).map(([key, title]) => {
-					const value = Math.round((draft ?? GRAPH_SPACING)[key] * 100);
-					return <label key={key} className="mb-2 block">
-						<span className="flex justify-between">{title}<span className="tabular-nums">{value} %</span></span>
-						<input type="range" className="w-full accent-primary" min={45} max={150} value={value}
-							onChange={event => {
-								const next = event.target.valueAsNumber / 100;
-								setDraft(current => ({ ...(current ?? GRAPH_SPACING), [key]: next }));
-							}} />
-					</label>;
-				})}
-				<GraphDisplay />
-			</div>
-		</details>
 	);
 }
