@@ -466,14 +466,26 @@ function NodeCardDetails({ node, sourceIds, snapshot, visible, onSelect }: {
 		id = region?.combo;
 	}
 
-	function target(id: string) {
+	function target(id: string, relation?: string) {
 		const name = nodes.get(id)?.name ?? id;
+		const content = <span className="min-w-0">
+			<span className="block font-medium leading-snug">{name}</span>
+			{relation && <span className="mt-0.5 block text-xs text-muted-foreground">{relation}</span>}
+		</span>;
 		return visible.has(id) && nodes.has(id) ? (
 			<button type="button" onClick={() => onSelect(id)}
-				className="inline rounded-sm text-left font-medium underline decoration-muted-foreground/50 underline-offset-2 hover:decoration-current focus-visible:outline focus-visible:outline-ring">
-				{name}
+				className="flex w-full items-start justify-between gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent focus-visible:outline focus-visible:outline-ring">
+				{content}
+				<ChevronRightIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
 			</button>
-		) : <span className="font-medium">{name}</span>;
+		) : <div className="px-2 py-1.5">{content}</div>;
+	}
+
+	function jointPremises(ids: string[], label: string) {
+		return <div className="ml-2 border-l pl-1.5">
+			<p className="px-2 pt-1 text-xs text-muted-foreground">{label}</p>
+			<ul>{ids.map(id => <li key={id}>{target(id)}</li>)}</ul>
+		</div>;
 	}
 
 	const groups = new Map<string, Map<string, React.ReactNode>>([
@@ -486,15 +498,14 @@ function NodeCardDetails({ node, sourceIds, snapshot, visible, onSelect }: {
 	}
 	for (const { premises, conclusion } of snapshot.chains) {
 		if (conclusion === node.id) {
-			add("Baut auf", [...premises].sort(), premises.map((id, i) => <span key={id}>
-				{i > 0 && <span className="text-muted-foreground"> und </span>}{target(id)}
-			</span>));
+			add("Baut auf", [...premises].sort(), premises.length > 1
+				? jointPremises(premises, "Gemeinsam nötig")
+				: premises.map(id => <div key={id}>{target(id)}</div>));
 		} else if (premises.includes(node.id)) {
 			const others = premises.filter(id => id !== node.id);
 			add("Daraus folgt", [conclusion, ...[...others].sort()], <>
 				{target(conclusion)}
-				{others.length > 0 && <span className="text-muted-foreground"> · zusammen mit {others.map((id, i) =>
-					<span key={id}>{i > 0 && ", "}{target(id)}</span>)}</span>}
+				{others.length > 0 && jointPremises(others, "Zusammen mit")}
 			</>);
 		}
 	}
@@ -503,7 +514,7 @@ function NodeCardDetails({ node, sourceIds, snapshot, visible, onSelect }: {
 		const outgoing = from === node.id;
 		const id = outgoing ? to : from;
 		const label = RELATION_LABELS[relation][outgoing ? 0 : 1];
-		add("Fachliche Beziehungen", [id, label], <><span className="text-muted-foreground">{label} </span>{target(id)}</>);
+		add("Fachliche Beziehungen", [id, label], target(id, label));
 	}
 
 	return (
@@ -512,15 +523,15 @@ function NodeCardDetails({ node, sourceIds, snapshot, visible, onSelect }: {
 			<NodeCardText name={node.name} statement={node.statement} />
 			{!!node.mergedIds?.length && <p className="mt-2 text-xs text-muted-foreground">{node.mergedIds.length + 1} Knoten zusammengeführt</p>}
 			{[...groups.values()].some(rows => rows.size > 0) && (
-				<div className="mt-4 grid gap-3 border-t pt-3 font-sans">
+				<div className="mt-4 grid gap-4 border-t pt-3 font-sans">
 					{[...groups].filter(([, rows]) => rows.size > 0).map(([label, rows]) => {
 						const items = [...rows].map(([key, row]) => <li key={key}>{row}</li>);
 						return <section key={label} className="text-sm [overflow-wrap:anywhere]">
-							<h3 className="text-xs font-medium text-muted-foreground">{label}</h3>
-							<ul className="mt-1 grid gap-1">{items.slice(0, 3)}</ul>
+							<h3 className="text-xs font-semibold tracking-wide text-foreground/85">{label}</h3>
+							<ul className="-mx-2 mt-1">{items.slice(0, 3)}</ul>
 							{items.length > 3 && <details className="mt-1">
 								<summary className="w-fit cursor-pointer text-xs text-muted-foreground hover:text-foreground">{items.length - 3} weitere</summary>
-								<ul className="mt-1 grid gap-1">{items.slice(3)}</ul>
+								<ul className="-mx-2 mt-1">{items.slice(3)}</ul>
 							</details>}
 						</section>;
 					})}
