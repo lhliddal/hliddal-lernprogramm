@@ -51,6 +51,7 @@ export interface ReviewStatus {
 		applied?: { label: string; reason: string }[];
 		error?: string;
 		canResume?: boolean;
+		reviewModel?: string;
 		tokens: number;
 		usage?: { calls: number; input: number; output: number; read: number; write: number };
 		retries?: number;

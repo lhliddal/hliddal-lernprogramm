@@ -13,7 +13,7 @@ import { digest, readSubjectCatalog } from "../agent/subjects.ts";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { piEngineForSpec } from "../agent/models.ts";
-import { verifyReview, reviewGraph, ReviewImageError, ReviewInputChanged, type ReviewCheckpoint } from "../agent/subagents/graph-review.ts";
+import { verifyReview, reviewGraph, ReviewImageError, ReviewInputChanged, type ReviewCheckpoint, type ReviewContinuation } from "../agent/subagents/graph-review.ts";
 import { connectionBackgroundAllowed } from "../agent/subscription-connections.ts";
 import { ANTIGRAVITY_PROVIDER } from "../core/contracts/antigravity.ts";
 import type { ChatSettings } from "../core/contracts/chat.ts";
@@ -37,6 +37,7 @@ interface Review {
 	job: Job;
 	selection: ChatSettings;
 	completed?: ReviewCheckpoint;
+	continuation?: ReviewContinuation;
 	conversation?: ReturnType<typeof graphConversation>;
 	preview?: ReturnType<typeof subjectPreview>;
 	controller: AbortController;
@@ -55,10 +56,10 @@ const checkpointFile = join(PATHS.graph, "review-checkpoint.json");
 // Only the validated section results and resume metadata belong on disk.
 // Do not persist prompts, model transcripts, source images or credentials.
 function checkpoint(review: Review) {
-	const { job, revision, selection, completed, sourceSubjects } = review;
-	if (!completed?.length || review.controller.signal.aborted || registry.__lhGraphReview !== review) return;
+	const { job, revision, selection, completed, sourceSubjects, continuation } = review;
+	if ((!completed?.length && !continuation) || review.controller.signal.aborted || registry.__lhGraphReview !== review) return;
 	delete job.saveError;
-	const payload = { job, revision, selection, completed, sourceSubjects };
+	const payload = { job, revision, selection, completed, sourceSubjects, continuation };
 	try {
 		writeFileAtomicSync(checkpointFile, JSON.stringify({ checksum: digest(JSON.stringify(payload)), payload }), { mode: 0o600 });
 	} catch {
@@ -168,6 +169,8 @@ function reviewInput() {
 
 async function run(review: Review, { view, graph, clusters, sourceSubjects }: ReturnType<typeof reviewInput>, execute: typeof analyze) {
 	const { job, controller: { signal } } = review;
+	const selected = review.selection.model;
+	job.reviewModel = selected ? [selected.provider, selected.id, review.selection.thinkingLevel].filter(Boolean).join(" · ") : undefined;
 	try {
 		const proposedSubjects = { ...sourceSubjects };
 		const catalog = job.level === "deep" && !review.conversation ? graphConversation(view, []).chat : undefined;
@@ -178,7 +181,7 @@ async function run(review: Review, { view, graph, clusters, sourceSubjects }: Re
 		const proposals = tasks?.size === 0 ? [] : await execute({
 			tasks,
 			catalog,
-			graph, clusters, sourceSubjects: proposedSubjects, level: job.level, signal, ...review.selection, completed: review.completed,
+			graph, clusters, sourceSubjects: proposedSubjects, level: job.level, signal, ...review.selection, completed: review.completed, continuation: review.continuation,
 			chat: review.conversation?.chat,
 			onPlan(plan) {
 				if (!review.conversation || !job.chat) return;
@@ -215,7 +218,7 @@ async function run(review: Review, { view, graph, clusters, sourceSubjects }: Re
 				sum.output += usage.outputTokens ?? 0;
 				sum.read += usage.cacheReadTokens ?? 0;
 				sum.write += usage.cacheWriteTokens ?? 0;
-				job.tokens = sum.input + sum.output + sum.read + sum.write;
+				job.tokens += (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0) + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0);
 			},
 		});
 		if (signal.aborted || registry.__lhGraphReview !== review) return;
@@ -268,11 +271,11 @@ async function run(review: Review, { view, graph, clusters, sourceSubjects }: Re
 		job.phase = "failed";
 		delete job.retry;
 		job.error = reviewFailure(error);
-		if (review.completed && (error instanceof ReviewInputChanged || review.revision !== graphContentRevision() || job.applied)) {
+		if (review.completed && (review.revision !== graphContentRevision() || job.applied)) {
 			delete review.completed;
 			try { discardCheckpoint(); } catch { job.saveError = "Zwischenstand konnte nicht gelöscht werden."; }
 		}
-		if (review.completed?.length) {
+		if (review.completed && (review.completed.length || review.continuation)) {
 			job.canResume = true;
 			checkpoint(review);
 		}
@@ -281,7 +284,7 @@ async function run(review: Review, { view, graph, clusters, sourceSubjects }: Re
 
 // Provider messages can contain credentials or excerpts. Only display known categories.
 function reviewFailure(error: unknown) {
-	if (error instanceof ReviewInputChanged) return "Modell oder Prüfinhalt geändert. Starte die Prüfung neu.";
+	if (error instanceof ReviewInputChanged) return "Die Prüfdaten passen nicht zum Zwischenstand. Wähle das vorherige Modell oder starte die Prüfung neu.";
 	if (error instanceof ReviewImageError || error instanceof ReviewError || error instanceof ReviewSectionError) return error.message;
 	const message = error instanceof Error ? error.message : "";
 	if (/keine Antwort des Graph-Chats/i.test(message)) return "Der Graph-Chat hat keine gültige Antwort geliefert.";
@@ -332,13 +335,17 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 		if (request.method === "GET") return status(runs);
 		if (!body || typeof body !== "object") return problem("Ungültige Anfrage.", 400);
 		const { action, level, id, indices } = body;
-		if (action === "start") {
-			if (level !== "quick" && level !== "normal" && level !== "deep") return problem("Ungültige Prüftiefe.", 400);
+		let selection: ChatSettings = {};
+		if (action === "start" || action === "resume") {
 			const parsed = parseSettingsBody({ model: body.model, thinkingLevel: body.thinkingLevel });
 			if (!parsed.ok || parsed.settings.model?.provider === ANTIGRAVITY_PROVIDER) return problem("Ungültiges Modell für die Graphprüfung.", 400);
 			if (parsed.settings.thinkingLevel !== undefined && !THINKING_LEVELS.includes(parsed.settings.thinkingLevel)) {
 				return problem("Ungültige Denkstufe.", 400);
 			}
+			selection = parsed.settings;
+		}
+		if (action === "start") {
+			if (level !== "quick" && level !== "normal" && level !== "deep") return problem("Ungültige Prüftiefe.", 400);
 			const messages: unknown = body.messages;
 			if (messages !== undefined && (!Array.isArray(messages) || !messages.length || messages.length > 9 ||
 				messages.some(m => typeof m !== "string" || !m.trim() || m.length > 2400))) return problem("Ungültiger Graph-Chat.", 400);
@@ -347,7 +354,7 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 			if (!input.graph.nodes.length) return problem("Der Graph enthält noch keine Aussagen.");
 			const review: Review = {
 				job: { id: randomUUID(), level, phase: "running", done: 0, total: 0, tokens: 0, suggestions: [] },
-				selection: parsed.settings, completed: messages ? undefined : [],
+				selection, completed: messages ? undefined : [],
 				controller: new AbortController(), revision: graphContentRevision(), sourceSubjects: input.sourceSubjects,
 			};
 			if (Array.isArray(messages)) {
@@ -374,6 +381,7 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 			if (job.phase !== "failed" || !job.canResume) return problem("Keine unterbrochene Prüfung verfügbar.");
 			const input = reviewInput();
 			if (current.revision !== graphContentRevision() || !isDeepStrictEqual(current.sourceSubjects, input.sourceSubjects)) return problem(stale);
+			if (body.switchModel === true || selection.model) current.selection = selection;
 			job.phase = "running";
 			delete job.canResume;
 			delete job.error;

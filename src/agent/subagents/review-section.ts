@@ -2,7 +2,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { digest } from "../subjects.ts";
 import { runSubmitAgent, SubmissionError } from "./submit-agent.ts";
 
-export type ReviewCheckpoint = { key: string; result: unknown; verification?: boolean }[];
+export type ReviewCheckpoint = { key: string; result: unknown; model?: string; verification?: boolean }[];
 export class ReviewInputChanged extends Error {}
 export class ReviewSectionError extends Error {}
 
@@ -52,8 +52,9 @@ export async function reviewSection<T>(progress: ReviewProgress, index: number, 
 	{ resetSearch, progressAfter }: { resetSearch?: () => void; progressAfter?: (saved: ReviewCheckpoint) => number } = {}) {
 	const { completed } = progress;
 	const { engine, signal, toolName } = input;
-	const key = digest(JSON.stringify([engine?.model.provider, engine?.model.id, engine?.level,
-		toolName, input.parameters, input.systemPrompt, input.prompt]));
+	// Identical work is reusable across model switches. A changed prompt,
+	// schema or evidence still invalidates the response.
+	const key = digest(JSON.stringify([toolName, input.parameters, input.systemPrompt, input.prompt]));
 	const previous = completed?.[index];
 	if (previous) {
 		if (previous.key !== key) throw new ReviewInputChanged();
@@ -97,7 +98,7 @@ export async function reviewSection<T>(progress: ReviewProgress, index: number, 
 	}
 	signal?.throwIfAborted();
 	if (completed) {
-		completed[index] = { key, result, verification: toolName === "verify_review" };
+		completed[index] = { key, result, model: engine && engine.model.provider + ":" + engine.model.id, verification: toolName === "verify_review" };
 		progress.onCheckpoint?.(progressAfter?.(completed));
 	}
 	return result;

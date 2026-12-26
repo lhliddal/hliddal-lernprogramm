@@ -19,13 +19,15 @@ const levels = {
 type Action =
 	| ({ action: "start"; level: ReviewLevel; messages?: string[]; id?: string } & ChatSettings)
 	| { action: "apply"; id: string; indices: number[] }
-	| { action: "cancel" | "dismiss" | "undo" | "resume"; id: string };
+	| ({ action: "resume"; id: string; switchModel: boolean } & ChatSettings)
+	| { action: "cancel" | "dismiss" | "undo"; id: string };
 
 export function GraphReviewControl({ nodes, clusters, onRearrange }: { onRearrange?: () => void; nodes: GraphNode[]; clusters: Cluster[] }) {
 	const [chat, setChatMode] = useState(false);
 	const [draft, setDraft] = useState("");
 	const [history, setHistory] = useState<string[]>([]);
 	const [level, setLevel] = useState<ReviewLevel>("normal");
+	const [switchModel, setSwitchModel] = useState(false);
 	const [model, setModel] = useState<ModelCatalogEntry>();
 	const [thinkingLevel, setThinkingLevel] = useState<ChatSettings["thinkingLevel"]>();
 	const [status, setStatus] = useState<ReviewStatus>();
@@ -71,7 +73,8 @@ export function GraphReviewControl({ nodes, clusters, onRearrange }: { onRearran
 			if (action?.action === "start" && action.messages) {
 				setDraft("");
 				setHistory(prev => job?.chat ? [...prev, ...action.messages!.slice(-3, -1)] : prev);
-			} else if (change === "start") {
+			} else if (change === "start" || change === "resume" || change === "dismiss") {
+				setSwitchModel(false);
 				setModel(undefined);
 				setThinkingLevel(undefined);
 			}
@@ -222,8 +225,16 @@ export function GraphReviewControl({ nodes, clusters, onRearrange }: { onRearran
 							<p>Du kannst das Fenster schliessen. Die Prüfung läuft weiter.</p>
 						</div>}
 						{job.saveError && <p role="alert">{job.saveError}</p>}
-						{job.canResume && !job.saveError && <p>Die geprüften Abschnitte sind lokal gespeichert. Du kannst nach einem Neustart mit demselben Modell fortsetzen, solange der Graph unverändert bleibt.</p>}
-						{job.phase === "failed" && <p role="alert">{job.error || "Prüfung fehlgeschlagen."}</p>}
+						{job.canResume && !job.saveError && <p>Die geprüften Abschnitte sind lokal gespeichert. Du kannst mit einem anderen Modell fortsetzen, solange der Graph unverändert bleibt.</p>}
+						{job.phase === "failed" && job.error && <p role="alert">{job.error}</p>}
+						{job.canResume && <>
+							<p className="text-xs">Fortsetzen mit {switchModel ? model?.name ?? "Standardmodell" : job.reviewModel ?? "bisherigem Modell"}</p>
+							<Button size="sm" variant="outline" disabled={busy} onClick={() => setSwitchModel(!switchModel)}>
+								{switchModel ? "Bisherige Auswahl behalten" : "Modell wechseln"}
+							</Button>
+							{switchModel && <GraphModelPicker task="review" model={model} onModelChange={setModel} disabled={busy}
+								thinkingLevel={thinkingLevel} onThinkingChange={setThinkingLevel} />}
+						</>}
 						{applied > 0 && <details open={!hasPreview} className="border-y py-2 text-xs">
 							<summary className="cursor-pointer font-medium">{applied} automatisch übernommen</summary>
 							{job.applied?.map(({ label, reason }, index) => <div key={index} className="mt-2 wrap-anywhere">
@@ -275,7 +286,8 @@ export function GraphReviewControl({ nodes, clusters, onRearrange }: { onRearran
 					<Button size="sm" variant="ghost" disabled={busy} onClick={() => void load({ action: running ? "cancel" : "dismiss", id: job.id })}>
 						{running ? "Prüfung abbrechen" : job.canResume ? "Prüfung verwerfen" : hasPreview || changes ? "Offene verwerfen" : job.chat ? "Fertig" : applied ? "Fertig" : "Zurück"}
 					</Button>
-					{job.canResume && <Button size="sm" disabled={busy} onClick={() => void load({ action: "resume", id: job.id })}>Fortsetzen</Button>}
+					{job.canResume && <Button size="sm" disabled={busy} onClick={() => void load({ action: "resume", id: job.id, switchModel,
+						...(switchModel && { model: model && { provider: model.provider, id: model.id }, thinkingLevel }) })}>Fortsetzen</Button>}
 					{(hasPreview || changes) && !missing && <Button size="sm" disabled={busy || (!changes && !selection.length)}
 						onClick={() => void load({ action: "apply", id: job.id, indices: selection })}>{changes ? "Fächer & Auswahl übernehmen" : "Auswahl übernehmen"}</Button>}
 				</footer>}
