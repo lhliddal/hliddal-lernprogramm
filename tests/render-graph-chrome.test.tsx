@@ -181,6 +181,18 @@ describe("node detail card text", () => {
 		assert.ok(html.includes("katex-display"));
 	});
 
+	it("typesets a bare Bode limit and decimal logarithm without altering code or links", () => {
+		const statement = "The DC gain G(0) is the low-frequency limit: |G(jω)| → |G(0)| as ω → 0, i.e. 20·log10|G(0)| dB. `G(0)` and [G(0)](https://example.invalid/).";
+		const { document } = parseHTML(render("DC gain", statement));
+		const tex = [...document.querySelectorAll(".katex")].map(el => el.getAttribute("data-tex"));
+		assert.equal(tex.length, 4);
+		assert.equal(tex[1]?.replace(/\s+/g, " ").trim(), String.raw`|G(j\omega )| \to |G(0)|`);
+		assert.match(tex[2] ?? "", /\\omega\s+\\to\s+0/);
+		assert.match(tex[3] ?? "", /\\log_\{10\}.*\\mathrm\{dB\}/);
+		assert.equal(document.querySelector('[data-streamdown="inline-code"]')?.textContent, "G(0)");
+		assert.equal(document.querySelector('[data-streamdown="link"]')?.textContent, "G(0)");
+	});
+
 	it("leaves plain text as plain text", () => {
 		const statement = "The maximum ratio of broad money a bank can create from each unit of base money.";
 		const html = render("Money multiplier", statement);

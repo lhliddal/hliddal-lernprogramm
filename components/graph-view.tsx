@@ -30,6 +30,7 @@ import { DeleteNodeDialog } from "@/components/delete-node-dialog.tsx";
 import { GraphReviewControl } from "@/components/graph-review";
 import { ChainTableOverlay } from "@/components/chain-table.tsx";
 import { ToolContentResponse } from "@/components/ai-elements/message";
+import { graphNodeMathPlugins } from "./graph-node-math";
 import { Hint } from "@/components/ui/hint";
 import { DEFAULT_RENDER_SETTINGS } from "@/src/core";
 
@@ -397,7 +398,10 @@ export function GraphChromeRow({
  *  in unlayered CSS that beats Tailwind's type utilities — the variable
  *  overrides are what keep the card's own type. */
 const NODE_CARD_TYPE =
-	"[&_[data-streamdown=inline-code]]:[font-size:inherit] [&_[data-streamdown=inline-code]]:[color:inherit]";
+	"[&_[data-streamdown=inline-code]]:[font-size:inherit] [&_[data-streamdown=inline-code]]:[color:inherit] " +
+	"[&_:is(.lh-nobreak,:not(.katex-display,.lh-nobreak)>.katex)]:inline-block " +
+	"[&_:is(.lh-nobreak,:not(.katex-display,.lh-nobreak)>.katex)]:max-w-full " +
+	"[&_.katex]:[overflow-wrap:normal]";
 /** The empty graph keeps the first action clear without zero-valued statistics. */
 export function GraphEmptyState() {
 	return (
@@ -420,6 +424,7 @@ export function NodeCardText({ name, statement }: Pick<GraphNode, "name" | "stat
 			<div role="heading" aria-level={2} className="min-w-0 pr-8 [overflow-wrap:anywhere]">
 				<ToolContentResponse
 					mode="static"
+					plugins={graphNodeMathPlugins}
 					className={`${NODE_CARD_TYPE} font-semibold [--font-prose:var(--font-ui)] [--lh-prose-size:var(--text-lg)] [--lh-prose-leading:1.3]`}
 				>
 					{name}
@@ -427,6 +432,7 @@ export function NodeCardText({ name, statement }: Pick<GraphNode, "name" | "stat
 			</div>
 			{statement.trim() && <ToolContentResponse
 				mode="static"
+				plugins={graphNodeMathPlugins}
 				className={`${NODE_CARD_TYPE} mt-2.5 [overflow-wrap:anywhere] [--lh-prose-size:var(--text-sm)] [--lh-prose-leading:1.6]`}
 			>
 				{statement}
