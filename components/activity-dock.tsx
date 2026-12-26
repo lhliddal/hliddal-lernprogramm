@@ -302,6 +302,17 @@ export function formatElapsed(ms: number): string {
 	return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
 }
 
+export function extractionPhaseLabel(phase?: string): string {
+	switch (phase) {
+		case "queued": return "In Warteschlange";
+		case "extracting": return "Inhalte erfassen";
+		case "waiting": return "Wartet auf Prüfung";
+		case "auditing": return "Ergebnisse prüfen";
+		case "merging": return "Wissensgraph aktualisieren";
+		default: return "Auswertung läuft";
+	}
+}
+
 // ─── The section (the sidebar's bottom strip) ─────────────────────────────────
 
 /** A 1s heartbeat while the section is populated — elapsed lines tick. */
@@ -377,16 +388,17 @@ export function ActivitySection({ feed: feedProp }: { feed?: ActivityFeed }) {
 		}
 	}, []);
 
+	const totalLabel = planCostLabel(totalCost, subscriptionLabels(blobs.map(blob => blob.model)));
 	return (
 		<section aria-label="Hintergrundaufgaben" data-testid="activity-section" className="shrink-0 border-t border-border px-2">
 			<div className="mx-2.5 flex flex-wrap items-baseline gap-x-2 pb-1 pt-2 text-xs text-muted-foreground">
 				<Hint label="Hier siehst du laufende Aufgaben wie Recherchen, Grafikerstellung und Wissensextraktion." side="right">
 					<span tabIndex={0} className="rounded-sm focus-visible:ring-1 focus-visible:ring-ring">Hintergrundaufgaben</span>
 				</Hint>
-				{hasActivity && (
+				{hasActivity && totalLabel !== "—" && (
 					<span className="ml-auto tabular-nums" data-testid="activity-total-cost" title="Geschätzte Gesamtkosten">
-						{planCostLabel(totalCost, subscriptionLabels(blobs.map((blob) => blob.model)))}
-				</span>
+						{totalLabel}
+					</span>
 				)}
 			</div>
 			{hasActivity && (
@@ -425,9 +437,10 @@ function ActivityBlobRow({
 	onAbort: () => void;
 }) {
 	const Icon = blob.process === "extraction" ? WaypointsIcon : (blob.jobKind && KIND_ICON[blob.jobKind]) || BotIcon;
+	const cost = planCostLabel(blob.cost, subscriptionLabel(blob.model));
 	const label =
 		blob.process === "extraction"
-			? `Extraktion · ${blob.phase ?? "läuft"}`
+			? extractionPhaseLabel(blob.phase)
 			: blob.jobKind === "research"
 				? "Recherche"
 				: blob.jobKind === "demo"
@@ -466,7 +479,7 @@ function ActivityBlobRow({
 						)}
 					</span>
 					<span className="flex shrink-0 items-center gap-2 tabular-nums text-muted-foreground">
-						<span data-testid="activity-blob-cost">{planCostLabel(blob.cost, subscriptionLabel(blob.model))}</span>
+						{cost !== "—" && <span data-testid="activity-blob-cost">{cost}</span>}
 						<span data-testid="activity-blob-elapsed">{formatElapsed(now - blob.startedAt)}</span>
 					</span>
 				</button>
@@ -500,20 +513,16 @@ function ActivityBlobRow({
 					</div>
 					<div className="flex flex-col gap-1 text-muted-foreground">
 						{blob.activity && <div className="break-words">{blob.activity}</div>}
-						<div className="flex justify-between gap-2">
+						{cost !== "—" && <div className="flex justify-between gap-2">
 							<span>Kosten</span>
-							<span className="tabular-nums text-card-foreground">
-								{planCostLabel(blob.cost, subscriptionLabel(blob.model))}
-							</span>
-						</div>
-						<div className="flex justify-between gap-2">
+							<span className="tabular-nums text-card-foreground">{cost}</span>
+						</div>}
+						{blob.context !== null && <div className="flex justify-between gap-2">
 							<span>Kontext</span>
 							<span className="tabular-nums text-card-foreground" data-testid="activity-blob-context">
-								{blob.context === null
-									? "—"
-									: `${formatTokens(blob.context.used)} / ${formatTokens(blob.context.limit)}`}
+								{`${formatTokens(blob.context.used)} / ${formatTokens(blob.context.limit)}`}
 							</span>
-						</div>
+						</div>}
 						{blob.model && (
 							<div className="flex justify-between gap-2">
 								<span>Modell</span>

@@ -20,8 +20,18 @@ test("wholly unpriced historical graph costs render unknown, not known-zero doll
 	assert.equal(costs.unpricedRuns, 1);
 	assert.equal(costs.stages.extraction.unpricedRuns, 1);
 	const html = headline([historical]);
-	assert.match(html, />—<\/button>/);
+	assert.match(html, />Auswertungsverlauf<\/button>/);
 	assert.doesNotMatch(html, /\$0\.00/);
+});
+
+test("parallel graph runs share one collapsed status control", () => {
+	const html = renderToStaticMarkup(<GraphCostControl costs={null} runs={[
+		{ id: "first", chatId: "a", title: "First file", phase: "auditing", startedAt: 1 },
+		{ id: "second", chatId: "b", title: "Second file", phase: "extracting", startedAt: 2 },
+	]} />);
+	assert.match(html, /2 Auswertungen laufen/);
+	assert.equal((html.match(/<button\b/g) ?? []).length, 1);
+	assert.doesNotMatch(html, /First file|Second file|>—</);
 });
 
 test("known zero, mixed priced/unknown, and subscription headline semantics stay distinct", () => {

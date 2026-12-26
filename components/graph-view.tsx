@@ -21,7 +21,7 @@ import { CLUSTER_LIGHTNESS, GraphCanvasRenderer } from "./graph-canvas.ts";
 import { useAppearance } from "@/components/settings/appearance";
 import { usePopoverDismiss } from "@/components/popover-dismiss";
 import { INTERACTION_LAYER_Z_BASE } from "@/components/host-dialog";
-import { useActivity } from "@/components/activity-dock";
+import { extractionPhaseLabel, useActivity, type FeedExtraction } from "@/components/activity-dock";
 import { useServerEvent, useServerResync } from "@/components/server-events";
 import { MenuShell } from "@/components/menu-shell.tsx";
 import { useInteractionLayers } from "@/components/interaction-layers";
@@ -148,9 +148,10 @@ function timeAgo(startedAt: number): string {
 }
 
 /** Run/stage cost at 3 decimals (pipeline pennies are real money at this
- *  scale); headline totals use 2. Null (unpriced model) renders "—". */
+ *  scale); headline totals use 2. */
 function fmtRunCost(dollars: number | null, providers: readonly string[] = []): string {
-	return planCostLabel(dollars, providers, (value) => `$${value.toFixed(3)}`);
+	const label = planCostLabel(dollars, providers, (value) => `$${value.toFixed(3)}`);
+	return label === "—" ? "Kein Preis erfasst" : label;
 }
 function graphProviders(value: { subscriptionRuns?: number; subscriptionProviders?: string[] }): string[] {
 	return value.subscriptionProviders ?? ((value.subscriptionRuns ?? 0) > 0 ? ["ChatGPT"] : []);
@@ -184,43 +185,54 @@ export function displayCostTotals(costs: Pick<GraphCostSummary, "stages">): {
 	};
 }
 
-/**
- * The graph-pipeline cost control (2026-09-20 placement wave): a bare
- * cumulative-dollars number — no pill chrome (owner: "just a number"),
- * hover-highlighted, click toggles the breakdown panel. Same dismiss
- * pattern as the settings gear: outside click or Escape closes. The
- * panel is viewport-capped + scrollable like the coverage dropdown.
- */
-/** Exported for the chains home (graph rendering off, owner
- * 2026-10-06): the same bare cumulative-dollars pill + panel. */
-export function GraphCostControl({ costs }: { costs: GraphCostSummary }) {
+/** One graph status control. Running files and recorded usage open in the same panel. */
+export function GraphCostControl({ costs, runs = [] }: {
+	costs: GraphCostSummary | null;
+	runs?: readonly FeedExtraction[];
+}) {
 	const [open, setOpen] = useState(false);
-	// Click anywhere outside (or Escape) closes the panel — the root
-	// wraps button + panel, so the toggle itself keeps working.
 	const rootRef = useRef<HTMLDivElement>(null);
 	const panelRef = useRef<HTMLDivElement>(null);
-	const popupLayer = usePopoverDismiss(rootRef, open, () => setOpen(false), { layerRootRef: panelRef });
+	const hasHistory = !!costs?.runs.length;
+	const active = runs.length > 0;
+	const popupLayer = usePopoverDismiss(rootRef, open && (active || hasHistory), () => setOpen(false), { layerRootRef: panelRef });
+	if (!active && !hasHistory) return null;
+	const usage = costs ? graphUsageLabel(costs) : "—";
+
 	return (
-		<div ref={rootRef} className="relative">
-			<Hint
-				// Trimmed (owner, subtlety round 2026-09-25).
-				label="Kosten der Extraktion · Details anzeigen"
-				side="bottom"
-			>
-				<button
+		<div ref={rootRef} className="relative max-w-full">
+			<button
 				type="button"
 				aria-expanded={open}
-				onClick={() => setOpen((o) => !o)}
-				className={`rounded-lg px-2 py-1 text-xs tabular-nums transition-colors hover:bg-accent ${
-					open ? "text-foreground" : "text-muted-foreground hover:text-foreground"
-				}`}
+				aria-label={active ? undefined : "Auswertungsverlauf und Kosten anzeigen"}
+				onClick={() => setOpen(o => !o)}
+				className={active
+					? "flex max-w-full items-center gap-2 rounded-lg border bg-card px-2.5 py-1.5 font-sans text-xs text-foreground shadow-sm hover:bg-accent focus-visible:outline focus-visible:outline-ring"
+					: "rounded-md px-2 py-1 font-sans text-xs tabular-nums text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-ring"}
 			>
-				{graphUsageLabel(costs)}
+				{active ? <>
+					<Loader2Icon aria-hidden="true" className="size-3.5 shrink-0 text-primary motion-safe:animate-spin" />
+					<span className="font-medium" aria-live="polite">
+						{runs.length === 1 ? "1 Auswertung läuft" : `${runs.length} Auswertungen laufen`}
+					</span>
+					<ChevronRightIcon aria-hidden="true" className={`size-3.5 shrink-0 text-muted-foreground ${open ? "rotate-90" : ""}`} />
+				</> : usage === "—" ? "Auswertungsverlauf" : usage}
 			</button>
-			</Hint>
 			{open && (
-				<div ref={panelRef} style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }} className="absolute right-0 top-full mt-2 max-h-[60vh] overflow-y-auto">
-					<GraphCostPanel costs={costs} />
+				<div ref={panelRef} style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }}
+					className="absolute right-0 top-full mt-2 max-h-[60vh] w-80 max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-xl border bg-card p-3 font-sans text-xs shadow-lg">
+					{active && <section>
+						<h3 className="font-semibold text-foreground">Laufende Auswertungen</h3>
+						<ul className="mt-2 grid gap-2">
+							{runs.map(run => <li key={run.id} className="grid gap-0.5">
+								<span className="truncate text-sm font-medium text-foreground" title={run.title}>{run.title}</span>
+								<span className="text-muted-foreground">{extractionPhaseLabel(run.phase)}</span>
+							</li>)}
+						</ul>
+					</section>}
+					{costs && hasHistory && <div className={active ? "mt-3 border-t pt-3" : undefined}>
+						<GraphCostPanel costs={costs} />
+					</div>}
 				</div>
 			)}
 		</div>
@@ -245,16 +257,17 @@ function GraphCostPanel({ costs }: { costs: GraphCostSummary }) {
 	// The displayed figures come from displayCostTotals (naming excluded —
 	// the pill and this panel must agree).
 	const { unpricedRuns } = displayCostTotals(costs);
+	const usage = graphUsageLabel(costs);
 	return (
-		<div className="w-80 max-w-[calc(100vw-1.5rem)] rounded-xl border bg-card/95 p-3 text-xs shadow-lg backdrop-blur">
+		<div>
 			<div className="mb-2 flex items-baseline justify-between">
-				<span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-					Kosten der Extraktion
+				<span className="font-semibold text-foreground">
+					Auswertungskosten
 				</span>
 				<span className="text-foreground tabular-nums">
-					{graphUsageLabel(costs)}
+					{usage === "—" ? null : usage}
 					{unpricedRuns > 0 && (
-						<span className="text-muted-foreground"> · {unpricedRuns} ohne Preis</span>
+						<span className="text-muted-foreground">{usage !== "—" && " · "}{unpricedRuns} ohne Preis</span>
 					)}
 				</span>
 			</div>
@@ -754,7 +767,7 @@ export function GraphView({
 	// chunk jobs), NOT chatId: chatId-scoping re-batched per-chunk jobs
 	// into one end-of-import reveal (the exact bug this rule exists to
 	// prevent — a chunk's row leaving IS its merge landing).
-	const [pipelineRuns, setPipelineRuns] = useState<{ id: string; chatId: string; title: string; phase: string; startedAt: number }[]>([]);
+	const [pipelineRuns, setPipelineRuns] = useState<FeedExtraction[]>([]);
 	const rowIdsRef = useRef<Set<string>>(new Set());
 	const readPipelineStatus = useCallback(() => {
 		fetch("/api/graph/status")
@@ -1160,24 +1173,7 @@ export function GraphView({
 
 			<NotesImportErrors errors={notesImport.errors} />
 			<NotesImportNotices notices={notesImport.notices} />
-			{/* Top-right tail (owner, 2026-09-20): the pipeline cost number —
-			    just a number, hover-highlighted, dropdown breakdown — then
-			    the running-pipeline pills under it. Lives BELOW the actions
-			    row so narrow windows can never push it over the composer
-			    the way the old bottom-left stack did; the whole top-right
-			    cluster is one column, right-aligned. */}
-			{costs && costs.runs.length > 0 && <GraphCostControl costs={costs} />}
-			{pipelineRuns.map((run) => (
-				<div
-					key={run.id}
-					className="flex items-center gap-2 rounded-full border bg-card/85 px-3 py-1.5 text-xs text-muted-foreground shadow-lg backdrop-blur"
-				>
-					<Loader2Icon className="size-3.5 shrink-0 animate-spin" />
-					<span className="capitalize">{run.phase}</span>
-					<span className="max-w-48 truncate text-foreground">{run.title}</span>
-					<span className="tabular-nums">{Math.max(0, Math.round((Date.now() - run.startedAt) / 1000))}s</span>
-				</div>
-			))}
+			{(pipelineRuns.length > 0 || !!costs?.runs.length) && <GraphCostControl costs={costs} runs={pipelineRuns} />}
 			</div>
 
 			<AnimatePresence>
