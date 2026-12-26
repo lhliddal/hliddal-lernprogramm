@@ -142,8 +142,9 @@ export class GraphScene {
 		ctx.fillRect(0, 0, view.w, view.h);
 		this.areas.paint(ctx, view, 0.74 * (settings.regions.edgeAlpha / 0.2) ** 0.65);
 		const dark = colors.clusterLightness.label > 50;
-		const lit = drawConnections(ctx, {
+		const { lit, animate: roadsAnimating } = drawConnections(ctx, {
 			view, get, roads, highlights, focusFor: n => focuses.get(n)!, pointer: point ? undefined : pointer,
+			delta, reduced: this.reduced,
 			dark, edge: colors.edge, width: settings.edgeWidth,
 		});
 		for (const n of this.nodes) {
@@ -192,6 +193,6 @@ export class GraphScene {
 			ctx.fill();
 		}
 		ctx.globalAlpha = 1;
-		return animate;
+		return animate || roadsAnimating;
 	}
 }

@@ -18,6 +18,7 @@ export type RoadView = { u: number; v: number; z: number; zoom: number };
 export type PreparedRoads = {
 	segments: RoadSegment[];
 	routes: Map<MapLink, RoadLink>;
+	hoverHighlights: Map<RoadSegment, number>;
 	layer?: CanvasRenderingContext2D;
 };
 
@@ -159,7 +160,7 @@ export function prepareRoads(links: readonly MapLink[], get: ReadonlyMap<string,
 	}
 	// Each feeder runs towards b. Continue the widest stroke at a fork.
 	for (const part of segments) if (part.control) part.b.incoming = Math.max(part.b.incoming ?? 0, part.count);
-	return { segments, routes };
+	return { segments, routes, hoverHighlights: new Map() };
 }
 
 const projection = (view: RoadView) => ({
@@ -243,6 +244,8 @@ type DrawOptions = {
 	highlights: ReadonlyMap<ScreenNode, number>;
 	focusFor(node: ScreenNode): { members: ReadonlySet<string>; links: readonly MapLink[] };
 	pointer?: Position | null;
+	delta: number;
+	reduced: boolean;
 	dark: boolean;
 	edge: string;
 	width: number;
@@ -250,7 +253,7 @@ type DrawOptions = {
 
 export function drawConnections(
 	scene: CanvasRenderingContext2D,
-	{ view, get, roads, highlights, focusFor, pointer, dark, edge, width }: DrawOptions,
+	{ view, get, roads, highlights, focusFor, pointer, delta, reduced, dark, edge, width }: DrawOptions,
 ) {
 	const lit = new Map<ScreenNode, number>();
 	const active = new Map<RoadSegment, number>();
@@ -267,7 +270,7 @@ export function drawConnections(
 		}
 		for (const link of focus.links) lightRoute(roads.routes.get(link)!, intensity);
 	}
-	if (!roads.segments.length) return lit;
+	if (!roads.segments.length) return { lit, animate: false };
 
 	// Take the strongest coverage at forks instead of adding opacity. Screen
 	// on dark, multiply on light, both with a neutral background.
@@ -361,20 +364,33 @@ export function drawConnections(
 	scene.drawImage(layer.canvas, 0, 0);
 	scene.restore();
 
-	if (hovered) {
-		for (const route of hovered.links) {
+	const { hoverHighlights } = roads;
+	if (hovered && !hoverHighlights.has(hovered)) hoverHighlights.set(hovered, 0);
+	let animate = false;
+	for (const [part, value] of hoverHighlights) {
+		const entering = part === hovered;
+		const step = reduced ? 1 : delta / (entering ? 180 : 250);
+		const next = entering ? Math.min(1, value + step) : value - step;
+		if (next <= 0) {
+			hoverHighlights.delete(part);
+			continue;
+		}
+		hoverHighlights.set(part, next);
+		animate ||= next < 1;
+		const strength = smooth(next);
+		for (const route of part.links) {
 			if (!external(route)) continue;
-			lightRoute(route, 0.69);
+			lightRoute(route, 0.69 * strength);
 			for (const id of [route.from, route.to]) {
 				const node = get.get(id)!.owner;
-				lit.set(node, Math.max(lit.get(node) ?? 0, 0.76));
+				lit.set(node, Math.max(lit.get(node) ?? 0, 0.76 * strength));
 			}
 		}
-		active.set(hovered, Math.max(active.get(hovered) ?? 0, 0.89));
+		if (part.links.some(external)) active.set(part, Math.max(active.get(part) ?? 0, 0.89 * strength));
 	}
 	scene.save();
 	scene.lineCap = "butt";
 	for (const [part, intensity] of active) stroke(scene, part, intensity);
 	scene.restore();
-	return lit;
+	return { lit, animate };
 }
