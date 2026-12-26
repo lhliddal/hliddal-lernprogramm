@@ -16,6 +16,18 @@ const chain = (premises: string[], conclusion: string): GraphChain => ({
 });
 const run = (...operations: ReviewOperation[]): ReviewRun => ({ id: "run", level: "normal", createdAt, operations });
 
+test("reviewed paths and detachments supersede extraction, undo restores the original topic", () => {
+	const nodes = ["a", "b", "c", "d", "e"].map(id => ({ ...node(id), initialTopic: { name: "Orbitale", parent: "Atombau" } }));
+	const changes = run(
+		{ kind: "group", name: "Bindungen", members: ["a"], decidedBy: "confirmed" },
+		{ kind: "ungroup", members: ["b"], decidedBy: "manual" },
+	);
+	const paths = (reviews: ReviewRun[]) => topicPartition({ nodes, chains: [] }, reviews, { A: "chem" })
+		.filter(c => c.topic).map(c => [c.label, c.members]);
+	assert.deepEqual(paths([changes]), [["Bindungen", ["a"]], ["Orbitale", ["c", "d", "e"]]]);
+	assert.deepEqual(paths([]), [["Orbitale", ["a", "b", "c", "d", "e"]]]);
+});
+
 test("historical topics are editable while new personal decisions survive merges", () => {
 	const old = run({ kind: "group", name: "Basis", members: ["x", "y", "z", "w"] });
 	const changes = run(

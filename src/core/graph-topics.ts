@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
-import type { Cluster } from "./contracts/graph.ts";
+import { MIN_CLUSTER_SIZE } from "./clusters.ts";
+import type { Cluster, GraphNode } from "./contracts/graph.ts";
+import type { ChatStore, GraphStore } from "./ports.ts";
 import type { DerivedGraph } from "./graph-ledgers.ts";
-import type { ReviewRun } from "./graph-review-types.ts";
+import { topicParents, type ReviewRun } from "./graph-review-types.ts";
 import { latestPlacements } from "./review-structure.ts";
 import { birthSessionOf, birthSessionPartition } from "./session-clusters.ts";
 
@@ -14,6 +16,23 @@ export function applySubjectPlacements(subjects: Record<string, string>, operati
 	}
 }
 
+export function graphSubjects(
+	sourceIds: Iterable<string | null>, reviews: readonly ReviewRun[],
+	graphStore: Partial<Pick<GraphStore, "readSources">>, chatStore?: Pick<ChatStore, "getChat">,
+) {
+	const subjects: Record<string, string> = {};
+	for (const source of graphStore.readSources?.() ?? []) {
+		if (source.subject) subjects[source.id] = source.subject;
+	}
+	if (chatStore) for (const id of new Set(sourceIds)) {
+		if (!id || id.startsWith("src_")) continue;
+		const subject = chatStore.getChat(id)?.hybrid?.subject;
+		if (subject) subjects[id] = subject;
+	}
+	for (const run of reviews) applySubjectPlacements(subjects, run.operations);
+	return subjects;
+}
+
 function normalizedTitle(text = "") {
 	return text.normalize().trim().replace(/\s+/gu, " ").toLowerCase();
 }
@@ -24,36 +43,63 @@ export function topicId(subject: string | undefined, name: string, parent?: stri
 	return "topic_" + createHash("sha256").update(path).digest("hex").slice(0, 20);
 }
 
-/** Presentation only. The session index and source links keep their native meaning. */
+export function cleanName(value: unknown) {
+	if (typeof value !== "string") return;
+	const name = value.trim().replace(/\s+/gu, " ");
+	if (name.length <= 80 && /[\p{L}\p{N}]/u.test(name) && !/[<>]|\]\(/u.test(name)) return name;
+}
+
+export function topicPath(label: unknown, parent?: unknown) {
+	const name = cleanName(label);
+	const parents = topicParents(cleanName(parent));
+	if (!name || name.includes("›") || (parent !== undefined && !parents.length)) return;
+	if (parents.some(part => !cleanName(part) || part.toLowerCase() === name.toLowerCase())) return;
+	return { name, ...(parents.length && { parent: parents.join(" › ") }) };
+}
+
+/** Count surviving identities across sources and batches. Keep small paths
+ * available to the next extractor before they qualify for the map. */
+export function topicSeeds(nodes: GraphNode[], reviews: readonly ReviewRun[], sourceSubjects: Readonly<Record<string, string>>) {
+	const subjects = new Map(nodes.map(node => [node.id, sourceSubjects[birthSessionOf(node) ?? ""]]));
+	const placements = latestPlacements(reviews, nodes);
+	const topics = new Map<string, Cluster>();
+	const detached = new Set<string>();
+	const reviewed = new Set<string>();
+	function add(id: string, path: NonNullable<GraphNode["initialTopic"]>) {
+		const subjectId = subjects.get(id);
+		const key = topicId(subjectId, path.name, path.parent);
+		let topic = topics.get(key);
+		if (!topic) {
+			topic = { id: key, topic: true, label: path.name, members: [] };
+			if (subjectId) topic.subjectId = subjectId;
+			if (path.parent) topic.parent = path.parent;
+			topics.set(key, topic);
+		}
+		topic.members.push(id);
+		return key;
+	}
+	for (const [id, op] of placements) {
+		if (op.kind === "ungroup") detached.add(id);
+		else reviewed.add(add(id, op));
+	}
+	for (const node of nodes) {
+		if (placements.has(node.id) || !subjects.get(node.id) || !node.initialTopic) continue;
+		const path = topicPath(node.initialTopic.name, node.initialTopic.parent);
+		if (path) add(node.id, path);
+	}
+	return { subjects, topics, detached, reviewed };
+}
+
 export function topicPartition(
 	graph: DerivedGraph, reviews: readonly ReviewRun[], sourceSubjects: Readonly<Record<string, string>>,
 ): Cluster[] {
-	const subjects = new Map<string, string | undefined>();
-	for (const node of graph.nodes) {
-		const birth = birthSessionOf(node);
-		subjects.set(node.id, birth ? sourceSubjects[birth] : undefined);
-	}
-
-	// Resolve against today's surviving nodes and subjects. Last approval
-	// wins, even when two earlier group members have since been merged.
-	const topics = new Map<string, Cluster>();
-	const detached = new Set<string>();
+	const { subjects, topics, detached, reviewed } = topicSeeds(graph.nodes, reviews, sourceSubjects);
 	const assigned = new Map<string, Cluster>();
-	for (const [id, op] of latestPlacements(reviews, graph.nodes)) {
-		if (op.kind === "ungroup") {
-			detached.add(id);
-			continue;
+	for (const topic of topics.values()) {
+		if (reviewed.has(topic.id) || topic.members.length >= MIN_CLUSTER_SIZE) {
+			for (const id of topic.members) assigned.set(id, topic);
 		}
-		const subjectId = subjects.get(id);
-		const key = topicId(subjectId, op.name, op.parent);
-		let topic = topics.get(key);
-		if (!topic) {
-			topic = { id: key, topic: true, label: op.name, members: [] };
-			if (subjectId) topic.subjectId = subjectId;
-			if (op.parent) topic.parent = op.parent;
-			topics.set(key, topic);
-		}
-		assigned.set(id, topic);
+		topic.members = [];
 	}
 
 	// Collect votes before placing anyone. Cross-subject links stay visible,

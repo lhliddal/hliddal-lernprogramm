@@ -24,7 +24,7 @@ import { canonicalRelation, chainKey, getGraph, relationKey, simplifyChains, typ
 export { getGraph, simplifyChains, type DerivedGraph } from "./graph-ledgers.ts";
 import { projectReviews, validSuggestions } from "./graph-review.ts";
 import { connectionDecisions } from "./review-structure.ts";
-import { applySubjectPlacements, topicPartition } from "./graph-topics.ts";
+import { applySubjectPlacements, topicPartition, topicPath } from "./graph-topics.ts";
 import { MIN_CLUSTER_SIZE } from "./clusters.ts";
 import { formatChainLine } from "./chains.ts";
 import { attachImpToCommunities, birthSessionOf, birthSessionPartition } from "./session-clusters.ts";
@@ -126,7 +126,10 @@ export function mergeFindings(
 		if (mapping.has(p.id)) continue;
 		const linkTo = linkOf.get(p.id);
 		const id = linkTo && existingIds.has(linkTo) ? linkTo : newGraphNodeId();
+		const parts = id !== linkTo && typeof p.topic === "string" ? p.topic.split("›") : [];
+		const initialTopic = topicPath(parts.pop(), parts.length ? parts.join("›") : undefined);
 		const line = {
+			...(initialTopic && { initialTopic }),
 			id, name: p.name, statement: p.statement, aliases: [...p.aliases],
 			createdAt: now, provenance: pointOf(chatId, p.messageId),
 		};

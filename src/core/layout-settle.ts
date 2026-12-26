@@ -3,7 +3,7 @@ import type { ChatStore, GraphStore } from "./ports.ts";
 import { graphLayout } from "./graph-layout.ts";
 import { isDeepStrictEqual } from "node:util";
 import { birthSessionOf } from "./session-clusters.ts";
-import { applySubjectPlacements, topicPartition } from "./graph-topics.ts";
+import { graphSubjects, topicPartition } from "./graph-topics.ts";
 import { deriveView, layoutKey, reviewedGraph } from "./graph.ts";
 
 type LayoutStore = GraphReader & Pick<GraphStore, "readPositions" | "writePositions" | "readReviews"> & Partial<Pick<GraphStore, "readSources">>;
@@ -15,16 +15,7 @@ export function layoutInputs(
 	const reviews = graphStore.readReviews?.() ?? [];
 	const graph = reviewedGraph(graphStore, reviews);
 	const view = deriveView(graph);
-	const subjects: Record<string, string> = {};
-	for (const source of graphStore.readSources?.() ?? []) {
-		if (source.subject) subjects[source.id] = source.subject;
-	}
-	if (chatStore) for (const id of new Set(graph.nodes.map(birthSessionOf))) {
-		if (!id || id.startsWith("src_")) continue;
-		const subject = chatStore.getChat(id)?.hybrid?.subject;
-		if (subject) subjects[id] = subject;
-	}
-	for (const run of reviews) applySubjectPlacements(subjects, run.operations);
+	const subjects = graphSubjects(graph.nodes.map(birthSessionOf), reviews, graphStore, chatStore);
 	const communities = topicPartition(graph, reviews, subjects);
 	return { reviews, input: { ...view, clusters: communities } };
 }

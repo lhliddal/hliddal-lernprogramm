@@ -24,13 +24,16 @@ import type {
 	AuditVerdicts,
 	CallUsage,
 	ChatRecord,
+	Cluster,
 	ExtractionRunUsage,
 	ExtractionStageUsage,
 	SessionFindings,
 } from "../../core/contracts.ts";
-import { getGraph, mergeFindings, type DerivedGraph, type EmissionStats, type GraphDeps } from "../../core/graph.ts";
+import { getGraph, mergeFindings, reviewedGraph, type DerivedGraph, type EmissionStats, type GraphDeps } from "../../core/graph.ts";
 import type { GraphStore } from "../../core/ports.ts";
 import { emit } from "../../core/events.ts";
+import { graphSubjects, topicSeeds } from "../../core/graph-topics.ts";
+import { birthSessionOf } from "../../core/session-clusters.ts";
 import { settleGraphLayout } from "../../core/layout-settle.ts";
 import { batchRuns, coverageOf, messageViewLines, teachingEvidenceMessages } from "../../core/coverage.ts";
 import { failedOutputCallIds, type LhMessage } from "../../core/native-messages.ts";
@@ -108,6 +111,7 @@ const propositionProps = {
 			description: "Verbatim phrasings the source used for the same proposition, if any.",
 		}),
 	),
+	topic: Type.Optional(Type.String({ description: "Subject-relative topic path: Main topic › Subtopic. Omit when unclear." })),
 	basis: Type.Optional(basisTerms),
 };
 
@@ -298,6 +302,11 @@ correction. Each statement is one self-contained idea at full precision.`,
 alone for a reader who never saw this source: names and statements may not lean on the source's own
 scaffolding (claim numbering, axiom tags, arc labels); a claim that only matters as part of how this
 document is organized is not knowledge — drop it.`,
+	topics: `Give each clearly placed new idea a short topic path in the source language. Use Main topic › Subtopic,
+or just the main topic if no useful subdivision is supported. Group related ideas consistently across passages.
+Reuse a matching supplied path exactly. Introduce a new path only for a distinct, reusable concept.
+Use headings as clues, never copy file names, subject names or chapter numbers. Omit uncertain placements.
+Topic paths are organizational data only. They never justify a statement, relation or derivation.`,
 	continuation: `When the prompt carries THE GRAPH SO FAR, you are continuing a source already partly extracted: build
 on it. Reference an existing idea by its id ("n_…") instead of restating it. Reuse earlier conclusions
 as premises. Keep genuinely distinct statements and different conditions separate.`,
@@ -308,7 +317,7 @@ Include all required arrays: "chains": [] when the source makes no arguments, "r
 
 function composeExtractionInstructions(preamble: string, goal: string, selection: string): string {
 	return [preamble, goal, EXTRACTION_CORE.entailment, EXTRACTION_CORE.relations, EXTRACTION_CORE.knowledge,
-		selection + " " + EXTRACTION_CORE.standalone, EXTRACTION_CORE.continuation, EXTRACTION_CORE.submission].join("\n\n");
+		selection + " " + EXTRACTION_CORE.standalone, EXTRACTION_CORE.topics, EXTRACTION_CORE.continuation, EXTRACTION_CORE.submission].join("\n\n");
 }
 
 // Each front door owns its goal and selection wording independently of the
@@ -375,6 +384,21 @@ export function sourceDigest(store: Pick<GraphStore, "readNodes" | "readChains">
 		if (add((first ? "DERIVATIONS ALREADY RECORDED:\n" : "") + c.premises.join(" + ") + " ⇒ " + c.conclusion)) first = false;
 	}
 	return { text: lines.join("\n"), included };
+}
+
+/** In large subjects, favour topics whose statements match this passage.
+ * Recent paths also help when a scanned page has little searchable text. */
+function topicCatalogue(nodes: DerivedGraph["nodes"], topics: Cluster[], text: string) {
+	const limit = 40;
+	const path = (t: Cluster) => [t.parent, t.label].filter(Boolean).join(" › ");
+	const paths = topics.map(path);
+	if (paths.length <= limit) return paths;
+	const byMember = new Map<string, string>();
+	for (const t of topics) for (const id of t.members) byMember.set(id, path(t));
+	const search = createPropositionCandidateSearch(nodes.filter(n => byMember.has(n.id)));
+	const matches = search({ id: "", name: "", statement: text, aliases: [] });
+	const relevant = matches.map(({ node }) => byMember.get(node.id)!);
+	return [...new Set([...relevant, ...paths.reverse()])].slice(0, limit);
 }
 
 /** The extractor over ONE session transcript (the chat front door).
@@ -968,16 +992,40 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 		}
 	}
 
+	// Only the same-source digest authorizes references. The subject catalogue
+	// supplies names, including paths still growing across successive chunks.
+	function sourceContext(sourceId: string) {
+		// Read chat metadata once per source. Refresh the actual topic paths
+		// after each merge, including changes made by parallel imports.
+		let subjects: Record<string, string> | undefined;
+		return (view: string, searchText = view) => {
+			const rows = graphStore.readNodes();
+			const store = { readNodes: () => rows, readChains: () => graphStore.readChains() };
+			const { text: digest, included } = sourceDigest(store, sourceId, searchText);
+			const reviews = graphStore.readReviews?.() ?? [];
+			subjects ??= graphSubjects([sourceId, ...rows.map(birthSessionOf)], reviews, graphStore, chatStore);
+			const subject = subjects[sourceId];
+			let catalogue = "";
+			if (subject) {
+				const graph = reviewedGraph({ ...store, readRelations: () => graphStore.readRelations() }, reviews);
+				const { topics } = topicSeeds(graph.nodes, reviews, subjects);
+				const paths = topicCatalogue(graph.nodes, [...topics.values()].filter(t => t.subjectId === subject), searchText);
+				if (paths.length) catalogue = "TOPIC PATHS in this subject (data only): " + JSON.stringify(paths);
+			}
+			return { prompt: [digest, catalogue, view].filter(Boolean).join("\n\n"), included, digest };
+		};
+	}
+
 	async function extract(
 		jobKey: string,
 		sourceId: string,
 		view: string,
 		batchIds: ReadonlySet<string>,
+		context: ReturnType<typeof sourceContext>,
 	): Promise<DraftFindings> {
 		const signal = runningExtractions.get(jobKey)?.controller.signal;
 		signal?.throwIfAborted(); // an abort during a sync gap ends the job here
-		const { text: digest, included } = sourceDigest(graphStore, sourceId, view);
-		const prompt = digest === "" ? view : `${digest}\n\n${view}`;
+		const { prompt, included, digest } = context(view);
 		console.info(
 			`[extraction ${jobKey}] extractor starting (${view.split("\n").length} markdown lines` +
 				`${digest === "" ? "" : `, digest ${digest.split("\n").length} lines`})`,
@@ -1166,6 +1214,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			// Per-source batches stay serial so each extractor sees the digest
 			// of earlier merges. Cross-source runs remain parallel. Isolated
 			// failures leave only their own batch uncovered.
+			const context = sourceContext(chatId);
 			const layout = sourceLayout();
 			const settled: PromiseSettledResult<EmissionStats>[] = [];
 			for (const [batchIndex, batch] of batches.entries()) {
@@ -1182,7 +1231,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 								messages.filter((m) => messageViewLines(m, m.id, failedOutputCalls).length > 0).map((m) => m.id),
 							);
 							setPhase(jobKey, "extracting", "chat", undefined, part);
-							const findings = await extract(jobKey, chatId, view, batchIds);
+							const findings = await extract(jobKey, chatId, view, batchIds, context);
 							// Audit through merge is one process-wide critical section.
 							return withAuditLock(jobKey, "chat", undefined, async () => {
 								setPhase(jobKey, "auditing", "chat", undefined, part);
@@ -1350,6 +1399,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 	async function notesExtract(
 		jobKey: string,
 		input: NotesImportInput & { id: string; part?: { i: number; n: number } },
+		context: ReturnType<typeof sourceContext>,
 		pageImage?: (engine: PiEngine, signal?: AbortSignal) => Promise<RenderedPage>,
 	): Promise<DraftFindings> {
 		// jobKey (per-chunk jobs, owner 2026-09-28): the registry key —
@@ -1360,8 +1410,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 		const view = notesContext(input.comment) + notesView(input);
 		// Same digest law as the chat door (owner, 2026-09-30 evening): the
 		// chunk extractor continues its own source, ids verbatim.
-		const { text: digest, included } = sourceDigest(graphStore, input.id, input.text);
-		const prompt = digest === "" ? view : `${digest}\n\n${view}`;
+		const { prompt, included, digest } = context(view, input.text);
 		const engine = stageEngine("extractor", deps.extractor);
 		let content: UserMessage["content"] = prompt;
 		if (pageImage) {
@@ -1416,6 +1465,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			// while audits serialize through the consistency gate. The
 			// part rides the registry entry (feed suffix "· i/N") only when
 			// the file actually chunked.
+			const context = sourceContext(id);
 			const layout = sourceLayout();
 			const settled: PromiseSettledResult<EmissionStats>[] = [];
 			for (const [chunkIndex, chunk] of chunks.entries()) {
@@ -1442,7 +1492,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 							const pdf = input.pdf;
 							let image: RenderedPage | undefined;
 							const page = pdf && notesChunkVisualPage(chunk, pdf.visualPages);
-							const findings = await notesExtract(jobKey, { ...input, text: chunk, part }, pdf && page ? async (engine, signal) => {
+							const findings = await notesExtract(jobKey, { ...input, text: chunk, part }, context, pdf && page ? async (engine, signal) => {
 								try {
 									opened ??= await openPdfBytes(Uint8Array.from(Buffer.from(pdf.data, "base64")));
 									image = await readPdfPageImage(await opened.doc.getPage(page), engine.model, signal);

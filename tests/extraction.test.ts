@@ -1207,6 +1207,38 @@ describe("message anchors (session propositions carry their passage's id)", () =
 		assert.ok(merged.provenance.some((pt) => pt.chatId === chatId && pt.messageId === "a2"));
 	});
 
+	it("reuses subject paths across notes without exposing another source as evidence", async () => {
+		const ledgers = memoryLedgers();
+		const views: string[] = [];
+		const topic = "Atombau › Elektronenkonfiguration";
+		for (const [file, subject, names] of [
+			["one", "chem", ["Orbital", "Spin"]],
+			["two", "other", ["Pauli-Prinzip"]],
+			["three", "chem", ["Hundsche Regel"]],
+		] as const) {
+			const pipeline = createExtractionPipeline({
+				chatStore, graphStore: ledgers,
+				extractor: fauxEngine([context => {
+					views.push(capturedView(context));
+					return fauxAssistantMessage([fauxToolCall("submit_findings", {
+						propositions: names.map((name, i) => ({ id: "p" + i, name, statement: name, topic })),
+						chains: [], relations: [],
+					})], { stopReason: "toolUse" });
+				}]),
+				auditor: submitModel("submit_review", EMPTY_AUDIT),
+			});
+			await pipeline.importNotes({ filePath: "/vault/" + file + ".md", subject, text: names.join(" ") });
+			const groups = graphSnapshot({ chatStore, graphStore: ledgers }).clusters.filter(c => c.topic);
+			if (file !== "three") assert.equal(groups.length, 0);
+			else assert.deepEqual(groups.map(c => [c.subjectId, c.parent, c.label, c.members.length]),
+				[["chem", "Atombau", "Elektronenkonfiguration", 3]]);
+		}
+		assert.ok(!views[1]!.includes(topic));
+		assert.ok(views[2]!.includes(topic));
+		assert.doesNotMatch(views[2]!, /Orbital|Spin|THE GRAPH SO FAR/);
+		assert.equal(ledgers.readRelations().length, 0);
+	});
+
 	it("the notes door stays anchor-free: no messageId required — and a stray one never reaches provenance", async () => {
 		const ledgers = memoryLedgers();
 		const pipeline = createExtractionPipeline({
@@ -1315,7 +1347,7 @@ describe("the extractor redesign (owner, 2026-09-30): chains are the deliverable
 		const ledgers = memoryLedgers();
 		const extractor = submitModel("submit_findings", {
 			propositions: [
-				{ id: "p1", name: "A", statement: "A holds.", aliases: [], messageId: "a1" },
+				{ id: "p1", name: "A", statement: "A holds.", aliases: [], messageId: "a1", topic: "Logik › Schlüsse" },
 				{ id: "p2", name: "B", statement: "B holds.", aliases: [], messageId: "a2" },
 				{ id: "p3", name: "C", statement: "A and B together entail C.", aliases: [], messageId: "a1" },
 			],
@@ -1333,6 +1365,7 @@ describe("the extractor redesign (owner, 2026-09-30): chains are the deliverable
 		// conclusion is C's resolved node (ids are random — assert
 		// set-wise, never by ledger order).
 		const byName = new Map(ledgers.readNodes().map((n) => [n.name, n.id]));
+		assert.deepEqual(ledgers.readNodes().find(n => n.name === "A")?.initialTopic, { parent: "Logik", name: "Schlüsse" });
 		const conclusion = byName.get("C")!;
 		const chains = ledgers.readChains();
 		assert.ok(chains.every((c) => c.conclusion === conclusion), "chains point INTO the conclusion");

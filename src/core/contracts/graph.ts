@@ -113,6 +113,8 @@ export const CURRENT_GRAPH_FORMAT_VERSION = 1;
 
 
 export interface GraphNode {
+	/** Source-based suggestion at creation. Reviewed placements always take precedence. */
+	initialTopic?: { name: string; parent?: string };
 	/** Additional node ids grouped under this proposition in the reviewed view. */
 	mergedIds?: string[];
 	/** Opaque stable id, store-assigned: "n_" + nanoid-like. */
@@ -169,6 +171,8 @@ export interface CoverageEntry {
 
 /** One proposed proposition — a node candidate (or a re-encounter of one). */
 export interface ExtractedProposition {
+	/** Subject-relative path, e.g. "Mechanik › Statik". */
+	topic?: string;
 	/** Extractor-local id ("p1", …) referenced by edges. */
 	id: string;
 	/** A very short label — a few words, a compact handle like a glossary
@@ -233,7 +237,7 @@ export interface AuditVerdicts {
 /** Rendered cluster in a graph snapshot. Members are proposition node IDs;
  * region geometry is derived from their positions at render time. */
 export interface Cluster {
-	/** Confirmed thematic group, optionally nested under a broader topic. */
+	/** Thematic group, optionally nested under a broader topic. */
 	topic?: true;
 	parent?: string;
 	subjectId?: string;

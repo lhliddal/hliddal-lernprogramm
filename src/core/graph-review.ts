@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import { MIN_CLUSTER_SIZE } from "./clusters.ts";
 import { RELATIONS, type Cluster, type GraphChain } from "./contracts/graph.ts";
 import { canonicalRelation, chainKey, getGraph, simplifyChains, type DerivedGraph, type ProjectedRelation } from "./graph-ledgers.ts";
-import { topicId } from "./graph-topics.ts";
+import { cleanName, topicId, topicPath } from "./graph-topics.ts";
 import { birthSessionOf } from "./session-clusters.ts";
-import { partId, topicParents, type ReviewOperation, type ReviewRun, type ReviewSuggestion } from "./graph-review-types.ts";
+import { partId, type ReviewOperation, type ReviewRun, type ReviewSuggestion } from "./graph-review-types.ts";
 
 /** Based on the approved ids, even if a later review merges one of them. */
 export function inferredChainId(runId: string, operation: Extract<ReviewOperation, { kind: "derive" }>): string {
@@ -202,12 +202,6 @@ export function projectReviews(graph: DerivedGraph, runs: readonly ReviewRun[]):
 
 const normalize = (s: string) => s.trim().replace(/\s+/gu, " ");
 
-function cleanName(value: unknown) {
-	if (typeof value !== "string") return;
-	const name = normalize(value);
-	if (name.length <= 80 && /[\p{L}\p{N}]/u.test(name) && !/[<>]|\]\(/u.test(name)) return name;
-}
-
 // Only lossless, independent statements can be separated without rewriting the lesson.
 function canSplit(graph: DerivedGraph, op: Extract<ReviewOperation, { kind: "split" }>) {
 	const node = graph.nodes.find(n => n.id === op.id);
@@ -264,11 +258,9 @@ export function validSuggestions(
 			continue;
 		}
 		if (op.kind === "group") {
-			const name = cleanName(op.name);
-			const parents = topicParents(cleanName(op.parent));
-			if (!name || name.includes("›") || (op.parent !== undefined && !parents.length)) continue;
-			if (parents.some(part => !cleanName(part) || part.toLowerCase() === name.toLowerCase())) continue;
-			const parent = parents.join(" › ") || undefined;
+			const path = topicPath(op.name, op.parent);
+			if (!path) continue;
+			const { name, parent } = path;
 			if (!Array.isArray(op.members) || !op.members.length) continue;
 			const subject = subjects.get(op.members[0]!);
 			if (op.members.some(id => !labels.has(id) || subjects.get(id) !== subject)) continue;
