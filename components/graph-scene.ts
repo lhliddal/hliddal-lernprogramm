@@ -156,7 +156,7 @@ export class GraphScene {
 		});
 		// In the close-up, the smaller concepts need less of a visual penalty.
 		// Condensed points still use their mass and split to show aggregation.
-		const detail = smooth(Math.log(view.zoom / 4) / Math.log(2.5));
+		const detail = smooth(Math.log(view.zoom / 5) / Math.log(11 / 5));
 		for (const n of this.nodes) {
 			if (!n.split || n.u < -90 || n.v < -90 || n.u > view.w + 90 || n.v > view.h + 90) continue;
 			const weight = n.data.weight, emphasis = lit.get(n) ?? 0;
