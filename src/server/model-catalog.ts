@@ -82,7 +82,10 @@ export function firstComposerModel(models: ModelsSettings | undefined, session?:
 	const model = session?.model ?? models?.strong?.model;
 	const thinkingLevel = session?.thinkingLevel ?? models?.strong?.thinkingLevel;
 	const entry = model && connectionModel(model.provider, model.id);
-	return { model, thinkingLevel, levels: entry ? getSupportedThinkingLevels(entry) : undefined };
+	return {
+		model, thinkingLevel, levels: entry ? getSupportedThinkingLevels(entry) : undefined,
+		...(entry?.provider === CLAUDE_CODE_PROVIDER && { name: entry.name }),
+	};
 }
 
 /** The picker's client-safe model entry (contract: core/contracts/models.ts). */

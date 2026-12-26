@@ -9,7 +9,7 @@ import { ModelMenuList, ThinkingMenuList } from "@/components/settings/model-men
 import { MenuShell } from "@/components/menu-shell";
 import { useInteractionLayers } from "@/components/interaction-layers";
 import { isInputShortcutScopeEligible } from "@/components/plugin-input-focus";
-import { prettyModel } from "@/components/usage-format";
+import { modelDisplayName } from "@/components/usage-format";
 import { THINKING_LABEL } from "@/components/thinking-default";
 import { claimPluginInputFocus } from "@/components/plugin-dictation";
 
@@ -38,6 +38,7 @@ export function usePluginMenuDismiss(open: boolean, root: RefObject<HTMLElement 
 
 export function PluginModelPicker({ value, onChange, disabled, onError, commandRef }: PluginModelPickerProps & Extra) {
 	const { catalog, refresh } = useModelCatalog();
+	const entry = catalog?.models.find(model => model.id === value?.id && model.provider === value?.provider);
 	const root = useRef<HTMLDivElement>(null);
 	const [open, setOpen] = useState(false);
 	const [error, setError] = useState<string>();
@@ -52,7 +53,7 @@ export function PluginModelPicker({ value, onChange, disabled, onError, commandR
 	});
 	return <div ref={root} className="relative inline-flex" data-plugin-model-picker="">
 		<ModelPickerPill title="Modell für dieses Plugin wählen" disabled={disabled} aria-label="Modellauswahl" aria-expanded={open} onClick={() => { if (open) close(); else invoke(); }}>
-			{value ? prettyModel(value.id) : "—"}
+			{value ? modelDisplayName(value.id, value.provider, entry?.name) : "—"}
 		</ModelPickerPill>
 		{open && !disabled && <MenuShell anchorRef={root} preferredSide="up" testid="plugin-model-menu" onClose={() => { close(); return "closed"; }} menuClass="flex w-[22rem] flex-col rounded-xl border bg-card p-2 text-xs shadow-xl">
 			{error && <div role="alert" className="text-destructive">{error}</div>}

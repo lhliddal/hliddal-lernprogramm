@@ -66,6 +66,7 @@ import {
 	MODEL_SLOTS,
 	QUERY_SESSIONS_TOOL,
 	SEARCH_ENGINES,
+	THINKING_LEVELS,
 	resolveSettings,
 	isFileAccessFolder,
 	type AgentSettings,
@@ -76,7 +77,7 @@ import {
 	type SearchEngineId,
 } from "@/src/core";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import { prettyModel } from "@/components/usage-format";
+import { modelDisplayName } from "@/components/usage-format";
 import { cn } from "@/lib/utils";
 import { SettingsGroup, SettingsRow, SettingsMenuTrigger, SettingsSegmentedControl, Toggle, CommitInput } from "./controls.tsx";
 import { ModelMenuList, ThinkingMenuList, thinkingLabel } from "./model-menu";
@@ -114,8 +115,6 @@ function ModelCatalogRefreshRow() {
 		</Button>
 	</SettingsRow>;
 }
-
-const THINKING_LEVELS: readonly ThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 /** SegmentInfo as GET /api/settings/prompts returns it. */
 interface SegmentInfo {
@@ -637,7 +636,7 @@ export function AgentSection({
 								<span className="grid min-w-0 gap-1">
 									<span className="text-sm text-muted-foreground">Modell</span>
 									<MenuTrigger
-										value={modelId ? prettyModel(modelId) : ""}
+										value={modelId ? modelDisplayName(modelId, provider, chosen?.name) : ""}
 										hint={modelId ? `${provider}:${modelId}` : undefined}
 										emptyLabel="—"
 										ariaLabel={`${SLOT_META[slot].label} · Modell`}

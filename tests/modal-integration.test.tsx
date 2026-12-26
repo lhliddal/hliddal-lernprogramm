@@ -61,7 +61,7 @@ it("graph review starts explicitly and applies only confirmed suggestions, with 
 			providers: [{ id: "fixture", keyPresent: true }],
 			models: [{
 				provider: "fixture", id: "review-model", name: "Prüfmodell", input: ["text"],
-				reasoning: false, supportedLevels: ["off"], cost: null, contextWindow: 8192, maxTokens: 1024,
+				reasoning: true, supportedLevels: ["medium", "high"], cost: null, contextWindow: 8192, maxTokens: 1024,
 			}],
 			rolePins: { auditor: { model: { provider: "fixture", id: "helper-model" } } },
 		});
@@ -93,6 +93,9 @@ it("graph review starts explicitly and applies only confirmed suggestions, with 
 	await click(button("Standard · helper-model"));
 	await click(byTest("model-option-review-model"));
 	assert.ok(button("Prüfmodell"));
+	await click(button("Standard · Mittel"));
+	await click(byTest("thinking-option-high"));
+	assert.ok(button("Hoch"));
 	await click(button("Prüfung starten"));
 	assert.equal(button("Auswahl übernehmen").disabled, true);
 	assert.match(document.body.textContent!, /Rechenweg/);
@@ -107,7 +110,7 @@ it("graph review starts explicitly and applies only confirmed suggestions, with 
 	assert.ok(button("Standard · helper-model"));
 	await click(button("Rückgängig"));
 	assert.deepEqual(calls, [
-		{ action: "start", level: "normal", model: { provider: "fixture", id: "review-model" } },
+		{ action: "start", level: "normal", model: { provider: "fixture", id: "review-model" }, thinkingLevel: "high" },
 		{ action: "apply", id: "job", indices: [0, 1, 2, 3] },
 		{ action: "undo", id: "saved" },
 	]);

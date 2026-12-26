@@ -10,6 +10,7 @@ import { ZeroKeysPill } from "../components/setup-cta.tsx";
 import { HybridControls, HYBRID_DEFAULTS } from "../components/hybrid-controls.tsx";
 import { DraftShell } from "../components/new-session.tsx";
 import { ReadingThinkingField } from "../components/reading-thinking.tsx";
+import { ModelControl } from "../components/model-picker.tsx";
 
 /**
  * Composer render tests — the chat input row (content only; the persistent
@@ -39,6 +40,13 @@ function render(
 }
 
 describe("Composer", () => {
+	it("shows the discovered generation of the selected Claude Code alias", () => {
+		const html = renderWithLayers(<ModelControl seed={{
+			model: { provider: "claude-code", id: "opus" }, name: "Opus 5.6",
+		}} />);
+		assert.match(html, /Opus 5\.6/);
+	});
+
 	it("chat placeholder + send button", () => {
 		const html = render();
 		assert.match(html, /Frage, antworte oder gib die Richtung vor/, "the default — active sessions");

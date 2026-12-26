@@ -87,7 +87,7 @@ export function StatsBar({
 	const [selectedModel, setSelectedModel] = useState<string | undefined>();
 	const seed = useContext(ComposerModelSeed);
 	const [{ modelCells, thinkingCells }, setFit] = useState(() => ({
-		modelCells: modelLabelCells(composerModelLabel(seed?.model?.id)),
+		modelCells: modelLabelCells(composerModelLabel(seed?.model?.id, seed?.model?.provider, seed?.name)),
 		thinkingCells: longestThinkingLabel(seed?.levels, seed?.thinkingLevel),
 	}));
 	const updateFit = useCallback((modelCells: number, thinkingCells: number) => setFit({ modelCells, thinkingCells }), []);

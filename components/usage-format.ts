@@ -2,6 +2,7 @@
  * Money/token presentation helpers (wave-4 observability UI) — shared by the
  * activity dock and the stats bar. Pure; exported for tests.
  */
+import { CLAUDE_CODE_PROVIDER } from "@/src/core";
 
 /** USD for cent-scale money: >= $1 keeps two decimals, smaller keeps four. */
 export function formatUsd(c: number): string {
@@ -36,4 +37,9 @@ export function prettyModel(id: string, qualified = false): string {
 	const { provider, id: bare } = qualified ? splitQualified(id) : { provider: null, id };
 	const short = bare.includes("/") ? bare.slice(bare.lastIndexOf("/") + 1) : bare;
 	return provider ? `${short} · ${provider}` : short;
+}
+
+/** Claude Code's rolling aliases carry the current generation in the catalog name. */
+export function modelDisplayName(id: string, provider?: string, catalogName?: string): string {
+	return provider === CLAUDE_CODE_PROVIDER && catalogName ? catalogName : prettyModel(id);
 }

@@ -11,6 +11,7 @@ import type { DerivedGraph } from "../core/graph.ts";
 import { validSuggestions } from "../core/graph-review.ts";
 import type { ReviewRun, ReviewStatus } from "../core/graph-review-types.ts";
 import { settleGraphLayout } from "../core/layout-settle.ts";
+import { THINKING_LEVELS } from "../core/settings.ts";
 import { resolveRoleSpec } from "../core/settings-resolution.ts";
 import { providerKeyPresent } from "./keys.ts";
 import { refreshConnectionCatalog, validateChatSettings } from "./model-catalog.ts";
@@ -56,17 +57,18 @@ function excerptReader(graph: DerivedGraph) {
 	};
 }
 
-type Analysis = Omit<Parameters<typeof reviewGraph>[0], "engine"> & Pick<ChatSettings, "model">;
-async function analyze({ model, ...options }: Analysis) {
+type Analysis = Omit<Parameters<typeof reviewGraph>[0], "engine"> & ChatSettings;
+async function analyze({ model, thinkingLevel, ...options }: Analysis) {
 	const settings = settingsStore.readSettings();
-	const spec = model ?? resolveRoleSpec("auditor", settings);
+	const spec = model ? { ...model, thinkingLevel } : resolveRoleSpec("auditor", settings);
 	if (!spec) throw new ReviewError("Wähle ein Modell für diese Prüfung.");
 	await refreshConnectionCatalog(spec.provider);
 	options.signal.throwIfAborted();
 	if (!providerKeyPresent(spec.provider)) throw new ReviewError("Prüfe die Verbindung zum gewählten Modell.");
 	if (model && !validateChatSettings({ model }).ok) throw new ReviewError("Das gewählte Modell ist nicht mehr verfügbar.");
 	if (!connectionBackgroundAllowed(spec.provider)) throw new ReviewError("Aktiviere für diese Verbindung die Hintergrundnutzung.");
-	const engine = piEngineForSpec(spec, true, undefined, () => settings?.models?.cheap?.cacheRetention);
+	const engine = piEngineForSpec({ ...spec, thinkingLevel: thinkingLevel ?? spec.thinkingLevel },
+		true, undefined, () => settings?.models?.cheap?.cacheRetention);
 	return reviewGraph({ ...options, engine });
 }
 
@@ -76,11 +78,11 @@ function reviewInput() {
 	return { graph: { nodes: propositions, chains }, clusters, sourceSubjects };
 }
 
-async function run(review: Review, { graph, clusters, sourceSubjects }: ReturnType<typeof reviewInput>, execute: typeof analyze, model: ChatSettings["model"]) {
+async function run(review: Review, { graph, clusters, sourceSubjects }: ReturnType<typeof reviewInput>, execute: typeof analyze, selection: ChatSettings) {
 	const { job, controller: { signal } } = review;
 	try {
 		const proposals = await execute({
-			graph, clusters, sourceSubjects, level: job.level, signal, model,
+			graph, clusters, sourceSubjects, level: job.level, signal, ...selection,
 			excerpt: job.level === "deep" ? excerptReader(graph) : () => undefined,
 			onProgress(done, total) {
 				job.done = done;
@@ -142,8 +144,11 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 		const { action, level, id, indices } = body;
 		if (action === "start") {
 			if (level !== "quick" && level !== "normal" && level !== "deep") return problem("Ungültige Prüftiefe.", 400);
-			const parsed = parseSettingsBody({ model: body.model });
+			const parsed = parseSettingsBody({ model: body.model, thinkingLevel: body.thinkingLevel });
 			if (!parsed.ok || parsed.settings.model?.provider === ANTIGRAVITY_PROVIDER) return problem("Ungültiges Modell für die Graphprüfung.", 400);
+			if (parsed.settings.thinkingLevel !== undefined && !THINKING_LEVELS.includes(parsed.settings.thinkingLevel)) {
+				return problem("Ungültige Denkstufe.", 400);
+			}
 			if (current) return problem("Es gibt bereits eine Prüfung. Lade den Stand erneut.");
 			const input = reviewInput();
 			if (!input.graph.nodes.length) return problem("Der Graph enthält noch keine Aussagen.");
@@ -152,7 +157,7 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 				controller: new AbortController(), revision: graphContentRevision(), sourceSubjects: input.sourceSubjects,
 			};
 			registry.__lhGraphReview = review;
-			void run(review, input, execute, parsed.settings.model);
+			void run(review, input, execute, parsed.settings);
 			return status(runs);
 		}
 		if (typeof id !== "string") return problem("Prüfung fehlt.", 400);

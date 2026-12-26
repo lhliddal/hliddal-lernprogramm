@@ -5,7 +5,7 @@ import { restoreWritingFocus } from "./writing-focus";
 import { createContext, useContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { ChatSettings, ModelCatalogEntry, ModelCatalogResponse, ModelsSettings, UserSettings } from "@/src/core";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import { prettyModel } from "@/components/usage-format";
+import { modelDisplayName, prettyModel } from "@/components/usage-format";
 import { ModelMenuList, ThinkingMenuList } from "@/components/settings/model-menu";
 import { composeSlotModel } from "@/components/settings/agent-section";
 import { MenuShell } from "@/components/menu-shell";
@@ -19,15 +19,16 @@ export { useModelCatalog } from "@/components/model-catalog";
 import { defaultOrderLevel, populateLevel, THINKING_LABEL } from "@/components/thinking-default";
 
 /** A server-read display seed, not the record which authorizes sends/picks. */
-type ModelDisplaySeed = ChatSettings & { levels?: readonly ThinkingLevel[] };
+type ModelDisplaySeed = ChatSettings & { levels?: readonly ThinkingLevel[]; name?: string };
 export const ComposerModelSeed = createContext<ModelDisplaySeed | undefined>(undefined);
 
 export function ComposerModelDisplay({ seed, children }: { seed: ModelDisplaySeed; children: ReactNode }) {
 	return <ComposerModelSeed.Provider value={seed}>{children}</ComposerModelSeed.Provider>;
 }
 
-export function composerModelLabel(id?: string) {
-	return id ? prettyModel(id) : "—";
+export function composerModelLabel(id?: string, provider?: string, name?: string) {
+	if (provider === "github-copilot" && id === "auto") return "Copilot Auto";
+	return id ? modelDisplayName(id, provider, name) : "—";
 }
 
 /** The UI uses a monospace font. For an id that needs font fallback, budget
@@ -153,16 +154,19 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 	const displayModel = recordReady ? override?.model : seed?.model;
 	const displayId = displayModel?.id;
 	const displayProvider = displayModel?.provider;
-	const seededLevel = seed?.levels && displayId === seed.model?.id && displayProvider === seed.model?.provider
-		? defaultOrderLevel(seed.levels) : undefined;
+	const matchesSeed = displayId === seed?.model?.id && displayProvider === seed?.model?.provider;
+	const seededLevel = matchesSeed && seed?.levels ? defaultOrderLevel(seed.levels) : undefined;
 	const displayLevel = (recordReady ? effectiveLevel : seed?.thinkingLevel) ?? seededLevel;
-	const displayLabel = displayProvider === "github-copilot" && displayId === "auto" ? "Copilot Auto" : composerModelLabel(displayId);
+	const displayEntry = entry?.id === displayId && entry?.provider === displayProvider ? entry : undefined;
+	const displayLabel = composerModelLabel(displayId, displayProvider, displayEntry?.name ?? (matchesSeed ? seed?.name : undefined));
 	const thinkingLabel = displayLevel === undefined ? "—" : (THINKING_LABEL[displayLevel] ?? displayLevel);
+	const fitLabel = useRef(composerModelLabel(seed?.model?.id, seed?.model?.provider, seed?.name));
 	const fitIdentity = useRef(seed?.model ? `${seed.model.provider}:${seed.model.id}` : undefined);
 	useLayoutEffect(() => {
 		const identity = displayProvider && displayId ? `${displayProvider}:${displayId}` : undefined;
-		if (fitIdentity.current === identity) return;
+		if (fitIdentity.current === identity && fitLabel.current === displayLabel) return;
 		fitIdentity.current = identity;
+		fitLabel.current = displayLabel;
 		onFit?.(modelLabelCells(displayLabel), longestThinkingLabel(entry?.supportedLevels, displayLevel));
 	}, [displayProvider, displayId, displayLabel, entry, displayLevel, onFit]);
 

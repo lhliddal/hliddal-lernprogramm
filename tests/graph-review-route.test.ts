@@ -45,12 +45,14 @@ async function preview() {
 	return job.id;
 }
 
-it("passes an explicit model to one review and rejects malformed model requests", async () => {
+it("passes model and thinking overrides to one review and rejects malformed selections", async () => {
 	const start = { action: "start", level: "normal" };
 	assert.equal((await POST(request({ ...start, model: "fixture" }))).status, 400);
+	assert.equal((await POST(request({ ...start, thinkingLevel: "invalid" }))).status, 400);
 	const model = { provider: "fixture", id: "review-model" };
-	const response = await graphReviewRequest(request({ ...start, model }), async options => {
+	const response = await graphReviewRequest(request({ ...start, model, thinkingLevel: "high" }), async options => {
 		assert.deepEqual(options.model, model);
+		assert.equal(options.thinkingLevel, "high");
 		return [];
 	});
 	assert.equal(response.status, 200);
@@ -59,6 +61,7 @@ it("passes an explicit model to one review and rejects malformed model requests"
 	await POST(request({ action: "dismiss", id: job!.id }));
 	await graphReviewRequest(request(start), async options => {
 		assert.equal(options.model, undefined);
+		assert.equal(options.thinkingLevel, undefined);
 		return [];
 	});
 	assert.equal((await state()).job?.phase, "ready");
