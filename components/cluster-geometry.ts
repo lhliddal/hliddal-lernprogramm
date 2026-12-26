@@ -35,6 +35,50 @@ export function graphFocus(id: string, clusters: Cluster[], edges: GraphEdge[], 
 	return { members: focus, headings: cluster && headingIds(cluster) };
 }
 
+/** One undirected overview line per topic pair. A joint argument is
+ * bundled as a whole, always from premises to the actual conclusion.
+ * Leave incomplete and unclassified arguments in the ordinary layer. */
+export function topicBridges(
+	clusters: Cluster[], edges: GraphEdge[], visible: ReadonlySet<string> | null,
+) {
+	const topic = new Map<string, string>();
+	for (const c of clusters) if (c.topic) {
+		for (const id of c.members) if (!visible || visible.has(id)) topic.set(id, c.id);
+	}
+	const pairs = new Map<string, { from: string; to: string; count: number }>();
+	const bundled = new Set<GraphEdge>();
+	const joints = new Map<string, GraphEdge[]>();
+	function collect(inputs: GraphEdge[], output: GraphEdge) {
+		const target = topic.get(output.to);
+		if (!target || inputs.some(e => !topic.has(e.from))) return;
+		const sources = new Set(inputs.map(e => topic.get(e.from)!));
+		sources.delete(target);
+		if (!sources.size) return;
+		bundled.add(output);
+		for (const e of inputs) bundled.add(e);
+		for (const source of sources) {
+			const [from, to] = source < target ? [source, target] : [target, source];
+			const key = from + "\0" + to;
+			const pair = pairs.get(key) ?? { from, to, count: 0 };
+			pair.count++;
+			pairs.set(key, pair);
+		}
+	}
+	if (topic.size) {
+		for (const e of edges) {
+			if (!e.to.startsWith("arg_")) continue;
+			const inputs = joints.get(e.to) ?? [];
+			inputs.push(e);
+			joints.set(e.to, inputs);
+		}
+		for (const e of edges) {
+			if (e.to.startsWith("arg_") || (visible && !visible.has(e.from))) continue;
+			collect(joints.get(e.from) ?? [e], e);
+		}
+	}
+	return { pairs: [...pairs.values()], bundled };
+}
+
 /** Stable hue per cluster id. A final rotation separates consecutive ids. */
 export function clusterHue(id: string): number {
 	let h = 0;

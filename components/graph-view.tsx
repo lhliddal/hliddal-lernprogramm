@@ -404,9 +404,11 @@ function GraphCostPanel({ costs }: { costs: GraphCostSummary }) {
  * panel, which drops below the button, right-aligned with it.
  */
 function GraphSettingsControl({
+	onRearrange,
 	settings,
 	changeSettings,
 }: {
+	onRearrange?: () => void;
 	settings: GraphRenderSettings;
 	changeSettings: (update: (cur: RenderSettings) => RenderSettings) => void;
 }) {
@@ -450,6 +452,12 @@ function GraphSettingsControl({
 				// distance from the panel's right border.
 				<div ref={panelRef} style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }} className="absolute right-0 top-full mt-2 flex max-h-[60vh] w-72 flex-col rounded-xl border bg-card/85 p-2.5 shadow-lg backdrop-blur">
 					<div className="flex flex-col gap-2 overflow-y-auto pr-2.5">
+							{onRearrange && (
+								<button type="button" className="rounded-lg border px-3 py-2 text-xs hover:bg-accent"
+									onClick={() => { setOpen(false); onRearrange(); }}>
+									Graph nach Themen neu anordnen
+								</button>
+							)}
 							{/* Size/zoom/region sliders: LADDER-mapped 0-100, step 10 (11
 							    stops, every DEFAULT dead-center at 50, every value a nice
 							    number — src/core/render-settings.ts). Physics keeps the
@@ -781,7 +789,9 @@ export function GraphChromeRow({
 	changeSettings,
 	onOpenChains,
 	onFit,
+	onRearrange,
 }: {
+	onRearrange?: () => void;
 	isEmpty: boolean;
 	onFit?: () => void;
 	nodes?: GraphNode[];
@@ -854,7 +864,7 @@ export function GraphChromeRow({
 				// is a plain shrink-0 flex child — the panel itself positions
 				// within GraphSettingsControl's own relative root, unaffected.
 				<div className="graph-chrome-fade-in shrink-0">
-					<GraphSettingsControl settings={settings} changeSettings={changeSettings} />
+					<GraphSettingsControl onRearrange={onRearrange} settings={settings} changeSettings={changeSettings} />
 				</div>
 			)}
 		</>
@@ -1375,6 +1385,7 @@ export function GraphView({
 				// Live physics settled: persist the new rest state. Fire-and-
 				// forget — the next snapshot fetch carries the ledger anyway.
 				onCommit: (positions) => {
+					posRef.current = new Map(Object.entries(positions));
 					void fetch("/api/graph/positions", {
 						method: "PUT",
 						headers: { "Content-Type": "application/json" },
@@ -1625,6 +1636,10 @@ export function GraphView({
 					changeSettings={changeSettings}
 					onOpenChains={() => setChainsOpen(true)}
 					onFit={() => rendererRef.current?.fit()}
+					onRearrange={settings.physics.clusterPull > 0 && snapshot?.clusters.some(c => c.topic) ? () => {
+						setSelected(null);
+						rendererRef.current?.rearrange();
+					} : undefined}
 				/>
 			</div>
 

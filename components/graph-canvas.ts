@@ -17,7 +17,7 @@
  * Architecture (the canonical pattern — browser.engineering, MDN
  * "Optimizing canvas", web.dev canvas performance):
  *   - The renderer receives world positions, edges, clusters, colors and
- *     filters. Only dragging reheats the shared layout simulation.
+ *     filters. Dragging and explicit layout controls reheat the shared simulation.
  *   - ONE canvas, ONE requestAnimationFrame loop with a dirty flag. Input
  *     and DOM events only mutate state and mark dirty; the loop draws at
  *     most once per frame with every layer under the same camera —
@@ -44,7 +44,7 @@
 import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from "d3-zoom";
 import type { Simulation, SimulationLinkDatum } from "d3-force";
-import { clusterHue, graphFocus, graphHeadings, overlapsLabel, preferAbove, placeLabel, type Heading, type LabelBox, type Pt } from "./cluster-geometry.ts";
+import { clusterHue, graphFocus, graphHeadings, topicBridges, overlapsLabel, preferAbove, placeLabel, type Heading, type LabelBox, type Pt } from "./cluster-geometry.ts";
 import type { Cluster, GraphEdge, RenderedMode } from "@/src/core";
 import {
 	CHARGE_STRENGTH,
@@ -594,7 +594,11 @@ function wrapLabel(context: CanvasRenderingContext2D, text: string, maxWidth: nu
 // ─── The renderer ───────────────────────────────────────────────────────────
 
 function graphLayer() {
-	return { nodes: new Path2D(), solid: new Path2D(), inferred: null as Path2D | null, heads: new Path2D() };
+	return { nodes: new Path2D(), local: edgePaths(), bridges: null as ReturnType<typeof edgePaths> | null };
+}
+
+function edgePaths() {
+	return { solid: new Path2D(), inferred: null as Path2D | null, heads: new Path2D() };
 }
 
 export class GraphCanvasRenderer {
@@ -672,6 +676,8 @@ export class GraphCanvasRenderer {
 	private geoVersion = 0; // bump = geometry inputs changed
 	private builtVersion = -1; // version the cache was built at
 	private base = graphLayer();
+	private bridges: ReturnType<typeof topicBridges> | null = null;
+	private overview: Path2D[] = [];
 	private front: (ReturnType<typeof graphLayer> & ReturnType<typeof graphFocus>) | null = null;
 	private regionCanvas: HTMLCanvasElement | null = null;
 	/** World rect the bitmap covers (drawImage target coords). */
@@ -790,6 +796,7 @@ export class GraphCanvasRenderer {
 		const fitted = oldFit && Math.abs(camera.k / oldFit.k - 1) < 0.01 &&
 			Math.hypot(camera.x - oldFit.x, camera.y - oldFit.y) < 3;
 		this.data = data;
+		this.bridges = null;
 		this.labelLines.clear();
 		this.nodeById = new Map(data.nodes.map((n) => [n.id, n]));
 		this.worldBBox = data.nodes.length ? nodeBounds(data.nodes) : null;
@@ -884,6 +891,24 @@ export class GraphCanvasRenderer {
 		this.markDirty();
 	}
 
+	/** Existing saved layouts move only on request. */
+	rearrange(): void {
+		if (!this.sim || this.dragId) return;
+		if (this.commitTimer) clearTimeout(this.commitTimer);
+		this.regroup = null;
+		this.sim.alpha(1);
+		if (this.reducedMotion?.matches) {
+			this.sim.tick(Math.ceil(Math.log(SIM_SETTLE_ALPHA) / Math.log(1 - LIVE_ALPHA_DECAY)));
+			this.simActive = false;
+			this.simMoved = true;
+			this.geoVersion++;
+			this.scheduleCommit();
+		} else {
+			this.simActive = true;
+		}
+		this.markDirty();
+	}
+
 	/** Label-only channel (rename-shuffle fix, 2026-09-23): live
 	 *  cluster-label updates with NO setData. The rename path used to
 	 *  build a fresh snapshot object, which flowed setData → geometry
@@ -922,6 +947,7 @@ export class GraphCanvasRenderer {
 
 	setVisible(visible: ReadonlySet<string> | null): void {
 		this.visible = visible;
+		this.bridges = null;
 		if (this.hoverId && visible && !visible.has(this.hoverId)) this.setHover(null);
 		this.geoVersion++; // member visibility changes hulls + paths
 		this.markDirty();
@@ -1340,6 +1366,19 @@ export class GraphCanvasRenderer {
 		// at the center and its arrowhead lands on the conclusion's disc
 		// edge. Single-premise arguments arrive here as ordinary
 		// proposition→proposition edges and draw exactly like any arrow.
+		const { pairs, bundled } = this.bridges ??= topicBridges(data.clusters, data.edges, visible);
+		this.overview = [];
+		if (pairs.length) {
+			const centers = new Map(this.regionMeta.filter(r => r.level === "leaf").map(r => [r.id, r]));
+			for (const { from, to, count } of pairs) {
+				const a = centers.get(from), b = centers.get(to);
+				if (!a || !b) continue;
+				const tier = Math.min(3, Math.floor(Math.log2(count)));
+				const path = this.overview[tier] ??= new Path2D();
+				path.moveTo(a.cx, a.cy);
+				path.lineTo(b.cx, b.cy);
+			}
+		}
 		const arrowLen = settings.arrowLength;
 		for (const e of data.edges) {
 			if (!isVisible(e.from) || !isVisible(e.to)) continue;
@@ -1351,8 +1390,9 @@ export class GraphCanvasRenderer {
 			const g = arrowGeometry(a, b, outOfImp ? 0 : nodeR, intoImp ? 0 : nodeR, arrowLen);
 			if (!g) continue;
 			const layer = front?.members.has(e.from) && front.members.has(e.to) ? front : base;
-			const { heads } = layer;
-			const shafts = e.inferred ? (layer.inferred ??= new Path2D()) : layer.solid;
+			const paths = bundled.has(e) ? (layer.bridges ??= edgePaths()) : layer.local;
+			const { heads } = paths;
+			const shafts = e.inferred ? (paths.inferred ??= new Path2D()) : paths.solid;
 			shafts.moveTo(g.shaftFrom.x, g.shaftFrom.y);
 			if (intoImp) {
 				// toRadius 0 put the tip AT the imp node's center: the
@@ -1694,7 +1734,8 @@ export class GraphCanvasRenderer {
 		// keeping dashed inferences and multi-premise junctions intact.
 		const focus = this.front ? this.focusFade : 0;
 		const active = this.front && this.focusId ? this.nodeById.get(this.focusId) : null;
-		const drawEdges = (layer: typeof this.base, alpha: number) => {
+		const drawEdges = (layer: ReturnType<typeof edgePaths>, alpha: number) => {
+			if (alpha <= 0) return;
 			ctx.globalAlpha = alpha;
 			ctx.stroke(layer.solid);
 			if (layer.inferred) {
@@ -1706,13 +1747,23 @@ export class GraphCanvasRenderer {
 		};
 		if (settings.edgeWidth > 0) {
 			ctx.strokeStyle = ctx.fillStyle = data.colors.edge;
-			ctx.lineWidth = settings.edgeWidth / k;
 			ctx.lineCap = "round";
 			const edgeAlpha = 0.68 + 0.22 * nodeAlpha;
-			drawEdges(this.base, edgeAlpha * (1 - 0.68 * focus));
+			const overview = this.overview.length ? (1 - nodeAlpha) * (1 - focus) : 0;
+			if (overview > 0) this.overview.forEach((path, tier) => {
+				ctx.globalAlpha = overview * (0.25 + 0.13 * tier);
+				ctx.lineWidth = settings.edgeWidth * (1 + 0.5 * tier) / k;
+				ctx.stroke(path);
+			});
+			ctx.lineWidth = settings.edgeWidth / k;
+			const background = edgeAlpha * (1 - 0.68 * focus);
+			drawEdges(this.base.local, background * (1 - 0.4 * overview));
+			if (this.base.bridges) drawEdges(this.base.bridges, background * nodeAlpha);
 			if (this.front) {
 				ctx.lineWidth *= 1 + 0.45 * focus;
-				drawEdges(this.front, edgeAlpha + (1 - edgeAlpha) * focus);
+				const foreground = edgeAlpha + (1 - edgeAlpha) * focus;
+				drawEdges(this.front.local, foreground * (1 - 0.4 * overview));
+				if (this.front.bridges) drawEdges(this.front.bridges, foreground * (1 - overview));
 			}
 		}
 

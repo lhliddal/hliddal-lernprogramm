@@ -161,6 +161,7 @@ export function inferenceDepths(
 }
 
 interface LayoutCluster {
+	topic?: boolean;
 	members: readonly string[];
 	subjectId?: string;
 	parent?: string;
@@ -296,6 +297,14 @@ export function createGraphSimulation(
 		degree.set(e.from, (degree.get(e.from) ?? 0) + 1);
 		degree.set(e.to, (degree.get(e.to) ?? 0) + 1);
 	}
+	// Keep local springs intact. Many weak bridges still pull related
+	// topics together without dragging individual endpoints out of place.
+	const topics = new Map<string, LayoutCluster>();
+	if (options.clusterPull && options.clusterPull.strength > 0) {
+		for (const cluster of options.clusterPull.clusters) {
+			if (cluster.topic) for (const id of cluster.members) topics.set(id, cluster);
+		}
+	}
 	const linkStrength = options.linkStrength ?? 1;
 	const linkDistance = options.linkDistance ?? LINK_DISTANCE;
 
@@ -316,11 +325,12 @@ export function createGraphSimulation(
 							? linkDistance / 2
 							: linkDistance,
 				)
-				.strength(
-					(l) =>
-						(linkStrength * 1) /
-						Math.min(degree.get((l.source as LayoutNode).id) ?? 1, degree.get((l.target as LayoutNode).id) ?? 1),
-				),
+				.strength((l) => {
+					const a = impLinkId(l.source);
+					const b = impLinkId(l.target);
+					const bridge = topics.has(a) && topics.has(b) && topics.get(a) !== topics.get(b);
+					return linkStrength * (bridge ? 0.08 : 1) / Math.min(degree.get(a) ?? 1, degree.get(b) ?? 1);
+				}),
 		)
 		.force("charge", forceManyBody<LayoutNode>().strength(options.chargeStrength ?? CHARGE_STRENGTH))
 		.alphaDecay(options.alphaDecay ?? 0.0228)

@@ -26,7 +26,7 @@ import {
 	zoomRatioOf,
 	LABELS_FADE_RATIO,
 } from "../components/graph-canvas.ts";
-import { graphFocus, graphHeadings, placeLabel, preferAbove, type LabelBox } from "../components/cluster-geometry.ts";
+import { topicBridges, graphFocus, graphHeadings, placeLabel, preferAbove, type LabelBox } from "../components/cluster-geometry.ts";
 import {
 	sanitizePhysicsTuning,
 	sanitizeRegionTuning,
@@ -516,4 +516,21 @@ describe("applyClusterLabels (the label-only rename channel)", () => {
 		);
 		assert.equal(changed, false);
 	});
+});
+
+test("overview bundles complete arguments by topic, including shared premises and reverse links", () => {
+	const clusters = [
+		{ id: "A", label: "A", topic: true as const, members: ["a", "b", "arg_1"] },
+		{ id: "B", label: "B", topic: true as const, members: ["c"] },
+	];
+	const edges = [
+		{ from: "arg_1", to: "c" }, { from: "a", to: "arg_1" }, { from: "b", to: "arg_1" },
+		{ from: "c", to: "a" }, { from: "a", to: "b" }, { from: "a", to: "unknown" },
+	];
+	const result = topicBridges(clusters, edges, null);
+	assert.deepEqual(result.pairs, [{ from: "A", to: "B", count: 2 }]);
+	assert.deepEqual(result.bundled, new Set(edges.slice(0, 4)));
+	const filtered = topicBridges(clusters, edges, new Set(["a", "c", "arg_1"]));
+	assert.deepEqual(filtered.bundled, new Set([edges[3]]));
+	assert.deepEqual(topicBridges(clusters, edges, new Set(["a", "b"])).pairs, []);
 });

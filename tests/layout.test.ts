@@ -551,3 +551,18 @@ describe("depthAnchor force", () => {
 		assert.ok(r("loner") < 60, `the orphan follows gravity to the center, not the ring (r=${r("loner").toFixed(0)})`);
 	});
 });
+
+it("weakens only bridges between distinct confirmed topics while grouping is enabled", () => {
+	function displacement(topic: boolean, split: boolean, strength = 0.15) {
+		const nodes = [{ id: "a", x: 0, y: 0 }, { id: "b", x: 200, y: 0 }];
+		const clusters = (split ? [["a"], ["b"]] : [["a", "b"]]).map(members => ({ topic, members }));
+		createGraphSimulation(nodes, [edge("a", "b")], {
+			chargeStrength: 0, linkDistance: 50, clusterPull: { clusters, strength },
+		}).tick();
+		return nodes[0]!.x;
+	}
+	const ordinary = displacement(false, true);
+	assert.equal(displacement(true, true, 0), ordinary);
+	assert.equal(displacement(true, false), displacement(false, false));
+	assert.ok(displacement(true, true) > 0 && displacement(true, true) < ordinary);
+});
