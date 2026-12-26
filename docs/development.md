@@ -10,7 +10,7 @@ CI and release builds use **Node 26**. Use the lockfile and a compatible native 
 npm ci
 npm run plugins:setup  # generate local SDKs and install locked source-plugin dependencies
 npm run dev            # normally http://localhost:3000
-npm run dev:graph      # macOS, isolated Electron Home preview on 127.0.0.1:48379
+npm run dev:graph      # macOS, knowledge graph in the Electron test window
 npm run desktop:dev    # Next dev + Electron on localhost:3000
 ```
 
@@ -19,8 +19,6 @@ npm run desktop:dev    # Next dev + Electron on localhost:3000
 `npm run plugins:build-core` builds the IDs in `core-plugins.json` and stages complete app-owned packages in generated `core-plugins/<id>/`. `dev` and `build` run it automatically; `desktop:dev`, `desktop:dist` and `dev:fresh` use those entry points. Core code loads directly from this directory; restart the server after source edits/rebuilding (there is no plugin hot reload). Do not use raw `next dev`/`next build` without first staging core packages. Fresh checkouts need `plugins:setup` before these commands.
 
 `desktop:dev` waits for the development server to answer HTTP before opening its Electron window, including core-package staging and first-route compilation. Startup has a 30-second total budget; an unavailable server produces a terminal/log error and unsuccessful exit, while Next's development error pages remain visible normally.
-
-`npm run dev:graph` uses the real Home screen with hot reload. It mirrors graph records and subjects from the installed Mac app every 2.5 seconds when changed, refreshing `~/Library/Application Support/Hliddal Lernprogramm-dev/graph-preview/data`. Local graph edits can be replaced at the next sync or restart. Appearance and model selections are seeded once. Graph attribution reads session titles and subjects without copying messages, source files or credentials. Use the Electron window opened by this command for visual checks. It runs the same graph view, renderer, controls and layout as the installed app. Safari uses a different rendering engine. After changes to layout parameters, use the app’s regroup action to test a fresh layout. Saved positions stay anchored until regrouping.
 
 For a community/developer plugin, build in its source directory and follow the [installation guide](plugin-authoring.md#package-and-installation). Generated `core-plugins/`, plugin `dist/`, `.sdk/` and `node_modules/` stay out of Git. UI Showcase remains a developer example, not a shipped core package. Never install a community package using a reserved core ID.
 
@@ -34,6 +32,14 @@ npm start              # serve the production build with Next
 ```
 
 `npm run desktop:dist` creates a local Apple Silicon app with an ad hoc signature. For the isolated build, Windows packaging and manual updates, see [Desktop builds and releases](desktop-release.md).
+
+### Graph development in Electron
+
+1. Run `npm run dev:graph` from the project root on macOS. Use the Electron window it opens for visual checks and interaction tests. The loopback server on port 48379 feeds that window. No browser tab or standalone prototype is needed.
+2. Edit the app's graph components and core layout directly. The test window reloads changes automatically. Saved positions stay anchored, so use the regroup action in the test window to evaluate a fresh layout.
+3. Check the change, commit it and follow the local Mac build procedure in [AGENTS.md](../AGENTS.md). The build uses the current working tree, including uncommitted changes. Check the installed app after the build. There is no separate renderer to port or remote push required for a local build.
+
+The test profile lives in `~/Library/Application Support/Hliddal Lernprogramm-dev/graph-preview/data`. It checks for graph and subject changes in the installed app every 2.5 seconds. Sync is one-way. Local graph edits can be replaced on refresh or restart. Appearance and model selections are seeded once. Session titles and subjects provide graph attribution. Chat histories, original source documents and credentials stay outside the test profile, so the sidebar and sign-in state can differ.
 
 ### Other devices on your network
 
