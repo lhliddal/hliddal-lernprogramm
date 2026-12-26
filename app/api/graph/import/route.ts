@@ -21,10 +21,9 @@
  * healthy. The dock's chips + graph refetch track progress live through
  * /api/graph/status, as with session runs.
  */
-import { stores, extractionStatuses, readNoteDocument, extractionForImport, committedNoteParts, NotesImportError, parseSettingsBody, sourceDirectory, subjects } from "@/src/server";
+import { stores, extractionStatuses, readNoteDocument, extractionForImport, committedNoteParts, noteSourceId, NotesImportError, parseSettingsBody, sourceDirectory, subjects } from "@/src/server";
 import { type NotesImportProgress, IMPORT_EXTENSIONS, MAX_IMPORT_BODY_BYTES, MAX_IMPORT_BYTES, UNSUPPORTED_TYPE_MESSAGE, TOO_LARGE, notesPathError } from "@/lib/notes-import-limits.ts";
 import { FormBodyLimitError, readBoundedFormData } from "@/lib/bounded-form-data.ts";
-import { noteSourceId } from "@/src/agent/subagents/note-sections.ts";
 import {
 	ANTIGRAVITY_PROVIDER,
 	THINKING_LEVELS,

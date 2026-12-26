@@ -16,7 +16,7 @@ export * from "./source-organization.ts";
 export * from "./source-deletion.ts";
 export { NotesImportError } from "../agent/subagents/extraction.ts";
 export { readNoteDocument } from "./note-document.ts";
-export { committedNoteParts } from "../agent/subagents/note-sections.ts";
+export { committedNoteParts, noteSourceId } from "../agent/subagents/note-sections.ts";
 export * from "./commit-positions.ts";
 export * from "./jobs.ts";
 export { prepareSubmissionImages, prepareSubmissionImageChannels } from "./submission-images.ts";
