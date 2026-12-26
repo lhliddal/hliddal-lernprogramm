@@ -1,13 +1,19 @@
 import type { Cluster, GraphNode } from "./contracts/graph.ts";
-import { partId, topicParents, type PlacementOrigin, type ReviewOperation, type ReviewRun, type ReviewSuggestion } from "./graph-review-types.ts";
+import { canonicalRelation, chainKey, type DerivedGraph } from "./graph-ledgers.ts";
+import { partId, topicParents, type ReviewOperation, type ReviewRun, type ReviewSuggestion } from "./graph-review-types.ts";
 
 type Placement = Extract<ReviewOperation, { kind: "group" | "ungroup" }>;
+
+function mergedOwners(nodes: readonly GraphNode[]) {
+	const owner = new Map<string, string>();
+	for (const node of nodes) for (const id of node.mergedIds ?? []) owner.set(id, node.id);
+	return owner;
+}
 
 /** The map and review policy must agree on which placement survived splits, merges and undo. */
 export function latestPlacements(runs: readonly ReviewRun[], nodes?: readonly GraphNode[]) {
 	const live = nodes && new Set(nodes.map(node => node.id));
-	const owner = new Map<string, string>();
-	for (const node of nodes ?? []) for (const id of node.mergedIds ?? []) owner.set(id, node.id);
+	const owner = mergedOwners(nodes ?? []);
 	const parts = new Map<string, string[]>();
 	for (const run of runs) for (const op of run.operations) {
 		if (op.kind === "split" && !live?.has(op.id)) parts.set(op.id, op.parts.map((_, i) => partId(run.id, op.id, i)));
@@ -23,10 +29,33 @@ export function latestPlacements(runs: readonly ReviewRun[], nodes?: readonly Gr
 	return placements;
 }
 
-export function placementOrigins(runs: readonly ReviewRun[], nodes?: readonly GraphNode[]) {
-	const origins = new Map<string, PlacementOrigin | "legacy">();
-	for (const [id, op] of latestPlacements(runs, nodes)) origins.set(id, op.origin ?? "legacy");
-	return origins;
+// The whole pre-policy topic hierarchy is editable, including previously
+// approved paths. Only new explicit decisions constrain future placement.
+export function personalPlacements(runs: readonly ReviewRun[], nodes: readonly GraphNode[]) {
+	const ids = new Set<string>();
+	for (const [id, op] of latestPlacements(runs, nodes)) {
+		if (op.decidedBy === "manual" || op.decidedBy === "confirmed") ids.add(id);
+	}
+	return ids;
+}
+
+/** An unattended review may revisit automatic edits, not reverse accepted
+ * decisions. Include removed edges: their only record is the review ledger. */
+export function preserveReviewedConnections(runs: readonly ReviewRun[], graph: DerivedGraph, suggestions: readonly ReviewSuggestion[]) {
+	const owner = mergedOwners(graph.nodes);
+	const resolve = (id: string) => owner.get(id) ?? id;
+	function key(op: Extract<ReviewOperation, { premises: string[] } | { relation: string }>) {
+		if ("premises" in op) return chainKey(op.premises.map(resolve), resolve(op.conclusion));
+		return JSON.stringify(canonicalRelation({
+			from: resolve(op.from), relation: op.relation, to: resolve(op.to),
+		}));
+	}
+	const protectedKeys = new Set<string>();
+	for (const run of runs) for (const op of run.operations) {
+		if (!("relation" in op || "premises" in op) || op.decidedBy === "automatic") continue;
+		protectedKeys.add(key(op));
+	}
+	return suggestions.filter(op => !("relation" in op || "premises" in op) || !protectedKeys.has(key(op)));
 }
 
 /** Replace the outer heading only. Keep the existing subtopics and any deeper structure. */

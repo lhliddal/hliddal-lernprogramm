@@ -1,3 +1,4 @@
+import { reviewContext } from "../src/agent/subagents/graph-review-context.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { createFauxCore, fauxAssistantMessage, fauxToolCall, type FauxResponseStep, type JsonObject, type TranscriptContext } from "@earendil-works/pi-ai";
@@ -269,15 +270,25 @@ it("checks only open proposals and reserves questions for personal choices", asy
 });
 
 it("keeps all incoming links and complete premises for a changed node across batches", async () => {
-	const { reviewContext } = await import("../src/agent/subagents/graph-review-context.ts");
 	const nodes = Array.from({ length: 62 }, (_, i) => node(i));
 	const relations = nodes.slice(1).map(n => ({ from: n.id, to: "n_0", relation: "Anwendung von" as const }));
 	const chains = [{ id: "arg_a", premises: ["n_1", "n_61"], conclusion: "n_0", provenance: [], createdAt: "" }];
-	const { batches } = reviewContext({ nodes, chains, relations }, [], new Map(), "normal", 14000, new Set(["n_0"]));
+	const { batches } = reviewContext({ nodes, chains, relations }, [], new Map(), "normal", 14000, new Map([["n_0", "knowledge"]]));
 	const links = batches.flatMap(b => b.links);
 	assert.equal(links.length, relations.length);
 	assert.equal(new Set(links.map(l => l.from)).size, links.length);
 	assert.deepEqual(batches.flatMap(b => b.chains.map(c => c.premises)), [chains[0]!.premises]);
 	for (const b of batches) for (const chain of b.chains)
 		for (const id of [...chain.premises, chain.conclusion]) assert.ok(b.nodes.some(n => n.id === id));
+});
+
+it("plans distinct work for changed sources, paths and dependencies without assigning unchanged neighbours", () => {
+	const nodes = Array.from({ length: 6 }, (_, i) => node(i));
+	const chains = [{ id: "arg", premises: ["n_2", "n_3"], conclusion: "n_4", provenance: [], createdAt: "" }];
+	const { batches } = reviewContext({ nodes, chains }, [], new Map(), "normal", 14000, new Map([
+		["n_0", "sources"], ["n_1", "structure"], ["n_2", "connections"],
+	]));
+	assert.deepEqual(batches.map(b => b.role).sort(), ["connections", "sources", "structure"]);
+	assert.deepEqual(batches.flatMap(b => [...b.focus]).sort(), ["n_0", "n_1", "n_2"]);
+	assert.deepEqual(batches.find(b => b.role === "connections")?.chains[0]?.premises, chains[0]!.premises);
 });

@@ -10,26 +10,26 @@ export function partId(run: string, id: string, index: number) {
 	return `part_${run}_${id}_${index}`;
 }
 
-export type PlacementOrigin = "automatic" | "confirmed" | "manual";
 export type ReviewLevel = "quick" | "normal" | "deep";
 
 // Names are display overrides for existing ids. The preview explanation is transient.
-export type ReviewOperation =
+export type ReviewOperation = { decidedBy?: "automatic" | "confirmed" | "manual" } & (
 	| { kind: "assign"; id: string; subject: string }
 	| { kind: "hide"; id: string }
 	| { kind: "split"; id: string; parts: { name: string; statement: string }[] }
 	| ({ kind: "link" | "unlink" } & GraphRelation)
 	| { kind: "remove"; premises: string[]; conclusion: string }
-	| { kind: "ungroup"; members: string[]; origin?: PlacementOrigin }
-	| { kind: "group"; name: string; parent?: string; members: string[]; origin?: PlacementOrigin }
+	| { kind: "ungroup"; members: string[] }
+	| { kind: "group"; name: string; parent?: string; members: string[] }
 	| { kind: "rename"; id: string; name: string }
 	| { kind: "title"; id: string; name: string }
 	| { kind: "merge"; from: string; into: string; combine?: true }
-	| { kind: "derive"; premises: string[]; conclusion: string };
+	| { kind: "derive"; premises: string[]; conclusion: string });
 
 export type ReviewSuggestion = ReviewOperation & { reason: string; clear?: boolean };
 
 export interface ReviewRun {
+	chat?: true;
 	id: string;
 	createdAt: string;
 	level: ReviewLevel;

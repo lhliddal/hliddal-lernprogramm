@@ -1,4 +1,5 @@
-import { placementOrigins } from "../core/review-structure.ts";
+import { recordReview, reviewTasks } from "./review-plan.ts";
+import { personalPlacements, preserveReviewedConnections } from "../core/review-structure.ts";
 import { importExcerptReader } from "./review-sources.ts";
 import { planGraphChat, reviewScope, type GraphConversation, type GraphPlan } from "../agent/subagents/graph-chat.ts";
 import { graphConversation, subjectPreview } from "./graph-chat.ts";
@@ -45,8 +46,8 @@ const { graphStore, chatStore, settingsStore } = stores;
 class ReviewError extends Error {}
 
 // Use anchored chat passages or excerpts captured at import, never a path from a label.
-function excerptReader(graph: DerivedGraph) {
-	const imported = importExcerptReader(graph);
+function excerptReader(graph: DerivedGraph, signal: AbortSignal) {
+	const imported = importExcerptReader(graph, signal);
 	const nodes = new Map(graph.nodes.map(node => [node.id, node]));
 	const texts = new Map<string, Map<string, string>>();
 	return (id: string) => {
@@ -85,24 +86,18 @@ async function analyze({ model, thinkingLevel, chat, onPlan, ...options }: Analy
 	const input = { ...options, engine };
 	if (!chat) {
 		const runs = graphStore.readReviews();
-		const last = runs.findLast(r => r.level === "deep" || r.level === "normal");
-		const changed = new Set<string>();
-		if (last && input.level === "normal") {
-			for (const node of input.graph.nodes) if (node.createdAt > last.createdAt) changed.add(node.id);
-			for (const chain of input.graph.chains) if (chain.createdAt > last.createdAt) {
-				changed.add(chain.conclusion);
-				for (const id of chain.premises) changed.add(id);
-			}
-		}
 		let sections = 0;
-		const proposals = await reviewGraph({ ...input, changed: changed.size ? changed : undefined,
+		const proposals = await reviewGraph({ ...input,
 			onProgress(done, total) {
 				sections = total;
 				input.onProgress(done, total);
 			},
 		});
-		const valid = validSuggestions(input.graph, proposals, input.clusters, input.sourceSubjects, new Set(input.catalog?.subjects.map(s => s.id)));
-		return verifyReview(input, valid, previousPlacements(runs, input.graph), sections);
+		const placed = personalPlacements(runs, input.graph.nodes);
+		// Explicit personal choices are outside unattended review.
+		const eligible = preserveReviewedConnections(runs, input.graph, proposals)
+			.filter(op => !("members" in op && op.members.some(id => placed.has(id))));
+		return verifyReview(input, eligible, placed, sections);
 	}
 	const plan = await planGraphChat(chat, input);
 	onPlan(plan);
@@ -120,17 +115,17 @@ function reviewInput() {
 	return { view, graph: { nodes: propositions, chains, relations }, clusters, sourceSubjects };
 }
 
-function previousPlacements(runs: ReviewRun[], graph: DerivedGraph) {
-	return new Set([...placementOrigins(runs, graph.nodes)].flatMap(([id, origin]) => origin === "automatic" ? [] : [id]));
-}
-
 async function run(review: Review, { view, graph, clusters, sourceSubjects }: ReturnType<typeof reviewInput>, execute: typeof analyze) {
 	const { job, controller: { signal } } = review;
 	try {
 		const proposedSubjects = { ...sourceSubjects };
 		const catalog = job.level === "deep" && !review.conversation ? graphConversation(view, []).chat : undefined;
 		const subjectIds = new Set(catalog?.subjects.map(s => s.id));
-		const proposals = await execute({
+		const track = !job.chat && job.level !== "quick";
+		const input = { graph, clusters, sourceSubjects };
+		const tasks = track && job.level === "normal" ? reviewTasks(input, graphStore.readReviews()) : undefined;
+		const proposals = tasks?.size === 0 ? [] : await execute({
+			tasks,
 			catalog,
 			graph, clusters, sourceSubjects: proposedSubjects, level: job.level, signal, ...review.selection, completed: review.completed,
 			chat: review.conversation?.chat,
@@ -145,7 +140,7 @@ async function run(review: Review, { view, graph, clusters, sourceSubjects }: Re
 					job.chat.changes = preview.changes;
 				}
 			},
-			excerpt: excerptReader(graph),
+			excerpt: excerptReader(graph, signal),
 			onProgress(done, total) {
 				job.done = done;
 				job.total = total;
@@ -159,11 +154,11 @@ async function run(review: Review, { view, graph, clusters, sourceSubjects }: Re
 		if (signal.aborted) return;
 		delete review.completed;
 		if (review.revision !== graphContentRevision()) throw new ReviewError(stale);
-		const valid = validSuggestions(graph, proposals, clusters, proposedSubjects, subjectIds);
-		// Previous explicit placements include legacy runs without a marker
-		// distinguishing a manual choice. Ask before overriding them.
 		const runs = graphStore.readReviews();
-		const placed = previousPlacements(runs, graph);
+		const eligible = job.chat ? proposals : preserveReviewedConnections(runs, graph, proposals);
+		const valid = validSuggestions(graph, eligible, clusters, proposedSubjects, subjectIds);
+		// Graph chat can still offer an explicit change to a personal placement.
+		const placed = personalPlacements(runs, graph.nodes);
 		for (const op of valid) {
 			if ("members" in op && op.members.some(id => placed.has(id))) delete op.clear;
 		}
@@ -174,10 +169,10 @@ async function run(review: Review, { view, graph, clusters, sourceSubjects }: Re
 		// even if the user declines every outstanding suggestion.
 		const clear = review.preview ? [] : valid.filter(op => op.clear);
 		job.suggestions = review.preview ? valid : valid.filter(op => !op.clear);
-		if (clear.length) {
+		if (track || clear.length) {
 			const current = reviewInput();
 			if (!isDeepStrictEqual(sourceSubjects, current.sourceSubjects)) throw new ReviewError(stale);
-			const automatic = validSuggestions(current.graph, clear, current.clusters, sourceSubjects);
+			const automatic = clear.length ? validSuggestions(current.graph, clear, current.clusters, sourceSubjects) : [];
 			if (automatic.length) {
 				const labels = new Map(graph.nodes.map(n => [n.id, n.name]));
 				for (const c of clusters) labels.set(c.id, c.label ?? "Ohne Titel");
@@ -193,6 +188,7 @@ async function run(review: Review, { view, graph, clusters, sourceSubjects }: Re
 				}
 			}
 		}
+		if (track && review.revision === graphContentRevision()) recordReview(clear.length ? reviewInput() : input);
 		job.phase = "ready";
 	} catch (error) {
 		if (signal.aborted) return;
@@ -243,13 +239,13 @@ function write(runs: ReviewRun[], changed: ReviewRun["operations"]) {
 // Both decisions belong to one undo step. Persist only graph operations.
 function save(runs: ReviewRun[], job: Job, suggestions: ReviewSuggestion[], extra: ReviewRun["operations"] = []) {
 	const operations: ReviewRun["operations"] = [...extra, ...suggestions.map(({ reason: _reason, clear, ...op }) => {
-		if ("members" in op) op.origin = job.chat ? "manual" : clear ? "automatic" : "confirmed";
+		if ("members" in op || "premises" in op || op.kind === "link" || op.kind === "unlink") op.decidedBy = job.chat ? "manual" : clear ? "automatic" : "confirmed";
 		return op;
 	})];
 	if (!operations.length) return;
 	const last = runs.at(-1);
 	if (last?.id === job.id) last.operations.push(...operations);
-	else runs.push({ id: job.id, level: job.level, createdAt: new Date().toISOString(), operations });
+	else runs.push({ id: job.id, ...(job.chat && { chat: true as const }), level: job.level, createdAt: new Date().toISOString(), operations });
 	return write(runs, operations);
 }
 
@@ -347,7 +343,10 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 			}
 		}
 		let layout;
-		try { layout = save(runs, job, valid, preview?.assignments); }
+		try {
+			layout = save(runs, job, valid, preview?.assignments);
+			if (!job.chat && job.level !== "quick") recordReview(reviewInput());
+		}
 		catch (error) {
 			if (!preview?.subjects) throw error;
 			// The catalog has its own atomic write. Retrying must never recreate a subject.

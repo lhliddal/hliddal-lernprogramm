@@ -3,7 +3,8 @@ import { test } from "node:test";
 import type { GraphChain, GraphNode, Position } from "../src/core/contracts.ts";
 import { graphSnapshot, type GraphDeps } from "../src/core/graph.ts";
 import { topicId, topicPartition } from "../src/core/graph-topics.ts";
-import type { ReviewOperation, ReviewRun } from "../src/core/graph-review-types.ts";
+import type { ReviewOperation, ReviewRun, ReviewSuggestion } from "../src/core/graph-review-types.ts";
+import { personalPlacements, preserveReviewedConnections } from "../src/core/review-structure.ts";
 import { settleGraphLayout } from "../src/core/layout-settle.ts";
 
 const createdAt = "2026-12-26T00:00:00Z";
@@ -14,6 +15,39 @@ const chain = (premises: string[], conclusion: string): GraphChain => ({
 	id: "arg_" + conclusion, premises, conclusion, createdAt, provenance: [{ chatId: "A", messageId: "" }],
 });
 const run = (...operations: ReviewOperation[]): ReviewRun => ({ id: "run", level: "normal", createdAt, operations });
+
+test("historical topics are editable while new personal decisions survive merges", () => {
+	const old = run({ kind: "group", name: "Basis", members: ["x", "y", "z", "w"] });
+	const changes = run(
+		{ kind: "ungroup", members: ["x"], decidedBy: "manual" },
+		{ kind: "group", name: "Neu", members: ["y"], decidedBy: "confirmed" },
+		{ kind: "group", name: "Automatisch", members: ["z"], decidedBy: "automatic" },
+	);
+	const nodes = [{ ...node("a"), mergedIds: ["x"] }, node("y"), node("z"), node("w")];
+	assert.deepEqual(personalPlacements([old, changes], nodes), new Set(["a", "y"]));
+	const approvedBeforePolicy = run({ kind: "group", name: "Basis", members: ["x"] });
+	Object.assign(approvedBeforePolicy.operations[0]!, { origin: "confirmed" });
+	assert.equal(personalPlacements([old, approvedBeforePolicy], nodes).size, 0);
+});
+
+test("reviewed relationships stay protected after merging aliases, including removed joint derivations", () => {
+	const old = run(
+		{ kind: "link", from: "b", to: "alias", relation: "Analogie zu" },
+		{ kind: "remove", premises: ["alias", "b"], conclusion: "c", decidedBy: "confirmed" },
+		{ kind: "unlink", from: "b", to: "a", relation: "Anwendung von", decidedBy: "manual" },
+		{ kind: "derive", premises: ["c"], conclusion: "d", decidedBy: "automatic" },
+	);
+	const graph = { nodes: [{ ...node("a"), mergedIds: ["alias"] }, node("b"), node("c"), node("d")], chains: [] };
+	const proposals: ReviewSuggestion[] = [
+		{ kind: "unlink", from: "a", to: "b", relation: "Analogie zu", reason: "A" },
+		{ kind: "derive", premises: ["b", "a"], conclusion: "c", reason: "B" },
+		{ kind: "link", from: "b", to: "a", relation: "Anwendung von", reason: "C" },
+		{ kind: "link", from: "a", to: "b", relation: "Anwendung von", reason: "D" },
+		{ kind: "remove", premises: ["c"], conclusion: "d", reason: "E" },
+		{ kind: "derive", premises: ["b"], conclusion: "c", reason: "F" },
+	];
+	assert.deepEqual(preserveReviewedConnections([old], graph, proposals), proposals.slice(3));
+});
 
 test("reviewed topic follows merged ids across chats, including junctions, while sources retain their identity", () => {
 	const nodes = [node("a"), node("old"), node("b", "B"), node("c", "B"), node("loose", "C")];

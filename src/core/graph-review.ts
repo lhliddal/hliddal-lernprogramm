@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { MIN_CLUSTER_SIZE } from "./clusters.ts";
 import { RELATIONS, type Cluster, type GraphChain, type GraphRelation } from "./contracts/graph.ts";
-import { chainKey, getGraph, simplifyChains, type DerivedGraph } from "./graph-ledgers.ts";
+import { canonicalRelation, chainKey, getGraph, simplifyChains, type DerivedGraph } from "./graph-ledgers.ts";
 import { topicId } from "./graph-topics.ts";
 import { birthSessionOf } from "./session-clusters.ts";
 import { partId, topicParents, type ReviewOperation, type ReviewRun, type ReviewSuggestion } from "./graph-review-types.ts";
@@ -27,7 +27,7 @@ function reviewState(graph: DerivedGraph) {
 		from = resolve(from);
 		to = resolve(to);
 		if (!ids.has(from) || !ids.has(to) || from === to || !RELATIONS.includes(relation)) return false;
-		if ((relation === "Analogie zu" || relation === "Gegensatz zu") && to < from) [from, to] = [to, from];
+		[from, relation, to] = canonicalRelation({ from, relation, to });
 		const key = JSON.stringify([from, relation, to]);
 		if (remove) return links.delete(key);
 		if (links.has(key)) return false;

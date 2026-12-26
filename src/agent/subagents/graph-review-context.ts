@@ -5,8 +5,9 @@ import { createPropositionCandidateSearch } from "../../core/proposition-candida
 import { birthSessionOf } from "../../core/session-clusters.ts";
 
 type Argument = Pick<GraphChain, "premises" | "conclusion" | "inferred">;
+export type ReviewTask = "knowledge" | "connections" | "structure" | "sources";
 type Batch = {
-	role: "knowledge" | "connections";
+	role: ReviewTask;
 	nodes: GraphNode[];
 	focus: Set<string>;
 	links: (GraphRelation & { number: number })[];
@@ -44,7 +45,7 @@ function topology(regions: Cluster[], graph: DerivedGraph) {
 /** Review complete topics where possible. Context nodes can explain a missing
  * link without losing their own turn in the topic where they belong. */
 export function reviewContext(graph: DerivedGraph, clusters: readonly Cluster[], subjects: Map<string, string | undefined>,
-	level: ReviewLevel, budget: number, changed?: ReadonlySet<string>) {
+	level: ReviewLevel, budget: number, tasks?: ReadonlyMap<string, ReviewTask>) {
 	const { nodes, chains, relations = [] } = graph;
 	const search = createPropositionCandidateSearch(nodes);
 	const byId = new Map(nodes.map(n => [n.id, n]));
@@ -80,7 +81,7 @@ export function reviewContext(graph: DerivedGraph, clusters: readonly Cluster[],
 	const isolated = (n: GraphNode) => !neighbours.has(n.id);
 	const quick = level === "quick";
 	const deep = level === "deep";
-	const batches: Batch[] = [];
+	const planned: Batch[] = [];
 	const cost = new Map(nodes.map(n => [n.id, JSON.stringify([n.id, n.name, n.statement]).length]));
 	const limit = quick ? 18 : 40;
 	const labels = new Map<string, number>();
@@ -92,21 +93,25 @@ export function reviewContext(graph: DerivedGraph, clusters: readonly Cluster[],
 	const pending = new Set(quick ? ranked : [
 		...regions.flatMap(c => c.members.flatMap(id => byId.get(id) ?? [])), ...ranked,
 	]);
-	if (changed) for (const n of pending) if (!changed.has(n.id)) pending.delete(n);
+	if (tasks) for (const n of pending) if (!tasks.has(n.id)) pending.delete(n);
+	const role = (n: GraphNode) => tasks?.get(n.id) ?? "knowledge";
 	while (pending.size) {
 		const group = new Set<GraphNode>();
+		const task = role(pending.values().next().value!);
 		let remaining = budget;
 		function add(n: GraphNode) {
 			if (group.has(n)) return true;
+			if (role(n) !== task) return false;
 			if (group.size >= limit || cost.get(n.id)! > remaining) return false;
 			group.add(n);
 			remaining -= cost.get(n.id)!;
 			return true;
 		}
 		for (const seed of pending) {
+			if (role(seed) !== task) continue;
 			const topic = topics.get(seed.id);
 			if (topic && !quick) {
-				const block = topic.members.map(id => byId.get(id)).filter((n): n is GraphNode => !!n && pending.has(n));
+				const block = topic.members.map(id => byId.get(id)).filter((n): n is GraphNode => !!n && pending.has(n) && role(n) === task);
 				if (group.size && (group.size + block.length > limit ||
 					block.reduce((sum, n) => sum + cost.get(n.id)!, 0) > remaining)) break;
 				for (const n of block) {
@@ -133,7 +138,7 @@ export function reviewContext(graph: DerivedGraph, clusters: readonly Cluster[],
 			if (group.size >= limit) break;
 		}
 		if (!group.size) throw new Error("Die Aussage ist für die Graphprüfung zu lang.");
-		batches.push(batch("knowledge", [...group]));
+		planned.push(batch(task, [...group]));
 		if (quick) break;
 	}
 
@@ -143,7 +148,7 @@ export function reviewContext(graph: DerivedGraph, clusters: readonly Cluster[],
 	const extra = quick ? 0 : deep ? 20 : 10;
 	const room = new Map<Batch, number>();
 	const edgeRoom = new Map<Batch, number>();
-	for (const b of batches) {
+	for (const b of planned) {
 		for (const id of b.focus) owners.set(id, b);
 		room.set(b, Math.min(budget / 2, 400 * extra));
 		edgeRoom.set(b, budget / 2);
@@ -155,26 +160,30 @@ export function reviewContext(graph: DerivedGraph, clusters: readonly Cluster[],
 		if (size > room.get(b)!) return false;
 		room.set(b, room.get(b)! - size);
 		b.nodes.push(...add);
-		if (b.role === "connections") for (const n of add) b.focus.add(n.id);
+		if (overflow.has(b)) for (const n of add) b.focus.add(n.id);
 		return true;
 	}
-	const overflow: Batch[] = [];
+	const overflow = new Set<Batch>();
 	function place(edge: Argument | GraphRelation) {
 		const ids = "from" in edge ? [edge.from, edge.to] : [edge.conclusion, ...edge.premises];
 		const members = ids.map(id => byId.get(id)!);
 		if (!members.every(Boolean)) return; // A scoped review may omit an endpoint.
 		const targets = new Set(ids.flatMap(id => owners.get(id) ?? []));
-		if (!targets.size) return;
+		// Only a knowledge or connection task can adjudicate an argument.
+		// Structure tasks may use edges as context without spawning extra reviews.
+		const reviewers = [...targets].filter(b => b.role === "knowledge" || b.role === "connections");
+		const candidates = reviewers.length ? reviewers : [...targets].filter(b => b.role === "structure");
+		if (!candidates.length) return;
 		const missing = (b: Batch) => members.filter(n => !b.nodes.includes(n)).length;
 		const size = JSON.stringify(edge).length + 16;
 		const fits = (b: Batch) => edgeRoom.get(b)! >= size && include(b, members);
-		let destination = [...targets].sort((a, b) => missing(a) - missing(b)).find(fits);
+		let destination = candidates.sort((a, b) => missing(a) - missing(b)).find(fits);
 		if (!destination) {
-			if (quick) return;
-			destination = overflow.find(fits);
+			if (quick || !reviewers.length) return;
+			destination = [...overflow].find(fits);
 			if (!destination) {
 				destination = batch("connections", members);
-				overflow.push(destination);
+				overflow.add(destination);
 				room.set(destination, budget - members.reduce((sum, n) => sum + cost.get(n.id)!, 0));
 				edgeRoom.set(destination, budget / 2);
 			}
@@ -185,8 +194,9 @@ export function reviewContext(graph: DerivedGraph, clusters: readonly Cluster[],
 	}
 	for (const { premises, conclusion, inferred } of chains) place({ premises, conclusion, inferred });
 	for (const edge of relations) place(edge);
-	for (const b of batches) {
+	for (const b of planned) {
 		if (quick) break;
+		if (b.role !== "knowledge" && b.role !== "connections") continue;
 		const seeds = b.nodes.filter(n => b.focus.has(n.id));
 		seeds.sort((a, b) => sizes[component.get(a.id)!]! - sizes[component.get(b.id)!]!);
 		for (const seed of seeds) {
@@ -200,10 +210,16 @@ export function reviewContext(graph: DerivedGraph, clusters: readonly Cluster[],
 				hits.find(n => birthSessionOf(n) !== birthSessionOf(seed)));
 		}
 	}
-	batches.push(...overflow);
+	planned.push(...overflow);
+	// A new argument often touches existing nodes. If another section
+	// already owns all their arguments there is no second job to run.
+	const batches = planned.filter(b => b.role !== "connections" || b.links.length || b.chains.length ||
+		b.nodes.some(n => b.focus.has(n.id) && isolated(n)));
+	const order = { knowledge: 0, structure: 1, sources: 2, connections: 3 };
+	batches.sort((a, b) => order[a.role] - order[b.role]);
 	for (const b of batches) {
 		let number = 0;
 		for (const edge of [...b.links, ...b.chains]) edge.number = ++number;
 	}
-	return { batches, component, isolated, overview: topology(regions, graph) };
+	return { batches, component, isolated, incremental: !!tasks, overview: topology(regions, graph) };
 }

@@ -31,6 +31,7 @@ const suggestions: ReviewSuggestion[] = [
 beforeEach(async () => {
 	const { job } = await state();
 	if (job) await POST(request({ action: "dismiss", id: job.id }));
+	fs.rmSync(path.join(root, "graph", "review-baseline.json"), { force: true });
 	graphStore.writeReviews([]);
 	graphStore.rewriteLedgers({ nodes: ["n_a", "n_b", "n_c", "n_d"].map(id => node(id)), chains: [] });
 });
@@ -112,16 +113,16 @@ it("limits deep evidence to tutor text, blocks duplicate starts and discards lat
 	] as never);
 	graphStore.appendNode(node("n_tutor", chat.id));
 	graphStore.appendNode({ ...node("n_user"), provenance: [{ chatId: chat.id, messageId: "u" }] });
-	let evidence: (string | undefined)[] = [];
+	const evidence = Promise.withResolvers<(string | undefined)[]>();
 	const pending = Promise.withResolvers<ReviewSuggestion[]>();
 	const start = { action: "start", level: "deep" };
 	let cancelled = false;
 	await graphReviewRequest(request(start), async ({ signal, excerpt }) => {
 		signal.addEventListener("abort", () => { cancelled = true; });
-		evidence = [excerpt("n_tutor"), excerpt("n_user"), excerpt("n_a")];
+		evidence.resolve(await Promise.all([excerpt("n_tutor"), excerpt("n_user"), excerpt("n_a")]));
 		return pending.promise;
 	});
-	assert.deepEqual(evidence, ["TEACHER [m] visible", undefined, undefined]);
+	assert.deepEqual(await evidence.promise, ["TEACHER [m] visible", undefined, undefined]);
 	assert.equal((await POST(request(start))).status, 409);
 	const id = (await state()).job!.id;
 	await POST(request({ action: "cancel", id }));
@@ -365,7 +366,7 @@ it("limits source moves to the known catalog and leaves the original import unto
 
 it("does not automatically override an earlier deliberate placement", async () => {
 	graphStore.writeReviews([{ id: "original", level: "normal", createdAt: "now",
-		operations: [{ kind: "group", name: "Eigenwerte", members: ["n_a", "n_b", "n_c"] }] }]);
+		operations: [{ kind: "group", decidedBy: "confirmed", name: "Eigenwerte", members: ["n_a", "n_b", "n_c"] }] }]);
 	await graphReviewRequest(request({ action: "start", level: "normal" }), async () => [
 		{ kind: "group", name: "Matrizen", members: ["n_a", "n_b", "n_c"], reason: "Alternative", clear: true },
 	]);
@@ -401,4 +402,30 @@ it("resumes a failed cleanup only on unchanged data and keeps provider details p
 		assert.equal((await state()).job?.phase, stale ? "failed" : "ready");
 		await POST(request({ action: "dismiss", id: job.id }));
 	}
+});
+
+it("records a clean review without an undo entry, skips model setup and detects changed content independent of creation time", async () => {
+	const start = { action: "start", level: "normal" };
+	const calls: unknown[] = [];
+	async function review() {
+		await graphReviewRequest(request(start), async ({ tasks }) => {
+			calls.push([...tasks!]);
+			return [];
+		});
+		const job = await finishedReview();
+		assert.equal(job.phase, "ready");
+		await POST(request({ action: "dismiss", id: job.id }));
+	}
+	await review();
+	await review();
+	assert.equal(calls.length, 1);
+	assert.deepEqual(graphStore.readReviews(), []);
+	graphStore.rewriteLedgers({ nodes: graphStore.readNodes().map(n => n.id === "n_c" ? { ...n, statement: "changed" } : n) });
+	await review();
+	assert.deepEqual(calls[1], [["n_c", "knowledge"]]);
+	graphStore.rewriteLedgers({ chains: [{ id: "arg_delta", premises: ["n_a", "n_b"], conclusion: "n_c", provenance: [], createdAt: "now" }] });
+	await review();
+	assert.deepEqual(calls[2], ["n_a", "n_b", "n_c"].map(id => [id, "connections"]));
+	await review();
+	assert.equal(calls.length, 3);
 });

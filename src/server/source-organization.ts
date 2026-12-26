@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { noteSourceId } from "../agent/subagents/note-sections.ts";
 import { stores } from "./stores.ts";
 import type { ChatStore, GraphStore, SourceOrganizationStore } from "../core/ports.ts";
 import { getGraph } from "../core/graph.ts";
@@ -54,7 +55,7 @@ export function createSourceDirectory(deps: { chatStore: ChatStore; graphStore: 
 	/** On admission, before source upsert and extraction. The source key is
 	 * the pipeline's unchanged path hash; no source text is stored here. */
 	function registerImport(filePath: string): void {
-		const id = `src_${createHash("sha256").update(filePath).digest("hex").slice(0, 12)}`;
+		const id = noteSourceId(filePath);
 		const state = deps.sourceOrganizationStore.read();
 		// Legacy imports with no organization record already live at root.
 		// Explicitly preserve that placement on re-import too.

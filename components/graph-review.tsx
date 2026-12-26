@@ -12,7 +12,7 @@ import { Hint } from "./ui/hint";
 
 const levels = {
 	quick: ["Zügig", "Prüft auffällige, isolierte und mögliche doppelte Knoten."],
-	normal: ["Normal", "Prüft neue Aussagen und ihre Verbindungen. Ohne Zuwachs prüft es alle Themen."],
+	normal: ["Normal", "Prüft neue oder geänderte Aussagen, Themen, Quellen und Verbindungen seit der letzten Prüfung."],
 	deep: ["Ausführlich", "Prüft die ganze Karte mit Quellen, fachübergreifenden Herleitungen und Themenstruktur. Braucht mehr Tokens."],
 } satisfies Record<ReviewLevel, string[]>;
 
@@ -219,7 +219,7 @@ export function GraphReviewControl({ nodes, clusters, onRearrange }: { onRearran
 								{label}<p className="text-muted-foreground">{reason}</p>
 							</div>)}
 						</details>}
-						{job.phase === "ready" && !job.chat && !hasPreview && !applied && <p>Keine Änderungen vorgeschlagen.</p>}
+						{job.phase === "ready" && !job.chat && !hasPreview && !applied && <p>{job.level === "normal" && !job.total ? "Seit der letzten Prüfung gibt es nichts Neues zu prüfen." : "Keine Änderungen vorgeschlagen."}</p>}
 						{hasPreview && (missing ? <p role="alert">Der Graph hat sich geändert. Verwirf die Vorschläge und prüfe erneut.</p> : <>
 							<p className="text-xs font-medium">Deine Entscheidung</p>
 							{job.suggestions.some(s => s.kind === "group") ?

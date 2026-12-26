@@ -1,5 +1,5 @@
 import { callUsage } from "../../core/prices.ts";
-import * as crypto from "node:crypto";
+import { chunkNotes, noteSections, noteSourceId } from "./note-sections.ts";
 import type { Usage } from "@earendil-works/pi-ai";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type, type Static, type TSchema } from "typebox";
@@ -1458,28 +1458,6 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 		return `SOURCE (the author's personal notes): ${input.filePath}${part}\n\n${input.text}`;
 	}
 
-	/** Chunk the notes text under the same budget the chat path uses
-	 * (owner, 2026-09-28: the whole-file-in-one-call design collapsed a
-	 * weak model — 26 propositions, structure bleed mid-emission).
-	 * Greedy by line, chars/4 like every other estimate in the app; a
-	 * single over-budget line rides alone (never split a line). */
-	function chunkNotes(text: string, budget: number): string[] {
-		if (text.trim().length === 0) return [];
-		const out: string[] = [];
-		let current = "";
-		for (const line of text.split("\n")) {
-			const candidate = current.length === 0 ? line : current + "\n" + line;
-			if (current.length > 0 && Math.ceil(candidate.length / 4) > budget) {
-				out.push(current);
-				current = line;
-			} else {
-				current = candidate;
-			}
-		}
-		if (current.trim().length > 0) out.push(current);
-		return out;
-	}
-
 	async function notesExtract(
 		jobKey: string,
 		input: NotesImportInput & { id: string; part?: { i: number; n: number } },
@@ -1643,7 +1621,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 	/** Every explicit import processes the whole file. Identity, source digest,
 	 * auditor and usage history remain source-scoped; this is not exactly-once. */
 	async function importNotes(input: NotesImportInput, onAdmitted?: () => void): Promise<EmissionStats> {
-		const id = `src_${crypto.createHash("sha256").update(input.filePath).digest("hex").slice(0, 12)}`;
+		const id = noteSourceId(input.filePath);
 		// Acquire BEFORE placement and source upsert: overlapping contents must not alter metadata.
 		if (inFlight.has(id)) throw new NotesImportError("busy", { nodes: 0, chains: 0 }, "Diese Datei wird bereits ausgewertet.");
 		inFlight.add(id);
@@ -1683,7 +1661,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			}
 			const subject = input.subject ?? previous;
 			const chunks = input.resume?.chunks ?? chunkNotes(input.text, deps.getChunkTokens?.() ?? FACTORY_SETTINGS.graph.extractionChunkTokens);
-			const sections = { count: chunks.length, digest: crypto.createHash("sha256").update(JSON.stringify(chunks)).digest("hex") };
+			const sections = noteSections(chunks);
 			const continuing = input.resume?.importedAt ?? input.continueAt;
 			if (input.continueAt && (source?.importedAt !== input.continueAt || source.sections?.digest !== sections.digest)) {
 				throw new Error("Die Datei, ihre Aufteilung oder der Importstand hat sich geändert. Prüfe den Importverlauf.");
