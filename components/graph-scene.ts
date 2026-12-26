@@ -147,12 +147,17 @@ export class GraphScene {
 			delta, reduced: this.reduced,
 			dark, edge: colors.edge, width: settings.edgeWidth,
 		});
+		// In the close-up, the smaller concepts need less of a visual penalty.
+		// Condensed points still use their mass and split to show aggregation.
+		const detail = smooth(Math.log(view.zoom / 2) / Math.log(4));
 		for (const n of this.nodes) {
 			if (!n.split || n.u < -90 || n.v < -90 || n.u > view.w + 90 || n.v > view.h + 90) continue;
 			const weight = n.data.weight, emphasis = lit.get(n) ?? 0;
-			const r = n.radius = (1.18 + weight * 2.2 + 0.49 * Math.log2(n.mass) + Math.min(view.zoom - 1, 9) * 0.22)
+			const sizeWeight = weight + (1 - weight) * 0.55 * detail;
+			const opacityWeight = weight + (1 - weight) * 0.75 * detail;
+			const r = n.radius = (1.18 + sizeWeight * 2.2 + 0.49 * Math.log2(n.mass) + Math.min(view.zoom - 1, 9) * 0.22)
 				* Math.sqrt(n.split) * settings.nodeSize / 2;
-			const opacity = (0.62 + 0.38 * weight) * n.split;
+			const opacity = (0.62 + 0.38 * opacityWeight) * n.split;
 			if (dark) {
 				ctx.globalAlpha = opacity * 0.28;
 				const halo = r * 4.8;
