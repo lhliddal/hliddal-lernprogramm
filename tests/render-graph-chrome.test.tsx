@@ -48,7 +48,7 @@ it("the node card explains an inferred special case from both ends without imply
 		assert.equal(section.querySelector("h3")?.textContent, label);
 		const row = section.querySelector("button")!;
 		assert.equal(row.firstElementChild?.textContent, targetSubject);
-		assert.ok(row.textContent?.includes(nodes[node.id === "0" ? 1 : 0].name));
+		assert.ok(row.textContent?.includes(nodes[node.id === "0" ? 1 : 0]!.name));
 		assert.ok(row.textContent?.includes(reason));
 		assert.ok(row.textContent?.includes("Aus Aussagen erschlossen"));
 		assert.doesNotMatch(html, /Baut auf|Daraus folgt/);

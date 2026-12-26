@@ -474,7 +474,10 @@ it("recovers a private checkpoint after process loss and clears it on completion
 		assert.equal(job.canResume, true);
 		assert.equal(job.done, 1);
 		assert.equal(job.usage?.read, 4);
-		const response = await graphReviewRequest(request({ action, id: job.id }), async options => {
+		const model = { provider: "chatgpt", id: "gpt-6.3-astra" };
+		const response = await graphReviewRequest(request({ action, id: job.id, model, thinkingLevel: "low" }), async options => {
+			assert.deepEqual(options.model, model);
+			assert.equal(options.thinkingLevel, "low");
 			assert.equal(options.completed![0]?.key, "first");
 			return suggestions;
 		});
