@@ -37,7 +37,6 @@ type Drag = { start: Position; origin: Position; point?: ScreenNode; moved: bool
  * the viewport never feed their projection back into the layout. */
 export class GraphCanvasRenderer {
 	private canvas?: HTMLCanvasElement;
-	private tip!: HTMLElement;
 	private ctx!: CanvasRenderingContext2D;
 	private observer?: ResizeObserver;
 	private scene?: GraphScene;
@@ -82,7 +81,7 @@ export class GraphCanvasRenderer {
 			if (!this.canvas) this.mount();
 			this.drag = undefined;
 			this.data = data;
-			this.scene = new GraphScene(this.ctx, data, this.positions, this.tip);
+			this.scene = new GraphScene(this.ctx, data, this.positions);
 			const overview = this.overview();
 			if (filtering) {
 				this.unfiltered ??= this.camera ?? this.initial ?? overview;
@@ -204,12 +203,9 @@ export class GraphCanvasRenderer {
 
 	private mount() {
 		const canvas = this.canvas = document.createElement("canvas");
-		const tip = this.tip = document.createElement("div");
 		canvas.className = "block size-full touch-none";
 		canvas.setAttribute("aria-label", "Wissenskarte");
-		tip.className = "pointer-events-none absolute z-10 w-max max-w-[40%] rounded-md bg-card/95 px-2 py-1 text-[13px] break-words text-foreground shadow-sm";
-		tip.hidden = true;
-		this.root.append(canvas, tip);
+		this.root.append(canvas);
 		this.ctx = canvas.getContext("2d", { alpha: false })!;
 		this.resize();
 		this.observer = new ResizeObserver(() => this.resize());
@@ -251,7 +247,7 @@ export class GraphCanvasRenderer {
 				const p = { x: point.x, y: point.y };
 				this.positions.set(point.id, p);
 				this.events.onCommit({ [point.id]: p });
-				this.scene = new GraphScene(this.ctx, data, this.positions, this.tip);
+				this.scene = new GraphScene(this.ctx, data, this.positions);
 			} else if (point && point.id !== this.selected) {
 				this.events.onSelect(point.id, { x: point.u, y: point.v });
 			} else if (!moved) {
@@ -298,7 +294,6 @@ export class GraphCanvasRenderer {
 		if (this.canvas) {
 			window.removeEventListener("keydown", this.escape);
 			this.canvas.remove();
-			this.tip.remove();
 		}
 		this.scene = undefined;
 	}

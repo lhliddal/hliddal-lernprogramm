@@ -12,12 +12,12 @@ type Candidate = {
 };
 type Arrow = "left" | "right" | "up" | "down";
 type Caption = Position & {
-	alpha: number; target: number; color: string; slot?: number; arrow?: Arrow;
+	alpha: number; target: number; color: string; text?: string; maxWidth?: number; slot?: number; arrow?: Arrow;
 };
 type Box = [number, number, number, number];
 
-/** Fixed anchors for ordinary labels. Only direct neighbours can use a
- * different side or follow their street to the edge of the viewport. */
+/** Ordinary labels use fixed anchors. Focus and neighbour labels can move
+ * around their point. Neighbours can also follow roads to the viewport edge. */
 export class MapLabels {
 	private anchors = new Map<string, Anchor>();
 	private captions = new Map<Anchor, Caption>();
@@ -25,7 +25,7 @@ export class MapLabels {
 	constructor(
 		private ctx: CanvasRenderingContext2D, private data: CanvasData, private nodes: ScreenNode[],
 		groups: GraphCombo[], private centers: Map<string, Position>, private inks: Map<string, string>,
-		private tip: HTMLElement, private reduced: boolean,
+		private reduced: boolean,
 	) {
 		const { settings, fontFamily } = data;
 		const add = (id: string, label: string, pos: Position, point?: ScreenNode, group?: GraphCombo) => {
@@ -48,31 +48,7 @@ export class MapLabels {
 		}
 	}
 
-	private tooltip(point: ScreenNode, adjacent: ScreenNode[], boxes: Box[], view: Frame) {
-		const { tip } = this;
-		const { u, v, ids } = point;
-		const text = point.data.label + (ids.size > 1 ? ` · +${ids.size - 1} weitere im selben Thema` : "");
-		if (tip.textContent !== text) tip.textContent = text;
-		const w = tip.offsetWidth, h = tip.offsetHeight;
-		const spots = [];
-		for (const y of [v - h - 12, v + 12]) {
-			if (y < 6 || y + h > view.h - 6) continue;
-			for (const x of [u + 12, u - w - 12]) {
-				if (x < 6 || x + w > view.w - 6) continue;
-				const covered = adjacent.filter(n => n.u > x - 8 && n.u < x + w + 8 && n.v > y - 10 && n.v < y + h + 10);
-				spots.push({ x, y, count: covered.length });
-			}
-		}
-		const { x, y } = spots.sort((a, b) => a.count - b.count)[0] ?? {
-			x: Math.max(6, Math.min(view.w - w - 6, u + 12)), y: Math.max(6, v - h - 12),
-		};
-		tip.style.left = x + "px";
-		tip.style.top = y + "px";
-		boxes.push([u - 11, v - 11, u + 11, v + 11], [x, y, x + w, y + h]);
-		this.captions.delete(this.anchors.get(point.id)!);
-	}
-
-	paint(view: Frame, point: ScreenNode | undefined, neighbors: Neighbors, lit: Map<ScreenNode, number>, delta: number, selected: string | null) {
+	paint(view: Frame, point: ScreenNode | undefined, neighbors: Neighbors, lit: Map<ScreenNode, number>, delta: number, selected: string | null, focusInk: string) {
 		const { ctx, captions, data: { settings, colors } } = this;
 		const { zoom, level } = view;
 		const adjacent = [...neighbors.keys()];
@@ -82,12 +58,8 @@ export class MapLabels {
 		const inside = (x: number, y: number) => x >= left && x <= right && y >= top && y <= bottom;
 		const free = (u: number, v: number, w: number, h: number, pad: number) =>
 			!boxes.some(([a, b, c, d]) => u + w + pad > a && u - w - pad < c && v + h + pad > b && v - h - pad < d);
-		this.tip.hidden = !point || point.ids.has(selected ?? "");
-		if (point && !this.tip.hidden) this.tooltip(point, adjacent, boxes, view);
-		else if (point) {
-			boxes.push([point.u - 11, point.v - 11, point.u + 11, point.v + 11]);
-			this.captions.delete(this.anchors.get(point.id)!);
-		}
+		const focus = point && !point.ids.has(selected ?? "") ? point : undefined;
+		if (point) boxes.push([point.u - 11, point.v - 11, point.u + 11, point.v + 11]);
 
 		const sparse = this.nodes.length <= 8;
 		const density = 1 / (1 + 3 * settings.labelZoom);
@@ -108,7 +80,12 @@ export class MapLabels {
 			if (n) {
 				a.x = n.u;
 				a.y = n.v;
-				if (n === point || !n.hit || neighbors.has(n)) continue;
+				if (n === point) {
+					if (n === focus) labels.push({ anchor: a, opacity: 1, rank: 100 });
+					else captions.delete(a);
+					continue;
+				}
+				if (!n.hit || neighbors.has(n)) continue;
 				const opacity = sparse ? 1 : labelOpacity(n.data, level, density, zoom * 0.5 / settings.labelZoom);
 				if (opacity > 0.01) labels.push({ anchor: a, opacity, rank: (sparse ? 30 : kept ? 10 : 0) + n.data.weight });
 			} else if (g) {
@@ -129,6 +106,31 @@ export class MapLabels {
 			const w = a.halfWidth + (exit ? 9 : 0), h = a.halfHeight;
 			let u = a.x + (n ? w + 3 : 0), v = a.y;
 			let arrow: Arrow | undefined, slot: number | undefined;
+			let text: string | undefined, maxWidth: number | undefined;
+			if (n && n === focus) {
+				const extra = n.ids.size - 1;
+				text = extra > 0 ? `${a.label} · +${extra}` : a.label;
+				ctx.font = a.font;
+				maxWidth = Math.max(1, view.w - 24);
+				const hw = Math.min(maxWidth, ctx.measureText(text).width) / 2 + 3;
+				const dx = hw + n.radius + 6, dy = h + n.radius + 6;
+				const limit = (x: number) => Math.min(view.w - hw - 6, Math.max(hw + 6, x));
+				const positions: [number, number][] = [
+					[n.u + dx, n.v], [n.u - dx, n.v],
+					[limit(n.u), n.v - dy], [limit(n.u), n.v + dy],
+				];
+				const fits = ([x, y]: [number, number]) => x - hw >= 6 && x + hw <= view.w - 6 && y - h >= 4 && y + h <= view.h - 4;
+				slot = [prev?.slot, 0, 1, 2, 3].find(i => i !== undefined && fits(positions[i]!));
+				if (slot !== undefined) {
+					[u, v] = positions[slot]!;
+				} else {
+					u = limit(n.u);
+					v = n.v > view.h / 2 ? Math.max(h + 4, n.v - dy) : Math.min(view.h - h - 4, n.v + dy);
+				}
+				boxes.push([u - hw, v - h, u + hw, v + h]);
+				captions.set(a, { alpha: prev?.alpha ?? 0, target: opacity, color: focusInk, text, maxWidth, slot, x: u - a.x, y: v - a.y });
+				continue;
+			}
 			if (exit) {
 				arrow = exit.x < left ? "left" : exit.x > right ? "right" : exit.y < top ? "up" : "down";
 				if (2 * w > right - left) continue;
@@ -177,7 +179,7 @@ export class MapLabels {
 			else if (!c.target) { captions.delete(a); continue; }
 			ctx.font = a.font;
 			ctx.globalAlpha = c.alpha;
-			ctx.fillStyle = a.point && lit.has(a.point) ? relatedInk : c.color;
+			ctx.fillStyle = a.point && a.point !== focus && lit.has(a.point) ? relatedInk : c.color;
 			const x = c.arrow ? c.x : a.x + c.x, y = c.arrow ? c.y : a.y + c.y;
 			if (c.arrow) {
 				ctx.save();
@@ -195,8 +197,8 @@ export class MapLabels {
 				ctx.stroke();
 				ctx.restore();
 			}
-			ctx.strokeText(a.label, x, y);
-			ctx.fillText(a.label, x, y);
+			ctx.strokeText(c.text ?? a.label, x, y, c.maxWidth);
+			ctx.fillText(c.text ?? a.label, x, y, c.maxWidth);
 		}
 		return animate;
 	}

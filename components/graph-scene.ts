@@ -59,14 +59,14 @@ export class GraphScene {
 	private readonly reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 	private last = 0;
 
-	constructor(private ctx: CanvasRenderingContext2D, private data: CanvasData, positions: Map<string, Position>, tip: HTMLElement) {
+	constructor(private ctx: CanvasRenderingContext2D, private data: CanvasData, positions: Map<string, Position>) {
 		const map = this.map = graphMap(data.snapshot, data.visible);
 		this.nodes = map.nodes.map(n => screenNode(n, positions.get(n.id)!));
 		this.get = new Map(this.nodes.map(n => [n.id, n]));
 		this.ordered = prepareSplits({ nodes: this.nodes, bases: map.bases });
 		this.roads = prepareRoads(map.edges, this.get);
 		this.areas = regions(map, this.get, data.colors, data.settings.regions);
-		this.labels = new MapLabels(ctx, data, this.nodes, map.combos, this.areas.centers, this.areas.inks, tip, this.reduced);
+		this.labels = new MapLabels(ctx, data, this.nodes, map.combos, this.areas.centers, this.areas.inks, this.reduced);
 	}
 
 	private project(view: Frame, dragged?: ScreenNode, revealed?: string) {
@@ -177,11 +177,12 @@ export class GraphScene {
 				ctx.stroke();
 			}
 		}
-		animate = this.labels.paint(view, point, neighbors, lit, delta, selected) || animate;
+		const focusInk = dark ? "#82ffe1" : "#007362";
+		animate = this.labels.paint(view, point, neighbors, lit, delta, selected, focusInk) || animate;
 		for (const [n, value] of highlights) {
 			ctx.globalAlpha = smooth(value);
 			ctx.fillStyle = "#101a21";
-			ctx.strokeStyle = dark ? "#82ffe1" : "#007362";
+			ctx.strokeStyle = focusInk;
 			ctx.lineWidth = 2;
 			ctx.beginPath();
 			ctx.arc(n.u, n.v, n.radius + 6, 0, 2 * Math.PI);
