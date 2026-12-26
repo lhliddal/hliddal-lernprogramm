@@ -38,7 +38,7 @@ class MapLabels extends AutoAdaptLabel {
 	move({ x, y, k }: MapCamera, animate: boolean) {
 		const [w, h] = this.context.graph.getSize();
 		const z = this.context.graph.getZoom();
-		return this.context.viewport.transform({
+		return this.context.viewport!.transform({
 			mode: "absolute", scale: k, translate: [(w / 2 - x) * z, (h / 2 - y) * z],
 		}, animate ? { duration: 360, easing: "ease-out" } : false);
 	}
