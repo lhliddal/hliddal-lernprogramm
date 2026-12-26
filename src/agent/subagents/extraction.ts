@@ -837,7 +837,7 @@ export interface ExtractionPipelineDeps extends GraphDeps, ExtractionModels {
 	/** The chunk budget — the transcript-token share of the extractor's
 	 *  context; batches fill to it (the trigger fires on the same number,
 	 *  read fresh per turn by the composition root). OPTIONAL with the
-	 *  factory default (4096) so test fixtures stay minimal; the server
+	 *  factory default so test fixtures stay minimal; the server
 	 *  callers wire the live effective settings (extraction-UX redesign,
 	 *  2026-09-24). */
 	getChunkTokens?: () => number;

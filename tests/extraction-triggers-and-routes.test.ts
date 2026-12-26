@@ -166,7 +166,7 @@ it("real admitted run uses configured chunk size, observes single-flight, and ch
 	faux.setResponses([async () => { await gate; return findings(); }, review, findings, review]);
 	piModels().setProvider(createProvider({ id: provider, models: [model], auth: { apiKey: { name: "fixture", resolve: async () => ({ auth: {} }) } }, api: { stream: faux.streamSimple, streamSimple: faux.streamSimple } }));
 	stores.settingsStore.writeSettings({ version: 1, graph: { extractionChunkTokens: 500 }, models: { cheap: { model: { provider, id: model.id } } } });
-	// At 500 tokens each message goes in its own job; at factory 4096 both
+	// At 500 tokens each message goes in its own job; at the factory default both
 	// would fit one job. The app must use precisely the saved setting.
 	const id = chat([assistant("a1", "First idea. ".repeat(240)), assistant("a2", "Second idea. ".repeat(240))]);
 	const originalStart = extraction.startExtraction;
@@ -198,5 +198,44 @@ it("real admitted run uses configured chunk size, observes single-flight, and ch
 		await done;
 		extraction.startExtraction = originalStart;
 		piModels().deleteProvider(provider);
+	}
+});
+
+it("catches up at 3000 tokens or after 24 idle hours with 850 total tutor tokens", async () => {
+	const { extractPendingChats } = await import("../src/server/pending-extraction.ts");
+	const { coverageSlots } = await import("../src/core/coverage.ts");
+	const text = (tokens: number) => assistant("a", "x".repeat(tokens * 4 - "TEACHER [a] ".length));
+	const small = chat([text(849)]);
+	const threshold = chat([text(850)]);
+	const almost = chat([text(2999)]);
+	const large = chat([text(3000)]);
+	const practice = chat([text(3000)], "practice");
+	const isolated = stores.chatStore.createChat("Private", undefined, undefined, true);
+	stores.chatStore.saveMessages(isolated.id, [text(3000)]);
+	const old = text(849);
+	const rest = chat([old, assistant("b", "Short ending")]);
+	const [slot] = coverageSlots([old]);
+	stores.graphStore.appendCoverage({ chatId: rest, fp: slot!.fp, tokens: slot!.tokens, foldedAt: new Date().toISOString() });
+	const models = { cheap: { model: { provider: "extraction-fixture", id: "fixture" } } };
+	const now = Date.now();
+	const attempts = new Map<string, string>();
+	const started: string[] = [];
+	const start = extraction.startExtraction;
+	extraction.startExtraction = async id => {
+		started.push(id);
+		return { status: "started", done: Promise.resolve({ nodes: 0, chains: 0 }) };
+	};
+	try {
+		stores.settingsStore.writeSettings({ version: 1, graph: { enabled: false }, models });
+		await extractPendingChats(attempts, now);
+		assert.deepEqual(started, []);
+		stores.settingsStore.writeSettings({ version: 1, models });
+		await extractPendingChats(attempts, now + 23 * 3600_000);
+		assert.deepEqual(started, [large]);
+		await extractPendingChats(attempts, now + 24 * 3600_000);
+		assert.deepEqual(started.sort(), [large, threshold, almost, rest].sort());
+		assert.ok([small, practice, isolated.id].every(id => !started.includes(id)));
+	} finally {
+		extraction.startExtraction = start;
 	}
 });

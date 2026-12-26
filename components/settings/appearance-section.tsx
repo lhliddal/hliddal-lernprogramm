@@ -36,6 +36,8 @@ import {
 	DISCLOSURE_KINDS,
 	DISCLOSURES,
 	EXTRACTION_CHUNK_TOKENS_FLOOR,
+	IDLE_EXTRACTION_HOURS,
+	IDLE_EXTRACTION_MIN_TOKENS,
 	TRANSCRIPT_WIDTH_MAX_REM,
 	TRANSCRIPT_WIDTH_MIN_REM,
 	TRANSCRIPT_WIDTH_STEP_REM,
@@ -590,7 +592,7 @@ export function GraphSection({
 			</SettingsRow>
 			<SettingsRow
 				label="Token pro Textabschnitt"
-				hint={`${resolved.extractionChunkTokens} Token`}
+				hint={`Sofort ab ${resolved.extractionChunkTokens} Token. Nach ${IDLE_EXTRACTION_HOURS} Stunden Pause ab ${IDLE_EXTRACTION_MIN_TOKENS} Token Tutor-Text im Chat, auch für kleine Reste.`}
 				testid="graph-row-chunk-tokens"
 			>
 				<CommitInput
