@@ -198,7 +198,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	);
 }
 
-// A 36px target inset by 8px keeps icons at x=26 in both sidebar widths.
+const startAction = "flex h-10 min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium hover:bg-accent transition-colors duration-150 focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none";
 const sidebarAction = "flex h-9 min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
 /**
@@ -294,7 +294,7 @@ export function SessionRow({
 			className={cn(
 				"relative flex w-full items-center gap-2 pr-3 text-left hover:bg-accent",
 				compact ? SIDEBAR_COMPACT_ROW : "py-2",
-				active && "bg-accent",
+				active && "bg-accent/70",
 				kbdSelected && !active && "bg-accent/60 ring-1 ring-inset ring-border",
 			)}
 			style={{ paddingLeft: sidebarRowBox(depth).paddingLeft }}
@@ -302,7 +302,7 @@ export function SessionRow({
 			<SessionStatus busy={chat.busy || chat.compacting} />
 			<span className="min-w-0 flex-1">
 				<span className={cn("block truncate", sidebarNameFont(compact))}>{chat.title}</span>
-				{!compact && <span className="block text-xs text-muted-foreground">{sessionMeta(chat)}</span>}
+				{!compact && <span className="block text-xs text-muted-foreground tabular-nums">{sessionMeta(chat)}</span>}
 			</span>
 			{/* The dumbbell rides the FAR RIGHT (owner round 6, 2026-10-05) —
 			    was left of the name; right-aligned keeps the titles flush with
@@ -796,7 +796,7 @@ function SessionsSidebar() {
 	const graphLink = (compact: boolean) => (
 		<Hint label="Zusammenhänge im Wissensgraphen erkunden" action="jump-graph" side="right">
 			<Link href="/" aria-label="Wissensgraph" aria-current={pathname === "/" ? "page" : undefined} inert={compact === open} data-visible={compact !== open}
-				className={cn("lh-sidebar-fade flex h-9 w-fit items-center whitespace-nowrap rounded-lg text-sm font-medium hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", compact ? "px-1" : "px-2")}>
+				className={cn("lh-sidebar-fade flex h-9 w-fit items-center whitespace-nowrap rounded-lg text-sm font-medium hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", compact ? "px-1" : "pl-0 pr-2 h-10")}>
 				{!compact ? "Wissensgraph" : (
 					// eslint-disable-next-line @next/next/no-img-element -- Local asset is pre-sized.
 					<img src="/branding/mark.png" alt="" width={28} height={28} className="size-7 max-w-none shrink-0" />
@@ -820,7 +820,7 @@ function SessionsSidebar() {
 			<div className="mx-2 mb-1 flex shrink-0 items-center">
 				<Hint label={toggleLabel} action="toggle-sidebar" side="right">
 					<Button type="button" variant="ghost" size="icon" aria-label={toggleLabel} aria-expanded={open}
-						aria-controls="sidebar-sessions" onClick={toggle} className="rounded-lg text-muted-foreground">
+						aria-controls="sidebar-sessions" onClick={toggle} className={cn("rounded-lg text-muted-foreground", open && "size-10")}>
 						{open ? <PanelLeftCloseIcon /> : <PanelLeftOpenIcon />}
 					</Button>
 				</Hint>
@@ -829,14 +829,14 @@ function SessionsSidebar() {
 
 			<PluginSidebarActions collapsed={!open}>
 				<Hint label="Geführte Lektion starten oder eine Frage stellen" action="new-session" side="right">
-					<button type="button" data-testid="new-session" aria-label="Neue Lernsitzung" onClick={newSession} className={sidebarAction}>
+					<button type="button" data-testid="new-session" aria-label="Neuer Lernchat" onClick={newSession} className={cn(startAction, "font-semibold", pathname === "/" && "bg-cyan-500/[0.065] hover:bg-cyan-500/10 [&_svg]:text-cyan-700 dark:[&_svg]:text-cyan-400")}>
 						<PlusIcon className="size-4 shrink-0" />
-						<span className="lh-sidebar-fade shrink-0" data-visible={open}>Lernen</span>
+						<span className="lh-sidebar-fade truncate" data-visible={open}>Neuer Lernchat</span>
 					</button>
 				</Hint>
 				<Hint label="Übungssitzung mit Aufgaben und Rückmeldungen starten" side="right">
 					<button type="button" data-testid="new-session-practice" aria-label="Neue Übungssitzung"
-						onClick={() => router.push("/chat/new?mode=practice")} className={sidebarAction}>
+						onClick={() => router.push("/chat/new?mode=practice")} className={cn(startAction, "text-foreground/75 hover:text-foreground")}>
 						<DumbbellIcon className="size-4 shrink-0" />
 						<span className="lh-sidebar-fade shrink-0" data-visible={open}>Üben</span>
 					</button>
@@ -853,7 +853,7 @@ function SessionsSidebar() {
 			</div>
 			{/* Preserve search, scroll position and activity state without focusable offscreen rows. */}
 			<div id="sidebar-sessions" inert={!open} data-visible={open} className={cn("lh-sidebar-content lh-sidebar-fade flex w-72 flex-1 flex-col overflow-hidden pr-px", open ? "min-h-40" : "min-h-9")}>
-				<div className="mx-3 mb-2 flex shrink-0 items-center gap-2">
+				<div className="mx-3 mb-2 flex shrink-0 items-center gap-1">
 					<Hint label="Im aktuellen Filter nach Sitzungen suchen" action="sessions-search" side="bottom">
 					<span className="relative flex-1">
 						<Input
@@ -908,7 +908,7 @@ function SessionsSidebar() {
 							}}
 							placeholder="Suchen…"
 							aria-label="Sitzungen suchen"
-							className="h-9 rounded-lg border-border bg-background pl-9 text-xs placeholder:text-muted-foreground/60"
+							className="h-10 rounded-lg border-border/70 bg-background pl-9 text-sm placeholder:text-muted-foreground"
 						/>
 						<SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
 					</span>
@@ -920,9 +920,9 @@ function SessionsSidebar() {
 								aria-label="Ordner hinzufügen"
 								data-testid="sidebar-add-folder"
 								onClick={() => setCreatingFolder({ parentId: null })}
-								className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+								className="flex size-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 							>
-								<FolderPlusIcon className="size-3.5" />
+								<FolderPlusIcon className="size-4" />
 							</button>
 						</Hint>
 					)}
@@ -930,7 +930,7 @@ function SessionsSidebar() {
 
 				{/* The mode filter scopes session search and the folder tree. */}
 				<div data-testid="session-kind-filter-band" className="pb-2">
-				<div className="mx-3 flex items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5" data-testid="session-kind-filter">
+				<div className="mx-3 flex items-center gap-0.5 rounded-lg border border-border/60 bg-background p-0.5" data-testid="session-kind-filter">
 					{(Object.keys(SESSION_FILTER_LABELS) as SessionKindFilter[]).map((f) => (
 						<button title={f === "all" ? "Alle Lernmodi anzeigen" : `Sitzungen im Modus «${SESSION_FILTER_LABELS[f]}» anzeigen`}
 							key={f}
@@ -939,7 +939,7 @@ function SessionsSidebar() {
 							aria-pressed={kindFilter === f}
 							onClick={() => { setFilter(f); setKbdIndex(null); }}
 							className={cn(
-								"flex-1 rounded-sm px-2 py-1 text-[11px] uppercase tracking-wider transition-colors",
+								"flex-1 relative rounded-md h-7 px-1 text-xs transition-colors after:absolute after:inset-x-0 after:-inset-y-1.5",
 								kindFilter === f
 									? "bg-accent text-foreground"
 									: "text-muted-foreground hover:text-foreground",
