@@ -45,6 +45,25 @@ async function preview() {
 	return job.id;
 }
 
+it("passes an explicit model to one review and rejects malformed model requests", async () => {
+	const start = { action: "start", level: "normal" };
+	assert.equal((await POST(request({ ...start, model: "fixture" }))).status, 400);
+	const model = { provider: "fixture", id: "review-model" };
+	const response = await graphReviewRequest(request({ ...start, model }), async options => {
+		assert.deepEqual(options.model, model);
+		return [];
+	});
+	assert.equal(response.status, 200);
+	const { job } = await state();
+	assert.equal(job?.phase, "ready");
+	await POST(request({ action: "dismiss", id: job!.id }));
+	await graphReviewRequest(request(start), async options => {
+		assert.equal(options.model, undefined);
+		return [];
+	});
+	assert.equal((await state()).job?.phase, "ready");
+});
+
 it("applies only the confirmed preview, marks inferred links and undoes without overwriting newer extractions", async () => {
 	const id = await preview();
 	assert.deepEqual(graphStore.readReviews(), []);

@@ -3,6 +3,8 @@ import { isDeepStrictEqual } from "node:util";
 import { piEngineForSpec } from "../agent/models.ts";
 import { reviewGraph } from "../agent/subagents/graph-review.ts";
 import { connectionBackgroundAllowed } from "../agent/subscription-connections.ts";
+import { ANTIGRAVITY_PROVIDER } from "../core/contracts/antigravity.ts";
+import type { ChatSettings } from "../core/contracts/chat.ts";
 import { messageViewLines, teachingEvidenceMessages } from "../core/coverage.ts";
 import { failedOutputCallIds } from "../core/native-messages.ts";
 import type { DerivedGraph } from "../core/graph.ts";
@@ -11,7 +13,8 @@ import type { ReviewRun, ReviewStatus } from "../core/graph-review-types.ts";
 import { settleGraphLayout } from "../core/layout-settle.ts";
 import { resolveRoleSpec } from "../core/settings-resolution.ts";
 import { providerKeyPresent } from "./keys.ts";
-import { refreshConnectionCatalog } from "./model-catalog.ts";
+import { refreshConnectionCatalog, validateChatSettings } from "./model-catalog.ts";
+import { parseSettingsBody } from "./settings-body.ts";
 import { stores } from "./stores.ts";
 import { graphContentRevision, graphView } from "./graph.ts";
 
@@ -53,14 +56,15 @@ function excerptReader(graph: DerivedGraph) {
 	};
 }
 
-type Analysis = Omit<Parameters<typeof reviewGraph>[0], "engine">;
-async function analyze(options: Analysis) {
+type Analysis = Omit<Parameters<typeof reviewGraph>[0], "engine"> & Pick<ChatSettings, "model">;
+async function analyze({ model, ...options }: Analysis) {
 	const settings = settingsStore.readSettings();
-	const spec = resolveRoleSpec("auditor", settings);
-	if (!spec) throw new ReviewError("Wähle in den Einstellungen ein Modell für den Auditor.");
+	const spec = model ?? resolveRoleSpec("auditor", settings);
+	if (!spec) throw new ReviewError("Wähle ein Modell für diese Prüfung.");
 	await refreshConnectionCatalog(spec.provider);
 	options.signal.throwIfAborted();
-	if (!providerKeyPresent(spec.provider)) throw new ReviewError("Prüfe die Verbindung zum Auditor-Modell.");
+	if (!providerKeyPresent(spec.provider)) throw new ReviewError("Prüfe die Verbindung zum gewählten Modell.");
+	if (model && !validateChatSettings({ model }).ok) throw new ReviewError("Das gewählte Modell ist nicht mehr verfügbar.");
 	if (!connectionBackgroundAllowed(spec.provider)) throw new ReviewError("Aktiviere für diese Verbindung die Hintergrundnutzung.");
 	const engine = piEngineForSpec(spec, true, undefined, () => settings?.models?.cheap?.cacheRetention);
 	return reviewGraph({ ...options, engine });
@@ -72,11 +76,11 @@ function reviewInput() {
 	return { graph: { nodes: propositions, chains }, clusters, sourceSubjects };
 }
 
-async function run(review: Review, { graph, clusters, sourceSubjects }: ReturnType<typeof reviewInput>, execute: typeof analyze) {
+async function run(review: Review, { graph, clusters, sourceSubjects }: ReturnType<typeof reviewInput>, execute: typeof analyze, model: ChatSettings["model"]) {
 	const { job, controller: { signal } } = review;
 	try {
 		const proposals = await execute({
-			graph, clusters, sourceSubjects, level: job.level, signal,
+			graph, clusters, sourceSubjects, level: job.level, signal, model,
 			excerpt: job.level === "deep" ? excerptReader(graph) : () => undefined,
 			onProgress(done, total) {
 				job.done = done;
@@ -95,7 +99,7 @@ async function run(review: Review, { graph, clusters, sourceSubjects }: ReturnTy
 		if (signal.aborted) return;
 		job.phase = "failed";
 		job.error = error instanceof ReviewError ? error.message
-			: "Prüfung fehlgeschlagen. Prüfe das Auditor-Modell und die Verbindung und versuche es erneut.";
+			: "Prüfung fehlgeschlagen. Prüfe das Modell und die Verbindung und versuche es erneut.";
 	}
 }
 
@@ -138,6 +142,8 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 		const { action, level, id, indices } = body;
 		if (action === "start") {
 			if (level !== "quick" && level !== "normal" && level !== "deep") return problem("Ungültige Prüftiefe.", 400);
+			const parsed = parseSettingsBody({ model: body.model });
+			if (!parsed.ok || parsed.settings.model?.provider === ANTIGRAVITY_PROVIDER) return problem("Ungültiges Modell für die Graphprüfung.", 400);
 			if (current) return problem("Es gibt bereits eine Prüfung. Lade den Stand erneut.");
 			const input = reviewInput();
 			if (!input.graph.nodes.length) return problem("Der Graph enthält noch keine Aussagen.");
@@ -146,7 +152,7 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 				controller: new AbortController(), revision: graphContentRevision(), sourceSubjects: input.sourceSubjects,
 			};
 			registry.__lhGraphReview = review;
-			void run(review, input, execute);
+			void run(review, input, execute, parsed.settings.model);
 			return status(runs);
 		}
 		if (typeof id !== "string") return problem("Prüfung fehlt.", 400);

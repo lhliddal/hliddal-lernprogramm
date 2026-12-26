@@ -57,6 +57,14 @@ it("graph review starts explicitly and applies only confirmed suggestions, with 
 	const calls: unknown[] = [];
 	let last: unknown;
 	globalThis.fetch = async (url, init) => {
+		if (url === "/api/models") return Response.json({
+			providers: [{ id: "fixture", keyPresent: true }],
+			models: [{
+				provider: "fixture", id: "review-model", name: "Prüfmodell", input: ["text"],
+				reasoning: false, supportedLevels: ["off"], cost: null, contextWindow: 8192, maxTokens: 1024,
+			}],
+			rolePins: { auditor: { model: { provider: "fixture", id: "helper-model" } } },
+		});
 		assert.equal(url, "/api/graph/review");
 		if (!init?.body) return Response.json({ last });
 		const body = JSON.parse(String(init.body));
@@ -82,6 +90,9 @@ it("graph review starts explicitly and applies only confirmed suggestions, with 
 	await click(byTest("graph-review"));
 	assert.equal(calls.length, 0);
 	assert.equal(document.querySelectorAll("input[type=radio]").length, 3);
+	await click(button("Standard · helper-model"));
+	await click(byTest("model-option-review-model"));
+	assert.ok(button("Prüfmodell"));
 	await click(button("Prüfung starten"));
 	assert.equal(button("Auswahl übernehmen").disabled, true);
 	assert.match(document.body.textContent!, /Rechenweg/);
@@ -93,9 +104,10 @@ it("graph review starts explicitly and applies only confirmed suggestions, with 
 	await click(button("Auswahl übernehmen"));
 	await f.escape();
 	await click(byTest("graph-review"));
+	assert.ok(button("Standard · helper-model"));
 	await click(button("Rückgängig"));
 	assert.deepEqual(calls, [
-		{ action: "start", level: "normal" },
+		{ action: "start", level: "normal", model: { provider: "fixture", id: "review-model" } },
 		{ action: "apply", id: "job", indices: [0, 1, 2, 3] },
 		{ action: "undo", id: "saved" },
 	]);
