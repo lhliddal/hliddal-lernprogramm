@@ -11,7 +11,7 @@ function mergedOwners(nodes: readonly GraphNode[]) {
 }
 
 /** The map and review policy must agree on which placement survived splits, merges and undo. */
-export function latestPlacements(runs: readonly ReviewRun[], nodes?: readonly GraphNode[]) {
+export function latestPlacements(runs: readonly ReviewRun[], nodes?: readonly GraphNode[], accepts?: (id: string, op: Placement) => boolean) {
 	const live = nodes && new Set(nodes.map(node => node.id));
 	const owner = mergedOwners(nodes ?? []);
 	const parts = new Map<string, string[]>();
@@ -23,7 +23,7 @@ export function latestPlacements(runs: readonly ReviewRun[], nodes?: readonly Gr
 		if (op.kind !== "group" && op.kind !== "ungroup") continue;
 		for (const member of op.members.flatMap(id => parts.get(id) ?? [id])) {
 			const id = owner.get(member) ?? member;
-			if (!live || live.has(id)) placements.set(id, op);
+			if ((!live || live.has(id)) && (!accepts || accepts(id, op))) placements.set(id, op);
 		}
 	}
 	return placements;
@@ -31,12 +31,24 @@ export function latestPlacements(runs: readonly ReviewRun[], nodes?: readonly Gr
 
 // The whole pre-policy topic hierarchy is editable, including previously
 // approved paths. Only new explicit decisions constrain future placement.
-export function personalPlacements(runs: readonly ReviewRun[], nodes: readonly GraphNode[]) {
+export function personalPlacements(runs: readonly ReviewRun[], nodes: readonly GraphNode[], sources: Record<string, string> = {}) {
 	const ids = new Set<string>();
-	for (const [id, op] of latestPlacements(runs, nodes)) {
-		if (op.decidedBy === "manual" || op.decidedBy === "confirmed") ids.add(id);
+	const byId = new Map(nodes.map(n => [n.id, n]));
+	const scopes = new Set<string | undefined>([undefined, ...Object.values(sources)]);
+	for (const subject of scopes) {
+		const latest = latestPlacements(runs, nodes, (id, op) =>
+			(op.subjectId ?? sources[byId.get(id)?.provenance[0]?.chatId ?? ""]) === subject);
+		for (const [id, op] of latest) {
+			if (op.decidedBy !== "manual" && op.decidedBy !== "confirmed") continue;
+			ids.add(id);
+			if (subject) ids.add(JSON.stringify([id, subject]));
+		}
 	}
 	return ids;
+}
+
+export function protectedPlacement(placed: Set<string>, op: Placement) {
+	return op.members.some(id => placed.has(op.subjectId ? JSON.stringify([id, op.subjectId]) : id));
 }
 
 /** Resolve reviewed decisions against the same identities as the map.
@@ -81,7 +93,7 @@ export function reparentTopics(topics: readonly Cluster[], parent: string, reaso
 		targets.add(key);
 		const members = topic.members.filter(id => !id.startsWith("arg_"));
 		if (members.length && path.join(" › ") !== topic.parent) {
-			moves.push({ kind: "group", name: topic.label, parent: path.join(" › "), members, reason });
+			moves.push({ kind: "group", ...(topic.subjectId && { subjectId: topic.subjectId }), name: topic.label, parent: path.join(" › "), members, reason });
 		}
 	}
 	return moves;

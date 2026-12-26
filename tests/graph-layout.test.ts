@@ -131,3 +131,14 @@ test("cache identity follows projected geometry", () => {
 	assert.notDeepEqual(layoutGeometry(local), saved);
 	assert.notDeepEqual(layoutGeometry({ ...graph, clusters: [] }), saved);
 });
+
+test("shared statements settle once, independently of subject order", async () => {
+	const graph = { nodes: ["a", "b", "x"].map(node), edges: [], impLinks: [],
+		clusters: [topic("alpha", "A", ["a", "x"]), topic("beta", "B", ["x", "b"])] };
+	const reversed = { ...graph, clusters: graph.clusters.toReversed() };
+	const positions = await graphLayout(graph);
+	assert.equal(positions.size, 3);
+	assert.deepEqual(positions, await graphLayout(reversed));
+	assert.deepEqual(layoutGeometry(graph), layoutGeometry(reversed));
+	assert.notDeepEqual(layoutGeometry(graph), layoutGeometry({ ...graph, clusters: graph.clusters.slice(1) }));
+});

@@ -1,6 +1,5 @@
 import { Type, type Static } from "typebox";
 import { callUsage } from "../../core/prices.ts";
-import { birthSessionOf } from "../../core/session-clusters.ts";
 import type { Subject } from "../../core/subjects.ts";
 import { toToolResult } from "../tool-execute.ts";
 import { runSubmitAgent } from "./submit-agent.ts";
@@ -56,8 +55,8 @@ Grosse Listen sind gekürzt. Suche bei Bedarf.`,
 					const rows = sources.filter(r => matches(r.label) || r.subject === query);
 					const nodes = graph.nodes.filter(n => matches(n.name) || matches(n.statement)).slice(offset, offset + 10);
 					const hits = nodes.map(n => ({ name: n.name, statement: n.statement.slice(0, 280),
-						source: chat.sources.findIndex(s => s.id === birthSessionOf(n)) + 1 }));
-					const related = new Set(hits.map(n => n.source));
+						sources: chat.sources.flatMap((s, i) => n.provenance.some(p => p.chatId === s.id) ? [i + 1] : []) }));
+					const related = new Set(hits.flatMap(n => n.sources));
 					return toToolResult({ sources: show([...new Set([...rows.slice(offset, offset + 24), ...sources.filter(s => related.has(s.ref))])]),
 						topics: topics.filter(matches).slice(offset, offset + 20), hits });
 				},
@@ -83,7 +82,7 @@ export function reviewScope(options: Options, chat: GraphConversation, scope: No
 	if (scope.all) return { ...options, request: scope.task };
 	const sources = new Set(chat.sources.filter((s, i) => scope.sources?.includes(i + 1) ||
 		(s.subject && scope.subjects?.includes(s.subject))).map(s => s.id));
-	const nodes = options.graph.nodes.filter(n => sources.has(birthSessionOf(n) ?? ""));
+	const nodes = options.graph.nodes.filter(n => n.provenance.some(p => sources.has(p.chatId)));
 	const ids = new Set(nodes.map(n => n.id));
 	const clusters = options.clusters.filter(c => c.members.every(id => ids.has(id) || id.startsWith("arg_")));
 	return { ...options, request: scope.task, clusters, graph: { ...options.graph, nodes } };

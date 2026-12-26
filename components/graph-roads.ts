@@ -4,7 +4,7 @@ import type { Frame, ScreenNode } from "./graph-scene.ts";
 // Only knowledge points have a screen projection that can separate from their
 // parent on zoom. Forks are geometry, never extra nodes in the knowledge map.
 type Point = Position & { u?: number; v?: number; incoming?: number };
-type Endpoint = Point & Pick<MapNode, "combo" | "parents">;
+type Endpoint = Point & Pick<MapNode, "paths">;
 export type RoadLink = MapLink & { parts: RoadSegment[] };
 export type RoadSegment = {
 	a: Point;
@@ -32,6 +32,7 @@ type Corridor = {
 	offset: number;
 	first: number;
 	last: number;
+	branches: Map<Endpoint, MapNode["parents"]>;
 	rows: { a: Endpoint; b: Endpoint; link: MapLink }[];
 };
 
@@ -56,21 +57,24 @@ export function prepareRoads(links: readonly MapLink[], get: ReadonlyMap<string,
 	}
 	for (const link of links) {
 		let a = get.get(link.from)!, b = get.get(link.to)!;
-		let i = a.parents.length - 1, j = b.parents.length - 1;
-		while (i >= 0 && j >= 0 && a.parents[i] === b.parents[j]) {
-			i--;
-			j--;
+		// Choose the deepest shared branch for this link. Keep the actual
+		// endpoints so animated positions and focus still follow one point.
+		let ap = a.paths[0] ?? [], bp = b.paths[0] ?? [], common = 0;
+		for (const left of a.paths) for (const right of b.paths) {
+			let depth = 0;
+			while (depth < Math.min(left.length, right.length) && left.at(-1-depth) === right.at(-1-depth)) depth++;
+			if (depth > common) { ap = left; bp = right; common = depth; }
 		}
-		const local = a.combo && a.combo === b.combo && a.parents[0]?.data.kind === "leaf";
-		const left = local ? a.combo : a.parents[i]?.id, right = local ? b.combo : b.parents[j]?.id;
+		const local = ap[0]?.data.kind === "leaf" && ap[0] === bp[0];
+		const left = (local ? ap[0] : ap.at(-common-1))?.id, right = (local ? bp[0] : bp.at(-common-1))?.id;
 		const length = Math.hypot(a.x - b.x, a.y - b.y);
 		if (!left || !right || length < 60) {
 			use(link, segment(a, b));
 			continue;
 		}
 		const key = left < right ? left + "\0" + right : right + "\0" + left;
-		const depth = local ? a.parents.length : a.parents.length - i;
-		if (left > right) [a, b] = [b, a];
+		const depth = local ? ap.length : common + 1;
+		if (left > right) { [a, b] = [b, a]; [ap, bp] = [bp, ap]; }
 		const corridors = regions.get(key) ?? [];
 		regions.set(key, corridors);
 		const dx = (b.x - a.x) / length, dy = (b.y - a.y) / length;
@@ -87,11 +91,13 @@ export function prepareRoads(links: readonly MapLink[], get: ReadonlyMap<string,
 			const along = (p: Position) => dx * p.x + dy * p.y;
 			const across = (p: Position) => dx * p.y - dy * p.x;
 			route = {
-				dx, dy, length, along, across, depth,
+				dx, dy, length, along, across, depth, branches: new Map(),
 				offset: across(a) + across(b), first: along(a), last: along(b), rows: [],
 			};
 			corridors.push(route);
 		}
+		route.branches.set(a, ap);
+		route.branches.set(b, bp);
 		if (local && route.along(a) > route.along(b)) [a, b] = [b, a];
 		route.first = Math.max(route.first, route.along(a));
 		route.last = Math.min(route.last, route.along(b));
@@ -99,7 +105,7 @@ export function prepareRoads(links: readonly MapLink[], get: ReadonlyMap<string,
 	}
 
 	for (const corridors of regions.values()) {
-		for (const { rows, dx, dy, first, last, along, across, depth } of corridors) {
+		for (const { rows, dx, dy, first, last, along, across, depth, branches } of corridors) {
 			if (rows.length === 1) {
 				const { link, a, b } = rows[0]!;
 				use(link, segment(a, b));
@@ -119,7 +125,7 @@ export function prepareRoads(links: readonly MapLink[], get: ReadonlyMap<string,
 			function feeders(side: "a" | "b", junction: Point, sign: number) {
 				const paths = new Map<Endpoint, RoadSegment[]>();
 				function branch(nodes: Endpoint[], index: number, join: Point, shared: RoadSegment[]) {
-					if (nodes.length === 1 || nodes.every(n => n.parents.length <= index)) {
+					if (nodes.length === 1 || nodes.every(n => branches.get(n)!.length <= index)) {
 						for (const n of nodes) {
 							const reach = (along(join) - along(n)) * 0.4;
 							const control = { x: join.x - dx * reach, y: join.y - dy * reach };
@@ -129,7 +135,7 @@ export function prepareRoads(links: readonly MapLink[], get: ReadonlyMap<string,
 					}
 					const groups = new Map<string | undefined, Endpoint[]>();
 					for (const n of nodes) {
-						const group = n.parents.at(-index - 1)?.id;
+						const group = branches.get(n)!.at(-index - 1)?.id;
 						const members = groups.get(group) ?? [];
 						members.push(n);
 						groups.set(group, members);

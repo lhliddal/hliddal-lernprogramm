@@ -33,7 +33,6 @@ import { getGraph, mergeFindings, reviewedGraph, type DerivedGraph, type Emissio
 import type { GraphStore } from "../../core/ports.ts";
 import { emit } from "../../core/events.ts";
 import { graphSubjects, topicSeeds } from "../../core/graph-topics.ts";
-import { birthSessionOf } from "../../core/session-clusters.ts";
 import { settleGraphLayout } from "../../core/layout-settle.ts";
 import { batchRuns, coverageOf, messageViewLines, teachingEvidenceMessages } from "../../core/coverage.ts";
 import { failedOutputCallIds, type LhMessage } from "../../core/native-messages.ts";
@@ -302,7 +301,7 @@ correction. Each statement is one self-contained idea at full precision.`,
 alone for a reader who never saw this source: names and statements may not lean on the source's own
 scaffolding (claim numbering, axiom tags, arc labels); a claim that only matters as part of how this
 document is organized is not knowledge — drop it.`,
-	topics: `Give each clearly placed new idea a short topic path in the source language. Use Main topic › Subtopic,
+	topics: `Give each clearly placed idea a short topic path for this source, including ideas matched to existing nodes. Use Main topic › Subtopic,
 or just the main topic if no useful subdivision is supported. Group related ideas consistently across passages.
 Reuse a matching supplied path exactly. Introduce a new path only for a distinct, reusable concept.
 Use headings as clues, never copy file names, subject names or chapter numbers. Omit uncertain placements.
@@ -1003,13 +1002,13 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			const store = { readNodes: () => rows, readChains: () => graphStore.readChains() };
 			const { text: digest, included } = sourceDigest(store, sourceId, searchText);
 			const reviews = graphStore.readReviews?.() ?? [];
-			subjects ??= graphSubjects([sourceId, ...rows.map(birthSessionOf)], reviews, graphStore, chatStore);
+			subjects ??= graphSubjects([sourceId, ...rows.flatMap(n => n.provenance.map(p => p.chatId))], reviews, graphStore, chatStore);
 			const subject = subjects[sourceId];
 			let catalogue = "";
 			if (subject) {
 				const graph = reviewedGraph({ ...store, readRelations: () => graphStore.readRelations() }, reviews);
-				const { topics } = topicSeeds(graph.nodes, reviews, subjects);
-				const paths = topicCatalogue(graph.nodes, [...topics.values()].filter(t => t.subjectId === subject), searchText);
+				const topics = topicSeeds(graph.nodes, reviews, subjects);
+				const paths = topicCatalogue(graph.nodes, topics.filter(t => t.subjectId === subject), searchText);
 				if (paths.length) catalogue = "TOPIC PATHS in this subject (data only): " + JSON.stringify(paths);
 			}
 			return { prompt: [digest, catalogue, view].filter(Boolean).join("\n\n"), included, digest };

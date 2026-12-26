@@ -2,8 +2,7 @@ import { createHash } from "node:crypto";
 import { MIN_CLUSTER_SIZE } from "./clusters.ts";
 import { RELATIONS, type Cluster, type GraphChain } from "./contracts/graph.ts";
 import { canonicalRelation, chainKey, getGraph, simplifyChains, type DerivedGraph, type ProjectedRelation } from "./graph-ledgers.ts";
-import { cleanName, topicId, topicPath } from "./graph-topics.ts";
-import { birthSessionOf } from "./session-clusters.ts";
+import { cleanName, nodeSubjects, topicId, topicPath } from "./graph-topics.ts";
 import { partId, type ReviewOperation, type ReviewRun, type ReviewSuggestion } from "./graph-review-types.ts";
 
 /** Based on the approved ids, even if a later review merges one of them. */
@@ -219,11 +218,15 @@ export function validSuggestions(
 	const accepted: ReviewSuggestion[] = [];
 	const labels = new Map(graph.nodes.map(n => [n.id, n.name]));
 	const regions = new Map(clusters.map(c => [c.id, c]));
-	const subjects = new Map(graph.nodes.map(n => [n.id, sourceSubjects[birthSessionOf(n) ?? ""]]));
+	const subjects = new Map(graph.nodes.map(n => [n.id, nodeSubjects(n, sourceSubjects)]));
 	const groups = new Map<string, Extract<ReviewSuggestion, { kind: "group" }>>();
-	const grouped = new Set(clusters.filter(c => c.topic).flatMap(c => c.members));
-	const target = new Map<string, string | null>();
-	const sources = new Set(graph.nodes.map(birthSessionOf));
+	const grouped = clusters.filter(c => c.topic);
+	const target = new Map<string, Map<string | undefined, string | null>>();
+	const fits = (id: string, subject?: string) => {
+		const options = subjects.get(id);
+		return options && (subject ? options.includes(subject) : options.length <= 1);
+	};
+	const sources = new Set(graph.nodes.flatMap(n => n.provenance.map(p => p.chatId)));
 	const seen = new Set<string>();
 	// Remove the exact reviewed edge before merging its endpoints. Then
 	// resolve identities so a discarded node cannot rename its survivor.
@@ -252,9 +255,11 @@ export function validSuggestions(
 			continue;
 		}
 		if (op.kind === "ungroup") {
-			const members = [...new Set(op.members)].filter(id => grouped.has(id) && state.ids.has(id) && !seen.has("detach:" + id));
-			for (const id of members) seen.add("detach:" + id);
-			if (members.length) accepted.push({ kind: "ungroup", members, ...meta });
+			const key = (id: string) => JSON.stringify(["detach", op.subjectId, id]);
+			const members = [...new Set(op.members)].filter(id => fits(id, op.subjectId) && state.ids.has(id) && !seen.has(key(id)) &&
+				grouped.some(c => (!op.subjectId || c.subjectId === op.subjectId) && c.members.includes(id)));
+			for (const id of members) seen.add(key(id));
+			if (members.length) accepted.push({ kind: "ungroup", ...(op.subjectId && { subjectId: op.subjectId }), members, ...meta });
 			continue;
 		}
 		if (op.kind === "group") {
@@ -262,16 +267,19 @@ export function validSuggestions(
 			if (!path) continue;
 			const { name, parent } = path;
 			if (!Array.isArray(op.members) || !op.members.length) continue;
-			const subject = subjects.get(op.members[0]!);
-			if (op.members.some(id => !labels.has(id) || subjects.get(id) !== subject)) continue;
+			const subject = op.subjectId ?? subjects.get(op.members[0]!)?.[0];
+			if (op.members.some(id => !labels.has(id) || !fits(id, op.subjectId) || (!op.subjectId && subjects.get(id)?.[0] !== subject))) continue;
 			const id = topicId(subject, name, parent);
 			// A topic can span batches. Combine the proposed changes into one
 			// decision and leave conflicting assignments open.
-			if (!groups.has(id)) groups.set(id, { kind: "group", name, ...(parent && { parent }), members: [], ...meta });
+			if (!groups.has(id)) groups.set(id, { kind: "group", ...(op.subjectId && { subjectId: op.subjectId }), name, ...(parent && { parent }), members: [], ...meta });
 			else if (!op.clear) delete groups.get(id)!.clear;
+			if (op.subjectId) groups.get(id)!.subjectId = op.subjectId;
 			for (const member of op.members) {
 				if (!state.ids.has(member)) continue;
-				target.set(member, target.has(member) && target.get(member) !== id ? null : id);
+				if (!target.has(member)) target.set(member, new Map());
+				const paths = target.get(member)!;
+				paths.set(subject, paths.has(subject) && paths.get(subject) !== id ? null : id);
 			}
 			continue;
 		}
@@ -294,7 +302,7 @@ export function validSuggestions(
 			if (directional.has(inverse) || state.links.has(inverse)) continue;
 		}
 		if (op.kind === "foundation" && op.dependents.some(id => !state.ids.has(id))) continue;
-		if (op.kind === "merge" && op.combine && subjects.get(op.from) !== subjects.get(op.into)) continue;
+		if (op.kind === "merge" && op.combine && JSON.stringify(subjects.get(op.from)) !== JSON.stringify(subjects.get(op.into))) continue;
 		if (!state.apply(op, { id: "preview", createdAt: "" })) continue;
 		if (op.kind === "foundation") {
 			accepted.push({ ...op, ...meta });
@@ -307,8 +315,9 @@ export function validSuggestions(
 			accepted.push({ kind: op.kind, premises: op.premises, conclusion: op.conclusion, ...meta });
 		}
 	}
-	for (const [member, id] of target) if (id) groups.get(id)!.members.push(member);
+	for (const [member, paths] of target) for (const id of paths.values()) if (id) groups.get(id)!.members.push(member);
 	const moving = new Set<string>();
+	const moveKey = (id: string, subject?: string) => JSON.stringify([subject ?? subjects.get(id)?.[0], id]);
 	for (const [id, group] of groups) {
 		if (!group.members.length) continue;
 		const existing = regions.get(id);
@@ -318,10 +327,10 @@ export function validSuggestions(
 			if (!group.members.length) continue;
 		} else if (group.members.length < MIN_CLUSTER_SIZE) {
 			// Small surviving topics must still be movable as a whole.
-			const prior = clusters.find(c => c.topic && c.members.includes(group.members[0]!));
+			const prior = grouped.find(c => (!group.subjectId || c.subjectId === group.subjectId) && c.members.includes(group.members[0]!));
 			if (!prior || !prior.members.every(id => !state.ids.has(id) || group.members.includes(id))) continue;
 		}
-		for (const member of group.members) moving.add(member);
+		for (const member of group.members) moving.add(moveKey(member, group.subjectId));
 		accepted.push(group);
 	}
 	// A proposed link or merge takes precedence over discarding a fragment.
@@ -334,8 +343,8 @@ export function validSuggestions(
 	}));
 	return accepted.filter(op => {
 		if (op.kind === "hide" || op.kind === "split") return !retained.has(op.id);
-		if (op.kind === "ungroup") return !op.members.some(id => moving.has(id));
+		if (op.kind === "ungroup") return !op.members.some(id => moving.has(moveKey(id, op.subjectId)));
 		return op.kind !== "title" ||
-			regions.get(op.id)!.members.filter(id => state.ids.has(id) && !moving.has(id)).length >= MIN_CLUSTER_SIZE;
+			regions.get(op.id)!.members.filter(id => state.ids.has(id) && !moving.has(moveKey(id, regions.get(op.id)?.subjectId))).length >= MIN_CLUSTER_SIZE;
 	});
 }

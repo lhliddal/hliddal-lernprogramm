@@ -18,6 +18,7 @@ function affected(op: Change) {
 function conflict(a: Change, b: Change, id: string) {
 	if (a.kind === "foundation" && b.kind === "foundation")
 		return a.id === b.id && (a.statement !== b.statement || a.name !== b.name);
+	if ("members" in a && "members" in b && a.subjectId && b.subjectId && a.subjectId !== b.subjectId) return false;
 	if ("members" in a && "members" in b) return a.kind !== b.kind ||
 		(a.kind === "group" && b.kind === "group" && topicId(undefined, a.name, a.parent) !== topicId(undefined, b.name, b.parent));
 	if ("name" in a && "name" in b && a.kind === b.kind) return a.name !== b.name;
@@ -77,19 +78,20 @@ export function feedbackBatches(pending: Change[], rivals: ReturnType<typeof con
 
 export function reviewImpact(graph: DerivedGraph, clusters: readonly Cluster[], sourceSubjects: Record<string, string> = {}) {
 	const topics = clusters.filter(c => c.topic);
-	const byMember = new Map(topics.flatMap(c => c.members.map(id => [id, c] as const)));
+	const byMember = new Map<string, Cluster[]>();
+	for (const c of topics) for (const id of c.members) byMember.set(id, [...byMember.get(id) ?? [], c]);
 	const byId = new Map(graph.nodes.map(n => [n.id, n]));
 	const subject = (id: string) => {
 		const node = byId.get(id);
-		return byMember.get(id)?.subjectId ?? (node && sourceSubjects[birthSessionOf(node) ?? ""]);
+		return byMember.get(id)?.[0]?.subjectId ?? (node && sourceSubjects[birthSessionOf(node) ?? ""]);
 	};
 	const members = (op: Change) => op.kind === "assign"
-		? graph.nodes.filter(n => birthSessionOf(n) === op.id).map(n => n.id) : affected(op);
+		? graph.nodes.filter(n => n.provenance.some(p => p.chatId === op.id)).map(n => n.id) : affected(op);
 	function impact(op: Change) {
 		if (!("members" in op) && op.kind !== "assign") return;
 		const moving = new Set(members(op));
-		const touched = new Set([...moving].map(id => byMember.get(id)).filter(c => !!c));
-		const target = op.kind === "assign" ? op.subject : subject(op.members[0]!);
+		const touched = new Set(topics.filter(c => (op.kind === "assign" || !op.subjectId || c.subjectId === op.subjectId) && c.members.some(id => moving.has(id))));
+		const target = op.kind === "assign" ? op.subject : op.subjectId ?? subject(op.members[0]!);
 		for (const c of topics) if (c.subjectId === target && (op.kind === "assign" ||
 			(op.kind === "group" && c.label && topicId(target, c.label, c.parent) === topicId(target, op.name, op.parent)))) touched.add(c);
 		return [...touched].slice(0, 12).map(c => {

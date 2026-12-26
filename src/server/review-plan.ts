@@ -6,7 +6,7 @@ import { MIN_CLUSTER_SIZE } from "../core/clusters.ts";
 import type { Cluster } from "../core/contracts.ts";
 import type { DerivedGraph } from "../core/graph.ts";
 import type { ReviewRun } from "../core/graph-review-types.ts";
-import { birthSessionOf } from "../core/session-clusters.ts";
+import { nodeSubjects } from "../core/graph-topics.ts";
 import { graphStore } from "../store/graph.ts";
 import { writeFileAtomicSync } from "../store/atomic-write.ts";
 import type { ReviewTask } from "../agent/subagents/graph-review-context.ts";
@@ -22,13 +22,13 @@ function digest(value: unknown) {
 
 function snapshot({ graph, clusters, sourceSubjects }: Input) {
 	const imports = new Map(graphStore.readSources().map(s => [s.id, s.importedAt]));
-	const paths = new Map<string, string>();
+	const paths = new Map<string, string[]>();
 	for (const c of clusters) if (c.topic) {
 		// Crossing the minimum affects the remaining members too. Ordinary
 		// growth in a healthy topic need not reopen all its statements.
 		const small = c.members.filter(id => !id.startsWith("arg_")).length < MIN_CLUSTER_SIZE;
 		const path = digest([c.subjectId, c.subjectTitle, c.parent, c.label, small]);
-		for (const id of c.members) paths.set(id, path);
+		for (const id of c.members) paths.set(id, [...(paths.get(id) ?? []), path]);
 	}
 	const edges = new Map(graph.nodes.map(n => [n.id, [] as string[]]));
 	for (const { premises, conclusion, inferred } of graph.chains) {
@@ -40,12 +40,16 @@ function snapshot({ graph, clusters, sourceSubjects }: Input) {
 		edges.get(from)?.push(key);
 		edges.get(to)?.push(key);
 	}
-	return new Map(graph.nodes.map(n => [n.id, {
-		knowledge: digest([n.name, n.statement, n.aliases, n.mergedIds]),
-		structure: digest([sourceSubjects?.[birthSessionOf(n) ?? ""], paths.get(n.id)]),
-		connections: digest(edges.get(n.id)!.sort()),
-		sources: digest(n.provenance.map(p => [p.chatId, p.messageId, imports.get(p.chatId)])),
-	}]));
+	return new Map(graph.nodes.map(n => {
+		const subjects = nodeSubjects(n, sourceSubjects ?? {});
+		const topics = paths.get(n.id)?.sort();
+		return [n.id, {
+			knowledge: digest([n.name, n.statement, n.aliases, n.mergedIds]),
+			structure: digest(subjects.length > 1 ? [subjects, topics] : [subjects[0], topics?.[0]]),
+			connections: digest(edges.get(n.id)!.sort()),
+			sources: digest(n.provenance.map(p => [p.chatId, p.messageId, imports.get(p.chatId)])),
+		}];
+	}));
 }
 
 export function recordReview(input: Input) {

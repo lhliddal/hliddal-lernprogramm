@@ -102,10 +102,7 @@ export class GraphScene {
 	}
 
 	regionInk(id: string) {
-		for (const region of this.get.get(id)?.parents ?? []) {
-			const ink = this.areas.inks.get(region.id);
-			if (ink) return ink;
-		}
+		return this.areas.inks.get(id);
 	}
 
 	paint(time: number, view: Frame, pointer: Position | undefined, selected: string | null, dragged?: ScreenNode, revealed?: string) {

@@ -22,23 +22,30 @@ function batch(role: Batch["role"], nodes: GraphNode[]): Batch {
  * Count an argument only once for each contributing topic, even when several
  * premises are from there. The exact premise sets stay in the review batches. */
 function topology(regions: Cluster[], graph: DerivedGraph) {
-	const owner = new Map<string, number>();
+	const owner = new Map<string, number[]>();
 	const topics = regions.map((c, i) => {
-		for (const id of c.members) owner.set(id, i + 1);
+		for (const id of c.members) owner.set(id, [...(owner.get(id) ?? []), i + 1]);
 		return [i + 1, c.subjectTitle ?? c.subjectId, c.parent, c.label, c.members.length];
 	});
 	const counts = new Map<string, number[]>();
-	function count(from: number | undefined, to: number | undefined, kind: 2 | 3) {
-		if (!from || !to) return;
+	// Ambiguous topic pairs stay in the exact node-level evidence only.
+	function count(a: string, b: string, kind: 2 | 3, seen?: Set<string>) {
+		const pairs = (owner.get(a) ?? []).flatMap(from => (owner.get(b) ?? []).map(to => ({ from, to })));
+		const matches = pairs.length > 1 ? pairs.filter(p => regions[p.from - 1]!.subjectId === regions[p.to - 1]!.subjectId) : pairs;
+		if (matches.length !== 1) return;
+		const { from, to } = matches[0]!;
 		const key = from + ":" + to;
+		if (seen?.has(key)) return;
+		seen?.add(key);
 		const row = counts.get(key) ?? [from, to, 0, 0];
 		row[kind] = row[kind]! + 1;
 		counts.set(key, row);
 	}
 	for (const { premises, conclusion } of graph.chains) {
-		for (const source of new Set(premises.map(p => owner.get(p)))) count(source, owner.get(conclusion), 2);
+		const seen = new Set<string>();
+		for (const source of premises) count(source, conclusion, 2, seen);
 	}
-	for (const { from, to } of graph.relations ?? []) count(owner.get(from), owner.get(to), 3);
+	for (const { from, to } of graph.relations ?? []) count(from, to, 3);
 	return { topics, connections: [...counts.values()] };
 }
 

@@ -469,26 +469,19 @@ export function NodeCardDetails({ node, sourceIds, snapshot, visible, onSelect, 
 	onClose: () => void;
 }) {
 	const nodes = new Map(snapshot.propositions.map(p => [p.id, p]));
-	const { combos, membership } = useMemo(() => graphHierarchy(snapshot.clusters), [snapshot.clusters]);
-	const regions = useMemo(() => new Map(combos.map(combo => [combo.id, combo])), [combos]);
-	function headings(nodeId: string) {
-		let subject: string | undefined;
-		let topic: string | undefined;
-		for (let id = membership.get(nodeId); id;) {
-			const region = regions.get(id);
-			if (region?.data.kind === "subject") subject = region.data.label;
-			else if (region?.data.labelDepth === 1) topic = region.data.label;
-			id = region?.combo;
-		}
-		return { subject, topic };
+	const { membership } = useMemo(() => graphHierarchy(snapshot.clusters), [snapshot.clusters]);
+	function headings(id: string) {
+		return (membership.get(id) ?? []).map(path => ({
+			subject: path.find(c => c.data.kind === "subject")?.data.label,
+			topic: path.find(c => c.data.labelDepth === 1)?.data.label,
+		}));
 	}
-	const { subject, topic } = headings(node.id);
 	function target(id: string, reason?: string, inferred?: boolean) {
 		const name = nodes.get(id)?.name ?? id;
 		const available = visible.has(id) && nodes.has(id);
 		const content = <>
 			<span className="block text-xs leading-snug text-foreground/70">
-				{headings(id).subject ?? "Ohne Fach"}
+				{headings(id).map(h => h.subject).filter(Boolean).join(" · ") || "Ohne Fach"}
 				{!available && " · Ausgeblendet"}
 			</span>
 			<span className="mt-0.5 flex items-center justify-between gap-2 font-medium leading-snug">
@@ -552,8 +545,11 @@ export function NodeCardDetails({ node, sourceIds, snapshot, visible, onSelect, 
 					<ArrowLeftIcon aria-hidden="true" className="size-4" />
 				</button>}
 				<div className="max-h-28 min-w-0 flex-1 overflow-y-auto [overflow-wrap:anywhere]">
-					<span className="font-semibold">{subject ?? "Ohne Fach"}</span>
-					{topic && <span className="text-foreground/70"> › {topic}</span>}
+					{headings(node.id).map(({ subject, topic }, i) => <span className="block" key={i}>
+						<span className="font-semibold">{subject ?? "Ohne Fach"}</span>
+						{topic && <span className="text-foreground/70"> › {topic}</span>}
+					</span>)}
+					{!membership.has(node.id) && "Ohne Fach"}
 				</div>
 				<button type="button" aria-label="Knotenansicht schliessen" onClick={onClose}
 					className="-mr-2 grid size-8 shrink-0 place-items-center rounded-md text-foreground/70 hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-ring">

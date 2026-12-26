@@ -20,6 +20,7 @@ function layoutMap(graph: LayoutInput) {
 	const map = graphMap({ ...graph, nodes });
 	const rank = new Map(nodes.map((n, i) => [n.id, i]));
 	for (const { data } of map.combos) data.members.sort((a, b) => rank.get(a)! - rank.get(b)!);
+	map.combos.sort((a, b) => compare(a.id, b.id));
 	return map;
 }
 
@@ -42,15 +43,15 @@ export async function graphLayout(graph: LayoutInput, cached?: Coordinates): Pro
 	return positions;
 }
 
-type Point = Position & { vx: number; vy: number };
+type Point = Position & { vx: number; vy: number; share: number };
 
 /** Only statements move. Each group pulls towards its members' current mean,
  * so it can travel and change shape as the knowledge network settles. */
 function arrange(map: GraphMap) {
 	const bodies = new Map<string, Point>();
-	for (const [index, { id }] of map.nodes.entries()) {
+	for (const [index, { id, paths }] of map.nodes.entries()) {
 		const angle = index * 2.39996323, r = 20 * Math.sqrt(index);
-		bodies.set(id, { x: r * Math.cos(angle), y: r * Math.sin(angle), vx: 0, vy: 0 });
+		bodies.set(id, { x: r * Math.cos(angle), y: r * Math.sin(angle), vx: 0, vy: 0, share: 1 / Math.max(1, paths.length) });
 	}
 	// Small subjects have fewer internal links holding them together. Give
 	// them a stronger pull, tapering off with their approximate linear size.
@@ -59,17 +60,18 @@ function arrange(map: GraphMap) {
 		const strength = data.kind === "subject"
 			? 0.055 + 0.8 / Math.sqrt(members.length + 9)
 			: data.kind === "parent" ? 0.11 : 0.17;
-		return { members, strength };
+		const mass = members.reduce((sum, p) => sum + p.share, 0);
+		return { members, strength, mass };
 	});
 	function cohesion(alpha: number) {
-		for (const { members, strength } of groups) {
+		for (const { members, strength, mass } of groups) {
 			let x = 0, y = 0;
-			for (const p of members) { x += p.x; y += p.y; }
-			x /= members.length;
-			y /= members.length;
+			for (const p of members) { x += p.x * p.share; y += p.y * p.share; }
+			x /= mass;
+			y /= mass;
 			for (const p of members) {
-				p.vx += (x - p.x) * strength * alpha;
-				p.vy += (y - p.y) * strength * alpha;
+				p.vx += (x - p.x) * strength * alpha * p.share;
+				p.vy += (y - p.y) * strength * alpha * p.share;
 			}
 		}
 	}
@@ -119,7 +121,7 @@ export function graphCenter(ids: readonly string[], positions: Coordinates) {
 export function layoutGeometry(graph: LayoutInput) {
 	const map = layoutMap(graph);
 	return [
-		map.nodes.map(n => [n.id, n.parents.map(p => p.id)]),
+		map.nodes.map(n => [n.id, n.paths.map(path => path.map(p => p.id))]),
 		orderedLinks(map.nodes.map(n => n.id), map.edges),
 		graph.impLinks.toSorted((a, b) => compare(a.id, b.id)).map(l => [l.id, l.premises.toSorted(), l.conclusion]),
 	];

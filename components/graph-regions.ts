@@ -8,6 +8,10 @@ const palette: Record<number, [number, number]> = {
 	117: [165, 34], 50: [333, 35], 270: [265, 33], 235: [209, 23], 344: [36, 24], 306: [128, 24],
 };
 
+function mix(colors: string[]) {
+	return colors.reduce((combined, color, i) => `color-mix(in srgb, ${combined}, ${color} ${100 / (i + 1)}%)`);
+}
+
 type Shade = Position & { hue: number; fill: string };
 
 export function regions(
@@ -51,12 +55,13 @@ export function regions(
 	}
 
 	// Both textures inherit the same main topic. Subtopics have no separate tint.
-	const tints = new Map<string, Shade>();
+	const tints = new Map<string, Shade[]>();
 	const bounds = graphBounds(points.values());
-	if (settings.enabled) for (const n of map.nodes) {
-		const heading = n.parents.find(c => shades.has(c.id));
-		if (!heading) continue;
-		tints.set(n.id, shades.get(heading.id)!);
+	for (const n of map.nodes) {
+		const headings = n.paths.flatMap(path => path.find(c => shades.has(c.id)) ?? []);
+		if (!headings.length) continue;
+		inks.set(n.id, mix(headings.map(c => inks.get(c.id)!)));
+		if (settings.enabled) tints.set(n.id, headings.map(c => shades.get(c.id)!));
 	}
 
 	// Blur once in a bounded world-space texture. Camera and hover changes
@@ -77,10 +82,10 @@ export function regions(
 		pen.lineWidth = 2 * radius;
 		pen.lineCap = "round";
 		for (const { from, to } of map.edges) {
-			const shade = tints.get(from);
-			if (!shade || shade !== tints.get(to)) continue;
+			const shared = tints.get(from)?.filter(s => tints.get(to)?.includes(s));
+			if (!shared?.length) continue;
 			const a = points.get(from)!, b = points.get(to)!;
-			pen.strokeStyle = shade.fill;
+			pen.strokeStyle = mix(shared.map(s => s.fill));
 			pen.beginPath();
 			pen.moveTo(a.x, a.y);
 			pen.lineTo(b.x, b.y);
@@ -88,7 +93,7 @@ export function regions(
 		}
 		for (const [id, shade] of tints) {
 			const p = points.get(id)!;
-			pen.fillStyle = shade.fill;
+			pen.fillStyle = mix(shade.map(s => s.fill));
 			pen.beginPath();
 			pen.arc(p.x, p.y, radius, 0, 2 * Math.PI);
 			pen.fill();

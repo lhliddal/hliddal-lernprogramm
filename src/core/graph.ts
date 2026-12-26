@@ -126,7 +126,7 @@ export function mergeFindings(
 		if (mapping.has(p.id)) continue;
 		const linkTo = linkOf.get(p.id);
 		const id = linkTo && existingIds.has(linkTo) ? linkTo : newGraphNodeId();
-		const parts = id !== linkTo && typeof p.topic === "string" ? p.topic.split("›") : [];
+		const parts = typeof p.topic === "string" ? p.topic.split("›") : [];
 		const initialTopic = topicPath(parts.pop(), parts.length ? parts.join("›") : undefined);
 		const line = {
 			...(initialTopic && { initialTopic }),

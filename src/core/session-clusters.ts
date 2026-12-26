@@ -1,6 +1,6 @@
 /**
- * The birth session provides attribution and the default subject of a
- * proposition. Only subjects and thematic groups influence spatial
+ * The birth session provides historical attribution. All surviving
+ * sources contribute subjects to the map. Only subjects and thematic groups influence spatial
  * grouping. A shared file or chat alone has no layout force.
  *
  * Birth session (owner ruling 2026-09-23): a node's FIRST surviving

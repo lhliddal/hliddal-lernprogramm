@@ -189,7 +189,10 @@ export function getGraph(graphStore: GraphReader): DerivedGraph {
 			if (phrasing.length > 0 && !existing.aliases.includes(phrasing)) existing.aliases.push(phrasing);
 		}
 		for (const pt of line.provenance) {
-			if (!existing.provenance.some((q) => samePoint(q, pt))) existing.provenance.push(pt);
+			if (!existing.provenance.some((q) => samePoint(q, pt))) {
+				// Keep each matching extraction or reviewed duplicate tied to its source.
+				existing.provenance.push(line.initialTopic && pt === line.provenance[0] ? { ...pt, topic: line.initialTopic } : pt);
+			}
 		}
 	}
 

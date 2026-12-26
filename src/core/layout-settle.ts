@@ -2,7 +2,6 @@ import type { GraphReader } from "./graph-ledgers.ts";
 import type { ChatStore, GraphStore } from "./ports.ts";
 import { graphLayout } from "./graph-layout.ts";
 import { isDeepStrictEqual } from "node:util";
-import { birthSessionOf } from "./session-clusters.ts";
 import { graphSubjects, topicPartition } from "./graph-topics.ts";
 import { deriveView, layoutKey, reviewedGraph } from "./graph.ts";
 
@@ -15,7 +14,7 @@ export function layoutInputs(
 	const reviews = graphStore.readReviews?.() ?? [];
 	const graph = reviewedGraph(graphStore, reviews);
 	const view = deriveView(graph);
-	const subjects = graphSubjects(graph.nodes.map(birthSessionOf), reviews, graphStore, chatStore);
+	const subjects = graphSubjects(graph.nodes.flatMap(n => n.provenance.map(p => p.chatId)), reviews, graphStore, chatStore);
 	const communities = topicPartition(graph, reviews, subjects);
 	return { reviews, input: { ...view, clusters: communities } };
 }

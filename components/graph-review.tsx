@@ -127,8 +127,8 @@ export function GraphReviewControl({ nodes, clusters, onRearrange }: { onRearran
 	const byId = useMemo(() => new Map(hasPreview ? nodes.map(n => [n.id, n] as const) : []), [nodes, hasPreview]);
 	const topics = useMemo(() => new Map(clusters.map(c => [c.id, c])), [clusters]);
 	const membership = useMemo(() => {
-		const map = new Map<string, Cluster>();
-		if (hasPreview) for (const c of clusters) for (const id of c.members) map.set(id, c);
+		const map = new Map<string, Cluster[]>();
+		if (hasPreview) for (const c of clusters) for (const id of c.members) map.set(id, [...(map.get(id) ?? []), c]);
 		return map;
 	}, [clusters, hasPreview]);
 	const missing = job?.suggestions.some(s => s.kind === "title" ? !topics.has(s.id) : idsFor(s).some(id => !byId.has(id)));
@@ -295,13 +295,14 @@ function idsFor(s: Exclude<ReviewSuggestion, { kind: "title" }>) {
 }
 
 function ReviewItem({ suggestion: s, labels, nodes, membership, cluster, checked, disabled, onToggle }: {
-	labels?: Record<string, string>; membership: Map<string, Cluster>;
+	labels?: Record<string, string>; membership: Map<string, Cluster[]>;
 	suggestion: ReviewSuggestion; nodes: Map<string, GraphNode>; cluster?: Cluster; checked: boolean; disabled: boolean; onToggle: (checked: boolean) => void;
 }) {
 	const name = (id: string) => nodes.get(id)?.name ?? labels?.[id];
 	const [expanded, setExpanded] = useState(false);
 	const label = reviewLabel(s, id => s.kind === "title" ? cluster?.label ?? "Ohne Titel" : name(id) ?? id);
-	const subject = s.kind === "group" && membership.get(s.members[0]!)?.subjectTitle;
+	const placement = (id: string) => membership.get(id)?.find(c => "members" in s && (!s.subjectId || s.subjectId === c.subjectId));
+	const subject = "members" in s && placement(s.members[0]!)?.subjectTitle;
 	return (
 		<div className="space-y-1 py-3 pr-2 wrap-anywhere">
 			<label className="flex cursor-pointer items-start gap-2">
@@ -315,10 +316,10 @@ function ReviewItem({ suggestion: s, labels, nodes, membership, cluster, checked
 					{s.parts.map(part => <li key={part.name}><strong>{part.name}</strong> · {part.statement}</li>)}
 				</ul>}
 				{expanded && (s.kind === "assign" ? <p className="mt-2">
-					{[...nodes.values()].filter(n => n.provenance[0]?.chatId === s.id).map(n => n.name).join(", ")}
+					{[...nodes.values()].filter(n => n.provenance.some(p => p.chatId === s.id)).map(n => n.name).join(", ")}
 				</p> : "members" in s ? <ul className="mt-2 space-y-1">
 					{s.members.map(id => {
-						const previous = membership.get(id);
+						const previous = placement(id);
 						return <li key={id}>{name(id)}{previous?.topic && previous.label && <span className="text-muted-foreground"> · bisher {[previous.parent, previous.label].filter(Boolean).join(" › ")}</span>}</li>;
 					})}
 				</ul> : s.kind === "title" ? <p className="mt-2 text-muted-foreground">

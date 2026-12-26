@@ -20,8 +20,8 @@ export type ReviewOperation = { decidedBy?: "automatic" | "confirmed" | "manual"
 	| { kind: "foundation"; id: string; name: string; statement: string; source: ProvenancePoint; dependents: string[] }
 	| ({ kind: "link" | "unlink" } & GraphRelation)
 	| { kind: "remove"; premises: string[]; conclusion: string }
-	| { kind: "ungroup"; members: string[] }
-	| { kind: "group"; name: string; parent?: string; members: string[] }
+	| { kind: "ungroup"; subjectId?: string; members: string[] }
+	| { kind: "group"; subjectId?: string; name: string; parent?: string; members: string[] }
 	| { kind: "rename"; id: string; name: string }
 	| { kind: "title"; id: string; name: string }
 	| { kind: "merge"; from: string; into: string; combine?: true }

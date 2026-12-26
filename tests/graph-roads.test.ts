@@ -41,3 +41,18 @@ test("short links stay direct within a topic, long parallel links can share a st
 	assert.equal(first!.parts.length, 3);
 	assert.equal(first!.parts[1], second!.parts[1]);
 });
+
+test("a shared point joins the corridor in its endpoint's topic without duplicating the route", () => {
+	const graph = graphMap({
+		nodes: nodes("x", "b", "c", "d"),
+		clusters: [topic("A", "first", ["x"]), topic("B", "second", ["x", "b", "c", "d"])],
+		edges: [edge("x", "c"), edge("b", "d")],
+	});
+	const points = new Map(graph.nodes.map((n, i) => [n.id, { ...n, x: i < 2 ? 0 : 200, y: (i % 2) * 20 }]));
+	const { routes } = prepareRoads(graph.edges, points);
+	const [first, second] = [...routes.values()];
+	assert.equal(routes.size, 2);
+	assert.equal(first!.parts[1]!.count, 2);
+	assert.equal(first!.parts[1], second!.parts[1]);
+	assert.equal(graph.focus(new Set(["x"])).links.length, 1);
+});

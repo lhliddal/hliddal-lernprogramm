@@ -16,7 +16,7 @@ type MapInput = {
 /** Direct uses plus diminishing credit for downstream uses. Each conclusion
  * distributes that extra credit across distinct prerequisites. A fixed
  * horizon bounds cycles and keeps scores local as the graph grows. */
-function dependencies(units: GraphUnit[], topics: Map<string, string>) {
+function dependencies(units: GraphUnit[], topics: Map<string, string[]>) {
 	const uses = new Map<string, Set<string>>();
 	const fanIn = new Map<string, number>();
 	const candidates: { from: string; to: string; priority: number }[] = [];
@@ -27,7 +27,7 @@ function dependencies(units: GraphUnit[], topics: Map<string, string>) {
 			const [from, to] = priority ? [target, source] : [source, target];
 			if (from === to) continue;
 			// Filtering changes which statements can fold together, never their weights.
-			if (visible && topics.has(from) && topics.get(from) === topics.get(to)) {
+			if (visible && topics.get(from)?.some(t => topics.get(to)?.includes(t))) {
 				candidates.push({ from, to, priority });
 			}
 			if (uses.get(from)?.has(to)) continue;
@@ -67,16 +67,12 @@ export function graphMap(input: MapInput, visible: ReadonlySet<string> | null = 
 	const statements = input.nodes.filter(n => !n.id.startsWith("arg_") && (!visible || visible.has(n.id)));
 	const statementIds = new Set(statements.map(n => n.id));
 	const { combos, membership } = graphHierarchy(input.clusters, statementIds);
-	const byId = new Map(combos.map(c => [c.id, c]));
-	const topics = new Map([...membership].filter(([, id]) => byId.get(id)?.data.kind === "leaf"));
+	const topics = new Map([...membership].map(([id, paths]) =>
+		[id, paths.flatMap(([leaf]) => leaf?.data.kind === "leaf" ? [leaf.id] : [])]));
 	const { scores, bases } = dependencies(connections.units, topics);
 	const nodes = statements.map(({ id, name }) => {
-		const combo = membership.get(id);
-		const parents: GraphCombo[] = [];
-		for (let p = combo ? byId.get(combo) : undefined; p; p = p.combo ? byId.get(p.combo) : undefined) {
-			parents.push(p);
-		}
-		return { id, combo, parents, data: { label: name, weight: scores.get(id) ?? 0 } };
+		const paths = membership.get(id) ?? [];
+		return { id, paths, parents: paths.flat(), data: { label: name, weight: scores.get(id) ?? 0 } };
 	});
 
 	const edges = connections.project(new Map(nodes.map(n => [n.id, n.id])));

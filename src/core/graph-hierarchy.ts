@@ -25,23 +25,23 @@ export type GraphCombo = {
  * outermost topic carry a heading. Sources supply subject membership. */
 export function graphHierarchy(clusters: readonly Cluster[], visible: ReadonlySet<string> | null = null) {
 	const byId = new Map<string, GraphCombo>();
-	const membership = new Map<string, string>();
+	const membership = new Map<string, GraphCombo[][]>();
 	for (const cluster of clusters) {
 		const members = cluster.members.filter(id => !id.startsWith("arg_") && (!visible || visible.has(id)));
 		if (!members.length) continue;
 		const subject = cluster.subjectId ?? cluster.subjectTitle;
 		const parents = topicParents(cluster.parent);
 		const hue = clusterHue(subject ?? parents[0]?.normalize().toLowerCase() ?? cluster.id);
-		const path: string[] = [];
+		const path: GraphCombo[] = [];
 		function add(id: string, label: string, kind: GraphCombo["data"]["kind"]) {
 			let group = byId.get(id);
 			if (!group) {
 				const labelDepth = kind === "subject" ? 0 : path.length === (subject ? 1 : 0) ? 1 : undefined;
-				group = { id, combo: path.at(-1), data: { label, kind, depth: path.length, labelDepth, hue, members: [] } };
+				group = { id, combo: path.at(-1)?.id, data: { label, kind, depth: path.length, labelDepth, hue, members: [] } };
 				byId.set(id, group);
 			}
 			for (const member of members) group.data.members.push(member);
-			path.push(id);
+			path.push(group);
 		}
 		if (subject) add("subject:" + subject, cluster.subjectTitle ?? subject, "subject");
 		if (cluster.topic && cluster.label) {
@@ -52,8 +52,13 @@ export function graphHierarchy(clusters: readonly Cluster[], visible: ReadonlySe
 			}
 			add(cluster.id, cluster.label, "leaf");
 		}
-		const leaf = path.at(-1);
-		if (leaf) for (const member of members) membership.set(member, leaf);
+		if (!path.length) continue;
+		path.reverse();
+		for (const member of members) {
+			if (!membership.has(member)) membership.set(member, []);
+			membership.get(member)!.push(path);
+		}
 	}
+	for (const paths of membership.values()) paths.sort((a, b) => a[0]!.id.localeCompare(b[0]!.id));
 	return { combos: [...byId.values()], membership };
 }

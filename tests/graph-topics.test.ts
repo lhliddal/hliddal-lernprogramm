@@ -4,7 +4,8 @@ import type { GraphChain, GraphNode, Position } from "../src/core/contracts.ts";
 import { graphSnapshot, type GraphDeps } from "../src/core/graph.ts";
 import { topicId, topicPartition } from "../src/core/graph-topics.ts";
 import type { ReviewOperation, ReviewRun, ReviewSuggestion } from "../src/core/graph-review-types.ts";
-import { personalPlacements, preserveReviewedConnections } from "../src/core/review-structure.ts";
+import { getGraph } from "../src/core/graph-ledgers.ts";
+import { protectedPlacement, personalPlacements, preserveReviewedConnections } from "../src/core/review-structure.ts";
 import { settleGraphLayout } from "../src/core/layout-settle.ts";
 
 const createdAt = "2026-12-26T00:00:00Z";
@@ -166,4 +167,25 @@ test("a local application follows the base rather than proof neighbours, without
 	const result = topicPartition({ nodes, chains: [chain(["a","b"], "x")], relations }, reviews, { A: "mech" });
 	assert.deepEqual(result.find(c => c.label === "Statik")?.members, ["c","x"]);
 	assert.deepEqual(result.find(c => c.id === "A")?.members, ["y"]);
+});
+
+test("each subject owns its path, repeated sources add no weight and one detachment leaves the other intact", () => {
+	const graph = getGraph({ readNodes: () => [
+		{ ...node("x"), initialTopic: { name: "Analysis" } },
+		{ ...node("x", "B"), initialTopic: { name: "Systeme" } },
+		node("x", "C"), node("a"), node("b", "B"),
+	], readChains: () => [] });
+	assert.equal(graph.nodes.length, 3);
+	const sources = { A: "math", B: "control", C: "control" };
+	const initial = run({ kind: "group", name: "Analysis", members: ["a"] },
+		{ kind: "group", name: "Systeme", members: ["b"] });
+	const paths = (runs: ReviewRun[]) => topicPartition(graph, runs, sources)
+		.filter(c => c.members.includes("x")).map(c => [c.subjectId, c.label]).sort();
+	assert.deepEqual(paths([initial]), [["control", "Systeme"], ["math", "Analysis"]]);
+	const detach = run({ kind: "ungroup", subjectId: "control", members: ["x"], decidedBy: "manual" });
+	const placed = personalPlacements([detach], graph.nodes, sources);
+	const move = { kind: "ungroup" as const, members: ["x"] };
+	assert.ok(protectedPlacement(placed, { ...move, subjectId: "control" }));
+	assert.ok(!protectedPlacement(placed, { ...move, subjectId: "math" }));
+	assert.deepEqual(paths([initial, detach]), [["control", null], ["math", "Analysis"]]);
 });

@@ -165,3 +165,18 @@ test("conflicting directions across batches cannot create a pair of opposing spe
 	assert.deepEqual(validSuggestions(projectReviews(graph, [run(link)]), [other]), []);
 	assert.deepEqual(validSuggestions(graph, [{ ...link, relation: "Analogie zu" }, { ...other, relation: "Analogie zu" }]).length, 1);
 });
+
+test("review can place one identity independently in two evidenced subjects", () => {
+	const shared = { ...node("x"), provenance: [...provenance("a"), ...provenance("b")] };
+	const graph = { nodes: [shared, ...["a","aa","b","bb"].map(node)], chains: [] };
+	const sources = { a: "math", aa: "math", b: "control", bb: "control" };
+	const changes: ReviewSuggestion[] = [
+		{ kind: "group", subjectId: "math", name: "Analysis", members: ["x","a","aa"], reason: "math" },
+		{ kind: "group", subjectId: "control", name: "Systeme", members: ["x","b","bb"], reason: "control" },
+	];
+	const accepted = validSuggestions(graph, changes, [], sources);
+	assert.deepEqual(accepted, changes);
+	const topics = topicPartition(graph, [run(...accepted)], sources);
+	assert.deepEqual(topics.filter(t => t.members.includes("x")).map(t => t.label).sort(), ["Analysis", "Systeme"]);
+	assert.deepEqual(validSuggestions(graph, [{ kind: "ungroup", members: ["x"], reason: "ambiguous" }], topics, sources), []);
+});

@@ -57,11 +57,52 @@ export function topicPath(label: unknown, parent?: unknown) {
 	return { name, ...(parents.length && { parent: parents.join(" › ") }) };
 }
 
+export function nodeSubjects(node: GraphNode, sources: Readonly<Record<string, string>>) {
+	return [...new Set(node.provenance.map(p => sources[p.chatId]).filter((s): s is string => !!s))].sort();
+}
+
+// Resolve placement separately inside each subject. Only the membership is
+// projected, never the knowledge graph or its relationships.
+function subjectViews(nodes: GraphNode[], reviews: readonly ReviewRun[], sources: Readonly<Record<string, string>>) {
+	const views = new Map<string | undefined, GraphNode[]>();
+	const original = new Map<string, string | undefined>();
+	for (const node of nodes) {
+		const birth = sources[birthSessionOf(node) ?? ""];
+		original.set(node.id, birth);
+		const subjects = nodeSubjects(node, sources);
+		for (const subject of subjects.length ? subjects : [undefined]) {
+			const points = node.provenance.filter(p => sources[p.chatId] === subject);
+			const hints = points.flatMap(p => p.topic ?? []);
+			if (birth === subject && node.initialTopic) hints.push(node.initialTopic);
+			const distinct = new Map<string, NonNullable<GraphNode["initialTopic"]>>();
+			for (const hint of hints) {
+				const path = topicPath(hint.name, hint.parent);
+				if (path) distinct.set(topicId(subject, path.name, path.parent), path);
+			}
+			if (!views.has(subject)) views.set(subject, []);
+			views.get(subject)!.push({ ...node, provenance: points, initialTopic: distinct.size === 1 ? distinct.values().next().value : undefined });
+		}
+	}
+	return [...views].map(([subject, local]) => ({
+		nodes: local,
+		placements: latestPlacements(reviews, local, (id, op) => (op.subjectId ?? original.get(id)) === subject),
+	}));
+}
+
+export function topicSeeds(nodes: GraphNode[], reviews: readonly ReviewRun[], sources: Readonly<Record<string, string>>) {
+	return subjectViews(nodes, reviews, sources).flatMap(({ nodes, placements }) =>
+		[...localSeeds(nodes, placements, sources).topics.values()]);
+}
+
+export function topicPartition(graph: DerivedGraph, reviews: readonly ReviewRun[], sources: Readonly<Record<string, string>>) {
+	return subjectViews(graph.nodes, reviews, sources).flatMap(({ nodes, placements }) =>
+		localPartition({ ...graph, nodes }, placements, sources));
+}
+
 /** Count surviving identities across sources and batches. Keep small paths
  * available to the next extractor before they qualify for the map. */
-export function topicSeeds(nodes: GraphNode[], reviews: readonly ReviewRun[], sourceSubjects: Readonly<Record<string, string>>) {
+function localSeeds(nodes: GraphNode[], placements: ReturnType<typeof latestPlacements>, sourceSubjects: Readonly<Record<string, string>>) {
 	const subjects = new Map(nodes.map(node => [node.id, sourceSubjects[birthSessionOf(node) ?? ""]]));
-	const placements = latestPlacements(reviews, nodes);
 	const topics = new Map<string, Cluster>();
 	const detached = new Set<string>();
 	const reviewed = new Set<string>();
@@ -90,10 +131,10 @@ export function topicSeeds(nodes: GraphNode[], reviews: readonly ReviewRun[], so
 	return { subjects, topics, detached, reviewed };
 }
 
-export function topicPartition(
-	graph: DerivedGraph, reviews: readonly ReviewRun[], sourceSubjects: Readonly<Record<string, string>>,
+function localPartition(
+	graph: DerivedGraph, placements: ReturnType<typeof latestPlacements>, sourceSubjects: Readonly<Record<string, string>>,
 ): Cluster[] {
-	const { subjects, topics, detached, reviewed } = topicSeeds(graph.nodes, reviews, sourceSubjects);
+	const { subjects, topics, detached, reviewed } = localSeeds(graph.nodes, placements, sourceSubjects);
 	const assigned = new Map<string, Cluster>();
 	for (const topic of topics.values()) {
 		if (reviewed.has(topic.id) || topic.members.length >= MIN_CLUSTER_SIZE) {
@@ -106,7 +147,7 @@ export function topicPartition(
 	// but only local neighbours vote when the statement has a subject.
 	const neighbours = new Map<string, Set<string>>();
 	function consider(id: string, neighbour: string) {
-		if (detached.has(id) || assigned.has(id) || !assigned.has(neighbour)) return;
+		if (!subjects.has(id) || detached.has(id) || assigned.has(id) || !assigned.has(neighbour)) return;
 		const subject = subjects.get(id);
 		if (subject && subject !== subjects.get(neighbour)) return;
 		if (!neighbours.has(id)) neighbours.set(id, new Set());
@@ -141,7 +182,7 @@ export function topicPartition(
 	for (const { from, to, relation } of graph.relations ?? []) {
 		if (relation !== "Spezialfall von" && relation !== "Anwendung von") continue;
 		const base = assigned.get(to);
-		if (!base || base.subjectId !== subjects.get(from) || assigned.has(from) || detached.has(from)) continue;
+		if (!subjects.has(from) || !base || base.subjectId !== subjects.get(from) || assigned.has(from) || detached.has(from)) continue;
 		if (!bases.has(from)) bases.set(from, new Set());
 		bases.get(from)!.add(base);
 	}

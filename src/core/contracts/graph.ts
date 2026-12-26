@@ -66,6 +66,8 @@ export interface EmissionStats {
  * ID anchors to a native transcript passage; chat-level and imported-file
  * provenance can omit that anchor by using an empty messageId. */
 export interface ProvenancePoint {
+	/** Topic suggested by this source when it reuses an existing statement. */
+	topic?: GraphNode["initialTopic"];
 	/** The chat this point anchors to — or a notes source id ("src_…"):
 	 *  imports carry no message anchors (provenance is the file itself,
 	 *  recorded through the mapping line + the source record). */

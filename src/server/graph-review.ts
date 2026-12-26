@@ -1,5 +1,5 @@
 import { recordReview, reviewTasks } from "./review-plan.ts";
-import { personalPlacements, preserveReviewedConnections } from "../core/review-structure.ts";
+import { protectedPlacement, personalPlacements, preserveReviewedConnections } from "../core/review-structure.ts";
 import { importExcerptReader } from "./review-sources.ts";
 import { planGraphChat, reviewScope, type GraphConversation, type GraphPlan } from "../agent/subagents/graph-chat.ts";
 import { graphConversation, subjectPreview } from "./graph-chat.ts";
@@ -93,10 +93,10 @@ async function analyze({ model, thinkingLevel, chat, onPlan, ...options }: Analy
 				input.onProgress(done, total);
 			},
 		});
-		const placed = personalPlacements(runs, input.graph.nodes);
+		const placed = personalPlacements(runs, input.graph.nodes, input.sourceSubjects);
 		// Explicit personal choices are outside unattended review.
 		const eligible = preserveReviewedConnections(runs, input.graph, proposals)
-			.filter(op => !("members" in op && op.members.some(id => placed.has(id))));
+			.filter(op => !("members" in op && protectedPlacement(placed, op)));
 		return verifyReview(input, eligible, placed, sections);
 	}
 	const plan = await planGraphChat(chat, input);
@@ -158,9 +158,9 @@ async function run(review: Review, { view, graph, clusters, sourceSubjects }: Re
 		const eligible = job.chat ? proposals : preserveReviewedConnections(runs, graph, proposals);
 		const valid = validSuggestions(graph, eligible, clusters, proposedSubjects, subjectIds);
 		// Graph chat can still offer an explicit change to a personal placement.
-		const placed = personalPlacements(runs, graph.nodes);
+		const placed = personalPlacements(runs, graph.nodes, sourceSubjects);
 		for (const op of valid) {
-			if ("members" in op && op.members.some(id => placed.has(id))) delete op.clear;
+			if ("members" in op && protectedPlacement(placed, op)) delete op.clear;
 		}
 		if (catalog && valid.some(op => op.kind === "assign")) {
 			job.labels = Object.fromEntries([...catalog.sources.map(s => [s.id, s.label]), ...catalog.subjects.map(s => [s.id, s.title])]);
