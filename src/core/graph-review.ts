@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { MIN_CLUSTER_SIZE } from "./clusters.ts";
 import type { Cluster, GraphChain } from "./contracts/graph.ts";
 import { getGraph, simplifyChains, type DerivedGraph } from "./graph-ledgers.ts";
+import { topicId } from "./graph-topics.ts";
+import { birthSessionOf } from "./session-clusters.ts";
 import type { ReviewOperation, ReviewRun, ReviewSuggestion } from "./graph-review-types.ts";
 
 /** Based on the approved ids, even if a later review merges one of them. */
@@ -104,7 +106,7 @@ export function projectReviews(graph: DerivedGraph, runs: readonly ReviewRun[]):
 	const names = new Map<string, string>();
 	for (const run of runs) for (const op of run.operations) {
 		if (op.kind === "rename") names.set(op.id, op.name);
-		else if (op.kind !== "title") state.apply(op, run);
+		else if (op.kind === "merge" || op.kind === "derive") state.apply(op, run);
 	}
 	const projected = state.project();
 	if (!names.size) return projected;
@@ -118,30 +120,55 @@ export function projectReviews(graph: DerivedGraph, runs: readonly ReviewRun[]):
 	return { nodes, chains: projected.chains };
 }
 
+function cleanName(value: unknown) {
+	if (typeof value !== "string") return;
+	const name = value.trim().replace(/\s+/gu, " ");
+	if (name.length <= 80 && /[\p{L}\p{N}]/u.test(name) && !/[<>]|\]\(/u.test(name)) return name;
+}
+
 export function validSuggestions(
 	graph: DerivedGraph, suggestions: readonly ReviewSuggestion[], clusters: readonly Cluster[] = [],
+	sourceSubjects: Readonly<Record<string, string>> = {},
 ): ReviewSuggestion[] {
 	const state = reviewState(graph);
 	const accepted: ReviewSuggestion[] = [];
 	const labels = new Map(graph.nodes.map(n => [n.id, n.name]));
 	const regions = new Map(clusters.map(c => [c.id, c]));
+	const subjects = new Map(graph.nodes.map(n => [n.id, sourceSubjects[birthSessionOf(n) ?? ""]]));
+	const groups = new Map<string, Extract<ReviewSuggestion, { kind: "group" }>>();
+	const target = new Map<string, string | null>();
 	const seen = new Set<string>();
 	// Resolve identities first. A removed node must not rename its survivor.
 	const ordered = [...suggestions].sort((a, b) => Number(b?.kind === "merge") - Number(a?.kind === "merge"));
 	for (const op of ordered) {
 		if (typeof op?.reason !== "string" || !op.reason.trim()) continue;
 		const reason = op.reason.trim();
+		if (op.kind === "group") {
+			const name = cleanName(op.name);
+			const parent = cleanName(op.parent);
+			if (!name || (op.parent !== undefined && !parent) || parent?.toLowerCase() === name.toLowerCase()) continue;
+			if (!Array.isArray(op.members) || !op.members.length) continue;
+			const subject = subjects.get(op.members[0]!);
+			if (op.members.some(id => !labels.has(id) || subjects.get(id) !== subject)) continue;
+			const id = topicId(subject, name, parent);
+			// A topic can span batches. Combine the proposed changes into one
+			// decision and leave conflicting assignments open.
+			if (!groups.has(id)) groups.set(id, { kind: "group", name, ...(parent && { parent }), members: [], reason });
+			for (const member of op.members) {
+				if (!state.ids.has(member)) continue;
+				target.set(member, target.has(member) && target.get(member) !== id ? null : id);
+			}
+			continue;
+		}
 		if (op.kind === "rename" || op.kind === "title") {
 			const key = op.kind + ":" + op.id;
-			if (seen.has(key) || typeof op.name !== "string") continue;
-			const name = op.name.trim().replace(/\s+/gu, " ");
-			if (name.length > 80 || !/[\p{L}\p{N}]/u.test(name) || /[<>]|\]\(/u.test(name)) continue;
+			const name = cleanName(op.name);
+			if (seen.has(key) || !name) continue;
 			if (op.kind === "rename") {
 				if (!state.ids.has(op.id) || labels.get(op.id) === name) continue;
 			} else {
 				const region = regions.get(op.id);
-				if (!region || region.label === name || region.subjectTitle === name ||
-					region.members.filter(id => state.ids.has(id)).length < MIN_CLUSTER_SIZE) continue;
+				if (!region || region.topic || region.label === name || region.subjectTitle === name) continue;
 			}
 			seen.add(key);
 			accepted.push({ kind: op.kind, id: op.id, name, reason });
@@ -152,5 +179,19 @@ export function validSuggestions(
 			? { kind: op.kind, from: op.from, into: op.into, reason }
 			: { kind: op.kind, premises: op.premises, conclusion: op.conclusion, reason });
 	}
-	return accepted;
+	for (const [member, id] of target) if (id) groups.get(id)!.members.push(member);
+	const moving = new Set<string>();
+	for (const [id, group] of groups) {
+		const existing = regions.get(id);
+		if (existing) {
+			const current = new Set(existing.members);
+			group.members = group.members.filter(member => !current.has(member));
+			if (!group.members.length) continue;
+		} else if (group.members.length < MIN_CLUSTER_SIZE) continue;
+		for (const member of group.members) moving.add(member);
+		accepted.push(group);
+	}
+	// A heading for a source region that disappears would have no visible effect.
+	return accepted.filter(op => op.kind !== "title" ||
+		regions.get(op.id)!.members.filter(id => state.ids.has(id) && !moving.has(id)).length >= MIN_CLUSTER_SIZE);
 }

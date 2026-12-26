@@ -2,6 +2,7 @@ export type ReviewLevel = "quick" | "normal" | "deep";
 
 // Names are display overrides for existing ids. The preview explanation is transient.
 export type ReviewOperation =
+	| { kind: "group"; name: string; parent?: string; members: string[] }
 	| { kind: "rename"; id: string; name: string }
 	| { kind: "title"; id: string; name: string }
 	| { kind: "merge"; from: string; into: string }

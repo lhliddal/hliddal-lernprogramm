@@ -1,3 +1,4 @@
+import { topicPartition } from "../src/core/graph-topics.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { GraphChain, GraphNode } from "../src/core/contracts/graph.ts";
@@ -84,4 +85,21 @@ test("only visible labels can change and a merge does not transfer a discarded n
 		rename, { ...rename, name: "Drehmoment" }, title, title, merge,
 	], [region]), [merge, rename, title]);
 	assert.deepEqual(validSuggestions(graph, [title, merge], [{ ...region, members: ["a", "b", "c"] }]), [merge]);
+});
+
+test("topics stay within subjects, skip conflicting members and allow adding a single node to an existing path", () => {
+	const graph = { nodes: ["a", "b", "c", "d", "x"].map(node), chains: [] };
+	const subjects = { a: "math", b: "math", c: "math", d: "math", x: "control" };
+	const group = { kind: "group", name: "Eigenwerte", parent: "Lineare Algebra", reason: "Bezug" } as const;
+	const valid = { ...group, members: ["a", "b", "c"] };
+	const proposals: ReviewSuggestion[] = [
+		{ ...group, members: ["a", "b", "x"] },
+		{ ...group, members: ["a", "b", "c", "d"] },
+		{ ...group, name: "Kern", members: ["d"] },
+		{ ...group, parent: "Eigenwerte", members: ["a", "b", "c"] },
+	];
+	assert.deepEqual(validSuggestions(graph, proposals, [], subjects), [valid]);
+	const existing = topicPartition(graph, [run(valid)], subjects);
+	const extension = { ...group, members: ["d"] };
+	assert.deepEqual(validSuggestions(graph, [valid, extension], existing, subjects), [extension]);
 });

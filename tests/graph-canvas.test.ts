@@ -18,12 +18,15 @@ import {
 	isImpNodeId,
 	boxBlurRound,
 	fitTransform,
+	graphFit,
+	headingLevels,
 	labelAlpha,
 	pickNearest,
 	wrapRegionLabel,
 	zoomRatioOf,
 	LABELS_FADE_RATIO,
 } from "../components/graph-canvas.ts";
+import { graphHeadings, placeLabel, type LabelBox } from "../components/cluster-geometry.ts";
 import {
 	sanitizePhysicsTuning,
 	sanitizeRegionTuning,
@@ -38,6 +41,55 @@ describe("zoomRatioOf (the sigma-compatible camera ratio)", () => {
 		assert.equal(zoomRatioOf(2, 2), 1); // at fit
 		assert.equal(zoomRatioOf(2, 4), 0.5); // zoomed in 2x -> ratio halves
 		assert.equal(zoomRatioOf(2, 1), 2); // zoomed out 2x -> ratio doubles
+	});
+});
+
+describe("semantic graph zoom", () => {
+	it("shows subject, parent, topic and node in sequence and skips missing levels", () => {
+		const at = (zoom: number) => headingLevels(1 / zoom, 0.5, 2, true);
+		assert.equal(at(1).subject, 1);
+		assert.equal(at(1.5).parent, 1);
+		assert.equal(at(2.2).nested, 1);
+		assert.equal(at(4).nodes, 1);
+		assert.equal(headingLevels(1, 0.5, 1, true).parent, 1);
+		assert.equal(headingLevels(1, 0.5, 1, false).leaf, 1);
+		assert.equal(headingLevels(1 / 1.5, 0.5, 2, false).leaf, 1);
+		assert.equal(headingLevels(0.625, 0.5, 0, false).nodes, labelAlpha(0.625, 0.5));
+		assert.equal(headingLevels(5 / 40, 0.125, 2, true, 5).nodes, 1);
+	});
+
+	it("groups visible leaves under the right subject and retains small sources without duplicating headings", () => {
+		const subject = { subjectId: "s", subjectTitle: "Regelung" };
+		const nodes = new Map(["a", "b", "c", "d", "arg_a"].map((id, x) => [id, { x, y: 1 }]));
+		const headings = graphHeadings([
+			{ ...subject, id: "1", label: "Bode", parent: "Frequenzanalyse", members: ["a", "arg_a", "d"] },
+			{ ...subject, id: "2", label: "Nyquist", parent: "frequenzanalyse", members: ["b"] },
+			{ subjectId: "t", subjectTitle: "Signale", id: "3", label: null, members: ["c"] },
+		], nodes, new Set(["a", "b", "c", "arg_a"]));
+		assert.equal(headings.length, 5);
+		const groups = headings.filter(r => r.level === "parent");
+		assert.equal(groups.length, 1);
+		assert.equal(groups[0]!.cx, 0.5);
+		assert.equal(headings.find(r => r.label === "Regelung")?.count, 2);
+		const tiny = headings.find(r => r.label === "Signale");
+		assert.ok(tiny && !tiny.hasTopics);
+		assert.deepEqual(regionLines("Bode", subject.subjectTitle, 220, 3, s => s.length * 6, "Frequenzanalyse"), ["Frequenzanalyse", "Bode"]);
+	});
+
+	it("reserves label space and moves colliding headings without moving a node name", () => {
+		const placed: LabelBox[] = [];
+		const box = { x: 100, y: 100, w: 70, h: 24 };
+		assert.deepEqual(placeLabel(placed, box, 200, 200), box);
+		assert.equal(placeLabel(placed, box, 200, 200), undefined);
+		const moved = placeLabel(placed, box, 200, 200, true);
+		assert.ok(moved && Math.abs(moved.y - box.y) >= box.h);
+		assert.equal(placed.length, 2);
+	});
+
+	it("fits between the toolbar and composer, including single-node graphs", () => {
+		const fit = graphFit({ minX: 0, maxX: 200, minY: 0, maxY: 200 }, 1000, 800);
+		assert.ok(fit.y > 54 && fit.y + fit.k * 200 < 800 - 154);
+		assert.ok(graphFit({ minX: 0, maxX: 0, minY: 0, maxY: 0 }, 1000, 800).k <= 5);
 	});
 });
 

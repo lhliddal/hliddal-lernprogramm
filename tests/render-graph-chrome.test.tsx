@@ -45,7 +45,7 @@ describe("GraphChromeRow — the empty-graph ruling (owner, 2026-09-25)", () => 
 		assert.ok(html.includes("Dateien auswerten…"));
 		assert.ok(html.includes("lucide-waypoints"));
 		assert.ok(!html.includes("lucide-upload"));
-		assert.ok(!html.includes("Knoten suchen…"), "search is a lie on an empty graph");
+		assert.ok(!html.includes("Knoten und Themen…"), "search is a lie on an empty graph");
 		// the settings gear is the lucide-settings svg (tooltip wave: its old
 		// native title is gone — the styled tooltip carries the label now)
 		assert.ok(!html.includes("lucide-settings"), "settings is a lie on an empty graph");
@@ -143,7 +143,7 @@ describe("GraphChromeRow — the empty-graph ruling (owner, 2026-09-25)", () => 
 		const nodes = ["a", "b"].map(id => ({ id, name: id, statement: id, aliases: [], provenance: [], createdAt: "" }));
 		const html = renderToStaticMarkup(createElement(GraphChromeRow, { ...PROPS, isEmpty: false, nodes }));
 		assert.ok(html.includes('data-testid="import-notes"'));
-		assert.ok(html.includes("Knoten suchen…"));
+		assert.ok(html.includes("Knoten und Themen…"));
 		assert.ok(html.includes("lucide-settings"), "the settings gear renders");
 		assert.ok(html.includes('data-testid="open-chain-table"'), "the chains entry renders");
 		assert.ok(html.includes('data-testid="graph-review"'));

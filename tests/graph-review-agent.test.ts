@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { createFauxCore, fauxAssistantMessage, fauxToolCall, type FauxResponseStep } from "@earendil-works/pi-ai";
+import { createFauxCore, fauxAssistantMessage, fauxToolCall, type FauxResponseStep, type JsonObject, type TranscriptContext } from "@earendil-works/pi-ai";
 import { reviewGraph } from "../src/agent/subagents/graph-review.ts";
 import type { GraphNode } from "../src/core/contracts.ts";
 
@@ -20,9 +20,15 @@ function engine(steps: FauxResponseStep[]) {
 function submit(
 	merges: { from: string; into: string; reason: string }[] = [],
 	derivations: { premises: string[]; conclusion: string; reason: string }[] = [],
-	names: { renames?: { id: string; name: string; reason: string }[]; titles?: { id: string; name: string; reason: string }[] } = {},
+	extra: JsonObject = {},
 ) {
-	return fauxAssistantMessage([fauxToolCall("submit_review", { merges, derivations, ...names })], { stopReason: "toolUse" });
+	return fauxAssistantMessage([fauxToolCall("submit_review", { merges, derivations, ...extra })], { stopReason: "toolUse" });
+}
+
+function prompt(context: TranscriptContext) {
+	const user = context.messages.find(m => m.role === "user");
+	assert.ok(user);
+	return JSON.parse(typeof user.content === "string" ? user.content : user.content.map(part => part.type === "text" ? part.text : "").join(""));
 }
 
 it("reviews quick hotspots once, covers the graph in thematic batches and uses excerpts only in deep mode", async () => {
@@ -37,9 +43,7 @@ it("reviews quick hotspots once, covers the graph in thematic batches and uses e
 		const step: FauxResponseStep = context => {
 			const tools = context.messages.flatMap(m => m.role === "system" ? m.toolsAdded ?? [] : []);
 			assert.deepEqual(tools.map(tool => tool.name), ["submit_review"]);
-			const user = context.messages.find(m => m.role === "user");
-			assert.ok(user);
-			const batch = JSON.parse(typeof user.content === "string" ? user.content : user.content.map(part => part.type === "text" ? part.text : "").join(""));
+			const batch = prompt(context);
 			for (const cluster of batch.clusters) {
 				clusters++;
 				assert.equal(cluster.label, "Notiz.pdf");
@@ -98,4 +102,38 @@ it("offers one precise name for a lone node and rejects a title for an unseen cl
 		excerpt: () => undefined, onProgress: () => {},
 	});
 	assert.deepEqual(suggestions, [{ kind: "rename", ...rename }]);
+});
+
+it("reuses subject-specific topic paths across batches and accepts one addition from another chat", async () => {
+	const nodes = Array.from({ length: 60 }, (_, i) => node(i));
+	nodes[1]!.provenance[0]!.chatId = "c";
+	const old = { subject: "M", parent: "Dynamik", name: "Drehmoment" };
+	const addition = { name: old.name, parent: old.parent, members: ["n_1"], reason: "Hebelarm" };
+	const next = { name: "Drehimpuls", parent: "Dynamik", members: ["n_2", "n_3", "n_4"], reason: "Drallsatz" };
+	let calls = 0;
+	const step: FauxResponseStep = context => {
+		const batch = prompt(context);
+		assert.deepEqual(batch.clusters, []);
+		if (!calls++) {
+			assert.deepEqual(batch.topics, [{ ...old, members: ["n_0"] }]);
+			assert.ok(batch.nodes.some((n: GraphNode) => n.id === "n_45"));
+			return submit([], [], { groups: [{ ...addition, members: ["n_1", "n_45"] }] });
+		}
+		if (calls === 2) return submit([], [], { groups: [addition, next] });
+		assert.ok(batch.topics.some((t: typeof old) => t.name === next.name && t.subject === "M" && t.parent === next.parent));
+		return submit();
+	};
+	const suggestions = await reviewGraph({
+		graph: { nodes, chains: [{
+			id: "arg", premises: ["n_1", "n_2", "n_3", "n_4", "n_45"], conclusion: "n_0", createdAt: "", provenance: [],
+		}] }, sourceSubjects: { a: "M", b: "T", c: "M" },
+		clusters: [
+			{ id: "topic", topic: true, subjectId: "M", parent: old.parent, label: old.name, members: ["n_0"] },
+			{ id: "c", label: "Notiz", members: ["n_1", "arg"] },
+		],
+		level: "normal", signal: new AbortController().signal,
+		engine: engine(Array(4).fill(step)), excerpt: () => undefined, onProgress: () => {},
+	});
+	assert.equal(calls, 3);
+	assert.deepEqual(suggestions, [{ kind: "group", ...addition }, { kind: "group", ...next }]);
 });

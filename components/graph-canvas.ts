@@ -16,35 +16,24 @@
  *
  * Architecture (the canonical pattern — browser.engineering, MDN
  * "Optimizing canvas", web.dev canvas performance):
- *   - The renderer is a DUMB DRAW FUNCTION over plain data: nodes with
- *     world-space positions, edges, clusters, colors, settings. Layout
- *     (forceAtlas2) and filtering happen OUTSIDE, in the React component;
- *     this module never computes a position.
+ *   - The renderer receives world positions, edges, clusters, colors and
+ *     filters. Only dragging reheats the shared layout simulation.
  *   - ONE canvas, ONE requestAnimationFrame loop with a dirty flag. Input
  *     and DOM events only mutate state and mark dirty; the loop draws at
  *     most once per frame with every layer under the same camera —
- *     hull fills → hull strokes → edges → nodes → region labels → node
- *     labels → hover. Nothing can ever lag anything else.
+ *     regions → edges → nodes → hover → labels.
  *   - Camera: d3-zoom supplies the verified pan / zoom-to-cursor / pinch
  *     math (screen = world·k + [x,y]). The camera lives in the renderer
- *     instance, so data refetches and settings changes never move it.
+ *     instance, so routine refetches and settings changes never move it.
  *   - Picking: nearest-node distance check (µs at our scale), with a
  *     PICKING_PAD so the whole hover halo is hit-testable.
  *
- * Zoom-gated labels (the Obsidian text-fade feel): sigma's camera "ratio"
- * convention is kept for the settings' persisted semantics — ratio 1 =
- * fit zoom, SMALLER = zoomed in (ratio = kFit / k). Node labels are
- * fully visible at ratio ≤ labelZoom and fade out across a span
- * proportional to the gate (LABELS_FADE_RATIO)
- * of ratio; cluster labels fade in over the exact same span (sums to 1)
- * so the two never coexist. All labels gate together — no per-node
- * popping.
+ * The zoom ratio (kFit / k) reveals subjects, topic groups, topics and
+ * individual nodes. Missing levels are skipped. The geometry is stable.
  *
  * The hover glow is unchanged in look: a soft halo in the node's own
  * color at a constant radius, opacity cross-faded over ~180ms, with the
- * name brightening on the SAME factor. Only opacity animates; the only
- * per-frame work when idle is a dirty-flag check (no rAF is scheduled at
- * all until something changes).
+ * hovered name receiving priority. No rAF is scheduled while idle.
  *
  * Unit tests cover the pure helpers (tests/graph-canvas.test.ts); the
  * class itself is DOM-bound and exercised live. Module scope stays
@@ -54,8 +43,8 @@
 import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from "d3-zoom";
 import type { Simulation, SimulationLinkDatum } from "d3-force";
-import { clusterHue, type Pt } from "./cluster-geometry.ts";
-import type { GraphEdge, RenderedMode } from "@/src/core";
+import { clusterHue, graphHeadings, placeLabel, type Heading, type LabelBox, type Pt } from "./cluster-geometry.ts";
+import type { Cluster, GraphEdge, RenderedMode } from "@/src/core";
 import {
 	CHARGE_STRENGTH,
 	CLUSTER_PULL_STRENGTH,
@@ -103,12 +92,7 @@ export type CanvasEdge = GraphEdge;
 export const isImpNodeId = (id: string): boolean => id.startsWith("arg_");
 
 /** One cluster region: member node ids + the LLM-coined label (or null). */
-export interface CanvasCluster {
-	subjectTitle?: string;
-	id: string;
-	label: string | null;
-	members: string[];
-}
+export type CanvasCluster = Cluster;
 
 /** Cluster region + label lightness (HSL %), per rendered mode — the
  *  hues come from clusterHue, only the lightness follows the page. */
@@ -127,6 +111,7 @@ export const CLUSTER_LIGHTNESS: Record<RenderedMode, ClusterLightness> = {
 /** Theme colors, resolved to #rrggbb by the caller (canvas wants hex,
  *  and the renderer must not read CSS itself). */
 export interface CanvasColors {
+	background?: string;
 	node: string;
 	edge: string;
 	label: string;
@@ -172,6 +157,7 @@ export interface RendererCallbacks {
 
 const LABEL_SIZE = 12; // the reference label size the wrap-width ratio is taken against
 const LABEL_WEIGHT = "500";
+const MAX_ZOOM = 40;
 
 /** Region (cluster) labels — wave 7's session names made the labels
  *  LONG: imported-file paths and renamed chat titles. They wrap at a
@@ -257,16 +243,18 @@ function graphemes(s: string): string[] {
 }
 
 /** Keep the stored title intact. Both legacy and current titles can carry a prefix. */
-export function regionLines(label: string, subject: string | undefined, width: number, limit: number, measure: (s: string) => number) {
+export function regionLines(label: string, subject: string | undefined, width: number, limit: number, measure: (s: string) => number, parent?: string) {
 	const code = subjectLabel(subject);
-	if (!code) return wrapRegionLabel(label, width, limit, measure);
-	const prefix = [code, subject].map(name => name + " · ").find(start => label.startsWith(start));
+	const context = parent ?? code;
+	if (!context) return wrapRegionLabel(label, width, limit, measure);
+	const prefix = [context, code, subject].filter(Boolean).map(name => name + " · ").find(start => label.startsWith(start));
 	const topic = prefix ? label.slice(prefix.length) : label;
+	const first = wrapRegionLabel(context, width, 1, measure);
 	const parts = topic.split(" · ");
 	if (limit >= 3 && parts.length === 2 && measure(topic) > width && parts.every(part => measure(part) <= width)) {
-		return [code, ...parts];
+		return [...first, ...parts];
 	}
-	return [code, ...wrapRegionLabel(topic, width, limit - 1, measure)];
+	return [...first, ...wrapRegionLabel(topic, width, limit - 1, measure)];
 }
 
 /** Label-only cluster patch (rename-shuffle fix, 2026-09-23): apply a set
@@ -279,7 +267,7 @@ export function regionLines(label: string, subject: string | undefined, width: n
  *  redraws when it did). Exported for tests. */
 export function applyClusterLabels(
 	clusters: { id: string; label: string | null }[],
-	regionMeta: { subjectTitle?: string; id: string; label: string | null; lines: string[] | null }[],
+	regionMeta: Pick<Heading, "subjectTitle" | "parent" | "id" | "label" | "lines" | "width">[],
 	labels: ReadonlyMap<string, string | null>,
 	maxWidth: number,
 	maxLines: number,
@@ -300,8 +288,9 @@ export function applyClusterLabels(
 		if (rm.label == null) continue;
 		const label = labels.get(rm.id) ?? null;
 		rm.label = label;
+		delete rm.width;
 		rm.lines = label
-			? regionLines(label, rm.subjectTitle, maxWidth, maxLines, measure)
+			? regionLines(label, rm.subjectTitle, maxWidth, maxLines, measure, rm.parent)
 			: null;
 	}
 	return true;
@@ -454,16 +443,60 @@ export function labelAlpha(
 	return clamp01(1 - (ratio - labelZoom) / span);
 }
 
+/** Shift the same zoom control by the number of intermediate steps. At
+ * default settings, fit shows subjects, ~1.5× groups, ~2.2× topics. */
+export function headingLevels(ratio: number, gate: number, subjects: number, parents: boolean, fit = 1) {
+	const zoom = 2 * gate / ratio;
+	const fade = (start: number, end: number) => {
+		const t = clamp01((zoom - start) / (end - start));
+		return t * t * (3 - 2 * t);
+	};
+	const first = subjects ? fade(1, 1.4) : 1;
+	const second = subjects ? fade(1.6, 2.15) : fade(1, 1.4);
+	const steps = 1 + (subjects ? 0.5 : 0) + (parents ? 0.5 : 0);
+	const nodes = labelAlpha(ratio, Math.max(fit / MAX_ZOOM, gate / steps));
+	const children = subjects === 1 ? 1 : first;
+	return {
+		nodes,
+		subject: 1 - first,
+		parent: children * (1 - second),
+		leaf: children * (1 - nodes),
+		nested: second * (1 - nodes),
+	};
+}
+
+function nodeBounds(nodes: Pt[]) {
+	let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+	for (const { x, y } of nodes) {
+		minX = Math.min(minX, x);
+		maxX = Math.max(maxX, x);
+		minY = Math.min(minY, y);
+		maxY = Math.max(maxY, y);
+	}
+	return { minX, minY, maxX, maxY };
+}
+
+/** The floating toolbar and composer sit inside the canvas. Reserve their
+ * bands at initial fit, with proportionally less space on short screens. */
+export function graphFit(box: Parameters<typeof fitTransform>[0], w: number, h: number) {
+	const top = Math.min(54, h * 0.1);
+	const available = h - top - Math.min(154, h * 0.25);
+	const padding = Math.min(34, w * 0.12, available * 0.12);
+	const fit = fitTransform(box, w, available, padding, 5);
+	return { ...fit, y: fit.y + top };
+}
+
 /** The camera transform that frames `bbox` in a w×h viewport with padding. */
 export function fitTransform(
 	bbox: { minX: number; maxX: number; minY: number; maxY: number },
 	w: number,
 	h: number,
 	padding: number,
+	maxScale = Infinity,
 ): { x: number; y: number; k: number } {
 	const bw = Math.max(bbox.maxX - bbox.minX, 1e-6);
 	const bh = Math.max(bbox.maxY - bbox.minY, 1e-6);
-	const k = Math.min((w - 2 * padding) / bw, (h - 2 * padding) / bh);
+	const k = Math.min((w - 2 * padding) / bw, (h - 2 * padding) / bh, maxScale);
 	const cx = (bbox.minX + bbox.maxX) / 2;
 	const cy = (bbox.minY + bbox.maxY) / 2;
 	return { x: w / 2 - cx * k, y: h / 2 - cy * k, k };
@@ -564,35 +597,6 @@ function wrapLabel(context: CanvasRenderingContext2D, text: string, maxWidth: nu
 	return lines;
 }
 
-/** World-unit sizes for the label pass, derived once per geometry build. */
-interface WorldSizes {
-	nodeR: number; // node disc radius, world units
-	glowOuter: number; // hover halo outer radius, world units
-	labelSize: number; // node label font, world units
-	labelGap: number; // node edge → first label line, world units
-}
-
-/** The pre-wrapped node name, centered below the node in WORLD units —
- *  identical geometry at rest and on hover, so hover only changes the
- *  color, nothing jumps. Lines are wrapped once per geometry build, never
- *  per frame. */
-function drawNameLines(
-	context: CanvasRenderingContext2D,
-	x: number,
-	y: number,
-	lines: string[],
-	world: WorldSizes,
-	color: string,
-): void {
-	context.fillStyle = color;
-	context.textAlign = "center";
-	context.textBaseline = "top";
-	const firstTop = y + world.nodeR + world.labelGap;
-	for (let i = 0; i < lines.length; i++) {
-		context.fillText(lines[i]!, x, firstTop + i * world.labelSize * LABEL_LINE_HEIGHT);
-	}
-}
-
 // ─── The renderer ───────────────────────────────────────────────────────────
 
 export class GraphCanvasRenderer {
@@ -658,6 +662,8 @@ export class GraphCanvasRenderer {
 	// Smooth wheel zoom: wheel events accumulate a target scale (cursor-
 	// anchored); each tick eases the camera toward it instead of jumping.
 	private zoomTarget: { k: number; x: number; y: number } | null = null;
+	private readonly reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+	private regroup: { start: number; moves: Array<{ node: CanvasNode; from: Pt; to: Pt }> } | null = null;
 	/** Clock for frame-rate-independent easing (updated every tick). */
 	private lastTickAt = 0;
 	private animating = false;
@@ -679,16 +685,14 @@ export class GraphCanvasRenderer {
 	/** World rect the bitmap covers (drawImage target coords). */
 	private regionRect: { minX: number; minY: number; w: number; h: number } | null = null;
 	/** Region labels: cluster centroid + hue, computed at splat build. */
-	private regionMeta: { subjectTitle?: string; id: string; label: string | null; lines: string[] | null; cx: number; cy: number; hue: number }[] = [];
+	private regionMeta: Heading[] = [];
 	private regionTuning: RegionTuning = DEFAULT_REGION_TUNING;
 	private physicsTuning: PhysicsTuning = DEFAULT_PHYSICS_TUNING;
 	/** Gravity center for the live sim (graph bbox centroid at setData). */
 	private simCenter: Pt = { x: 0, y: 0 };
 	private regionBuiltVersion = -1;
 	private frameCount = 0; // draw counter for the live-sim splat throttle
-	private labelLines = new Map<string, string[]>();
-	private worldLabelFont = "";
-	private world: WorldSizes = { nodeR: 0, glowOuter: 0, labelSize: 0, labelGap: 0 };
+	private labelLines = new Map<string, { lines: string[]; width: number }>();
 
 	constructor(
 		canvas: HTMLCanvasElement,
@@ -708,7 +712,7 @@ export class GraphCanvasRenderer {
 		// d3-zoom owns pan / wheel zoom-to-cursor / touch pinch; every
 		// transform change just marks dirty (draws happen in OUR loop).
 		this.zoomBehavior = zoom<HTMLCanvasElement, unknown>()
-			.scaleExtent([0.02, 40])
+			.scaleExtent([0.02, MAX_ZOOM])
 			.on("zoom", ({ transform }) => {
 				this.transform = transform;
 				this.markDirty();
@@ -785,21 +789,22 @@ export class GraphCanvasRenderer {
 
 	// ── Public API ──
 
-	setData(data: CanvasData): void {
+	setData(data: CanvasData, animate = false): void {
+		const previous = this.nodeById;
+		const camera = this.transform;
+		const { clientWidth: w, clientHeight: h } = this.canvas;
+		const oldFit = this.worldBBox && graphFit(this.worldBBox, w, h);
+		const fitted = oldFit && Math.abs(camera.k / oldFit.k - 1) < 0.01 &&
+			Math.hypot(camera.x - oldFit.x, camera.y - oldFit.y) < 3;
 		this.data = data;
+		this.labelLines.clear();
 		this.nodeById = new Map(data.nodes.map((n) => [n.id, n]));
-		let minX = Infinity;
-		let minY = Infinity;
-		let maxX = -Infinity;
-		let maxY = -Infinity;
-		for (const n of data.nodes) {
-			if (n.x < minX) minX = n.x;
-			if (n.y < minY) minY = n.y;
-			if (n.x > maxX) maxX = n.x;
-			if (n.y > maxY) maxY = n.y;
-		}
-		this.worldBBox = { minX, maxX, minY, maxY };
-		if (!this.hasFit && data.nodes.length > 0) this.fit();
+		this.worldBBox = data.nodes.length ? nodeBounds(data.nodes) : null;
+		const inView = (n: Pt) => {
+			const x = camera.applyX(n.x), y = camera.applyY(n.y);
+			return x > 0 && x < w && y > 0 && y < h;
+		};
+		if (!this.hasFit || (animate && (fitted || !data.nodes.some(inView)))) this.fit();
 		// The camera may be user-restored (constructor initialCamera) — the
 		// gate's "1×" reference still needs the fresh bbox's fit zoom.
 		else this.refreshFitZoom();
@@ -813,8 +818,28 @@ export class GraphCanvasRenderer {
 		this.simActive = false;
 		this.dragId = null;
 		this.simMoved = false;
-		this.simCenter = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+		if (this.worldBBox) {
+			const { minX, minY, maxX, maxY } = this.worldBBox;
+			this.simCenter = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+		}
 		this.buildSim();
+		this.regroup = null;
+		if (animate && !this.reducedMotion?.matches) {
+			// Start at the previous screen positions even if the bounds have
+			// changed. Interpolation only paints the confirmed layout, it
+			// never heats the simulation or writes intermediate positions.
+			const moves = [];
+			for (const node of data.nodes) {
+				const old = previous.get(node.id);
+				if (!old) continue;
+				const from = { x: this.transform.invertX(camera.applyX(old.x)), y: this.transform.invertY(camera.applyY(old.y)) };
+				if (Math.hypot(node.x - from.x, node.y - from.y) < 0.01) continue;
+				moves.push({ node, from, to: { x: node.x, y: node.y } });
+				Object.assign(node, from);
+			}
+			if (moves.length) this.regroup = { start: performance.now(), moves };
+		}
+		this.hoverNode = this.hoverId ? this.nodeById.get(this.hoverId) ?? null : null;
 		this.geoVersion++; // new data → rebuild world geometry
 		this.markDirty();
 	}
@@ -908,15 +933,15 @@ export class GraphCanvasRenderer {
 		this.markDirty();
 	}
 
-	/** Frame the whole graph (padding included). Keeps the camera on later
-	 *  setData calls — call fit() only for an explicit re-frame (the
-	 *  first-ever open; afterwards the caller-persisted camera wins). */
+	/** Frame the current positions, including any manual layout changes. */
 	fit(): void {
-		if (!this.data || this.data.nodes.length === 0 || !this.worldBBox) return;
+		this.zoomTarget = null;
+		if (!this.data?.nodes.length) return;
+		this.worldBBox = nodeBounds(this.data.nodes);
 		const w = this.canvas.clientWidth;
 		const h = this.canvas.clientHeight;
 		if (w < 10 || h < 10) return; // layout not ready yet; the ResizeObserver retries
-		const t = fitTransform(this.worldBBox, w, h, 40);
+		const t = graphFit(this.worldBBox, w, h);
 		this.kFit = t.k;
 		this.hasFit = true;
 		select(this.canvas).call(
@@ -932,7 +957,7 @@ export class GraphCanvasRenderer {
 		if (!this.worldBBox) return;
 		const w = this.canvas.clientWidth;
 		const h = this.canvas.clientHeight;
-		if (w >= 10 && h >= 10) this.kFit = fitTransform(this.worldBBox, w, h, 40).k;
+		if (w >= 10 && h >= 10) this.kFit = graphFit(this.worldBBox, w, h).k;
 	}
 
 	destroy(): void {
@@ -962,7 +987,7 @@ export class GraphCanvasRenderer {
 		const { x, y } = this.eventPos(e);
 		const current = this.zoomTarget?.k ?? this.transform.k;
 		// Must stay inside the zoomBehavior's scaleExtent [0.02, 40].
-		const k = Math.min(Math.max(current * Math.exp(delta), 0.02), 40);
+		const k = Math.min(Math.max(current * Math.exp(delta), 0.02), MAX_ZOOM);
 		this.zoomTarget = { k, x, y };
 		// Fresh easing clock so the glide starts gentle, never half-done.
 		this.lastTickAt = performance.now();
@@ -1169,6 +1194,17 @@ export class GraphCanvasRenderer {
 	/** One live-sim step; returns true while physics is still in motion.
 	 *  Runs only while simActive (drag reheat or post-release anneal). */
 	private advanceSim(): boolean {
+		if (this.regroup && !this.simActive) {
+			const t = this.reducedMotion?.matches ? 1 : clamp01((performance.now() - this.regroup.start) / 360);
+			const remaining = (1 - t) ** 3;
+			for (const { node, from, to } of this.regroup.moves) {
+				node.x = to.x + (from.x - to.x) * remaining;
+				node.y = to.y + (from.y - to.y) * remaining;
+			}
+			this.geoVersion++;
+			if (t < 1) return true;
+		}
+		this.regroup = null;
 		if (!this.sim || !this.simActive) return false;
 		this.sim.tick();
 		// Movement check: did any node actually move (a click-pin that
@@ -1205,7 +1241,7 @@ export class GraphCanvasRenderer {
 	/** Hover fade step; returns true while still moving. */
 	private advanceHover(): boolean {
 		if (this.hoverFade === this.hoverTarget) return false;
-		const t = Math.min((performance.now() - this.hoverStart) / HOVER_FADE_MS, 1);
+		const t = this.reducedMotion?.matches ? 1 : Math.min((performance.now() - this.hoverStart) / HOVER_FADE_MS, 1);
 		this.hoverFade = this.hoverFrom + (this.hoverTarget - this.hoverFrom) * t;
 		// Outgoing fade finished — release the glow node.
 		if (this.hoverTarget === 0 && this.hoverFade === 0) this.hoverNode = null;
@@ -1219,7 +1255,7 @@ export class GraphCanvasRenderer {
 		const target = this.zoomTarget;
 		if (!target) return false;
 		const t = this.transform;
-		const blend = 1 - Math.exp(-dt / ZOOM_EASE_MS);
+		const blend = this.reducedMotion?.matches ? 1 : 1 - Math.exp(-dt / ZOOM_EASE_MS);
 		let k = t.k + (target.k - t.k) * blend;
 		let done = false;
 		if (Math.abs(target.k - k) / target.k < 0.002) {
@@ -1268,13 +1304,6 @@ export class GraphCanvasRenderer {
 		if (!data || !settings) return;
 
 		const nodeR = settings.nodeSize;
-		this.worldLabelFont = `${LABEL_WEIGHT} ${settings.labelSize}px ${data.fontFamily}`;
-		this.world = {
-			nodeR,
-			glowOuter: nodeR * GLOW_SCALE,
-			labelSize: settings.labelSize,
-			labelGap: LABEL_GAP,
-		};
 		const visible = this.visible;
 		const isVisible = (id: string) => !visible || visible.has(id);
 
@@ -1330,19 +1359,6 @@ export class GraphCanvasRenderer {
 		// Cluster regions are NOT built here: they rasterize into their own
 		// low-res bitmap (see buildRegions), on their own rebuild schedule
 		// (live-sim frames skip 2 of 3 rebuilds and blit the last bitmap).
-
-		// Label wrapping: measureText once per node per geometry build,
-		// never per frame. Wrap width keeps the bigger-label/bigger-wrap
-		// behavior from the sigma era.
-		this.labelLines = new Map();
-		const ctx = this.ctx;
-		const prevFont = ctx.font;
-		ctx.font = this.worldLabelFont;
-		const maxW = LABEL_MAX_WIDTH * (settings.labelSize / LABEL_SIZE);
-		for (const n of data.nodes) {
-			if (isVisible(n.id) && !isImpNodeId(n.id)) this.labelLines.set(n.id, wrapLabel(ctx, n.label, maxW));
-		}
-		ctx.font = prevFont;
 	}
 
 	/** (Re)create the live sim from data.nodes at their current
@@ -1436,34 +1452,8 @@ export class GraphCanvasRenderer {
 			for (const id of c.members) clusterOf.set(id, i);
 		});
 
-		// Label anchors ALWAYS compute (cheap — a centroid pass, no canvas):
-		// cluster labels follow their own `clusterLabels` setting and must
-		// survive the region paint being turned off.
-		this.regionMeta = [];
-		data.clusters.forEach((cluster) => {
-			let members = 0;
-			let sumX = 0;
-			let sumY = 0;
-			for (const id of cluster.members) {
-				if (!isVisible(id)) continue;
-				const n = this.nodeById.get(id);
-				if (!n) continue;
-				members++;
-				sumX += n.x;
-				sumY += n.y;
-			}
-			if (members > 0) {
-				this.regionMeta.push({
-					id: cluster.id,
-					label: cluster.label || null,
-					subjectTitle: cluster.subjectTitle,
-					cx: sumX / members,
-					cy: sumY / members,
-					hue: clusterHue(cluster.id),
-					lines: null,
-				});
-			}
-		});
+		// Headings are independent of the optional region bitmap.
+		this.regionMeta = graphHeadings(data.clusters, this.nodeById, visible);
 
 		// Wrap the region labels ONCE per geometry build, at their
 		// SCREEN-fixed size (viewer-relative labels — this px size is what
@@ -1477,7 +1467,7 @@ export class GraphCanvasRenderer {
 			ctx.font = `${LABEL_WEIGHT} ${settings.clusterLabelSize}px ${data.fontFamily}`;
 			for (const rm of this.regionMeta) {
 				rm.lines = rm.label
-					? regionLines(rm.label, rm.subjectTitle, REGION_LABEL_MAX_WIDTH, REGION_LABEL_MAX_LINES, (s) => ctx.measureText(s).width)
+					? regionLines(rm.label, rm.subjectTitle, REGION_LABEL_MAX_WIDTH, REGION_LABEL_MAX_LINES, (s) => ctx.measureText(s).width, rm.parent)
 					: null;
 			}
 			ctx.font = prevFont;
@@ -1543,7 +1533,7 @@ export class GraphCanvasRenderer {
 		// — they double-counted where nodes sit on edges (user-identified
 		// hot spots, when clusters were edge-based).
 		data.clusters.forEach((cluster, ci) => {
-			const hue = clusterHue(cluster.id);
+			const hue = clusterHue(cluster.subjectId ?? cluster.subjectTitle ?? cluster.id);
 			// Full-opacity strokes: alpha is applied ONCE at the very end
 			// (dilate at 1 → blur → scale by edgeAlpha). Baking per-stroke
 			// alpha in here made source-over stacking ACCUMULATE it — an
@@ -1644,9 +1634,7 @@ export class GraphCanvasRenderer {
 		this.regionRect = { minX, minY, w: spanX, h: spanY };
 	}
 
-	/** THE draw function: every layer, one frame, one camera. All drawing
-	 *  happens in WORLD coordinates under the camera transform; nothing is
-	 *  recomputed per frame except layer styling. */
+	/** World-space geometry and screen-space text share one camera. */
 	private draw(): void {
 		this.dirty = false;
 		const data = this.data;
@@ -1665,7 +1653,7 @@ export class GraphCanvasRenderer {
 		// every REGION_EVERY-th frame (others blit the last bitmap).
 		if (
 			this.regionBuiltVersion !== this.geoVersion &&
-			(!this.simActive || this.frameCount % REGION_EVERY === 0)
+			(!(this.simActive || this.regroup) || this.frameCount % REGION_EVERY === 0)
 		) {
 			this.buildRegions();
 			this.regionBuiltVersion = this.geoVersion;
@@ -1678,9 +1666,14 @@ export class GraphCanvasRenderer {
 		ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * tx, dpr * ty);
 
 		const ratio = zoomRatioOf(this.kFit, k);
-		const nodeAlpha = labelAlpha(ratio, settings.labelZoom);
-		const regionAlpha = 1 - nodeAlpha;
-		const { nodeR, glowOuter } = this.world;
+		const headings = settings.clusterLabels ? this.regionMeta : [];
+		const subjects = headings.filter(r => r.level === "subject");
+		const levels = headingLevels(ratio, settings.labelZoom,
+			subjects.some(r => r.hasTopics) ? subjects.length : 0,
+			headings.some(r => r.level === "parent"), this.kFit);
+		const nodeAlpha = levels.nodes;
+		const nodeR = settings.nodeSize;
+		const glowOuter = nodeR * GLOW_SCALE;
 
 		// 1. Cluster regions: one tiny world-space bitmap blit. The upscale
 		//    blur is the region softness; adjacent cluster tints blend
@@ -1713,81 +1706,104 @@ export class GraphCanvasRenderer {
 		ctx.fillStyle = data.colors.node;
 		ctx.fill(this.nodesPath);
 
-		// 6. Node labels — one global gate, faded together. World-scaled
-		// with the graph (they grow as you zoom in, Obsidian-style).
-		if (nodeAlpha > 0.01) {
-			ctx.save();
-			ctx.globalAlpha = nodeAlpha;
-			ctx.font = this.worldLabelFont;
-			for (const [id, lines] of this.labelLines) {
-				const n = this.nodeById.get(id);
-				if (!n) continue;
-				drawNameLines(ctx, n.x, n.y, lines, this.world, data.colors.label);
-			}
-			ctx.restore();
+		const hover = this.hoverFade > 0.02 ? this.hoverNode : null;
+		if (hover && (!this.visible || this.visible.has(hover.id))) {
+			const { x, y } = hover;
+			const glow = ctx.createRadialGradient(x, y, nodeR, x, y, glowOuter);
+			glow.addColorStop(0, rgbaFromHex(data.colors.node, GLOW_ALPHA * this.hoverFade));
+			glow.addColorStop(1, rgbaFromHex(data.colors.node, 0));
+			ctx.fillStyle = glow;
+			ctx.beginPath();
+			ctx.arc(x, y, glowOuter, 0, Math.PI * 2);
+			ctx.arc(x, y, nodeR, 0, Math.PI * 2, true);
+			ctx.fill("evenodd");
 		}
 
-		// 7. Hover glow (topmost): halo in the node's color + the brightened
-		// name, both on the SAME fade factor. World units like everything
-		// else. Shows even when labels are zoomed out (hover is its own
-		// affordance, not a label).
-		if (this.hoverNode && this.hoverFade > 0.02) {
-			const n = this.visible && !this.visible.has(this.hoverNode.id)
-				? null // filtered out by search — no glow on hidden nodes
-				: this.hoverNode;
-			if (n) {
-				const glow = ctx.createRadialGradient(n.x, n.y, nodeR, n.x, n.y, glowOuter);
-				glow.addColorStop(0, rgbaFromHex(data.colors.node, GLOW_ALPHA * this.hoverFade));
-				glow.addColorStop(1, rgbaFromHex(data.colors.node, 0));
-				ctx.fillStyle = glow;
-				ctx.beginPath();
-				ctx.arc(n.x, n.y, glowOuter, 0, Math.PI * 2);
-				ctx.arc(n.x, n.y, nodeR, 0, Math.PI * 2, true);
-				ctx.fill("evenodd");
-				ctx.save();
-				ctx.globalAlpha = this.hoverFade;
-				ctx.font = this.worldLabelFont;
-				drawNameLines(ctx, n.x, n.y, this.labelLines.get(n.id) ?? [], this.world, data.colors.hoverText);
-				ctx.restore();
+		// All text uses the same screen-space collision pass. Hovered names
+		// get first choice. Measure once on demand, even during regrouping.
+		const placed: LabelBox[] = [];
+		ctx.save();
+		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+		ctx.textAlign = "center";
+		ctx.textBaseline = "top";
+		ctx.lineJoin = "round";
+		ctx.lineWidth = 3;
+		if (data.colors.background) ctx.strokeStyle = data.colors.background;
+		if (nodeAlpha > 0.01 || hover) {
+			const size = Math.min(24, Math.max(12, settings.labelSize * k));
+			const pitch = size * LABEL_LINE_HEIGHT;
+			ctx.font = `${LABEL_WEIGHT} ${size}px ${data.fontFamily}`;
+			const drawName = (node: CanvasNode) => {
+				const x = tx + k * node.x;
+				const y = ty + k * (node.y + nodeR) + Math.max(4, LABEL_GAP * k);
+				if (x < 0 || x > w || y < 0 || y > h || isImpNodeId(node.id) || (this.visible && !this.visible.has(node.id))) return;
+				let name = this.labelLines.get(node.id);
+				if (!name) {
+					ctx.save();
+					ctx.font = `${LABEL_WEIGHT} ${LABEL_SIZE}px ${data.fontFamily}`;
+					const lines = wrapLabel(ctx, node.label, LABEL_MAX_WIDTH);
+					name = { lines, width: Math.max(0, ...lines.map(line => ctx.measureText(line).width)) };
+					this.labelLines.set(node.id, name);
+					ctx.restore();
+				}
+				const height = pitch * name.lines.length;
+				if (!placeLabel(placed, { x, y: y + height / 2, w: name.width * size / LABEL_SIZE + 8, h: height + 4 }, w, h)) return;
+				for (const [i, line] of name.lines.entries()) {
+					if (data.colors.background) ctx.strokeText(line, x, y + i * pitch);
+					ctx.fillText(line, x, y + i * pitch);
+				}
+			};
+			if (hover) {
+				ctx.globalAlpha = Math.max(nodeAlpha, this.hoverFade);
+				ctx.fillStyle = data.colors.hoverText;
+				drawName(hover);
+			}
+			if (nodeAlpha > 0.01) {
+				ctx.globalAlpha = nodeAlpha;
+				ctx.fillStyle = data.colors.label;
+				for (const n of data.nodes) if (n !== hover) drawName(n);
 			}
 		}
 
-		// 8. Cluster region labels — THE TOPMOST layer (user 2026-09-16:
-		// node labels and hover names drew over them before; region labels
-		// must never be occluded by content). Inverse-gated on THE zoom
-		// control (visible zoomed-out, fading as node labels come in).
-		// Viewer-relative by design (UI, not graph content): drawn at the
-		// world centroid with a font of clusterLabelSize / k — a constant
-		// size on screen at any zoom (user-tunable since 2026-09-16).
-		// Wave 7: labels are session names / file paths — pre-wrapped at
-		// the geometry build (cap + ellipsis), drawn centered on the
-		// centroid line by line.
-		if (settings.clusterLabels && regionAlpha > 0.01) {
-			ctx.save();
-			ctx.globalAlpha = regionAlpha;
-			ctx.font = `${LABEL_WEIGHT} ${settings.clusterLabelSize / k}px ${data.fontFamily}`;
-			ctx.textAlign = "center";
+		// Topmost, screen-sized headings. Reproject cached centroids and
+		// resolve collisions in CSS pixels, never by moving graph nodes.
+		if (headings.length && nodeAlpha < 0.99) {
 			ctx.textBaseline = "middle";
-			// Screen px ÷ k = world units — the lines stay evenly spaced
-			// at a constant on-screen pitch at any zoom.
-			const lineH = (settings.clusterLabelSize * REGION_LABEL_LINE_HEIGHT) / k;
-			for (const rm of this.regionMeta) {
+			ctx.lineWidth = 4;
+			for (const rm of headings) {
 				if (!rm.lines) continue;
-				ctx.fillStyle = `hsla(${rm.hue}, 55%, ${data.colors.clusterLightness.label}%, 0.85)`;
-				const firstOffset = (-(rm.lines.length - 1) / 2) * lineH;
-				for (let i = 0; i < rm.lines.length; i++) {
-					const y = rm.cy + firstOffset + i * lineH;
-					if (i === 0 && rm.subjectTitle) {
-						ctx.save();
-						ctx.font = `${LABEL_WEIGHT} ${settings.clusterLabelSize * 0.72 / k}px ${data.fontFamily}`;
-						ctx.fillText(rm.lines[i]!, rm.cx, y);
-						ctx.restore();
-					} else {
-						ctx.fillText(rm.lines[i]!, rm.cx, y);
+				let opacity = 1 - nodeAlpha;
+				if (rm.level === "leaf") {
+					if (rm.parent) opacity = levels.nested;
+					else if (rm.subjectTitle) opacity = levels.leaf;
+				} else if (rm.hasTopics) opacity = levels[rm.level];
+				if (opacity < 0.02) continue;
+				const x = tx + k * rm.cx, cy = ty + k * rm.cy;
+				if (x < 0 || x > w || cy < 0 || cy > h) continue;
+				const omitSubject = subjects.length === 1 && rm.subjectTitle && !rm.parent;
+				const lines = omitSubject ? rm.lines.slice(1) : rm.lines;
+				const fontSize = settings.clusterLabelSize * (rm.level === "subject" ? 1.4 : rm.level === "parent" ? 1.1 : 1);
+				const lineH = fontSize * REGION_LABEL_LINE_HEIGHT;
+				ctx.font = `${rm.level === "leaf" ? LABEL_WEIGHT : "600"} ${fontSize}px ${data.fontFamily}`;
+				rm.width ??= Math.max(...lines.map(line => ctx.measureText(line).width));
+				const pos = placeLabel(placed, {
+					x, y: cy, w: rm.width + 16, h: lineH * lines.length + 8,
+				}, w, h, true);
+				if (!pos) continue;
+				ctx.globalAlpha = opacity;
+				ctx.fillStyle = `hsl(${rm.hue}, 55%, ${data.colors.clusterLightness.label}%)`;
+				const y = pos.y - (lines.length - 1) * lineH / 2;
+				for (const [i, line] of lines.entries()) {
+					ctx.save();
+					if (i === 0 && (rm.parent || (rm.subjectTitle && !omitSubject))) {
+						ctx.font = `${LABEL_WEIGHT} ${Math.max(12, fontSize * 0.8)}px ${data.fontFamily}`;
 					}
+					if (data.colors.background) ctx.strokeText(line, pos.x, y + i * lineH);
+					ctx.fillText(line, pos.x, y + i * lineH);
+					ctx.restore();
 				}
 			}
-			ctx.restore();
 		}
+		ctx.restore();
 	}
 }

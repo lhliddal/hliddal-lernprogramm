@@ -52,15 +52,24 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 			if (next.job?.id !== job?.id) setSelection([]);
 			const change = action?.action;
 			if (change === "apply" || change === "undo") {
-				window.dispatchEvent(new CustomEvent("lh:graph-revision"));
+				setOpen(false);
+				window.dispatchEvent(new CustomEvent("lh:graph-revision", { detail: { review: true } }));
 			}
-			setNotice(change === "apply" ? "Auswahl übernommen." : change === "undo" ? "Durchlauf rückgängig gemacht." : "");
+			const grouped = action?.action === "apply" && action.indices.some(i => job?.suggestions[i]?.kind === "group");
+			setNotice(grouped ? "Themen übernommen. Zum Erkunden hineinzoomen." :
+				change === "apply" ? "Auswahl übernommen." : change === "undo" ? "Durchlauf rückgängig gemacht." : "");
 		} catch {
 			if (ticket === request.current) setError("Der Server ist nicht erreichbar. Lade den Stand erneut.");
 		} finally {
 			if (action) setBusy(false);
 		}
-	}, [job?.id]);
+	}, [job]);
+
+	useEffect(() => {
+		if (!notice) return;
+		const timer = setTimeout(() => setNotice(""), 3800);
+		return () => clearTimeout(timer);
+	}, [notice]);
 
 	useEffect(() => {
 		if (!running || busy || error) return;
@@ -72,16 +81,22 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 	const hasPreview = job?.phase === "ready" && job.suggestions.length > 0;
 	const byId = useMemo(() => new Map(hasPreview ? nodes.map(n => [n.id, n] as const) : []), [nodes, hasPreview]);
 	const topics = useMemo(() => new Map(clusters.map(c => [c.id, c])), [clusters]);
+	const membership = useMemo(() => {
+		const map = new Map<string, Cluster>();
+		if (hasPreview) for (const c of clusters) for (const id of c.members) map.set(id, c);
+		return map;
+	}, [clusters, hasPreview]);
 	const missing = job?.suggestions.some(s => s.kind === "title" ? !topics.has(s.id) : idsFor(s).some(id => !byId.has(id)));
 	return (
 		<>
+			<span className="sr-only" role="status">{notice}</span>
 			<span className="mx-0.5 h-4 border-l" />
-			<Hint label={running ? "Prüfung läuft" : hasPreview ? "Vorschläge prüfen" : title} side="bottom">
+			<Hint label={notice || (running ? "Prüfung läuft" : hasPreview ? "Vorschläge prüfen" : title)} side="bottom">
 				<button type="button" aria-label={title} aria-haspopup="dialog" data-testid="graph-review"
 					className="relative flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent"
 					onClick={() => { setOpen(true); void load(); }}>
 					{running ? <Loader2Icon className="size-3.5 animate-spin" /> : <BrushCleaningIcon className="size-3.5" />}
-					<span className="@max-[44rem]/graph:sr-only">{hasPreview ? "Vorschläge" : "Aufräumen"}</span>
+					<span className="@max-[48rem]/graph:sr-only">{hasPreview ? "Vorschläge" : "Aufräumen"}</span>
 					{hasPreview && <span className="absolute top-0 right-0 size-1.5 rounded-full bg-primary" />}
 				</button>
 			</Hint>
@@ -98,11 +113,10 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 				{error && <div role="alert" className="text-xs text-destructive">
 					{error} <button type="button" className="underline" onClick={() => void load()}>Neu laden</button>
 				</div>}
-				{notice && <p role="status" className="text-xs">{notice}</p>}
 				{!status && !error && <p role="status">Laden…</p>}
 				{status && !job && <>
 					<div className="min-h-0 space-y-3 overflow-y-auto">
-						<p className="text-muted-foreground">Die KI prüft Bezeichnungen, Thementitel, Duplikate und Herleitungen unabhängig von deinen Filtern. Du wählst aus, was du übernimmst.</p>
+						<p className="text-muted-foreground">Die KI prüft Themengruppen, Namen, Duplikate und Herleitungen im gesamten Graphen. Du wählst aus, was du übernimmst.</p>
 						<fieldset disabled={busy} className="space-y-1 disabled:opacity-50">
 							<legend className="sr-only">Prüftiefe</legend>
 							{(Object.keys(levels) as ReviewLevel[]).map(key => (
@@ -135,7 +149,9 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 					{job.phase === "failed" && <p role="alert">{job.error || "Prüfung fehlgeschlagen."}</p>}
 					{job.phase === "ready" && !hasPreview && <p>Keine Änderungen vorgeschlagen.</p>}
 					{hasPreview && (missing ? <p role="alert">Der Graph hat sich geändert. Verwirf die Vorschläge und prüfe erneut.</p> : <>
-						{job.suggestions.some(s => s.kind === "title") && <p className="text-xs text-muted-foreground">Thementitel gelten nur im Graphen. Chat- und Dateinamen bleiben erhalten.</p>}
+						{job.suggestions.some(s => s.kind === "group") ?
+							<p className="text-xs text-muted-foreground">Der Graph ordnet eindeutig verknüpfte Knoten automatisch den bestätigten Themen zu. Deine Quellen bleiben erhalten.</p>
+							: job.suggestions.some(s => s.kind === "title") && <p className="text-xs text-muted-foreground">Thementitel gelten nur im Graphen. Chat- und Dateinamen bleiben erhalten.</p>}
 						{job.suggestions.some(s => s.kind === "derive") && <p className="text-xs text-muted-foreground">Neue Herleitungen erscheinen im Graphen als gestrichelte Pfeile.</p>}
 						<div className="flex items-center justify-between text-xs">
 							<span>{selection.length} von {job.suggestions.length} ausgewählt</span>
@@ -145,7 +161,7 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 						</div>
 						<div className="min-h-0 divide-y overflow-y-auto border-y">
 							{job.suggestions.map((s, index) => (
-								<ReviewItem key={index} suggestion={s} nodes={byId} cluster={s.kind === "title" ? topics.get(s.id) : undefined}
+								<ReviewItem key={index} suggestion={s} nodes={byId} membership={membership} cluster={s.kind === "title" ? topics.get(s.id) : undefined}
 									checked={selection.includes(index)} disabled={busy}
 									onToggle={checked => setSelection(prev => checked ? [...prev, index] : prev.filter(i => i !== index))} />
 							))}
@@ -165,17 +181,23 @@ export function GraphReviewControl({ nodes, clusters }: { nodes: GraphNode[]; cl
 }
 
 function idsFor(s: Exclude<ReviewSuggestion, { kind: "title" }>) {
+	if (s.kind === "group") return s.members;
 	if (s.kind === "rename") return [s.id];
 	return s.kind === "merge" ? [s.from, s.into] : [...s.premises, s.conclusion];
 }
 
-function ReviewItem({ suggestion: s, nodes, cluster, checked, disabled, onToggle }: {
+function ReviewItem({ suggestion: s, nodes, membership, cluster, checked, disabled, onToggle }: {
+	membership: Map<string, Cluster>;
 	suggestion: ReviewSuggestion; nodes: Map<string, GraphNode>; cluster?: Cluster; checked: boolean; disabled: boolean; onToggle: (checked: boolean) => void;
 }) {
 	const name = (id: string) => nodes.get(id)?.name;
 	const [expanded, setExpanded] = useState(false);
 	const label = () => {
 		switch (s.kind) {
+			case "group": {
+				const path = [membership.get(s.members[0]!)?.subjectTitle, s.parent].filter(Boolean).join(" › ");
+				return <>{path && <span className="font-normal text-muted-foreground">{path} › </span>}{s.name}</>;
+			}
 			case "rename": return `Knoten · «${name(s.id)}» → «${s.name}»`;
 			case "title": return `Thementitel · «${cluster?.label ?? "Ohne Titel"}» → «${s.name}»`;
 			case "merge": return `«${name(s.from)}» mit «${name(s.into)}» zusammenführen`;
@@ -190,8 +212,13 @@ function ReviewItem({ suggestion: s, nodes, cluster, checked, disabled, onToggle
 			</label>
 			<p className="ml-5 text-xs text-muted-foreground">{s.reason}</p>
 			<details className="ml-5 text-xs" onToggle={event => setExpanded(event.currentTarget.open)}>
-				<summary className="cursor-pointer">{s.kind === "title" ? "Zugehörige Knoten" : s.kind === "rename" ? "Aussage anzeigen" : "Aussagen vergleichen"}</summary>
-				{expanded && (s.kind === "title" ? <p className="mt-2 text-muted-foreground">
+				<summary className="cursor-pointer">{s.kind === "group" ? `${s.members.length} Knoten ansehen` : s.kind === "title" ? "Zugehörige Knoten" : s.kind === "rename" ? "Aussage anzeigen" : "Aussagen vergleichen"}</summary>
+				{expanded && (s.kind === "group" ? <ul className="mt-2 space-y-1">
+					{s.members.map(id => {
+						const previous = membership.get(id);
+						return <li key={id}>{name(id)}{previous?.label && <span className="text-muted-foreground"> · bisher {[previous.parent, previous.label].filter(Boolean).join(" › ")}</span>}</li>;
+					})}
+				</ul> : s.kind === "title" ? <p className="mt-2 text-muted-foreground">
 					{cluster?.subjectTitle && <strong>{cluster.subjectTitle} · </strong>}
 					{cluster?.members.map(name).filter(Boolean).join(", ")}
 				</p> : idsFor(s).map(id => <div key={id} className="mt-2">

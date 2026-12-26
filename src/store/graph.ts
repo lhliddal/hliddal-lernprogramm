@@ -135,6 +135,8 @@ function isRun(value: unknown): value is ReviewRun {
 		|| (value.level !== "quick" && value.level !== "normal" && value.level !== "deep") || !Array.isArray(value.operations)) return false;
 	return value.operations.every(op => isRecord(op) && (
 		((op.kind === "rename" || op.kind === "title") && isString(op.id) && isString(op.name)) ||
+		(op.kind === "group" && isString(op.name) && (op.parent === undefined || isString(op.parent))
+			&& Array.isArray(op.members) && op.members.every(isString)) ||
 		(op.kind === "merge" && isString(op.from) && isString(op.into)) ||
 		(op.kind === "derive" && isString(op.conclusion) && Array.isArray(op.premises) && op.premises.every(isString))
 	));
@@ -257,6 +259,12 @@ export const graphStore: GraphStore & {
 				let changed = false;
 				for (const run of runs) {
 					const kept = run.operations.filter(op => {
+						if (op.kind === "group") {
+							const members = op.members.filter(id => nodes.has(id));
+							if (members.length !== op.members.length) changed = true;
+							op.members = members;
+							return members.length > 0;
+						}
 						if (op.kind === "rename") return nodes.has(op.id);
 						if (op.kind === "title") return sources.has(op.id);
 						return true;

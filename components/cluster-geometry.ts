@@ -1,19 +1,92 @@
-/**
- * Cluster color identity — pure presentation math for the knowledge-graph
- * regions. (The hull geometry that used to live here — convexHull,
- * outwardNormal, offsetPolygon, traceRoundedPath — was RETIRED with the
- * convex-hull renderer: regions are now a low-res world-space splat
- * bitmap in graph-canvas.ts, which renders concave cluster shapes
- * correctly and costs one blit per frame instead of 32 clusters × 4
- * offset polygons. The file keeps the name for the barrel imports.)
- */
+import type { Cluster } from "@/src/core";
 
 export type Pt = { x: number; y: number };
 
-/** Stable hue per cluster id (content-hash): the region keeps its color
- *  across reshuffles because the id only changes when the members do. */
+/** Stable hue per cluster id. A final rotation separates consecutive ids. */
 export function clusterHue(id: string): number {
 	let h = 0;
 	for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 360;
-	return h;
+	return h * 137 % 360;
+}
+
+export type Heading = {
+	id: string;
+	label: string | null;
+	subjectTitle?: string;
+	cx: number;
+	cy: number;
+	hue: number;
+	count: number;
+	level: "subject" | "parent" | "leaf";
+	parent?: string;
+	hasTopics?: boolean;
+	lines: string[] | null;
+	width?: number;
+};
+
+/** Overview and parent headings use the same visible propositions as the
+ * leaves. Junctions never bias a centroid or add to the topic's weight. */
+export function graphHeadings(clusters: Cluster[], nodes: ReadonlyMap<string, Pt>, visible: ReadonlySet<string> | null) {
+	const groups = new Map<string, Heading>();
+	const leaves: Heading[] = [];
+	for (const cluster of clusters) {
+		let count = 0, x = 0, y = 0;
+		for (const id of cluster.members) {
+			if (id.startsWith("arg_") || (visible && !visible.has(id))) continue;
+			const node = nodes.get(id);
+			if (!node) continue;
+			count++;
+			x += node.x;
+			y += node.y;
+		}
+		if (!count) continue;
+		const { id, label, parent, subjectId, subjectTitle } = cluster;
+		const subject = subjectId ?? subjectTitle;
+		const hue = clusterHue(subject ?? id);
+		function add(key: string, level: "subject" | "parent", title: string) {
+			let group = groups.get(key);
+			if (!group) {
+				group = { id: key, label: title, level, count: 0, cx: 0, cy: 0, hue, lines: null };
+				groups.set(key, group);
+			}
+			group.cx += x;
+			group.cy += y;
+			group.count += count;
+			if (label) group.hasTopics = true;
+		}
+		if (subjectTitle) add("subject:" + subject, "subject", subjectTitle);
+		if (parent) add(JSON.stringify([subject, parent.normalize().toLowerCase()]), "parent", parent);
+		if (label) leaves.push({
+			id, label, subjectTitle, level: "leaf", parent,
+			count, cx: x / count, cy: y / count, hue, lines: null,
+		});
+	}
+	const grouped = [...groups.values()];
+	for (const g of grouped) {
+		g.cx /= g.count;
+		g.cy /= g.count;
+	}
+	return [...grouped, ...leaves].sort((a, b) => b.count - a.count);
+}
+
+export type LabelBox = { x: number; y: number; w: number; h: number };
+
+/** A small vertical nudge preserves the anchor's x coordinate. Lower
+ * priority headings wait until more space opens up on zoom. */
+export function placeLabel(placed: LabelBox[], box: LabelBox, width: number, height: number, nudge = false): LabelBox | undefined {
+	if (box.x < 0 || box.x > width || box.y < 0 || box.y > height) return;
+	const half = box.w / 2;
+	const x = nudge ? Math.max(half, Math.min(box.x, width - half)) : box.x;
+	const top = box.h / 2, bottom = height - top;
+	const y = nudge ? Math.max(top, Math.min(box.y, bottom)) : box.y;
+	// Only headings may move. Cap displacement so a heading stays near
+	// its own topic, even when the viewport is very crowded.
+	for (const offset of nudge ? [0, 20, -20, 40, -40, 60, -60] : [0]) {
+		const candidate = y + offset;
+		if (nudge && (candidate < top || candidate > bottom)) continue;
+		if (placed.some(p => Math.abs(x - p.x) < half + p.w / 2 && Math.abs(candidate - p.y) < top + p.h / 2)) continue;
+		const result = { x, y: candidate, w: box.w, h: box.h };
+		placed.push(result);
+		return result;
+	}
 }

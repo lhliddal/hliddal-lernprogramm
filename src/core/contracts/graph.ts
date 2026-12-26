@@ -278,11 +278,15 @@ export interface AuditVerdicts {
 /** Rendered cluster in a graph snapshot. Members are proposition node IDs;
  * hull geometry is derived from their positions at render time. */
 export interface Cluster {
+	/** Confirmed thematic group, optionally nested under a broader topic. */
+	topic?: true;
+	parent?: string;
+	subjectId?: string;
 	/** Full subject name of the originating chat, when available. */
 	subjectTitle?: string;
 	/** A reviewed heading is independent of the source's display name. */
 	reviewedTitle?: true;
-	/** The originating session or notes source. */
+	/** Stable topic id or originating session / notes source. */
 	id: string;
 	/** Effective graph heading, or null when the source has no label. */
 	label: string | null;
@@ -293,6 +297,8 @@ export interface Cluster {
 /** Graph projection containing stored propositions/chains and derived rendering,
  * layout and provenance data. Derived arrows/junctions are not stored arguments. */
 export interface GraphSnapshot {
+	/** Subject scope by chat id, including sources too small for a region. */
+	sourceSubjects?: Record<string, string>;
 	/** Canvas nodes: propositions plus derived implication nodes for multi-premise
 	 * chains. Each implication node uses its chain's ID. */
 	nodes: GraphNode[];
@@ -318,16 +324,12 @@ export interface GraphSnapshot {
 	fileSources: Record<string, string>;
 	/** nodeId → chatIds that touched the node (click-through provenance). */
 	nodeSessions: Record<string, string[]>;
-	/** Birth-session communities (core/session-clusters.ts: each
-	 * proposition joins the cluster of the session that birthed it —
-	 * session provenance, no Louvain, no embeddings), MIN_CLUSTER_SIZE
-	 * ≥ 3 as the hull presentation rule. Propositions only — implication
-	 * nodes are never partitioned. Purely provenance-derived — never
-	 * depends on layout. */
+	/** Topic or birth-source groups, including derived junctions.
+	 * Small source groups can contribute to a subject without a label. */
 	clusters: Cluster[];
 	/** Resting layout positions per node id, when a positions ledger
 	 *  exists (core/layout.ts settle writes it). Absent on a fresh graph —
-	 *  the view then falls back to its own one-shot forceAtlas2 pass. */
+	 *  the view then falls back to its own one-shot d3-force pass. */
 	positions?: Record<string, Position>;
 }
 

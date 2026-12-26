@@ -3,46 +3,13 @@
 /**
  * The home knowledge-graph view (W4; vision §1 "Rendering (DECIDED)").
  *
- * ARCHITECTURE (2026-09-13, decided after the research pass —
- * docs/research/graph-rendering.md, Option B): sigma.js is GONE. The
- * renderer is now a hand-rolled single Canvas 2D (./graph-canvas.ts) —
- * a DUMB DRAW FUNCTION over plain data with ONE requestAnimationFrame
- * loop and a dirty flag. Everything that made the sigma era fragile is
- * structurally impossible now: hulls cannot lag nodes (one loop, one
- * camera, one frame), settings changes cannot shift anything (the
- * camera lives in the renderer and no rebuild ever happens), and the
- * per-camera-event full-canvas repaints (GPU spikes + coil whine) are
- * gone (at most one draw per frame, and NO frame at all while idle).
+ * The server supplies a resting layout. Without saved coordinates the
+ * view runs the same layout once locally. GraphCanvasRenderer handles
+ * camera, picking and motion in a single requestAnimationFrame loop.
+ * This component owns the data, controls, filters and detail card.
  *
- * Layout fallback (ledger absent): ONE synchronous incrementalLayout
- * pass (d3-force, core/layout.ts) inside a useEffect writes world-space
- * x/y, then the positions are handed to the renderer as data. No layout
- * animation ever starts; the only animation is the
- * short hover fade, strictly bounded in time — idle CPU is zero (the
- * loop schedules no rAF until something actually changes).
- *
- * The component's job is everything AROUND drawing: fetch + refetch the
- * snapshot, run the layout, resolve theme colors to hex, filter via the
- * search box, own the settings panel / detail card / import button /
- * pipeline chips, and FEED the renderer (data, settings, visibility).
- * The renderer's contract stays presentation-only — which is exactly
- * what the upcoming playground and cluster-first layout work needs: a
- * renderer that draws whatever data it is given, never questioning it.
- *
- * Visual semantics, all preserved verbatim from the sigma era:
- *   - Node labels (the short extractor-coined names) wrap under the
- *     node; one GLOBAL zoom gate fades them together (no per-node pop).
- *   - Hover: a soft glow halo in the node's own color at a constant
- *     radius, opacity cross-faded ~180ms with the name brightening on
- *     the same factor; the whole halo is hit-testable (picking pad).
- *   - Cluster hulls (vision §1): soft layered translucent fills + a
- *     dashed boundary per cluster, stable hue from the cluster id; the
- *     region label at the centroid fades in over the exact zoom span
- *     node labels fade out (THE single zoom control) — and is
- *     toggleable in the settings panel (hulls always draw).
- *   - The persisted labelZoom setting keeps sigma's camera-ratio
- *     convention (1 = fit zoom, SMALLER = zoomed in): labels until
- *     zoom 0.5x means labels appear once zoomed in past 2x fit.
+ * Zoom reveals subjects, optional parent topics, leaf groups and node
+ * names. Hover highlights a node independently of the current level.
  *   - Click a node -> the detail card anchored just below it (flipping
  *     above near the bottom edge); any camera move dismisses it.
  *     Clicking the empty stage closes it. Search filtering hides nodes
@@ -72,7 +39,7 @@ import { PluginGraphActions } from "@/components/plugin-chrome";
 import { SettingsSlider as SettingSlider, ThinSelect } from "@/components/settings/controls";
 import Link from "next/link";
 import { BrandWordmark } from "@/components/brand-wordmark";
-import { FileTextIcon, ListTreeIcon, Loader2Icon, SearchIcon, SettingsIcon } from "lucide-react";
+import { FileTextIcon, ListTreeIcon, Loader2Icon, MaximizeIcon, SearchIcon, SettingsIcon } from "lucide-react";
 import { graphFolderIds, graphFolderVisibleIds, incrementalLayout, propositionSessionHref, type GraphCostSummary, type GraphNode, type GraphSnapshot } from "@/src/core";
 import { planCostLabel } from "@/components/usage-format";
 import { CLUSTER_LIGHTNESS, GraphCanvasRenderer, type GraphRenderSettings } from "./graph-canvas.ts";
@@ -155,7 +122,7 @@ export function graphVisibleIds(snapshot: Pick<GraphSnapshot, "nodes" | "impLink
 	const q = query.trim().toLowerCase();
 	const inScope = (id: string) => folderVisibleIds === null || folderVisibleIds.has(id);
 	if (q) for (const cluster of snapshot.clusters ?? []) {
-		if (!cluster.label?.toLowerCase().includes(q)) continue;
+		if (![cluster.label, cluster.parent, cluster.subjectTitle].some(s => s?.toLowerCase().includes(q))) continue;
 		for (const id of cluster.members) if (inScope(id)) visible.add(id);
 	}
 	for (const node of snapshot.nodes) {
@@ -813,8 +780,10 @@ export function GraphChromeRow({
 	settings,
 	changeSettings,
 	onOpenChains,
+	onFit,
 }: {
 	isEmpty: boolean;
+	onFit?: () => void;
 	nodes?: GraphNode[];
 	clusters?: GraphSnapshot["clusters"];
 	query: string;
@@ -847,7 +816,7 @@ export function GraphChromeRow({
 							ref={searchInputRef}
 							value={query}
 							onChange={(e) => onQuery(e.target.value)}
-							placeholder="Knoten suchen…"
+							placeholder="Knoten und Themen…"
 							aria-label="Knoten und Themen suchen"
 							spellCheck={false}
 							className="h-7 w-full rounded-lg border bg-background pl-8 text-xs outline-none placeholder:text-muted-foreground focus:border-ring"
@@ -860,11 +829,17 @@ export function GraphChromeRow({
 				</div>
 			)}
 			<div className="graph-chrome-fade-in flex shrink-0 items-center rounded-xl border bg-card/85 px-1 py-[3px] shadow-lg backdrop-blur">
+				{!isEmpty && onFit && <Hint label="Gesamten Graphen anzeigen" side="bottom">
+					<button type="button" aria-label="Gesamten Graphen anzeigen" onClick={onFit}
+						className="flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent">
+						<MaximizeIcon className="size-3.5" />
+					</button>
+				</Hint>}
 				<Hint label="Alle Herleitungen" side="bottom">
 					<button type="button" onClick={onOpenChains} data-testid="open-chain-table" aria-label="Herleitungen"
 						className="flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent">
 						<ListTreeIcon className="size-3.5" />
-						<span className="@max-[32rem]/graph:sr-only">Herleitungen</span>
+						<span className="@max-[37rem]/graph:sr-only">Herleitungen</span>
 					</button>
 				</Hint>
 				{nodes && nodes.length > 0 && <GraphReviewControl nodes={nodes} clusters={clusters ?? []} />}
@@ -1092,6 +1067,7 @@ export function GraphView({
 	// Fetch the derived graph. Re-runs when a background pipeline run
 	// finishes (refreshTick) — its merges just landed in the ledger.
 	const [refreshTick, setRefreshTick] = useState(0);
+	const animateReview = useRef(false);
 	// The chain table overlay (chains-overlay plan, 2026-09-29) —
 	// component-local: a browsing surface, not graph state.
 	const [chainsOpen, setChainsOpen] = useState(false);
@@ -1227,7 +1203,11 @@ export function GraphView({
 	   costs on every announcement: deletions are rare, a redundant fetch
 	   is free. */
 	useEffect(() => {
-		const onRevision = () => {
+		const onRevision = (event: Event) => {
+			if ((event as CustomEvent).detail?.review) {
+				animateReview.current = true;
+				setSelected(null);
+			}
 			setRefreshTick((t) => t + 1);
 			refreshCosts();
 		};
@@ -1304,7 +1284,9 @@ export function GraphView({
 		// the SAME engine the server settle uses (d3-force via
 		// incrementalLayout, seeded deterministic) and freeze the result.
 		// Deterministic for a given node set across remounts.
-		posRef.current = incrementalLayout(snapshot.nodes, snapshot.edges, new Map());
+		posRef.current = incrementalLayout(snapshot.nodes, snapshot.edges, new Map(), {
+			clusters: snapshot.clusters, logicalEdges: snapshot.logicalEdges, impLinks: snapshot.impLinks,
+		});
 		return () => {
 			posRef.current = null;
 		};
@@ -1443,6 +1425,7 @@ export function GraphView({
 			impLinks: snapshot.impLinks,
 			clusters: snapshot.clusters.map(c => ({ ...c })),
 			colors: {
+				background: tokenHex("--background"),
 				node: tokenHex(NODE_COLOR_TOKEN),
 				edge: tokenHex("--muted-foreground"),
 				label: tokenHex("--muted-foreground"),
@@ -1451,7 +1434,8 @@ export function GraphView({
 			},
 			// Match the app typography (Geist via the body's stack).
 			fontFamily: getComputedStyle(document.body).fontFamily,
-		});
+		}, animateReview.current);
+		animateReview.current = false;
 	}, [snapshot, isEmpty, resolvedMode, colors]);
 
 	// Feed #2 — settings: just marks the frame dirty. No rebuild, no
@@ -1618,7 +1602,7 @@ export function GraphView({
 			    the settings/coverage dropdowns (owner report), still hoverable
 			    and clickable on top of them. The row is a stacking context, so
 			    its open dropdowns cover the number; clicks land on the panel. */}
-			<div className="relative z-20 flex min-w-0 items-start gap-2">
+			<div className="relative z-20 flex max-w-full min-w-0 items-start gap-2">
 				{/* The actions row (empty-graph chrome wave, owner 2026-09-25):
 				    Import Notes always — the empty graph's entry point; search +
 				    settings only when nodes exist, fading in on their mount. */}
@@ -1636,6 +1620,7 @@ export function GraphView({
 					settings={settings}
 					changeSettings={changeSettings}
 					onOpenChains={() => setChainsOpen(true)}
+					onFit={() => rendererRef.current?.fit()}
 				/>
 			</div>
 

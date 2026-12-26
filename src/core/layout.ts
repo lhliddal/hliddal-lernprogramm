@@ -160,6 +160,12 @@ export function inferenceDepths(
 	return out;
 }
 
+interface LayoutCluster {
+	members: readonly string[];
+	subjectId?: string;
+	parent?: string;
+}
+
 export interface SimOptions {
 	/** Link spring rest length (world units). */
 	linkDistance?: number;
@@ -196,9 +202,9 @@ export interface SimOptions {
 	 *  centroid. Two O(n) passes per tick — cheaper than a real virtual
 	 *  node (which would need one extra link spring per member plus a
 	 *  maintained position). Strength 0 or absent = force off.
-	 *  Callers supply the partition (Louvain output shape). */
+	 *  Topic siblings and subjects receive weaker versions of this pull. */
 	clusterPull?: {
-		clusters: ReadonlyArray<{ members: ReadonlyArray<string> }>;
+		clusters: readonly LayoutCluster[];
 		strength: number;
 	};
 }
@@ -249,6 +255,28 @@ export const INCREMENTAL_GRAVITY = 0.12;
  *  compact enough to read as blobs, weak enough that cluster shape is
  *  still the edge network's). */
 export const CLUSTER_PULL_STRENGTH = 0.15;
+
+/** Reuse the same centroid force at each level, without counting a
+ *  single-child region twice or adding virtual nodes to the graph. */
+function centroidLevels(pull: SimOptions["clusterPull"]) {
+	if (!pull || pull.strength <= 0 || !pull.clusters.length) return [];
+	const { clusters, strength } = pull;
+	const levels = [{ name: "clusterPull", clusters, strength }];
+	function group(name: string, scale: number, key: (c: LayoutCluster) => string | undefined) {
+		const byKey = new Map<string, LayoutCluster[]>();
+		for (const c of clusters) {
+			const id = key(c);
+			if (!id) continue;
+			if (!byKey.has(id)) byKey.set(id, []);
+			byKey.get(id)!.push(c);
+		}
+		const groups = [...byKey.values()].filter(g => g.length > 1).map(g => ({ members: g.flatMap(c => c.members) }));
+		if (groups.length) levels.push({ name, clusters: groups, strength: strength * scale });
+	}
+	group("parentPull", 0.6, c => c.parent && JSON.stringify([c.subjectId, c.parent.normalize().toLowerCase()]));
+	group("subjectPull", 0.35, c => c.subjectId);
+	return levels;
+}
 
 /**
  * The one force set. Returns a STOPPED simulation — callers drive it
@@ -398,8 +426,7 @@ export function createGraphSimulation(
 	// Cluster centroid pull: the membership index is resolved ONCE (nodes
 	// don't change clusters mid-sim); each tick is two allocation-free
 	// O(n) passes (sum, then pull). Singletons (<2 members) skip themselves.
-	const cp = options.clusterPull;
-	if (cp && cp.strength > 0 && cp.clusters.length > 0) {
+	for (const cp of centroidLevels(options.clusterPull)) {
 		const clusterIdx = new Map<string, number>();
 		cp.clusters.forEach((c, i) => {
 			for (const id of c.members) clusterIdx.set(id, i);
@@ -417,7 +444,7 @@ export function createGraphSimulation(
 		// spread, which is all clustering needs to do there).
 		const ringCx = options.depthAnchor?.center?.x ?? 0;
 		const ringCy = options.depthAnchor?.center?.y ?? 0;
-		sim.force("clusterPull", (alpha: number) => {
+		sim.force(cp.name, (alpha: number) => {
 			sumX.fill(0);
 			sumY.fill(0);
 			cnt.fill(0);
@@ -514,15 +541,13 @@ export function createGraphSimulation(
 export interface IncrementalLayoutOptions {
 	/** Manual ticks for the settle (default 300 — d3's anneal to alphaMin). */
 	ticks?: number;
-	/** Per-tick anchor re-blend (default 0.85; 1 = fully pinned). */
+	/** Fraction of movement retained per tick (default 0.85, 1 = free). */
 	anchorRetention?: number;
 	/** Center-of-mass gravity strength override (tuning/A-B experiments;
 	 *  defaults to the internal bootstrap/incremental constants). */
 	gravityStrength?: number;
-	/** Cluster partition (Louvain output shape). Supplied by callers so
-	 *  this module stays louvain-free (the browser bundle must not carry
-	 *  embedding ledger; absent = no cluster pull. */
-	clusters?: ReadonlyArray<{ members: ReadonlyArray<string> }>;
+	/** Same region membership for the saved layout and the live simulation. */
+	clusters?: readonly LayoutCluster[];
 	/** Cluster centroid pull strength (default CLUSTER_PULL_STRENGTH). */
 	clusterPullStrength?: number;
 	/** Inference-depth anchoring (see DepthAnchor). `center` defaults to

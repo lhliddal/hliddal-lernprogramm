@@ -114,7 +114,7 @@ export function NotesImportControl({ importing, onImportFiles }: { importing: bo
 				<button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="menu" data-testid="import-notes"
 					className="flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent">
 					<WaypointsIcon className="size-3" />
-					<span className="@max-[28rem]/graph:sr-only">{importing ? "Wird ausgewertet…" : "Dateien auswerten…"}</span>
+					<span className="@max-[42rem]/graph:sr-only">{importing ? "Wird ausgewertet…" : "Dateien auswerten…"}</span>
 				</button>
 			</Hint>
 			{open && (

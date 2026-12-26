@@ -42,8 +42,8 @@ it("combined search and folder scope hide every segment if a premise or conclusi
 		assert.deepEqual(edges(result), []);
 	}
 	assert.deepEqual(edges(graphVisibleIds(view, "Physics", folder)), view.edges);
-	const withTitle = { ...view, clusters: [{ id: "chat", label: "Mechanik", members: ["p1", "p2", "c", "arg_test"] }] };
-	assert.deepEqual(edges(graphVisibleIds(withTitle, "mechanik", folder)), view.edges);
+	const withTitle = { ...view, clusters: [{ id: "chat", label: "Mechanik", subjectTitle: "Naturkunde", parent: "Dynamik", members: ["p1", "p2", "c", "arg_test"] }] };
+	for (const query of ["mechanik", "Dynamik", "naturkunde"]) assert.deepEqual(edges(graphVisibleIds(withTitle, query, folder)), view.edges);
 	assert.deepEqual([...graphVisibleIds(withTitle, "Mechanik", new Set(["p1", "arg_test"]))], ["p1"]);
 });
 

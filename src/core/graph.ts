@@ -65,6 +65,7 @@ import type {
 import { chainKey, getGraph, simplifyChains, type DerivedGraph } from "./graph-ledgers.ts";
 export { getGraph, simplifyChains, type DerivedGraph } from "./graph-ledgers.ts";
 import { projectReviews } from "./graph-review.ts";
+import { topicPartition } from "./graph-topics.ts";
 import { MIN_CLUSTER_SIZE } from "./clusters.ts";
 import { formatChainLine } from "./chains.ts";
 import { attachImpToCommunities, birthSessionOf, birthSessionPartition } from "./session-clusters.ts";
@@ -275,8 +276,11 @@ export function mergeFindings(
 
 /** Manual changes affect exploration and practice only. Extraction always
  * reads getGraph directly, so an inference cannot become source evidence. */
-export function reviewedGraph(store: Pick<GraphStore, "readNodes" | "readChains" | "readReviews">): DerivedGraph {
-	return projectReviews(getGraph(store), store.readReviews?.() ?? []);
+export function reviewedGraph(
+	store: Pick<GraphStore, "readNodes" | "readChains" | "readReviews">,
+	reviews = store.readReviews?.() ?? [],
+): DerivedGraph {
+	return projectReviews(getGraph(store), reviews);
 }
 
 /** The DERIVED view — what the canvas renders. A SINGLE-premise chain
@@ -368,7 +372,7 @@ function regionTopics(names: string[]): string | null {
 /** Everything the home graph view needs, in one fetch (shape: contracts). */
 export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<string, string>> = {}, subjectTitles?: ReadonlyMap<string, string>): GraphSnapshot {
 	const reviews = deps.graphStore.readReviews?.() ?? [];
-	const graph = projectReviews(getGraph(deps.graphStore), reviews);
+	const graph = reviewedGraph(deps.graphStore, reviews);
 	const headings = new Map<string, string>();
 	for (const run of reviews) for (const op of run.operations) {
 		if (op.kind === "title") headings.set(op.id, op.name);
@@ -398,7 +402,7 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 	}
 	const sessions: Record<string, string> = {};
 	const needsTopic = new Set<string>();
-	const sessionSubjects = new Map<string, string>();
+	const sourceSubjects: Record<string, string> = {};
 	const fileSources: Record<string, string> = {};
 	// One read of the sources map per snapshot: readSources() re-reads and
 	// re-parses sources.json on every call.
@@ -410,8 +414,7 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 			if (chat.titlePending || /(?:^| · )(?:Neue Sitzung|Neue Übungssitzung|Untitled session)$|…$/i.test(chat.title.trim())) {
 				needsTopic.add(id);
 			}
-			const title = chat.hybrid?.subject && subjectTitles?.get(chat.hybrid.subject);
-			if (title) sessionSubjects.set(id, title);
+			if (chat.hybrid?.subject) sourceSubjects[id] = chat.hybrid.subject;
 			continue;
 		}
 		const filePath = sourcePaths.get(id);
@@ -424,41 +427,29 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 		if (ids.length > 0) nodeSessions[nodeId] = ids;
 	}
 
-	// BIRTH-SESSION CLUSTERS (wave 7, owner-locked 2026-09-23): embeddings
-	// are dead — a cluster is the SESSION THAT CREATED ITS PROPOSITIONS,
-	// derived on read from provenance (core/session-clusters.ts). The label
-	// uses the source name or concepts for provisional chats. No LLM call or
-	// persisted partition to invalidate. MIN_CLUSTER_SIZE stays the hull
-	// presentation rule (a region needs >= 3 propositions for a hull). A
-	// birth session whose record is gone (deleted chat) keeps its members
-	// but renders unlabeled — honest, never guessed.
-	// PROPOSITIONS ONLY (owner, 2026-09-30): derived implication nodes
-	// never partition — the stored world clusters, its image follows.
-	const communities = birthSessionPartition(graph.nodes);
+	// Keep even small approved topics and subject members in the overview.
+	// Only source-only hulls need the native minimum proposition count.
+	const communities = topicPartition(graph, reviews, sourceSubjects);
 	const nodeNames = new Map(needsTopic.size ? graph.nodes.map(node => [node.id, node.name] as const) : []);
 	const clusters: Cluster[] = communities
-		.filter((community) => community.members.length >= MIN_CLUSTER_SIZE)
+		.filter(c => c.topic || c.subjectId || c.members.length >= MIN_CLUSTER_SIZE)
 		.map((community) => {
 			// Display names never replace the original provenance path.
+			const tinySource = !community.topic && community.members.length < MIN_CLUSTER_SIZE;
 			const heading = headings.get(community.id);
 			const file = fileSources[community.id];
-			const subjectTitle = sessionSubjects.get(community.id);
+			const subject = community.subjectId;
 			return {
-				id: community.id,
-				...(subjectTitle ? { subjectTitle } : {}),
+				...community,
+				...(subject ? { subjectTitle: subjectTitles?.get(subject) ?? subject } : {}),
 				...(heading ? { reviewedTitle: true as const } : {}),
-				label: heading ?? (needsTopic.has(community.id)
+				label: tinySource ? null : heading ?? community.label ?? (needsTopic.has(community.id)
 					? regionTopics(community.members.map(id => nodeNames.get(id) ?? ""))
 					: sessions[community.id] ?? (file === undefined ? null : sourceNames[community.id] ?? sourceFileLabel(file))),
-				members: community.members,
 			};
 		});
-	// IMP-NODE CLUSTER ASSIGNMENT (owner, 2026-09-30): majority among the
-	// premises' birth sessions, ties to the chain's own birth — attached
-	// AFTER the hull filter so a two-proposition community + its bundle
-	// never resurrects a hull (the filter counts propositions). Both
-	// cluster-membership consumers — the sim's centroid pull and the
-	// canvas's region rasterization — read it through this one list.
+	// Junctions follow the premises after the hull filter, never inflating
+	// the proposition count that determines whether a source is visible.
 	attachImpToCommunities(clusters, graph.nodes, graph.chains);
 
 	// Resting layout (Option A): the positions ledger, when the settle has
@@ -476,6 +467,7 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 		sessions,
 		fileSources,
 		nodeSessions,
+		sourceSubjects,
 		clusters,
 		...(Object.keys(positions).length > 0 ? { positions } : {}),
 	};

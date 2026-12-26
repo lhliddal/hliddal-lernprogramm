@@ -149,3 +149,54 @@ it("removes approved labels when the underlying source and its nodes disappear",
 	graphStore.rewriteLedgers({ nodes: [] });
 	assert.deepEqual(graphStore.readReviews(), []);
 });
+
+it("previews a cross-chat topic, keeps source evidence and regroups on undo after deletion", async () => {
+	const hybrid = { subject: "reg", selection: "auto", checks: "off", diagnosis: "active" } as const;
+	const a = chatStore.createChat("Übung", undefined, hybrid);
+	const b = chatStore.createChat("Prüfung", undefined, hybrid);
+	const raw = ["a", "b", "c", "d"].map((id, i) => node(id, i % 2 ? a.id : b.id));
+	graphStore.rewriteLedgers({ nodes: raw });
+	const group = { kind: "group", parent: "Frequenzanalyse", name: "Bode-Diagramm", reason: "Zusammengehörig" } as const;
+	await graphReviewRequest(request({ action: "start", level: "normal" }), async ({ sourceSubjects }) => {
+		assert.equal(sourceSubjects?.[a.id], "reg");
+		return [
+			{ ...group, members: ["a", "b"] },
+			{ ...group, members: ["b", "c"] },
+			{ ...group, members: ["d", "unknown"] },
+		];
+	});
+	const job = (await state()).job!;
+	assert.deepEqual(job.suggestions, [{ ...group, members: ["a", "b", "c"] }]);
+	assert.ok(!graphView().clusters.some(c => c.topic));
+	assert.equal((await POST(request({ action: "apply", id: job.id, indices: [0] }))).status, 200);
+	const view = graphView();
+	const topic = view.clusters.find(c => c.topic)!;
+	assert.equal(topic.parent, group.parent);
+	assert.equal(topic.subjectId, hybrid.subject);
+	assert.deepEqual(topic.members, ["a", "b", "c"]);
+	assert.deepEqual(view.nodeSessions.b, [a.id]);
+	assert.deepEqual(graphStore.readNodes(), raw);
+	assert.ok(view.positions?.a);
+	assert.equal(deleteGraphNode("b").ok, true);
+	assert.deepEqual(graphView().clusters.find(c => c.topic)?.members, ["a", "c"]);
+	graphStore.appendNode(node("b", a.id));
+	assert.deepEqual(graphView().clusters.find(c => c.topic)?.members, ["a", "c"]);
+	assert.equal((await POST(request({ action: "undo", id: job.id }))).status, 200);
+	assert.ok(!graphView().clusters.some(c => c.topic));
+});
+
+it("suppresses displaced source headings and refuses a topic preview after a subject change", async () => {
+	const hybrid = { subject: "reg", selection: "auto", checks: "off", diagnosis: "active" } as const;
+	const chat = chatStore.createChat("Test", undefined, hybrid);
+	const members = ["a", "b", "c"];
+	graphStore.rewriteLedgers({ nodes: members.map(id => node(id, chat.id)) });
+	const group = { kind: "group", name: "Bode-Diagramm", members, reason: "Zusammengehörig" } as const;
+	await graphReviewRequest(request({ action: "start", level: "normal" }), async () => [
+		{ kind: "title", name: "Frequenzanalyse", id: chat.id, reason: "Thema" }, group,
+	]);
+	const job = (await state()).job!;
+	assert.deepEqual(job.suggestions, [group]);
+	chatStore.saveHybrid(chat.id, { ...hybrid, subject: "math" });
+	assert.equal((await POST(request({ action: "apply", id: job.id, indices: [0] }))).status, 409);
+	assert.deepEqual(graphStore.readReviews(), []);
+});

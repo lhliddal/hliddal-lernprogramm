@@ -67,9 +67,10 @@ it("graph review starts explicitly and applies only confirmed suggestions, with 
 				{ kind: "derive", premises: ["a"], conclusion: "b", reason: "Rechenweg" },
 				{ kind: "rename", id: "c", name: "Eigenwert", reason: "Einheitliche Bezeichnung" },
 				{ kind: "title", id: "topic", name: "Spektraltheorie", reason: "Thema" },
+				{ kind: "group", name: "Matrizen", parent: "Lineare Algebra", members: ["a", "b", "c"], reason: "Gemeinsames Thema" },
 			],
 		} });
-		last = body.action === "apply" ? { id: "saved", count: 3, level: "normal", createdAt: "2026-02-01" } : undefined;
+		last = body.action === "apply" ? { id: "saved", count: 4, level: "normal", createdAt: "2026-02-01" } : undefined;
 		return Response.json({ last });
 	};
 	let revisions = 0;
@@ -87,6 +88,7 @@ it("graph review starts explicitly and applies only confirmed suggestions, with 
 	assert.match(document.body.textContent!, /«c» → «Eigenwert»/);
 	assert.match(document.body.textContent!, /«Skript» → «Spektraltheorie»/);
 	assert.equal(document.querySelectorAll("input[type=checkbox]:checked").length, 0);
+	assert.match(document.body.textContent!, /Lineare Algebra › Matrizen/);
 	await click(button("Alle auswählen"));
 	await click(button("Auswahl übernehmen"));
 	await f.escape();
@@ -94,7 +96,7 @@ it("graph review starts explicitly and applies only confirmed suggestions, with 
 	await click(button("Rückgängig"));
 	assert.deepEqual(calls, [
 		{ action: "start", level: "normal" },
-		{ action: "apply", id: "job", indices: [0, 1, 2] },
+		{ action: "apply", id: "job", indices: [0, 1, 2, 3] },
 		{ action: "undo", id: "saved" },
 	]);
 	assert.equal(revisions, 2);

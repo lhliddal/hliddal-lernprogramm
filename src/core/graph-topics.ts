@@ -1,0 +1,78 @@
+import { createHash } from "node:crypto";
+import type { Cluster } from "./contracts/graph.ts";
+import type { DerivedGraph } from "./graph-ledgers.ts";
+import type { ReviewRun } from "./graph-review-types.ts";
+import { birthSessionOf, birthSessionPartition } from "./session-clusters.ts";
+
+/** Repeated approvals from different chats can extend the same topic. */
+export function topicId(subject: string | undefined, name: string, parent?: string): string {
+	const key = (text = "") => text.normalize().trim().replace(/\s+/gu, " ").toLowerCase();
+	const path = JSON.stringify([subject, key(parent), key(name)]);
+	return "topic_" + createHash("sha256").update(path).digest("hex").slice(0, 20);
+}
+
+/** Presentation only. The session index and source links keep their native meaning. */
+export function topicPartition(
+	graph: DerivedGraph, reviews: readonly ReviewRun[], sourceSubjects: Readonly<Record<string, string>>,
+): Cluster[] {
+	const subjects = new Map<string, string | undefined>();
+	const owner = new Map<string, string>();
+	for (const node of graph.nodes) {
+		const birth = birthSessionOf(node);
+		subjects.set(node.id, birth ? sourceSubjects[birth] : undefined);
+		for (const id of node.mergedIds ?? []) owner.set(id, node.id);
+	}
+
+	// Resolve against today's surviving nodes and subjects. Last approval
+	// wins, even when two earlier group members have since been merged.
+	const topics = new Map<string, Cluster>();
+	const assigned = new Map<string, Cluster>();
+	for (const run of reviews) for (const op of run.operations) {
+		if (op.kind !== "group") continue;
+		for (const member of op.members) {
+			const id = owner.get(member) ?? member;
+			if (!subjects.has(id)) continue;
+			const subjectId = subjects.get(id);
+			const key = topicId(subjectId, op.name, op.parent);
+			let topic = topics.get(key);
+			if (!topic) {
+				topic = { id: key, topic: true, label: op.name, members: [] };
+				if (subjectId) topic.subjectId = subjectId;
+				if (op.parent) topic.parent = op.parent;
+				topics.set(key, topic);
+			}
+			assigned.set(id, topic);
+		}
+	}
+
+	// One hop only. Two distinct approved neighbours must agree and no
+	// other topic may compete. Automatic placements never vote in turn.
+	const neighbours = new Map<string, Set<string>>();
+	function consider(id: string, neighbour: string) {
+		if (assigned.has(id) || !assigned.has(neighbour)) return;
+		if (!neighbours.has(id)) neighbours.set(id, new Set());
+		neighbours.get(id)!.add(neighbour);
+	}
+	if (assigned.size) for (const { premises, conclusion } of graph.chains) {
+		if (!subjects.has(conclusion) || premises.some(id => !subjects.has(id))) continue;
+		for (const premise of premises) {
+			consider(premise, conclusion);
+			consider(conclusion, premise);
+		}
+	}
+	for (const [id, evidence] of neighbours) {
+		if (evidence.size < 2) continue;
+		const candidates = new Set([...evidence].map(neighbour => assigned.get(neighbour)!));
+		const [topic] = candidates;
+		if (candidates.size === 1 && topic && topic.subjectId === subjects.get(id)) assigned.set(id, topic);
+	}
+	for (const [id, topic] of assigned) topic.members.push(id);
+	const regions = [...topics.values()].filter(topic => topic.members.length > 0);
+	for (const region of regions) region.members.sort();
+	const remaining = graph.nodes.filter(node => !assigned.has(node.id));
+	for (const source of birthSessionPartition(remaining)) {
+		const subjectId = sourceSubjects[source.id];
+		regions.push({ ...source, label: null, ...(subjectId ? { subjectId } : {}) });
+	}
+	return regions;
+}

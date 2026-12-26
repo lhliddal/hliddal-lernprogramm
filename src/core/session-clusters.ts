@@ -27,6 +27,9 @@
  * ledger itself died with per-job in-memory resolution — provenance is
  * the one birth record.
  *
+ * Reviewed topics override this partition for display and layout only.
+ * The session index and source attribution keep using the birth partition.
+ *
  * Browser-safe pure logic (no node builtins, no fs): same contract style
  * as the rest of the core graph derivation. Not re-exported through the
  * core barrel — the shell reads clusters from the snapshot; only the
@@ -75,32 +78,25 @@ export function birthSessionPartition(nodes: readonly GraphNode[]): BirthSession
 		.sort((a, b) => b.members.length - a.members.length || (a.id < b.id ? -1 : 1));
 }
 
-/** The cluster key a derived implication node takes: MAJORITY among its
- *  PREMISES' birth sessions (owner, 2026-09-30 — premises, NOT the
- *  conclusion), ties to the chain's OWN birth (its provenance's first
- *  point, the asserting session — deterministic, and it coincides with
- *  the unanimous common case anyway). Imp nodes are always re-derived,
- *  never birthed, so their cluster must be a function of the derivation
- *  — this is that function. */
+/** Junctions follow the majority among their premises. Break ties with
+ *  the conclusion's topic when grouped, otherwise the asserting source. */
 export function impClusterKey(
 	chain: Pick<GraphChain, "premises" | "provenance">,
-	birthOf: (nodeId: string) => string | null,
+	clusterOf: (nodeId: string) => string | null,
+	tie = chain.provenance[0]?.chatId ?? null,
 ): string | null {
 	const counts = new Map<string, number>();
 	for (const premise of chain.premises) {
-		const birth = birthOf(premise);
-		if (birth !== null) counts.set(birth, (counts.get(birth) ?? 0) + 1);
+		const key = clusterOf(premise);
+		if (key !== null) counts.set(key, (counts.get(key) ?? 0) + 1);
 	}
-	const own = chain.provenance[0]?.chatId ?? null;
-	if (counts.size === 0) return own;
+	if (counts.size === 0) return tie;
 	let max = 0;
 	for (const n of counts.values()) if (n > max) max = n;
 	const winners: string[] = [];
 	for (const [key, n] of counts) if (n === max) winners.push(key);
 	if (winners.length === 1) return winners[0]!;
-	// Tie → the chain's own birth; if even that is missing, the
-	// alphabetically-first winner (last-resort determinism).
-	return own ?? winners.sort()[0]!;
+	return tie ?? winners.sort()[0]!;
 }
 
 /** Attach derived imp nodes to communities IN PLACE (the shared seam for
@@ -112,17 +108,21 @@ export function impClusterKey(
  *  community is absent from the list stays unclustered — like its
  *  premises when the hull filter drops them. */
 export function attachImpToCommunities(
-	communities: Array<{ id: string; members: string[] }>,
+	communities: Array<{ id: string; members: string[]; topic?: true }>,
 	propositions: ReadonlyArray<Pick<GraphNode, "id" | "provenance">>,
 	chains: ReadonlyArray<Pick<GraphChain, "id" | "premises" | "conclusion" | "provenance">>,
 ): void {
-	const birthById = new Map(propositions.map((node) => [node.id, birthSessionOf(node)]));
-	const live = new Set(propositions.map((node) => node.id));
+	const byId = new Map(communities.map(c => [c.id, c]));
+	const homes = new Map(propositions.map(node => [node.id, birthSessionOf(node)]));
+	for (const group of communities) {
+		if (group.topic) for (const id of group.members) homes.set(id, group.id);
+	}
 	for (const chain of chains) {
 		if (chain.premises.length < 2) continue;
-		if (!live.has(chain.conclusion) || !chain.premises.every((p) => live.has(p))) continue;
-		const key = impClusterKey(chain, (id) => birthById.get(id) ?? null);
-		const community = key === null ? undefined : communities.find((c) => c.id === key);
+		if (!homes.has(chain.conclusion) || !chain.premises.every(p => homes.has(p))) continue;
+		const conclusion = byId.get(homes.get(chain.conclusion) ?? "");
+		const key = impClusterKey(chain, id => homes.get(id) ?? null, conclusion?.topic ? conclusion.id : undefined);
+		const community = key === null ? undefined : byId.get(key);
 		if (!community) continue;
 		community.members.push(chain.id);
 	}

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { piEngineForSpec } from "../agent/models.ts";
 import { reviewGraph } from "../agent/subagents/graph-review.ts";
 import { connectionBackgroundAllowed } from "../agent/subscription-connections.ts";
@@ -19,6 +20,7 @@ interface Review {
 	job: Job;
 	controller: AbortController;
 	revision: number;
+	sourceSubjects?: Record<string, string>;
 }
 
 // One review per local graph. Survives switching views and separate Next route bundles.
@@ -66,15 +68,15 @@ async function analyze(options: Analysis) {
 
 // Use exactly the names, subject titles and proposition ids shown in the graph.
 function reviewInput() {
-	const { propositions, chains, clusters } = graphView();
-	return { graph: { nodes: propositions, chains }, clusters };
+	const { propositions, chains, clusters, sourceSubjects } = graphView();
+	return { graph: { nodes: propositions, chains }, clusters, sourceSubjects };
 }
 
-async function run(review: Review, { graph, clusters }: ReturnType<typeof reviewInput>, execute: typeof analyze) {
+async function run(review: Review, { graph, clusters, sourceSubjects }: ReturnType<typeof reviewInput>, execute: typeof analyze) {
 	const { job, controller: { signal } } = review;
 	try {
 		const proposals = await execute({
-			graph, clusters, level: job.level, signal,
+			graph, clusters, sourceSubjects, level: job.level, signal,
 			excerpt: job.level === "deep" ? excerptReader(graph) : () => undefined,
 			onProgress(done, total) {
 				job.done = done;
@@ -87,7 +89,7 @@ async function run(review: Review, { graph, clusters }: ReturnType<typeof review
 			},
 		});
 		if (signal.aborted) return;
-		job.suggestions = validSuggestions(graph, proposals, clusters);
+		job.suggestions = validSuggestions(graph, proposals, clusters, sourceSubjects);
 		job.phase = "ready";
 	} catch (error) {
 		if (signal.aborted) return;
@@ -116,8 +118,9 @@ function commit(runs: ReviewRun[], changed: ReviewRun) {
 	// the graph with an old snapshot or touches later source contributions.
 	graphStore.writeReviews(runs);
 	delete registry.__lhGraphReview;
-	if (changed.operations.some(op => op.kind === "merge" || op.kind === "derive")) {
-		try { settleGraphLayout(graphStore); }
+	const regroup = changed.operations.some(op => op.kind === "group");
+	if (regroup || changed.operations.some(op => op.kind === "merge" || op.kind === "derive")) {
+		try { settleGraphLayout(graphStore, chatStore, regroup); }
 		catch (err) { console.warn("Graph layout could not be refreshed", err); }
 	}
 	return status(runs);
@@ -140,7 +143,7 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 			if (!input.graph.nodes.length) return problem("Der Graph enthält noch keine Aussagen.");
 			const review: Review = {
 				job: { id: randomUUID(), level, phase: "running", done: 0, total: 0, tokens: 0, suggestions: [] },
-				controller: new AbortController(), revision: graphContentRevision(),
+				controller: new AbortController(), revision: graphContentRevision(), sourceSubjects: input.sourceSubjects,
 			};
 			registry.__lhGraphReview = review;
 			void run(review, input, execute);
@@ -167,8 +170,10 @@ export async function graphReviewRequest(request: Request, execute = analyze) {
 		}
 		const selected = new Set(indices);
 		const proposals = job.suggestions.filter((_, i) => selected.has(i));
-		const { graph, clusters } = reviewInput();
-		const valid = validSuggestions(graph, proposals, clusters);
+		const { graph, clusters, sourceSubjects } = reviewInput();
+		// Moving a chat between subjects leaves the graph ledgers untouched.
+		if (proposals.some(op => op.kind === "group") && !isDeepStrictEqual(current.sourceSubjects, sourceSubjects)) return problem(stale);
+		const valid = validSuggestions(graph, proposals, clusters, sourceSubjects);
 		if (valid.length !== proposals.length) return problem("Diese Auswahl ist nicht mehr anwendbar. Prüfe die Vorschläge erneut.");
 		const operations = valid.map(({ reason: _reason, ...op }) => op);
 		const accepted = { id, level: job.level, createdAt: new Date().toISOString(), operations };

@@ -1,12 +1,13 @@
-import type { GraphChain, GraphNode, Position } from "./contracts.ts";
+import type { ChatStore, GraphStore } from "./ports.ts";
 import { incrementalLayout } from "./layout.ts";
-import { attachImpToCommunities, birthSessionPartition } from "./session-clusters.ts";
+import { attachImpToCommunities, birthSessionOf } from "./session-clusters.ts";
+import { topicPartition } from "./graph-topics.ts";
 import { deriveView, reviewedGraph } from "./graph.ts";
 
 /**
  * The merge-time settle: recompute the resting layout from the CURRENT
  * graph + the positions ledger, and replace the ledger. Called by the
- * extraction pipeline after every merge (the sole writer) and by the
+ * extraction pipeline, confirmed graph changes and the
  * positions-commit endpoint when the graph grew under a live-physics
  * commit (client positions become the anchor set). Synchronous — it must
  * finish before the next /api/graph fetch reflects the change.
@@ -23,29 +24,27 @@ import { deriveView, reviewedGraph } from "./graph.ts";
  * Server code imports it DIRECTLY; it is never re-exported through
  * src/core/index.ts.
  */
-export function settleGraphLayout(graphStore: {
-	readNodes(): GraphNode[];
-	readChains(): GraphChain[];
-	readPositions(): Record<string, Position>;
-	writePositions(positions: Record<string, Position>): void;
-}): void {
-	const graph = reviewedGraph(graphStore);
+export function settleGraphLayout(
+	graphStore: Pick<GraphStore, "readNodes" | "readChains" | "readPositions" | "writePositions" | "readReviews">,
+	chatStore?: Pick<ChatStore, "getChat">,
+	regroup = false,
+): void {
+	const reviews = graphStore.readReviews?.() ?? [];
+	const graph = reviewedGraph(graphStore, reviews);
 	if (graph.nodes.length === 0) return;
 	const view = deriveView(graph);
 	const previous = new Map(Object.entries(graphStore.readPositions()));
-	// The cluster partition for the centroid pull: the SAME birth-session
-	// partition the snapshot renders (derived from provenance on read —
-	// core/session-clusters.ts, wave 7) — one cluster concept everywhere.
-	// PROPOSITIONS ONLY (owner, 2026-09-30): implication nodes never
-	// partition; the stored world clusters, its image follows.
-	const communities = birthSessionPartition(graph.nodes);
-	// The SAME imp-node assignment the snapshot renders (majority among
-	// premises' births — core/session-clusters.ts): the resting ledger and
-	// the live sim must agree on where bundles belong, or the first live
-	// tick would fight the settle. Unfiltered here (settle pulls every
-	// community, hulls are a canvas-only concern).
+	const subjects: Record<string, string> = {};
+	if (chatStore) for (const id of new Set(graph.nodes.map(birthSessionOf))) {
+		if (!id || id.startsWith("src_")) continue;
+		const subject = chatStore.getChat(id)?.hybrid?.subject;
+		if (subject) subjects[id] = subject;
+	}
+	const communities = topicPartition(graph, reviews, subjects);
 	attachImpToCommunities(communities, graph.nodes, graph.chains);
 	const next = incrementalLayout(view.nodes, view.edges, previous, {
+		// Still seed from saved positions, but let an explicit regroup move them.
+		anchorRetention: regroup ? 1 : undefined,
 		clusters: communities,
 		logicalEdges: view.logicalEdges,
 		impLinks: view.impLinks,
