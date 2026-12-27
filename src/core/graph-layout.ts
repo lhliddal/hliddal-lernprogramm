@@ -122,68 +122,40 @@ function arrange(map: GraphMap) {
 	}
 	// Small subjects have fewer internal links holding them together. Give
 	// them a stronger pull, tapering off with their approximate linear size.
-	const groups = map.combos.filter(c => c.data.members.length > 1).map(({ id, data }) => {
+	const groups = map.combos.filter(c => c.data.members.length > 1).map(({ data }) => {
 		const members = data.members.flatMap(id => bodies.get(id) ?? []);
 		const strength = data.kind === "subject"
-			? 0.055 + 0.8 / Math.sqrt(members.length + 9)
-			: data.kind === "parent" ? 0.15 : 0.24;
+			? 0.04 + 0.8 / Math.sqrt(members.length + 4)
+			: data.kind === "parent" ? 0.12 : 0.2;
 		const mass = members.reduce((sum, p) => sum + p.share, 0);
-		return { id, members, strength, mass, x: 0, y: 0, dx: 0, dy: 0 };
+		return { members, strength, mass };
 	});
-	// Each connection also pulls the distinct regions on its two paths.
-	// Split its weight across multiple memberships so shared concepts count once.
-	type Group = typeof groups[number];
-	const pulls = new Map<Group, Map<Group, number>>();
-	const regions = new Map(groups.map(g => [g.id, g]));
+	// Regions hold their members together. Only knowledge links pull across regions.
+	function cohesion(alpha: number) {
+		for (const { members, strength, mass } of groups) {
+			if (!mass) continue;
+			let x = 0, y = 0;
+			for (const p of members) { x += p.x * p.share; y += p.y * p.share; }
+			x /= mass;
+			y /= mass;
+			for (const p of members) {
+				p.vx += (x - p.x) * strength * alpha * p.share;
+				p.vy += (y - p.y) * strength * alpha * p.share;
+			}
+		}
+	}
+
 	const paths = new Map(map.nodes.map(n => [n.id, n.paths]));
 	const links = orderedLinks(bodies.keys(), map.edges)
 		.filter(({ from, to }) => !parents.has(from) && !parents.has(to))
 		.map(({ from, to, count }) => {
 			const left = paths.get(from)!, right = paths.get(to)!;
-			for (const a of left) for (const b of right) {
-				for (let i = 1; i <= Math.min(a.length, b.length); i++) {
-					let source = regions.get(a.at(-i)!.id), target = regions.get(b.at(-i)!.id);
-					if (!source || !target || source === target || !source.mass || !target.mass) continue;
-					if (source.id > target.id) [source, target] = [target, source];
-					const weight = count / (left.length * right.length);
-					const row = pulls.get(source) ?? new Map<Group, number>();
-					row.set(target, (row.get(target) ?? 0) + weight);
-					pulls.set(source, row);
-				}
-			}
 			const sameSubject = !left.length || !right.length || left.some(a => right.some(b => a.at(-1) === b.at(-1)));
-			return { source: bodies.get(from)!, target: bodies.get(to)!, distance: sameSubject ? 34 : 68, strength: 0.3 * Math.sqrt(Math.min(count, 5)) };
+			return {
+				source: bodies.get(from)!, target: bodies.get(to)!,
+				distance: sameSubject ? 34 : 50, strength: 0.55 * Math.sqrt(Math.min(count, 3)),
+			};
 		});
-	const regionalLinks = [...pulls].flatMap(([a, row]) => [...row].map(([b, count]) => ({
-		a, b, strength: 0.22 * Math.log1p(count), spacing: 15 * (Math.sqrt(a.mass) + Math.sqrt(b.mass)),
-	})));
-	function cohesion(alpha: number) {
-		for (const g of groups) {
-			if (!g.mass) continue;
-			g.x = g.y = g.dx = g.dy = 0;
-			for (const p of g.members) { g.x += p.x * p.share; g.y += p.y * p.share; }
-			g.x /= g.mass;
-			g.y /= g.mass;
-		}
-		for (const { a, b, strength, spacing } of regionalLinks) {
-			// Stop pulling once the two regions are neighbours.
-			const distance = Math.hypot(b.x - a.x, b.y - a.y);
-			const gap = distance - spacing;
-			if (gap <= 0) continue;
-			const pull = strength * gap / distance;
-			const dx = (b.x - a.x) * pull, dy = (b.y - a.y) * pull;
-			a.dx += dx; a.dy += dy;
-			b.dx -= dx; b.dy -= dy;
-		}
-		for (const g of groups) {
-			if (!g.mass) continue;
-			for (const p of g.members) {
-				p.vx += ((g.x - p.x) * g.strength + g.dx / g.mass) * alpha * p.share;
-				p.vy += ((g.y - p.y) * g.strength + g.dy / g.mass) * alpha * p.share;
-			}
-		}
-	}
-
 	const neighbours = new Map<string, Set<string>>();
 	for (const { from, to } of physicalLinks(map)) {
 		for (const [id, other] of [[from, to], [to, from]] as const) {
