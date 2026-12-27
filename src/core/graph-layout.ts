@@ -50,7 +50,65 @@ export async function graphLayout(graph: LayoutInput, cached?: Coordinates): Pro
 	return positions;
 }
 
-type Point = Position & { vx: number; vy: number; share: number };
+type Point = Position & { vx: number; vy: number; degree: number; share: number };
+
+// Two-axis spectral warm start by sparse orthogonal iteration. A region
+// contributes its mean instead of adding every pair of members as a link.
+function spectralStart(points: Point[], links: { source: Point; target: Point; strength: number }[],
+	groups: { members: Point[]; strength: number }[]) {
+	// Fixed seed keeps the embedding reproducible across reloads.
+	let seed = 1;
+	const noise = () => (seed = seed * 16807 % 2147483647) / 2147483647 - 0.5;
+	for (const p of points) { p.x = noise(); p.y = noise(); }
+	for (const { source, target, strength } of links) {
+		source.degree += strength;
+		target.degree += strength;
+	}
+	for (const { members, strength } of groups) for (const p of members) p.degree += strength;
+	const mass = points.reduce((sum, p) => sum + p.degree, 0);
+	if (!mass) return;
+	for (let step = 0; step < 48; step++) {
+		for (const p of points) { p.vx = p.vy = 0; }
+		for (const { source: a, target: b, strength } of links) {
+			a.vx += strength * b.x; a.vy += strength * b.y;
+			b.vx += strength * a.x; b.vy += strength * a.y;
+		}
+		for (const { members, strength } of groups) {
+			let x = 0, y = 0;
+			for (const p of members) { x += p.x; y += p.y; }
+			for (const p of members) {
+				p.vx += strength * x / members.length;
+				p.vy += strength * y / members.length;
+			}
+		}
+		// Remove translation and keep the two directions independent.
+		let mx = 0, my = 0;
+		for (const p of points) {
+			p.x = (p.x + p.vx / p.degree) / 2;
+			p.y = (p.y + p.vy / p.degree) / 2;
+			mx += p.x * p.degree; my += p.y * p.degree;
+		}
+		let xx = 0, xy = 0, yy = 0;
+		for (const p of points) {
+			p.x -= mx / mass; p.y -= my / mass;
+			xx += p.degree * p.x * p.x;
+			xy += p.degree * p.x * p.y;
+		}
+		for (const p of points) {
+			p.y -= p.x * xy / Math.max(xx, 1e-12);
+			yy += p.degree * p.y * p.y;
+		}
+		const sx = Math.sqrt(mass / Math.max(xx, 1e-12)), sy = Math.sqrt(mass / Math.max(yy, 1e-12));
+		for (const p of points) { p.x *= sx; p.y *= sy; }
+	}
+	// Bound outliers from small components and separate identical neighbours.
+	const scale = 16 * Math.sqrt(points.length);
+	for (const p of points) {
+		p.x = scale * Math.tanh(p.x) + 20 * noise();
+		p.y = scale * Math.tanh(p.y) + 20 * noise();
+		p.vx = p.vy = 0;
+	}
+}
 
 /** Only statements move. Each group pulls towards its members' current mean,
  * so it can travel and change shape as the knowledge network settles. */
@@ -59,9 +117,8 @@ function arrange(map: GraphMap) {
 	const parents = new Map(map.nodes.filter(n => n.data.detail).map(n => [n.id, map.bases.get(n.id)!]));
 	for (const { id, paths, data } of map.nodes) {
 		if (data.inline) continue;
-		const index = bodies.size;
-		const angle = index * 2.39996323, r = 20 * Math.sqrt(index);
-		bodies.set(id, { x: r * Math.cos(angle), y: r * Math.sin(angle), vx: 0, vy: 0, share: (data.detail ? 0.06 : 1) / Math.max(1, paths.length) });
+		// A small background weight keeps isolated nodes finite.
+		bodies.set(id, { x: 0, y: 0, vx: 0, vy: 0, degree: 0.1, share: (data.detail ? 0.06 : 1) / Math.max(1, paths.length) });
 	}
 	// Small subjects have fewer internal links holding them together. Give
 	// them a stronger pull, tapering off with their approximate linear size.
@@ -165,7 +222,9 @@ function arrange(map: GraphMap) {
 			}
 		}
 	}
-	const simulation = forceSimulation<Point, typeof links[number]>([...bodies.values()]).stop();
+	const points = [...bodies.values()];
+	spectralStart(points, [...links, ...local], groups);
+	const simulation = forceSimulation<Point, typeof links[number]>(points).stop();
 	const nearby = forceLink<Point, typeof local[number]>(local).distance(l => l.distance).strength(l => l.strength);
 	nearby.initialize(simulation.nodes(), simulation.randomSource());
 	simulation
