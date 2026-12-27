@@ -51,7 +51,7 @@ export function isNodeVisible(node: Pick<GraphNode, "name" | "statement"> & { al
 
 /** Search source names independently of a proposition's current topic. */
 export function graphVisibleIds(
-	snapshot: Pick<GraphSnapshot, "nodes" | "impLinks"> & Partial<Pick<GraphSnapshot, "clusters" | "sessions" | "fileSources" | "nodeSessions">>,
+	snapshot: Pick<GraphSnapshot, "nodes" | "impLinks"> & Partial<Pick<GraphSnapshot, "clusters" | "sessions" | "fileSources" | "nodeSessions" | "edges">>,
 	query: string,
 	folderVisibleIds: ReadonlySet<string> | null,
 	placements?: SourceOrganization["placements"],
@@ -76,6 +76,10 @@ export function graphVisibleIds(
 	for (const node of snapshot.nodes) {
 		if (!inScope(node.id)) continue;
 		if (isNodeVisible(node, q) || snapshot.nodeSessions?.[node.id]?.some(id => sources.has(id))) visible.add(node.id);
+	}
+	// A matching formula opens in its containing card, including in search.
+	for (const { from, to, relation } of snapshot.edges ?? []) {
+		if (relation === "Inhalt von" && visible.has(from) && inScope(to)) visible.add(to);
 	}
 	// A joint argument is visible exactly when all its propositions are.
 	// Its generated statement may match a single premise or none of their aliases.
@@ -320,6 +324,7 @@ export function GraphChromeRow({
 	onOpenChains,
 	onFit,
 	level,
+	hasDetails,
 	onZoom,
 	onRearrange,
 }: {
@@ -327,6 +332,7 @@ export function GraphChromeRow({
 	isEmpty: boolean;
 	onFit?: () => void;
 	level?: number;
+	hasDetails?: boolean;
 	onZoom?: (level: number) => void;
 	nodes?: GraphNode[];
 	clusters?: GraphSnapshot["clusters"];
@@ -372,8 +378,8 @@ export function GraphChromeRow({
 			)}
 			<div className="graph-chrome-fade-in flex shrink-0 items-center rounded-xl border bg-card/85 px-1 py-[3px] shadow-lg backdrop-blur">
 				{!isEmpty && onZoom && <div role="group" aria-label="Kartenzoom" className="flex items-center border-r pr-1 @max-[62rem]/graph:hidden">
-					{["Fächer", "Hauptthemen", "Wissensknoten"].map((label, index) => (
-						<button key={label} type="button" aria-pressed={level === index} onClick={() => onZoom(index)}
+					{["Fächer", "Hauptthemen", "Wissensknoten", ...(hasDetails ? ["Details"] : [])].map((label, index) => (
+						<button key={label} type="button" aria-pressed={(hasDetails ? level : Math.min(level ?? 0, 2)) === index} onClick={() => onZoom(index)}
 							className="h-7 rounded-lg px-2 text-xs text-muted-foreground hover:bg-accent aria-pressed:bg-accent aria-pressed:text-foreground">
 							{label}
 						</button>
@@ -452,6 +458,8 @@ export function NodeCardText({ name, statement }: Pick<GraphNode, "name" | "stat
 }
 
 const RELATION_LABELS = {
+	"Detail von": ["Detail von", "Details"],
+	"Inhalt von": ["Inhalt von", "Im Überblick"],
 	"Voraussetzung für": ["Voraussetzung für", "Setzt voraus"],
 	"Anwendung von": ["Anwendung von", "Angewendet in"],
 	"Spezialfall von": ["Spezialfall von", "Spezialfall"],
@@ -531,6 +539,7 @@ export function NodeCardDetails({ node, sourceIds, snapshot, visible, onSelect, 
 	}
 	for (const { from, to, relation, reason, inferred } of snapshot.edges) {
 		if (!relation || (from !== node.id && to !== node.id)) continue;
+		if (relation === "Inhalt von" && to === node.id) continue;
 		const outgoing = from === node.id;
 		const id = outgoing ? to : from;
 		const label = RELATION_LABELS[relation][outgoing ? 0 : 1];
@@ -558,6 +567,12 @@ export function NodeCardDetails({ node, sourceIds, snapshot, visible, onSelect, 
 			</div>
 			<div className="min-h-0 overflow-y-auto overscroll-contain p-4">
 				<NodeCardText name={node.name} statement={node.statement} />
+				{snapshot.edges.map(({ from, to, relation }) => {
+					const item = relation === "Inhalt von" && to === node.id && nodes.get(from);
+					return item && <div key={from} className="mt-4 border-t pt-4">
+						<NodeCardText name={item.name} statement={item.statement} />
+					</div>;
+				})}
 				{!!node.mergedIds?.length && <p className="mt-2 text-xs text-muted-foreground">{node.mergedIds.length + 1} Knoten zusammengeführt</p>}
 				{[...groups.values()].some(rows => rows.size > 0) && (
 					<div className="mt-4 grid gap-3 border-t pt-4 font-sans">
@@ -1200,6 +1215,7 @@ export function GraphView({
 					onImportFiles={onImportFiles}
 					onOpenChains={() => setChainsOpen(true)}
 					onFit={() => rendererRef.current?.fit()}
+					hasDetails={snapshot?.edges.some(e => e.relation === "Detail von")}
 					level={level} onZoom={i => rendererRef.current?.zoomTo(i)}
 					onRearrange={snapshot?.clusters.some(c => c.topic || c.subjectId) ? () => {
 						setSelected(null);

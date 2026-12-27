@@ -19,7 +19,7 @@ import type { PiEngine } from "../models.ts";
 import { isSubscriptionProvider } from "../subscription-connections.ts";
 import { chatGPTStreamError } from "../chatgpt-stream.ts";
 import { nativeSubscriptionError } from "../subscription-stream.ts";
-import { RELATIONS } from "../../core/contracts/graph.ts";
+import { KNOWLEDGE_RELATIONS } from "../../core/contracts/graph.ts";
 import type {
 	AuditVerdicts,
 	CallUsage,
@@ -135,7 +135,7 @@ const chainSchema = Type.Object({
 const relations = Type.Array(Type.Object({
 	from: Type.String({ minLength: 1 }),
 	to: Type.String({ minLength: 1 }),
-	relation: Type.Union(RELATIONS.map(r => Type.Literal(r))),
+	relation: Type.Union(KNOWLEDGE_RELATIONS.map(r => Type.Literal(r))),
 	reason: Type.String({ minLength: 1, maxLength: 300, description: "One brief German sentence in plain text. State the relevant condition, concrete use or structural correspondence." }),
 }), { description: "Read from → relation → to. Include only justified associations. Use [] if none." });
 

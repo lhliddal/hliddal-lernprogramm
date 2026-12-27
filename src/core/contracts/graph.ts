@@ -6,7 +6,9 @@ import { parseComposerTokens } from "../composer-tokens.ts";
 import { filePathLabel } from "../file-paths.ts";
 
 /** Associations never imply entailment. Directed labels read from → to. */
-export const RELATIONS = ["Voraussetzung für", "Anwendung von", "Spezialfall von", "Analogie zu", "Gegensatz zu"] as const;
+export const KNOWLEDGE_RELATIONS = ["Voraussetzung für", "Anwendung von", "Spezialfall von", "Analogie zu", "Gegensatz zu"] as const;
+// Map placement is reviewed separately from the evidence behind an assertion.
+export const RELATIONS = [...KNOWLEDGE_RELATIONS, "Detail von", "Inhalt von"] as const;
 export type GraphRelation = { from: string; to: string; relation: typeof RELATIONS[number] };
 
 export type ExtractedRelation = GraphRelation & { reason: string };

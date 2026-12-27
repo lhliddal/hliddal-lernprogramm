@@ -118,3 +118,24 @@ test("folding prefers the named general case, requires the same leaf and resolve
 	assert.equal(cycle.length, points.length);
 	assert.equal(cycle[0]!.parent, undefined);
 });
+
+test("details emerge after the knowledge view and inline formulas never get a separate point", () => {
+	const graph = {
+		nodes: nodes("method", "variant", "formula", "other"), clusters: [],
+		edges: [
+			{ from: "variant", to: "method", relation: "Detail von" as const },
+			{ from: "formula", to: "variant", relation: "Inhalt von" as const },
+			{ from: "formula", to: "other" },
+		],
+	};
+	const map = graphMap(graph);
+	const detail = map.nodes[1]!.data, inline = map.nodes[2]!.data;
+	assert.deepEqual(map.focus(new Set(["variant"])).members, new Set(["method", "variant"]));
+	assert.ok(map.focus(new Set(["method"])).members.has("other"));
+	assert.equal(mapScale(MAP_ZOOM.statements).split(detail, 1000), 0);
+	assert.equal(mapScale(MAP_ZOOM.details).split(detail, 1), 1);
+	assert.equal(mapScale(MAP_ZOOM.details).level, 3);
+	assert.equal(mapScale(MAP_ZOOM.max).split(inline, 1000), 0);
+	assert.equal(mapScale(MAP_ZOOM.max).labelOpacity(inline), 0);
+	assert.equal(graphMap(graph, new Set(["variant"])).bases.size, 0);
+});

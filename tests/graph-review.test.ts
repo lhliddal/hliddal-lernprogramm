@@ -201,3 +201,13 @@ test("review can place one identity independently in two evidenced subjects", ()
 	assert.deepEqual(topics.filter(t => t.members.includes("x")).map(t => t.label).sort(), ["Analysis", "Systeme"]);
 	assert.deepEqual(validSuggestions(graph, [{ kind: "ungroup", members: ["x"], reason: "ambiguous" }], topics, sources), []);
 });
+
+test("a reviewed detail has one parent, can contain examples and cannot own another detail", () => {
+	const graph = { nodes: ["a", "b", "c", "d"].map(node), chains: [] };
+	const link = (from: string, to: string, relation: "Detail von" | "Inhalt von" = "Detail von") =>
+		({ kind: "link", from, to, relation, reason: "Vertiefung" } as const);
+	const detail = link("b", "a"), example = link("c", "b", "Inhalt von");
+	assert.deepEqual(validSuggestions(graph, [{ ...detail, clear: true }, example, link("b", "d"), link("d", "b")]), [detail, example]);
+	assert.deepEqual(validSuggestions(graph, [detail, link("a", "b")]), []);
+	assert.equal(projectReviews(graph, [run(example, detail, link("d", "a", "Inhalt von"))]).relations?.length, 3);
+});

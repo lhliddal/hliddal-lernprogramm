@@ -49,14 +49,23 @@ type Point = Position & { vx: number; vy: number; share: number };
  * so it can travel and change shape as the knowledge network settles. */
 function arrange(map: GraphMap) {
 	const bodies = new Map<string, Point>();
-	for (const [index, { id, paths }] of map.nodes.entries()) {
+	const details = new Map<string, string[]>();
+	for (const { id, data } of map.nodes) {
+		if (!data.detail) continue;
+		const parent = map.bases.get(id)!;
+		if (!details.has(parent)) details.set(parent, []);
+		details.get(parent)!.push(id);
+	}
+	for (const { id, paths, data } of map.nodes) {
+		if (data.detail || data.inline) continue;
+		const index = bodies.size;
 		const angle = index * 2.39996323, r = 20 * Math.sqrt(index);
 		bodies.set(id, { x: r * Math.cos(angle), y: r * Math.sin(angle), vx: 0, vy: 0, share: 1 / Math.max(1, paths.length) });
 	}
 	// Small subjects have fewer internal links holding them together. Give
 	// them a stronger pull, tapering off with their approximate linear size.
 	const groups = map.combos.filter(c => c.data.members.length > 1).map(({ data }) => {
-		const members = data.members.map(id => bodies.get(id)!);
+		const members = data.members.flatMap(id => bodies.get(id) ?? []);
 		const strength = data.kind === "subject"
 			? 0.055 + 0.8 / Math.sqrt(members.length + 9)
 			: data.kind === "parent" ? 0.11 : 0.17;
@@ -65,6 +74,7 @@ function arrange(map: GraphMap) {
 	});
 	function cohesion(alpha: number) {
 		for (const { members, strength, mass } of groups) {
+			if (!mass) continue;
 			let x = 0, y = 0;
 			for (const p of members) { x += p.x * p.share; y += p.y * p.share; }
 			x /= mass;
@@ -78,18 +88,33 @@ function arrange(map: GraphMap) {
 
 	// Shared foundations and longer paths transmit attraction through their
 	// real links. No extra edges or artificial region centres are needed.
-	const links = orderedLinks(bodies.keys(), map.edges).map(({ from, to }) => ({
+	const links = orderedLinks(bodies.keys(), map.edges.filter(e => bodies.has(e.from) && bodies.has(e.to))).map(({ from, to }) => ({
 		source: bodies.get(from)!, target: bodies.get(to)!,
 	}));
+	const radii = new Map([...details].map(([parent, children]) => [bodies.get(parent)!, Math.max(34, 5 * children.length)]));
 	forceSimulation<Point, typeof links[number]>([...bodies.values()]).stop()
 		.force("x", forceX<Point>().strength(0.003))
 		.force("y", forceY<Point>().strength(0.003))
 		.force("cohesion", cohesion)
 		.force("links", forceLink<Point, typeof links[number]>(links).distance(34).strength(0.24))
 		.force("repel", forceManyBody<Point>().strength(-50).distanceMax(500))
-		.force("space", forceCollide<Point>(13))
+		.force("space", forceCollide<Point>(p => radii.get(p) ?? 13))
 		.alphaDecay(0.035).tick(160);
-	return new Map([...bodies].map(([id, { x, y }]) => [id, { x, y }]));
+	const positions = new Map([...bodies].map(([id, { x, y }]) => [id, { x, y }] as const));
+	// Keep details within reach of their method, even for shared concepts
+	// whose other subjects would pull them to the far side of the map.
+	for (const [parent, children] of details) {
+		const p = bodies.get(parent)!;
+		const radius = radii.get(p)!;
+		children.forEach((id, i) => {
+			const angle = 2 * Math.PI * i / children.length - Math.PI / 2;
+			positions.set(id, { x: p.x + radius * Math.cos(angle), y: p.y + radius * Math.sin(angle) });
+		});
+	}
+	for (const { id, data } of map.nodes) {
+		if (data.inline) positions.set(id, { ...positions.get(map.bases.get(id)!)! });
+	}
+	return positions;
 }
 
 export function graphBounds(points: Iterable<Position>) {
@@ -121,7 +146,8 @@ export function graphCenter(ids: readonly string[], positions: Coordinates) {
 export function layoutGeometry(graph: LayoutInput) {
 	const map = layoutMap(graph);
 	return [
-		map.nodes.map(n => [n.id, n.paths.map(path => path.map(p => p.id))]),
+		map.nodes.map(n => [n.id, n.paths.map(path => path.map(p => p.id)),
+			...(n.data.detail || n.data.inline ? [n.data.detail ? "detail" : "inline", map.bases.get(n.id)] : [])]),
 		orderedLinks(map.nodes.map(n => n.id), map.edges),
 		graph.impLinks.toSorted((a, b) => compare(a.id, b.id)).map(l => [l.id, l.premises.toSorted(), l.conclusion]),
 	];

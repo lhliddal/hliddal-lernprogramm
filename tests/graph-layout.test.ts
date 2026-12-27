@@ -142,3 +142,16 @@ test("shared statements settle once, independently of subject order", async () =
 	assert.deepEqual(layoutGeometry(graph), layoutGeometry(reversed));
 	assert.notDeepEqual(layoutGeometry(graph), layoutGeometry({ ...graph, clusters: graph.clusters.slice(1) }));
 });
+
+test("details stay close to their method while examples share the owner's position", async () => {
+	const positions = await graphLayout({
+		nodes: ["a", "b", "c", "d"].map(node), clusters: [], impLinks: [],
+		edges: [
+			{ from: "b", to: "a", relation: "Detail von" },
+			{ from: "c", to: "a", relation: "Detail von" },
+			{ from: "d", to: "b", relation: "Inhalt von" },
+		],
+	});
+	assert.deepEqual(positions.get("d"), positions.get("b"));
+	assert.ok(distance(positions.get("b")!, positions.get("c")!) > distance(positions.get("a")!, positions.get("b")!));
+});

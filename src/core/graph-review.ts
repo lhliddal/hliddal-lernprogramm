@@ -30,6 +30,16 @@ function reviewState(graph: DerivedGraph) {
 		const key = JSON.stringify([from, relation, to]);
 		if (remove) return links.delete(key);
 		if (links.has(key)) return false;
+		if (relation === "Detail von" || relation === "Inhalt von") {
+			// A method can have details and inline examples. A detail can
+			// only have inline examples. Neither may have two owners.
+			for (const edge of links.values()) {
+				if (edge.relation !== "Detail von" && edge.relation !== "Inhalt von") continue;
+				if (edge.from === from ||
+					(edge.from === to && (edge.relation === "Inhalt von" || relation === "Detail von")) ||
+					(edge.to === from && (relation === "Inhalt von" || edge.relation === "Detail von"))) return false;
+			}
+		}
 		links.set(key, { from, to, relation, ...(reason && { reason }), ...(inferred && { inferred }) });
 		return true;
 	}
@@ -315,7 +325,8 @@ export function validSuggestions(
 		if (op.kind === "foundation") {
 			accepted.push({ ...op, ...meta });
 		} else if (op.kind === "link" || op.kind === "unlink") {
-			accepted.push({ kind: op.kind, from: op.from, to: op.to, relation: op.relation, ...meta });
+			accepted.push({ kind: op.kind, from: op.from, to: op.to, relation: op.relation,
+				...(op.relation === "Detail von" || op.relation === "Inhalt von" ? { reason: meta.reason } : meta) });
 		} else if (op.kind === "merge") {
 			accepted.push({ kind: op.kind, from: op.from, into: op.into,
 				...(op.combine ? { combine: true, reason: meta.reason } : meta) });

@@ -75,19 +75,19 @@ export class GraphScene {
 			n.mass = n.split = 1;
 			n.ids.clear();
 			const a = n.parent;
-			if (a && n !== dragged && n.id !== revealed) {
+			if (a && (n.data.inline || n.data.detail || (n !== dragged && n.id !== revealed))) {
 				const distance = Math.hypot(n.x - a.x, n.y - a.y) * view.z;
 				n.split = view.scale.split(n.data, distance);
 				n.u = a.u + (n.u - a.u) * n.split;
 				n.v = a.v + (n.v - a.v) * n.split;
 			}
 			n.owner = a && n.split <= SPLIT_OWNER ? a.owner : n;
-			n.owner.ids.add(n.id);
+			if (!n.data.inline) n.owner.ids.add(n.id);
 			n.hit = n.owner === n && n.u >= -12 && n.v >= -12 && n.u <= view.w + 12 && n.v <= view.h + 12;
 		}
 		for (let i = this.ordered.length - 1; i >= 0; i--) {
 			const n = this.ordered[i]!;
-			if (n.parent) n.parent.mass += (1 - n.split) * n.mass;
+			if (n.parent && !n.data.inline) n.parent.mass += (1 - n.split) * n.mass;
 		}
 	}
 
@@ -130,6 +130,7 @@ export class GraphScene {
 			for (const pair of focus.links) {
 				const from = target.ids.has(pair.from);
 				const n = get.get(from ? pair.to : pair.from)!;
+				if (n.data.detail && n.owner !== n) continue;
 				if (target === point) neighbors.set(n, { link: roads.routes.get(pair)!, source: get.get(from ? pair.from : pair.to)! });
 				if (!n.hit && n.split < 1 && n !== point) {
 					const f = smooth(next);

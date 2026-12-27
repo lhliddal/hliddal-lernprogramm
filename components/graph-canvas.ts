@@ -108,10 +108,11 @@ export class GraphCanvasRenderer {
 	}
 
 	selectNode(id: string) {
-		const node = this.scene?.get.get(id);
+		let node = this.scene?.get.get(id);
+		if (node?.data.inline) node = node.parent;
 		if (!node || !this.camera) return;
 		this.pointer = undefined;
-		this.move({ x: node.x, y: node.y, k: Math.max(this.camera.k, this.fitZoom * MAP_ZOOM.focus) });
+		this.move({ x: node.x, y: node.y, k: Math.max(this.camera.k, this.fitZoom * (node.data.detail ? MAP_ZOOM.details : MAP_ZOOM.focus)) });
 		this.revealed = id;
 		this.setSelected(id);
 		return { anchorX: this.w / 2, regionInk: this.scene?.regionInk(id) };
@@ -160,7 +161,7 @@ export class GraphCanvasRenderer {
 		}
 		const target = this.selected ? this.scene.get.get(this.selected) : undefined;
 		const { x, y } = target ?? this.camera;
-		this.move({ x, y, k: this.fitZoom * (level === 1 ? MAP_ZOOM.topics : MAP_ZOOM.statements) });
+		this.move({ x, y, k: this.fitZoom * (level === 1 ? MAP_ZOOM.topics : level === 2 ? MAP_ZOOM.statements : MAP_ZOOM.details) });
 	}
 
 	private move(camera: MapCamera) {

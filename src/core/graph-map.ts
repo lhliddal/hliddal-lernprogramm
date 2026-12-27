@@ -70,12 +70,42 @@ export function graphMap(input: MapInput, visible: ReadonlySet<string> | null = 
 	const topics = new Map([...membership].map(([id, paths]) =>
 		[id, paths.flatMap(([leaf]) => leaf?.data.kind === "leaf" ? [leaf.id] : [])]));
 	const { scores, bases } = dependencies(connections.units, topics);
+	const details = new Map<string, string>();
+	const contents = new Map<string, string>();
+	for (const { from, to, relation } of input.edges) {
+		if (!statementIds.has(from) || !statementIds.has(to)) continue;
+		if (relation === "Detail von") details.set(from, to);
+		if (relation === "Inhalt von") contents.set(from, to);
+	}
+	// Within a classified subject, only its explicit details can collapse.
+	// Keep the distance heuristic for subjects without any classification.
+	for (const group of combos) {
+		if (group.data.kind !== "subject") continue;
+		const members = group.data.members;
+		if (members.some(id => details.has(id) || contents.has(id))) {
+			for (const id of members) bases.delete(id);
+		}
+	}
+	for (const [child, parent] of bases) {
+		if (details.has(parent) || contents.has(parent)) bases.delete(child);
+	}
+	for (const [child, parent] of [...details, ...contents]) {
+		bases.set(child, parent);
+		if (!details.has(parent)) bases.delete(parent);
+	}
 	const nodes = statements.map(({ id, name }) => {
 		const paths = membership.get(id) ?? [];
-		return { id, paths, parents: paths.flat(), data: { label: name, weight: scores.get(id) ?? 0 } };
+		return { id, paths, parents: paths.flat(), data: { label: name, weight: scores.get(id) ?? 0, ...(details.has(id) && { detail: true }), ...(contents.has(id) && { inline: true }) } };
 	});
 
-	const edges = connections.project(new Map(nodes.map(n => [n.id, n.id])));
+	// Route external connections through the method. The node inspector
+	// still shows the original arguments, including their precise endpoints.
+	const roots = new Map(nodes.map(n => {
+		const owner = contents.get(n.id) ?? n.id;
+		return [n.id, details.get(owner) ?? owner] as const;
+	}));
+	const edges = connections.project(roots);
+	for (const [from, to] of details) edges.push({ from, to, count: 1 });
 	// One knowledge step, regardless of how many road segments it uses.
 	function focus(selected: ReadonlySet<string>) {
 		// A folded point has no visible route to itself.
@@ -115,7 +145,7 @@ export function smooth(t: number) {
 	return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
 }
 
-export const MAP_ZOOM = { min: 0.65, topics: 2, focus: 3.2, statements: 5, max: 128 };
+export const MAP_ZOOM = { min: 0.65, topics: 2, focus: 3.2, statements: 5, details: 10, max: 128 };
 export const SPLIT_OWNER = 0.25;
 
 /** One fit-relative scale per frame. Screen distance controls separation;
@@ -125,7 +155,7 @@ export function mapScale(zoom: number, settings = DEFAULT_RENDER_SETTINGS) {
 	const transition = (at: number) => smooth(0.5 + Math.log(zoom / at) / 0.42);
 	const topics = transition(1.3), statements = transition(MAP_ZOOM.focus);
 	const local = smooth(Math.log(zoom) / Math.log(6));
-	const detail = smooth(Math.log(zoom / MAP_ZOOM.statements) / Math.log(11 / MAP_ZOOM.statements));
+	const detail = smooth(Math.log(zoom / MAP_ZOOM.statements) / Math.log(MAP_ZOOM.details / MAP_ZOOM.statements));
 	const growth = Math.min(zoom - 1, 9) * 0.22;
 	const density = 1 / (1 + 3 * settings.labelZoom);
 	const labelZoom = zoom * DEFAULT_RENDER_SETTINGS.labelZoom / settings.labelZoom;
@@ -133,7 +163,7 @@ export function mapScale(zoom: number, settings = DEFAULT_RENDER_SETTINGS) {
 	const regionOpacity = 0.74 * (settings.regions.edgeAlpha / DEFAULT_RENDER_SETTINGS.regions.edgeAlpha) ** 0.65;
 	const mix = smooth((zoom - 1.05) / 2.25);
 	return {
-		level: Math.round(topics + statements),
+		level: Math.round(topics + statements + detail),
 		broadRegion: regionOpacity * (0.39 - 0.23 * mix),
 		detailRegion: regionOpacity * 0.38 * mix,
 		labelGap: 8 + 32 * (1 - density) * (1 - smooth((zoom - 6) / 12)),
@@ -143,19 +173,23 @@ export function mapScale(zoom: number, settings = DEFAULT_RENDER_SETTINGS) {
 				const fade = smooth(statements);
 				return data.labelDepth === 0 ? 1 - 0.32 * fade : topics * (1 - 0.15 * fade);
 			}
+			if (data.inline) return 0;
+			if (data.detail) return detail;
 			const start = MAP_ZOOM.topics + (1 - data.weight) ** 2 * (5.5 - 3 * density);
 			return smooth((labelZoom - start) / 1.3);
 		},
-		split({ weight }: MapNode["data"], distance: number) {
+		split({ weight, detail: child, inline }: MapNode["data"], distance: number) {
+			if (inline) return 0;
+			if (child) return detail;
 			const spacing = 1.6 - 0.9 * weight;
 			return smooth((Math.max(distance / spacing, 27 * zoom / MAP_ZOOM.max) - 12) / 15);
 		},
-		point({ data: { weight }, mass, split }: Pick<MapNode, "data"> & { mass: number; split: number }) {
+		point({ data: { weight, detail: child }, mass, split }: Pick<MapNode, "data"> & { mass: number; split: number }) {
 			const size = weight + (1 - weight) * 0.55 * detail;
 			const radius = (1.18 + size * 2.2 + 0.49 * Math.log2(mass) + growth) * Math.sqrt(split) * settings.nodeSize / 2;
 			const base = (0.62 + 0.38 * weight) * split;
 			const opacity = base + (1 - base) * detail * smooth((split - SPLIT_OWNER) / 0.5);
-			return { radius, opacity, glow: base * 0.28 };
+			return { radius: child ? radius * 0.78 : radius, opacity, glow: base * 0.28 };
 		},
 		edgeWidth,
 		localOpacity: 0.21 + 0.28 * local,
