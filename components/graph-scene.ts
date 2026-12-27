@@ -72,7 +72,7 @@ export class GraphScene {
 		this.labels = new MapLabels(ctx, data, this.nodes, map.combos, this.areas.centers, this.areas.inks, this.reduced);
 	}
 
-	private project(view: Frame, dragged?: ScreenNode, revealed?: string) {
+	private project(view: Frame, revealed?: string) {
 		for (const n of this.ordered) {
 			n.u = view.u + view.z * n.x;
 			n.v = view.v + view.z * n.y;
@@ -80,7 +80,7 @@ export class GraphScene {
 			n.ids.clear();
 			const a = n.parent;
 			if (a) {
-				if (n.data.inline || (n.id !== revealed && (n.branch || n !== dragged))) {
+				if (n.data.inline || n.id !== revealed) {
 					n.split = view.scale.split(n.data, Math.hypot(n.x - a.x, n.y - a.y) * view.z);
 				}
 				if (n.branch) projectBranch(n.branch, a, n, n.split);
@@ -113,11 +113,11 @@ export class GraphScene {
 		return this.areas.inks.get(id);
 	}
 
-	paint(time: number, view: Frame, pointer: Position | undefined, selected: string | null, dragged?: ScreenNode, revealed?: string) {
+	paint(time: number, view: Frame, pointer: Position | undefined, selected: string | null, revealed?: string) {
 		const { ctx, data: { colors }, highlights, get, roads } = this;
 		const delta = time - this.last > 60 ? 16 : Math.max(1, time - this.last);
 		this.last = time;
-		this.project(view, dragged, revealed);
+		this.project(view, revealed);
 		const locked = selected ? get.get(selected)?.owner : undefined;
 		const hovered = pointer && this.pick(pointer);
 		const point = hovered ?? (locked?.hit ? locked : undefined);

@@ -203,7 +203,7 @@ export class GraphCanvasRenderer {
 				const more = this.scene.paint(time, {
 					u: this.w / 2 - x * k, v: this.centerY - y * k, z: k, scale, w: this.w, h: this.h,
 					inspectorLeft: this.inspectorLeft,
-				}, this.drag ? undefined : this.pointer, this.selected, this.drag?.moved ? this.drag.point : undefined, this.revealed);
+				}, this.drag ? undefined : this.pointer, this.selected, this.revealed);
 				if (more || this.transition) this.schedule();
 			} catch (error) { this.events.onError(error); }
 		});
@@ -246,7 +246,7 @@ export class GraphCanvasRenderer {
 			if (e.button !== 0 || !this.camera || !this.scene) return;
 			this.transition = undefined;
 			const start = local(e), point = this.scene.pick(start);
-			const { x, y } = point ?? this.camera;
+			const { x, y } = this.camera;
 			this.drag = { start, point, origin: { x, y }, moved: false };
 			canvas.setPointerCapture(e.pointerId);
 		};
@@ -256,30 +256,20 @@ export class GraphCanvasRenderer {
 			if (drag && camera) {
 				const dx = p.x - drag.start.x, dy = p.y - drag.start.y;
 				if (!drag.moved && Math.hypot(dx, dy) < 4) return;
-				if (!drag.moved && drag.point) this.events.onStageClick();
 				drag.moved = true;
-				if (drag.point) {
-					drag.point.x = drag.origin.x + dx / camera.k;
-					drag.point.y = drag.origin.y + dy / camera.k;
-				} else {
-					this.move({ x: drag.origin.x - dx / camera.k, y: drag.origin.y - dy / camera.k, k: camera.k });
-				}
+				this.move({ x: drag.origin.x - dx / camera.k, y: drag.origin.y - dy / camera.k, k: camera.k });
 			}
 			this.schedule();
 		};
 		canvas.onpointerup = e => {
-			const { drag, camera, data, scene } = this;
-			if (!drag || !camera || !data || !scene) return;
+			const { drag, camera, scene } = this;
+			if (!drag || !camera || !scene) return;
 			this.drag = this.pointer = undefined;
 			const { point, moved } = drag;
-			if (point && moved) {
-				const p = { x: point.x, y: point.y };
-				this.positions.set(point.id, p);
-				this.events.onCommit({ [point.id]: p });
-				this.scene = new GraphScene(this.ctx, data, this.positions);
-			} else if (point && point.id !== this.selected) {
+			if (moved) return this.schedule();
+			if (point && point.id !== this.selected) {
 				this.events.onSelect(point.id, point.u, scene.regionInk(point.id));
-			} else if (!moved) {
+			} else {
 				const heading = scene.labels.headingAt(local(e));
 				if (heading && !point) {
 					const k = Math.min(this.fitZoom * MAP_ZOOM.max, camera.k * 1.65);
@@ -289,7 +279,6 @@ export class GraphCanvasRenderer {
 			this.schedule();
 		};
 		canvas.onpointercancel = () => {
-			if (this.drag?.point) Object.assign(this.drag.point, this.drag.origin);
 			this.drag = this.pointer = undefined;
 			this.schedule();
 		};
