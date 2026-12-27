@@ -102,7 +102,7 @@ export class MapLabels {
 				exit = routeExit(link, source, view, inside);
 				if (!exit) continue;
 			}
-			labels.push({ anchor: this.anchors.get(n.id)!, neighbor: true, opacity: 1, rank: 30 + n.data.weight, exit });
+			labels.push({ anchor: this.anchors.get(n.id)!, neighbor: true, opacity: n.split, rank: 30 + n.data.weight, exit });
 		}
 		for (const a of this.anchors.values()) {
 			const n = a.point, g = a.group?.data;
@@ -115,7 +115,7 @@ export class MapLabels {
 					continue;
 				}
 				if (!n.hit || neighbors.has(n)) continue;
-				const opacity = sparse ? 1 : scale.labelOpacity(n.data);
+				const opacity = n.data.detail ? n.split : sparse ? 1 : scale.labelOpacity(n.data);
 				if (opacity > 0.01) labels.push({ anchor: a, opacity, rank: (sparse ? 30 : kept ? 10 : 0) + n.data.weight });
 			} else if (g) {
 				const center = this.centers.get(a.id)!;

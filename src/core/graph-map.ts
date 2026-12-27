@@ -155,7 +155,8 @@ export function mapScale(zoom: number, settings = DEFAULT_RENDER_SETTINGS) {
 	const transition = (at: number) => smooth(0.5 + Math.log(zoom / at) / 0.42);
 	const topics = transition(1.3), statements = transition(MAP_ZOOM.focus);
 	const local = smooth(Math.log(zoom) / Math.log(6));
-	const detail = smooth(Math.log(zoom / MAP_ZOOM.statements) / Math.log(MAP_ZOOM.details / MAP_ZOOM.statements));
+	const progress = Math.log(zoom / MAP_ZOOM.statements) / Math.log(MAP_ZOOM.details / MAP_ZOOM.statements);
+	const detail = smooth(progress);
 	const growth = Math.min(zoom - 1, 9) * 0.22;
 	const density = 1 / (1 + 3 * settings.labelZoom);
 	const labelZoom = zoom * DEFAULT_RENDER_SETTINGS.labelZoom / settings.labelZoom;
@@ -180,7 +181,12 @@ export function mapScale(zoom: number, settings = DEFAULT_RENDER_SETTINGS) {
 		},
 		split({ weight, detail: child, inline }: MapNode["data"], distance: number) {
 			if (inline) return 0;
-			if (child) return detail;
+			if (child) {
+				// Start earlier for well-separated or frequently used details.
+				const room = distance / (distance + 100);
+				const delay = 0.35 * (1 - room) + 0.15 * (1 - weight);
+				return smooth((progress - delay) / 0.5);
+			}
 			const spacing = 1.6 - 0.9 * weight;
 			return smooth((Math.max(distance / spacing, 27 * zoom / MAP_ZOOM.max) - 12) / 15);
 		},

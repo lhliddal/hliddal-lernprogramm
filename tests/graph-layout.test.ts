@@ -155,3 +155,16 @@ test("details stay close to their method while examples share the owner's positi
 	assert.deepEqual(positions.get("d"), positions.get("b"));
 	assert.ok(distance(positions.get("b")!, positions.get("c")!) > distance(positions.get("a")!, positions.get("b")!));
 });
+
+test("shared evidence attracts sibling details without adding a visible connection", async () => {
+	const graph = {
+		nodes: ["a", "b", "c", "d", "e"].map(node), clusters: [], impLinks: [],
+		edges: ["b", "c", "d"].map(from => ({ from, to: "a", relation: "Detail von" as const })),
+	};
+	const shared = { ...graph, edges: [...graph.edges, edge("b", "e"), edge("c", "e")] };
+	const different = { ...graph, edges: [...graph.edges, edge("b", "e"), edge("d", "e")] };
+	assert.notDeepEqual(layoutGeometry(shared), layoutGeometry(different));
+	const p = await graphLayout(shared);
+	assert.deepEqual(p, await graphLayout({ ...shared, edges: shared.edges.toReversed() }));
+	assert.ok(distance(p.get("b")!, p.get("c")!) < distance(p.get("b")!, p.get("d")!));
+});

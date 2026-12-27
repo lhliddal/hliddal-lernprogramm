@@ -31,6 +31,13 @@ function orderedLinks(nodes: Iterable<string>, links: GraphMap["edges"]) {
 		.sort((a, b) => rank(a.from) - rank(b.from) || rank(a.to) - rank(b.to));
 }
 
+function physicalLinks(map: GraphMap) {
+	const ids = new Set(map.nodes.filter(n => n.data.detail).map(n => n.id));
+	if (!ids.size) return [];
+	const owners = new Map(map.nodes.map(n => [n.id, n.data.inline ? map.bases.get(n.id)! : n.id]));
+	return orderedLinks(owners.keys(), map.project(owners).filter(e => ids.has(e.from) || ids.has(e.to)));
+}
+
 /** Only an intact snapshot can be reused. A solve always starts from the
  * same inputs, including after growth, regrouping or an explicit reset. */
 export async function graphLayout(graph: LayoutInput, cached?: Coordinates): Promise<Map<string, Position>> {
@@ -49,18 +56,12 @@ type Point = Position & { vx: number; vy: number; share: number };
  * so it can travel and change shape as the knowledge network settles. */
 function arrange(map: GraphMap) {
 	const bodies = new Map<string, Point>();
-	const details = new Map<string, string[]>();
-	for (const { id, data } of map.nodes) {
-		if (!data.detail) continue;
-		const parent = map.bases.get(id)!;
-		if (!details.has(parent)) details.set(parent, []);
-		details.get(parent)!.push(id);
-	}
+	const parents = new Map(map.nodes.filter(n => n.data.detail).map(n => [n.id, map.bases.get(n.id)!]));
 	for (const { id, paths, data } of map.nodes) {
-		if (data.detail || data.inline) continue;
+		if (data.inline) continue;
 		const index = bodies.size;
 		const angle = index * 2.39996323, r = 20 * Math.sqrt(index);
-		bodies.set(id, { x: r * Math.cos(angle), y: r * Math.sin(angle), vx: 0, vy: 0, share: 1 / Math.max(1, paths.length) });
+		bodies.set(id, { x: r * Math.cos(angle), y: r * Math.sin(angle), vx: 0, vy: 0, share: (data.detail ? 0.06 : 1) / Math.max(1, paths.length) });
 	}
 	// Small subjects have fewer internal links holding them together. Give
 	// them a stronger pull, tapering off with their approximate linear size.
@@ -86,31 +87,63 @@ function arrange(map: GraphMap) {
 		}
 	}
 
-	// Shared foundations and longer paths transmit attraction through their
-	// real links. No extra edges or artificial region centres are needed.
-	const links = orderedLinks(bodies.keys(), map.edges.filter(e => bodies.has(e.from) && bodies.has(e.to))).map(({ from, to }) => ({
-		source: bodies.get(from)!, target: bodies.get(to)!,
+	// The map routes through the parent. Only the simulation sees the
+	// details' own neighbours and the evidence they have in common.
+	const links = orderedLinks(bodies.keys(), map.edges)
+		.filter(({ from, to }) => !parents.has(from) && !parents.has(to))
+		.map(({ from, to }) => ({ source: bodies.get(from)!, target: bodies.get(to)! }));
+	const neighbours = new Map<string, Set<string>>();
+	for (const { from, to } of physicalLinks(map)) {
+		for (const [id, other] of [[from, to], [to, from]] as const) {
+			if (!parents.has(id) || parents.get(id) === other) continue;
+			if (!neighbours.has(id)) neighbours.set(id, new Set());
+			neighbours.get(id)!.add(other);
+		}
+	}
+	const local = [...parents].map(([id, parent]) => ({
+		source: bodies.get(parent)!, target: bodies.get(id)!, strength: 0.8, distance: 34,
 	}));
-	const radii = new Map([...details].map(([parent, children]) => [bodies.get(parent)!, Math.max(34, 5 * children.length)]));
-	forceSimulation<Point, typeof links[number]>([...bodies.values()]).stop()
+	const siblings = new Map<string, string[]>();
+	for (const [id, parent] of parents) {
+		const adjacent = neighbours.get(id);
+		for (const other of siblings.get(parent) ?? []) {
+			const shared = adjacent ? [...adjacent].filter(n => neighbours.get(other)?.has(n)).length : 0;
+			const evidence = shared + (adjacent?.has(other) ? 2 : 0);
+			if (evidence) {
+				local.push({ source: bodies.get(id)!, target: bodies.get(other)!, strength: 0.75 * evidence / (1 + evidence), distance: 26 });
+			}
+		}
+		if (!siblings.has(parent)) siblings.set(parent, []);
+		siblings.get(parent)!.push(id);
+	}
+	// A distant subject may orient a detail but must not pull it away.
+	function orient(alpha: number) {
+		for (const [id, adjacent] of neighbours) {
+			const p = bodies.get(id)!;
+			for (const other of adjacent) {
+				if (parents.get(id) === parents.get(other)) continue;
+				const q = bodies.get(other)!;
+				const dx = q.x - p.x, dy = q.y - p.y;
+				const pull = 3 * alpha / (Math.max(1, Math.hypot(dx, dy)) * adjacent.size);
+				p.vx += dx * pull;
+				p.vy += dy * pull;
+			}
+		}
+	}
+	const simulation = forceSimulation<Point, typeof links[number]>([...bodies.values()]).stop();
+	const nearby = forceLink<Point, typeof local[number]>(local).distance(l => l.distance).strength(l => l.strength);
+	nearby.initialize(simulation.nodes(), simulation.randomSource());
+	simulation
 		.force("x", forceX<Point>().strength(0.003))
 		.force("y", forceY<Point>().strength(0.003))
 		.force("cohesion", cohesion)
+		.force("orient", orient)
 		.force("links", forceLink<Point, typeof links[number]>(links).distance(34).strength(0.24))
 		.force("repel", forceManyBody<Point>().strength(-50).distanceMax(500))
-		.force("space", forceCollide<Point>(p => radii.get(p) ?? 13))
+		.force("nearby", alpha => nearby(Math.max(0.35, alpha)))
+		.force("space", forceCollide<Point>(13).iterations(parents.size ? 3 : 1))
 		.alphaDecay(0.035).tick(160);
 	const positions = new Map([...bodies].map(([id, { x, y }]) => [id, { x, y }] as const));
-	// Keep details within reach of their method, even for shared concepts
-	// whose other subjects would pull them to the far side of the map.
-	for (const [parent, children] of details) {
-		const p = bodies.get(parent)!;
-		const radius = radii.get(p)!;
-		children.forEach((id, i) => {
-			const angle = 2 * Math.PI * i / children.length - Math.PI / 2;
-			positions.set(id, { x: p.x + radius * Math.cos(angle), y: p.y + radius * Math.sin(angle) });
-		});
-	}
 	for (const { id, data } of map.nodes) {
 		if (data.inline) positions.set(id, { ...positions.get(map.bases.get(id)!)! });
 	}
@@ -149,6 +182,7 @@ export function layoutGeometry(graph: LayoutInput) {
 		map.nodes.map(n => [n.id, n.paths.map(path => path.map(p => p.id)),
 			...(n.data.detail || n.data.inline ? [n.data.detail ? "detail" : "inline", map.bases.get(n.id)] : [])]),
 		orderedLinks(map.nodes.map(n => n.id), map.edges),
+		...(map.nodes.some(n => n.data.detail) ? [physicalLinks(map)] : []),
 		graph.impLinks.toSorted((a, b) => compare(a.id, b.id)).map(l => [l.id, l.premises.toSorted(), l.conclusion]),
 	];
 }

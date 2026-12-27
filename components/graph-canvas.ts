@@ -1,4 +1,4 @@
-import { graphBounds, graphLayout, mapScale, MAP_ZOOM, type GraphRenderSettings, type GraphSnapshot, type Position } from "@/src/core";
+import { smooth, graphBounds, graphLayout, mapScale, MAP_ZOOM, type GraphRenderSettings, type GraphSnapshot, type Position } from "@/src/core";
 import { GraphScene, type ScreenNode } from "./graph-scene.ts";
 
 export const CLUSTER_LIGHTNESS = {
@@ -48,6 +48,7 @@ export class GraphCanvasRenderer {
 	private pointer?: Position;
 	private drag?: Drag;
 	private camera?: MapCamera;
+	private transition?: { from: MapCamera; to: MapCamera; start: number };
 	private unfiltered?: MapCamera;
 	private fitZoom = 1;
 	private w = 0;
@@ -91,6 +92,7 @@ export class GraphCanvasRenderer {
 				this.camera = this.unfiltered ?? this.camera ?? this.initial ?? overview;
 				this.unfiltered = undefined;
 			}
+			if (filterChanged || snapshotChanged) this.transition = undefined;
 			this.initial = null;
 			if (rearrange || review && snapshotChanged) this.events.onCameraMove(this.unfiltered ?? this.camera);
 			else if (!first && filterChanged) this.events.onStageClick();
@@ -161,11 +163,17 @@ export class GraphCanvasRenderer {
 		}
 		const target = this.selected ? this.scene.get.get(this.selected) : undefined;
 		const { x, y } = target ?? this.camera;
-		this.move({ x, y, k: this.fitZoom * (level === 1 ? MAP_ZOOM.topics : level === 2 ? MAP_ZOOM.statements : MAP_ZOOM.details) });
+		const k = this.fitZoom * (level === 1 ? MAP_ZOOM.topics : level === 2 ? MAP_ZOOM.statements : MAP_ZOOM.details);
+		this.move({ x, y, k }, level === 3 || this.camera.k > this.fitZoom * MAP_ZOOM.statements);
 	}
 
-	private move(camera: MapCamera) {
-		this.camera = camera;
+	private move(camera: MapCamera, animate = false) {
+		if (animate && this.camera && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+			this.transition = { from: this.camera, to: camera, start: performance.now() };
+		} else {
+			this.transition = undefined;
+			this.camera = camera;
+		}
 		this.selected = null;
 		this.inspectorLeft = undefined;
 		this.revealed = undefined;
@@ -177,9 +185,18 @@ export class GraphCanvasRenderer {
 		if (this.raf || !this.scene) return;
 		this.raf = requestAnimationFrame(time => {
 			this.raf = 0;
-			const camera = this.camera;
-			if (!this.scene || !camera || !this.w || !this.h) return;
-			const { x, y, k } = camera;
+			if (!this.scene || !this.camera || !this.w || !this.h) return;
+			if (this.transition) {
+				const { from, to, start } = this.transition;
+				const t = smooth((time - start) / 420);
+				this.camera = {
+					x: from.x + t * (to.x - from.x),
+					y: from.y + t * (to.y - from.y),
+					k: from.k * (to.k / from.k) ** t,
+				};
+				if (t === 1) this.transition = undefined;
+			}
+			const { x, y, k } = this.camera;
 			const scale = mapScale(k / this.fitZoom, this.data!.settings);
 			if (scale.level !== this.level) this.events.onLevel?.(this.level = scale.level);
 			try {
@@ -187,7 +204,7 @@ export class GraphCanvasRenderer {
 					u: this.w / 2 - x * k, v: this.centerY - y * k, z: k, scale, w: this.w, h: this.h,
 					inspectorLeft: this.inspectorLeft,
 				}, this.drag ? undefined : this.pointer, this.selected, this.drag?.moved ? this.drag.point : undefined, this.revealed);
-				if (more) this.schedule();
+				if (more || this.transition) this.schedule();
 			} catch (error) { this.events.onError(error); }
 		});
 	}
@@ -227,6 +244,7 @@ export class GraphCanvasRenderer {
 		};
 		canvas.onpointerdown = e => {
 			if (e.button !== 0 || !this.camera || !this.scene) return;
+			this.transition = undefined;
 			const start = local(e), point = this.scene.pick(start);
 			const { x, y } = point ?? this.camera;
 			this.drag = { start, point, origin: { x, y }, moved: false };
