@@ -16,6 +16,35 @@ type Caption = Position & {
 };
 type Box = [number, number, number, number];
 
+// Keep geographic order. Average a top-down and a bottom-up sweep so
+// neighbours share the displacement. Ease the gap away as they separate.
+function subjectRows(subjects: Anchor[], left: number, top: number, right: number, bottom: number) {
+	const rows = subjects.sort((a, b) => a.y - b.y).map(a => {
+		const w = Math.min(a.halfWidth, (right - left) / 2);
+		const x = Math.max(left + w, Math.min(right - w, a.x));
+		const y = Math.max(top + a.halfHeight, Math.min(bottom - a.halfHeight, a.y));
+		return { a, x, y, w, h: a.halfHeight, up: y, down: y };
+	});
+	function sweep(order: typeof rows, direction: 1 | -1) {
+		const key = direction === 1 ? "down" : "up";
+		for (const [i, row] of order.entries()) {
+			for (let j = 0; j < i; j++) {
+				const other = order[j]!;
+				const gap = Math.abs(row.x - other.x) - row.w - other.w;
+				const separation = row.h + other.h - Math.max(0, gap);
+				const deficit = separation - direction * (row[key] - other[key]);
+				if (deficit > 0) row[key] += direction * deficit;
+			}
+		}
+	}
+	sweep(rows, 1);
+	sweep(rows.toReversed(), -1);
+	const placed = rows.map(r => ({ ...r, y: (r.up + r.down) / 2 }));
+	const lift = Math.max(0, ...placed.map(r => r.y + r.h - bottom));
+	const drop = Math.max(0, ...placed.map(r => top + r.h - r.y));
+	return new Map(placed.map(r => [r.a, { x: r.x, y: r.y + drop - lift, w: r.w }]));
+}
+
 /** Ordinary labels use fixed anchors. Focus and neighbour labels can move
  * around their point. Neighbours can also follow roads to the viewport edge. */
 export class MapLabels {
@@ -44,7 +73,7 @@ export class MapLabels {
 
 	headingAt(p: Position) {
 		for (const [a, c] of this.captions) {
-			if (a.group && c.alpha > 0.35 && Math.abs(a.x - p.x) <= a.halfWidth && Math.abs(a.y - p.y) <= a.halfHeight)
+			if (a.group && c.alpha > 0.35 && Math.abs(a.x + c.x - p.x) <= a.halfWidth && Math.abs(a.y + c.y - p.y) <= a.halfHeight)
 				return { x: a.x, y: a.y };
 		}
 	}
@@ -64,6 +93,7 @@ export class MapLabels {
 
 		const sparse = this.nodes.length <= 8;
 		const labels: Candidate[] = [];
+		const subjects: Anchor[] = [];
 		for (const [n, { link, source }] of neighbors) {
 			if (n === locked) continue;
 			let exit: Position | undefined;
@@ -92,12 +122,21 @@ export class MapLabels {
 				a.x = view.u + view.z * center.x;
 				a.y = view.v + view.z * center.y;
 				const opacity = scale.labelOpacity(g);
+				if (scale.level === 0 && g.labelDepth === 0) {
+					if (a.x >= 0 && a.x <= view.w && a.y >= 0 && a.y <= view.h) subjects.push(a);
+					continue;
+				}
 				const rank = (g.labelDepth === 0 ? 24 : kept ? 13 : 3) + g.members.length / this.nodes.length;
 				if (opacity > 0.01) labels.push({ anchor: a, opacity, rank });
 			}
 		}
 		for (const c of captions.values()) c.target = 0;
 		const relatedInk = colors.clusterLightness.label > 50 ? "#baffef" : "#005749";
+		for (const [a, { x, y, w }] of subjectRows(subjects, left, top, right, bottom)) {
+			boxes.push([x - w, y - a.halfHeight, x + w, y + a.halfHeight]);
+			captions.set(a, { alpha: captions.get(a)?.alpha ?? 0, target: 1, color: this.inks.get(a.id) ?? colors.hoverText,
+				x: x - a.x, y: y - a.y, maxWidth: Math.max(1, right - left - 8) });
+		}
 		labels.sort((a, b) => b.rank - a.rank);
 		for (const { anchor: a, opacity, neighbor, exit } of labels) {
 			const n = a.point;
