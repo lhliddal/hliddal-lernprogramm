@@ -27,10 +27,10 @@ function layoutMap(graph: LayoutInput) {
 function orderedLinks(nodes: Iterable<string>, links: GraphMap["edges"]) {
 	const order = new Map(Array.from(nodes, (id, i) => [id, i]));
 	const rank = (id: string) => order.get(id)!;
-	// Only the solver discounts related concepts. Roads still show actual counts.
+	// Only the solver discounts prerequisites. Roads still show actual counts.
 	return links.map(({ from, to, count, related = 0 }) => {
 		if (rank(from) > rank(to)) [from, to] = [to, from];
-		return { from, to, count: count - 0.5 * related };
+		return { from, to, count: related + 0.5 * (count - related) };
 	})
 		.sort((a, b) => rank(a.from) - rank(b.from) || rank(a.to) - rank(b.to));
 }

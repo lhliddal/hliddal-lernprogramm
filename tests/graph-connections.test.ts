@@ -40,7 +40,7 @@ test("a joint argument and an explicit prerequisite share one attraction without
 	assert.deepEqual(graphConnections(edges, ids, new Set(["a", "c"])).project(groups), links.slice(0, 1));
 });
 
-test("old and new symmetric associations collapse to one weaker connection", () => {
+test("old and new symmetric associations collapse to one related connection", () => {
 	const edges = [relation, { from: "a", to: "d", relation: "Verwandt mit" as const }];
 	assert.deepEqual(graphConnections(edges, ids).project(new Map([...ids].map(id => [id, id]))),
 		[{ from: "a", to: "d", count: 1, related: 1 }]);

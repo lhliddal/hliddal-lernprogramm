@@ -130,7 +130,9 @@ test("cache identity follows projected geometry", () => {
 	const basis = { from: "a", to: "b", relation: "Voraussetzung für" as const };
 	assert.deepEqual(layoutGeometry({ ...graph, edges: [...graph.edges, basis] }), saved);
 	assert.deepEqual(layoutGeometry({ ...graph, edges: [basis, edge("d", "e")] }), saved);
-	assert.notDeepEqual(layoutGeometry({ ...graph, edges: [{ ...basis, relation: "Verwandt mit" }, edge("d", "e")] }), saved);
+	const mixed = layoutGeometry({ ...graph, edges: [{ ...basis, relation: "Verwandt mit" }, edge("d", "e")] });
+	assert.deepEqual(mixed[1], [{ from: "a", to: "b", count: 1 }, { from: "d", to: "e", count: 0.5 }]);
+	assert.notDeepEqual(mixed, saved);
 	const local = { ...graph, edges: [...graph.edges, edge("b", "c")] };
 	assert.notDeepEqual(layoutGeometry(local), saved);
 	assert.notDeepEqual(layoutGeometry({ ...graph, clusters: [] }), saved);

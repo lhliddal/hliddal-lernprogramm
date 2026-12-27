@@ -251,7 +251,7 @@ it("applies clear decisions immediately and undoes the mixed run together withou
 	const job = await finishedReview();
 	assert.equal(job.applied?.length, 2);
 	const settled = graphStore.readPositions();
-	assert.notDeepEqual(settled, saved, "a weaker related concept must invalidate the previous dependency layout");
+	assert.notDeepEqual(settled, saved, "a stronger related concept must invalidate the previous dependency layout");
 	assert.deepEqual(Object.keys(settled).sort(), Object.keys(saved));
 	assert.deepEqual(job.suggestions, [label]);
 	assert.deepEqual(graphView().edges, [{ from: "n_a", to: "n_c", relation: "Verwandt mit" }]);
