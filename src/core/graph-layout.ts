@@ -65,33 +65,68 @@ function arrange(map: GraphMap) {
 	}
 	// Small subjects have fewer internal links holding them together. Give
 	// them a stronger pull, tapering off with their approximate linear size.
-	const groups = map.combos.filter(c => c.data.members.length > 1).map(({ data }) => {
+	const groups = map.combos.filter(c => c.data.members.length > 1).map(({ id, data }) => {
 		const members = data.members.flatMap(id => bodies.get(id) ?? []);
 		const strength = data.kind === "subject"
 			? 0.055 + 0.8 / Math.sqrt(members.length + 9)
-			: data.kind === "parent" ? 0.11 : 0.17;
+			: data.kind === "parent" ? 0.15 : 0.24;
 		const mass = members.reduce((sum, p) => sum + p.share, 0);
-		return { members, strength, mass };
+		return { id, members, strength, mass, x: 0, y: 0, dx: 0, dy: 0 };
 	});
+	// Each connection also pulls the distinct regions on its two paths.
+	// Split its weight across multiple memberships so shared concepts count once.
+	type Group = typeof groups[number];
+	const pulls = new Map<Group, Map<Group, number>>();
+	const regions = new Map(groups.map(g => [g.id, g]));
+	const paths = new Map(map.nodes.map(n => [n.id, n.paths]));
+	const links = orderedLinks(bodies.keys(), map.edges)
+		.filter(({ from, to }) => !parents.has(from) && !parents.has(to))
+		.map(({ from, to, count }) => {
+			const left = paths.get(from)!, right = paths.get(to)!;
+			for (const a of left) for (const b of right) {
+				for (let i = 1; i <= Math.min(a.length, b.length); i++) {
+					let source = regions.get(a.at(-i)!.id), target = regions.get(b.at(-i)!.id);
+					if (!source || !target || source === target || !source.mass || !target.mass) continue;
+					if (source.id > target.id) [source, target] = [target, source];
+					const weight = count / (left.length * right.length);
+					const row = pulls.get(source) ?? new Map<Group, number>();
+					row.set(target, (row.get(target) ?? 0) + weight);
+					pulls.set(source, row);
+				}
+			}
+			const sameSubject = !left.length || !right.length || left.some(a => right.some(b => a.at(-1) === b.at(-1)));
+			return { source: bodies.get(from)!, target: bodies.get(to)!, distance: sameSubject ? 34 : 68, strength: 0.3 * Math.sqrt(Math.min(count, 5)) };
+		});
+	const regionalLinks = [...pulls].flatMap(([a, row]) => [...row].map(([b, count]) => ({
+		a, b, strength: 0.22 * Math.log1p(count), spacing: 15 * (Math.sqrt(a.mass) + Math.sqrt(b.mass)),
+	})));
 	function cohesion(alpha: number) {
-		for (const { members, strength, mass } of groups) {
-			if (!mass) continue;
-			let x = 0, y = 0;
-			for (const p of members) { x += p.x * p.share; y += p.y * p.share; }
-			x /= mass;
-			y /= mass;
-			for (const p of members) {
-				p.vx += (x - p.x) * strength * alpha * p.share;
-				p.vy += (y - p.y) * strength * alpha * p.share;
+		for (const g of groups) {
+			if (!g.mass) continue;
+			g.x = g.y = g.dx = g.dy = 0;
+			for (const p of g.members) { g.x += p.x * p.share; g.y += p.y * p.share; }
+			g.x /= g.mass;
+			g.y /= g.mass;
+		}
+		for (const { a, b, strength, spacing } of regionalLinks) {
+			// Stop pulling once the two regions are neighbours.
+			const distance = Math.hypot(b.x - a.x, b.y - a.y);
+			const gap = distance - spacing;
+			if (gap <= 0) continue;
+			const pull = strength * gap / distance;
+			const dx = (b.x - a.x) * pull, dy = (b.y - a.y) * pull;
+			a.dx += dx; a.dy += dy;
+			b.dx -= dx; b.dy -= dy;
+		}
+		for (const g of groups) {
+			if (!g.mass) continue;
+			for (const p of g.members) {
+				p.vx += ((g.x - p.x) * g.strength + g.dx / g.mass) * alpha * p.share;
+				p.vy += ((g.y - p.y) * g.strength + g.dy / g.mass) * alpha * p.share;
 			}
 		}
 	}
 
-	// The map routes through the parent. Only the simulation sees the
-	// details' own neighbours and the evidence they have in common.
-	const links = orderedLinks(bodies.keys(), map.edges)
-		.filter(({ from, to }) => !parents.has(from) && !parents.has(to))
-		.map(({ from, to }) => ({ source: bodies.get(from)!, target: bodies.get(to)! }));
 	const neighbours = new Map<string, Set<string>>();
 	for (const { from, to } of physicalLinks(map)) {
 		for (const [id, other] of [[from, to], [to, from]] as const) {
@@ -138,7 +173,7 @@ function arrange(map: GraphMap) {
 		.force("y", forceY<Point>().strength(0.003))
 		.force("cohesion", cohesion)
 		.force("orient", orient)
-		.force("links", forceLink<Point, typeof links[number]>(links).distance(34).strength(0.24))
+		.force("links", forceLink<Point, typeof links[number]>(links).distance(l => l.distance).strength(l => l.strength))
 		.force("repel", forceManyBody<Point>().strength(-50).distanceMax(500))
 		.force("nearby", alpha => nearby(Math.max(0.35, alpha)))
 		.force("space", forceCollide<Point>(13).iterations(parents.size ? 3 : 1))
