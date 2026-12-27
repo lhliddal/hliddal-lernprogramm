@@ -69,7 +69,11 @@ test("manual reference folding carries through the next streamed reply and stays
 	t.mock.method(globalThis, "fetch", async () => Response.json({ themes: [] }));
 	const root = createRoot(document.querySelector("main")!);
 	const openStates = () => [...document.querySelectorAll("details")].map(block => block.hasAttribute("open"));
-	const toggle = (index: number) => act(async () => document.querySelectorAll("summary")[index].click());
+	const toggle = (index: number) => act(async () => {
+		const summary = document.querySelectorAll("summary")[index];
+		assert.ok(summary, `Missing reference summary at index ${index}`);
+		summary.click();
+	});
 	const render = (second?: string, streaming = false, first = true) => act(async () => root.render(
 		<AppearanceProvider initialTheme={resolveTheme(undefined)} initialAppearance={{ collapseReferences: false }}>
 			{first && <AnswerText key="first" chatId="analysis" text={text} streaming={false} />}
