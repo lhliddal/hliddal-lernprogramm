@@ -145,7 +145,7 @@ export function smooth(t: number) {
 	return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
 }
 
-export const MAP_ZOOM = { min: 0.65, topics: 2, focus: 3.2, statements: 5, detailStart: 7.25, details: 10, max: 128 };
+export const MAP_ZOOM = { min: 0.65, topics: 2, focus: 3.2, statements: 5, details: 14, max: 128 };
 export const SPLIT_OWNER = 0.25;
 
 /** One fit-relative scale per frame. Screen distance controls separation;
@@ -155,10 +155,7 @@ export function mapScale(zoom: number, settings = DEFAULT_RENDER_SETTINGS) {
 	const transition = (at: number) => smooth(0.5 + Math.log(zoom / at) / 0.42);
 	const topics = transition(1.3), statements = transition(MAP_ZOOM.focus);
 	const local = smooth(Math.log(zoom) / Math.log(6));
-	const towardDetails = (start: number) => Math.log(zoom / start) / Math.log(MAP_ZOOM.details / start);
-	const pointGrowth = smooth(towardDetails(MAP_ZOOM.statements));
-	const progress = towardDetails(MAP_ZOOM.detailStart);
-	const detail = smooth(progress);
+	const pointGrowth = smooth(Math.log(zoom / MAP_ZOOM.statements) / Math.log(MAP_ZOOM.details / MAP_ZOOM.statements));
 	const growth = Math.min(zoom - 1, 9) * 0.22;
 	const density = 1 / (1 + 3 * settings.labelZoom);
 	const labelZoom = zoom * DEFAULT_RENDER_SETTINGS.labelZoom / settings.labelZoom;
@@ -166,7 +163,7 @@ export function mapScale(zoom: number, settings = DEFAULT_RENDER_SETTINGS) {
 	const regionOpacity = 0.74 * (settings.regions.edgeAlpha / DEFAULT_RENDER_SETTINGS.regions.edgeAlpha) ** 0.65;
 	const mix = smooth((zoom - 1.05) / 2.25);
 	return {
-		level: Math.round(topics + statements + detail),
+		level: Math.round(topics + statements + pointGrowth),
 		broadRegion: regionOpacity * (0.39 - 0.23 * mix),
 		detailRegion: regionOpacity * 0.38 * mix,
 		labelGap: 8 + 32 * (1 - density) * (1 - smooth((zoom - 6) / 12)),
@@ -177,20 +174,16 @@ export function mapScale(zoom: number, settings = DEFAULT_RENDER_SETTINGS) {
 				return data.labelDepth === 0 ? 1 - 0.32 * fade : topics * (1 - 0.15 * fade);
 			}
 			if (data.inline) return 0;
-			if (data.detail) return detail;
+			if (data.detail) return pointGrowth;
 			const start = MAP_ZOOM.topics + (1 - data.weight) ** 2 * (5.5 - 3 * density);
 			return smooth((labelZoom - start) / 1.3);
 		},
 		split({ weight, detail: child, inline }: MapNode["data"], distance: number) {
 			if (inline) return 0;
-			if (child) {
-				// Start earlier for well-separated or frequently used details.
-				const room = distance / (distance + 100);
-				const delay = 0.35 * (1 - room) + 0.15 * (1 - weight);
-				return smooth((progress - delay) / 0.5);
-			}
-			const spacing = 1.6 - 0.9 * weight;
-			return smooth((Math.max(distance / spacing, 27 * zoom / MAP_ZOOM.max) - 12) / 15);
+			// Details use only the room gained beyond the knowledge view.
+			const room = child ? distance * Math.max(0, 1 - MAP_ZOOM.statements / zoom) : distance;
+			const spacing = child ? 3.8 - 1.5 * weight : 1.6 - 0.9 * weight;
+			return smooth((Math.max(room / spacing, 27 * zoom / MAP_ZOOM.max) - 12) / 15);
 		},
 		point({ data: { weight, detail: child }, mass, split }: Pick<MapNode, "data"> & { mass: number; split: number }) {
 			const size = weight + (1 - weight) * 0.55 * pointGrowth;

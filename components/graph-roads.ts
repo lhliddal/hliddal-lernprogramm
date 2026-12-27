@@ -4,7 +4,35 @@ import type { Frame, ScreenNode } from "./graph-scene.ts";
 // Only knowledge points have a screen projection that can separate from their
 // parent on zoom. Forks are geometry, never extra nodes in the knowledge map.
 type Point = Position & { u?: number; v?: number; incoming?: number };
-type Endpoint = Point & Pick<MapNode, "paths">;
+type Endpoint = Point & Pick<MapNode, "paths"> & { branch?: DetailBranch };
+type DetailBranch = Point & { bend: number };
+
+// Measure sideways pressure once in layout coordinates. Opposite neighbours
+// cancel out, leaving an unobstructed or symmetric branch straight.
+export function detailBranch(parent: Position, child: Position, nodes: readonly (Position & Pick<MapNode, "data">)[]): DetailBranch {
+	const dx = child.x - parent.x, dy = child.y - parent.y;
+	const length2 = dx * dx + dy * dy;
+	let pressure = 0;
+	for (const n of nodes) {
+		if (!length2 || n === parent || n === child || n.data.inline) continue;
+		const x = n.x - parent.x, y = n.y - parent.y;
+		const along = (x * dx + y * dy) / length2;
+		if (along <= 0 || along >= 1) continue;
+		const side = (y * dx - x * dy) / length2;
+		if (Math.abs(side) >= 1) continue;
+		pressure -= Math.sign(side) * (1 - Math.abs(side)) ** 2 * 4 * along * (1 - along) * (1 + n.data.weight);
+	}
+	return { x: 0, y: 0, bend: 0.45 * Math.tanh(pressure) };
+}
+
+// The visible edge is the first t of the same quadratic followed by the tip.
+export function projectBranch(branch: DetailBranch, parent: { u: number; v: number }, tip: { u: number; v: number }, t: number) {
+	const dx = (tip.u - parent.u) * t, dy = (tip.v - parent.v) * t;
+	branch.u = parent.u + dx / 2 - dy * branch.bend;
+	branch.v = parent.v + dy / 2 + dx * branch.bend;
+	tip.u = parent.u + dx - 2 * (1 - t) * dy * branch.bend;
+	tip.v = parent.v + dy + 2 * (1 - t) * dx * branch.bend;
+}
 export type RoadLink = MapLink & { parts: RoadSegment[] };
 export type RoadSegment = {
 	a: Point;
@@ -57,6 +85,10 @@ export function prepareRoads(links: readonly MapLink[], get: ReadonlyMap<string,
 	}
 	for (const link of links) {
 		let a = get.get(link.from)!, b = get.get(link.to)!;
+		if (a.branch || b.branch) {
+			use(link, segment(a, b, a.branch ?? b.branch));
+			continue;
+		}
 		// Choose the deepest shared branch for this link. Keep the actual
 		// endpoints so animated positions and focus still follow one point.
 		let ap = a.paths[0] ?? [], bp = b.paths[0] ?? [], common = 0;

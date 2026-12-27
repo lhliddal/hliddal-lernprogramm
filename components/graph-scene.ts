@@ -1,7 +1,7 @@
 import {
 	graphMap, prepareSplits, smooth, SPLIT_OWNER, type mapScale, type GraphMap, type MapNode, type Position,
 } from "@/src/core";
-import { drawConnections, prepareRoads, type RoadLink, type RoadView } from "./graph-roads.ts";
+import { detailBranch, drawConnections, prepareRoads, projectBranch, type RoadLink, type RoadView } from "./graph-roads.ts";
 import { regions } from "./graph-regions.ts";
 import { MapLabels } from "./graph-labels.ts";
 import type { CanvasData } from "./graph-canvas.ts";
@@ -16,6 +16,7 @@ export interface ScreenNode extends MapNode, Position {
 	radius: number;
 	hit: boolean;
 	parent?: ScreenNode;
+	branch?: ReturnType<typeof detailBranch>;
 	owner: ScreenNode;
 	ids: Set<string>;
 }
@@ -63,6 +64,9 @@ export class GraphScene {
 		this.nodes = map.nodes.map(n => screenNode(n, positions.get(n.id)!));
 		this.get = new Map(this.nodes.map(n => [n.id, n]));
 		this.ordered = prepareSplits({ nodes: this.nodes, bases: map.bases });
+		for (const n of this.nodes) {
+			if (n.data.detail && n.parent) n.branch = detailBranch(n.parent, n, this.nodes);
+		}
 		this.roads = prepareRoads(map.edges, this.get);
 		this.areas = regions(map, this.get, data.colors, data.settings.regions);
 		this.labels = new MapLabels(ctx, data, this.nodes, map.combos, this.areas.centers, this.areas.inks, this.reduced);
@@ -75,11 +79,15 @@ export class GraphScene {
 			n.mass = n.split = 1;
 			n.ids.clear();
 			const a = n.parent;
-			if (a && (n.data.inline || n.data.detail || (n !== dragged && n.id !== revealed))) {
-				const distance = Math.hypot(n.x - a.x, n.y - a.y) * view.z;
-				n.split = view.scale.split(n.data, distance);
-				n.u = a.u + (n.u - a.u) * n.split;
-				n.v = a.v + (n.v - a.v) * n.split;
+			if (a) {
+				if (n.data.inline || (n.id !== revealed && (n.branch || n !== dragged))) {
+					n.split = view.scale.split(n.data, Math.hypot(n.x - a.x, n.y - a.y) * view.z);
+				}
+				if (n.branch) projectBranch(n.branch, a, n, n.split);
+				else {
+					n.u = a.u + (n.u - a.u) * n.split;
+					n.v = a.v + (n.v - a.v) * n.split;
+				}
 			}
 			n.owner = a && n.split <= SPLIT_OWNER ? a.owner : n;
 			if (!n.data.inline) n.owner.ids.add(n.id);
@@ -132,7 +140,7 @@ export class GraphScene {
 				const n = get.get(from ? pair.to : pair.from)!;
 				if (n.data.detail && n.owner !== n) continue;
 				if (target === point) neighbors.set(n, { link: roads.routes.get(pair)!, source: get.get(from ? pair.from : pair.to)! });
-				if (!n.hit && n.split < 1 && n !== point) {
+				if (!n.branch && !n.hit && n.split < 1 && n !== point) {
 					const f = smooth(next);
 					n.u += (view.u + n.x * view.z - n.u) * f;
 					n.v += (view.v + n.y * view.z - n.v) * f;

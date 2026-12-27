@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { prepareRoads, routeExit } from "../components/graph-roads.ts";
+import { detailBranch, prepareRoads, projectBranch, routeExit } from "../components/graph-roads.ts";
 import { graphMap } from "../src/core/graph-map.ts";
 
 const topic = (subjectId: string, id: string, members: string[]) => ({ subjectId, id, label: id, members, topic: true as const });
@@ -55,4 +55,22 @@ test("a shared point joins the corridor in its endpoint's topic without duplicat
 	assert.equal(first!.parts[1]!.count, 2);
 	assert.equal(first!.parts[1], second!.parts[1]);
 	assert.equal(graph.focus(new Set(["x"])).links.length, 1);
+});
+
+test("a detail follows its growing edge away from nearby points and ends at its layout position", () => {
+	const parent = { x: 0, y: 0, u: 0, v: 0 }, child = { x: 100, y: 0 };
+	const near = { x: 50, y: 20, data: { label: "near", weight: 1 } };
+	const branch = detailBranch(parent, child, [near]);
+	assert.ok(branch.bend < 0);
+	assert.equal(detailBranch(parent, child, [near, { ...near, y: -20 }]).bend, 0);
+	const tip = { u: 100, v: 0 };
+	projectBranch(branch, parent, tip, 0.5);
+	assert.equal(tip.u, 50);
+	assert.ok(tip.v < 0);
+	const halfway = tip.v;
+	tip.u = 100;
+	tip.v = 0;
+	projectBranch(branch, parent, tip, 1);
+	assert.deepEqual(tip, { u: 100, v: 0 });
+	assert.equal(branch.v! / 2, halfway);
 });
