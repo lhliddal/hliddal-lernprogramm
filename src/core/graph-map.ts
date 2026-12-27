@@ -145,7 +145,7 @@ export function smooth(t: number) {
 	return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
 }
 
-export const MAP_ZOOM = { min: 0.65, topics: 2, focus: 3.2, statements: 5, details: 10, max: 128 };
+export const MAP_ZOOM = { min: 0.65, topics: 2, focus: 3.2, statements: 5, detailStart: 7.25, details: 10, max: 128 };
 export const SPLIT_OWNER = 0.25;
 
 /** One fit-relative scale per frame. Screen distance controls separation;
@@ -155,7 +155,9 @@ export function mapScale(zoom: number, settings = DEFAULT_RENDER_SETTINGS) {
 	const transition = (at: number) => smooth(0.5 + Math.log(zoom / at) / 0.42);
 	const topics = transition(1.3), statements = transition(MAP_ZOOM.focus);
 	const local = smooth(Math.log(zoom) / Math.log(6));
-	const progress = Math.log(zoom / MAP_ZOOM.statements) / Math.log(MAP_ZOOM.details / MAP_ZOOM.statements);
+	const towardDetails = (start: number) => Math.log(zoom / start) / Math.log(MAP_ZOOM.details / start);
+	const pointGrowth = smooth(towardDetails(MAP_ZOOM.statements));
+	const progress = towardDetails(MAP_ZOOM.detailStart);
 	const detail = smooth(progress);
 	const growth = Math.min(zoom - 1, 9) * 0.22;
 	const density = 1 / (1 + 3 * settings.labelZoom);
@@ -191,10 +193,10 @@ export function mapScale(zoom: number, settings = DEFAULT_RENDER_SETTINGS) {
 			return smooth((Math.max(distance / spacing, 27 * zoom / MAP_ZOOM.max) - 12) / 15);
 		},
 		point({ data: { weight, detail: child }, mass, split }: Pick<MapNode, "data"> & { mass: number; split: number }) {
-			const size = weight + (1 - weight) * 0.55 * detail;
+			const size = weight + (1 - weight) * 0.55 * pointGrowth;
 			const radius = (1.18 + size * 2.2 + 0.49 * Math.log2(mass) + growth) * Math.sqrt(split) * settings.nodeSize / 2;
 			const base = (0.62 + 0.38 * weight) * split;
-			const opacity = base + (1 - base) * detail * smooth((split - SPLIT_OWNER) / 0.5);
+			const opacity = base + (1 - base) * pointGrowth * smooth((split - SPLIT_OWNER) / 0.5);
 			return { radius: child ? radius * 0.78 : radius, opacity, glow: base * 0.28 };
 		},
 		edgeWidth,

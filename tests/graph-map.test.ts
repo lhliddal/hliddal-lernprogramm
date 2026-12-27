@@ -133,7 +133,8 @@ test("details emerge after the knowledge view and inline formulas never get a se
 	assert.deepEqual(map.focus(new Set(["variant"])).members, new Set(["method", "variant"]));
 	assert.ok(map.focus(new Set(["method"])).members.has("other"));
 	assert.equal(mapScale(MAP_ZOOM.statements).split(detail, 1000), 0);
-	const middle = mapScale(7);
+	assert.equal(mapScale(MAP_ZOOM.detailStart).split({ ...detail, weight: 1 }, 1000), 0);
+	const middle = mapScale(Math.sqrt(MAP_ZOOM.detailStart * MAP_ZOOM.details));
 	assert.ok(middle.split(detail, 200) > middle.split(detail, 30));
 	assert.ok(middle.split({ ...detail, weight: 1 }, 100) > middle.split(detail, 100));
 	assert.equal(mapScale(MAP_ZOOM.details).split(detail, 1), 1);
