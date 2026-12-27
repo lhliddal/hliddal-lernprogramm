@@ -147,6 +147,27 @@ test("split preserves the exact source, topic and independent ids, and never red
 	assert.deepEqual(projectReviews(linked, [run(split)]), linked);
 });
 
+test("a method can absorb a detail without promoting its proof or unrelated links", () => {
+	const graph = {
+		nodes: ["method", "detail", "example", "base"].map(node),
+		chains: [chain("use", ["detail"], "example")],
+		relations: [
+			{ from: "detail", relation: "Anwendung von" as const, to: "method" },
+			{ from: "base", relation: "Voraussetzung für" as const, to: "method" },
+		],
+	};
+	const op = { kind: "merge", combine: true, from: "detail", into: "method", reason: "Teilschritt" } as const;
+	assert.deepEqual(validSuggestions(graph, [op]), [op]);
+	const result = projectReviews(graph, [run(op)]);
+	assert.deepEqual(result.relations, [graph.relations[1]]);
+	assert.deepEqual(result.chains[0]?.premises, ["method"]);
+	assert.equal(result.nodes.find(n => n.id === "method")?.statement, "method statement\n\ndetail statement");
+	for (const extra of [chain("proof", ["base"], "detail"), chain("joint", ["method", "detail"], "example")]) {
+		assert.deepEqual(validSuggestions({ ...graph, chains: [extra] }, [op]), []);
+	}
+	assert.deepEqual(validSuggestions({ ...graph, relations: [{ from: "detail", relation: "Analogie zu", to: "base" }] }, [op]), []);
+});
+
 test("complementary fragments keep both wordings and require an explicit choice", () => {
 	const graph = { nodes: [node("a"), node("b")], chains: [] };
 	const op = { kind: "merge", combine: true, from: "b", into: "a", reason: "Zwei Teile" } as const;

@@ -125,7 +125,15 @@ function reviewState(graph: DerivedGraph) {
 			// claim that one of those premises suffices on its own.
 			if (outgoing.get(from)?.some(c => c.inferred && c.premises.includes(into))) return false;
 			if (op.combine) {
-				if (connected(from) || connected(into)) return false;
+				// The expanded method still contains the detail as a premise. A proof
+				// of just the detail cannot establish the whole method, however.
+				if (chains.some(c => c.conclusion === from) ||
+					outgoing.get(from)?.some(c => c.premises.includes(into))) return false;
+				// Only the internal association disappears. Never transfer an
+				// independent relation of the detail to the broader concept.
+				for (const link of links.values()) {
+					if ((link.from === from && link.to !== into) || (link.to === from && link.from !== into)) return false;
+				}
 				const target = nodes.get(into)!;
 				nodes.set(into, { ...target, statement: target.statement + "\n\n" + nodes.get(from)!.statement });
 			}
