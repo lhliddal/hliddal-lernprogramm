@@ -1,6 +1,7 @@
-import React from "react";
+import React, { act } from "react";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parseHTML } from "linkedom";
 import { composeIlmSourceInstructions } from "../src/agent/ilm/instructions.ts";
@@ -46,6 +47,52 @@ test("settings accept only valid preferences and show resolved defaults", () => 
 	const { document } = parseHTML(renderToStaticMarkup(<LearningSection record={{ version: 1 }} write={async () => true} />));
 	assert.equal(document.querySelector("input[type=radio][checked]")?.getAttribute("value"), "detailed");
 	assert.equal(document.querySelector('[role=switch]')?.getAttribute("aria-checked"), "true");
+});
+
+test("manual reference folding carries through the next streamed reply and stays scoped to the chat", async t => {
+	const { document, window } = parseHTML("<html><body><main></main></body></html>");
+	const saved = new Map<string, string>();
+	for (const [key, value] of Object.entries({
+		window, document, IS_REACT_ACT_ENVIRONMENT: true,
+		sessionStorage: {
+			getItem: (key: string) => saved.get(key) ?? null,
+			setItem: (key: string, value: string) => saved.set(key, value),
+		},
+	})) {
+		const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+		Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+		t.after(() => {
+			if (previous) Object.defineProperty(globalThis, key, previous);
+			else Reflect.deleteProperty(globalThis, key);
+		});
+	}
+	t.mock.method(globalThis, "fetch", async () => Response.json({ themes: [] }));
+	const root = createRoot(document.querySelector("main")!);
+	const openStates = () => [...document.querySelectorAll("details")].map(block => block.hasAttribute("open"));
+	const toggle = (index: number) => act(async () => document.querySelectorAll("summary")[index].click());
+	const render = (second?: string, streaming = false, first = true) => act(async () => root.render(
+		<AppearanceProvider initialTheme={resolveTheme(undefined)} initialAppearance={{ collapseReferences: false }}>
+			{first && <AnswerText key="first" chatId="analysis" text={text} streaming={false} />}
+			{second && <AnswerText key="next" chatId="analysis" text={second} streaming={streaming} />}
+			<AnswerText key="other" chatId="other" text={text} streaming={false} />
+		</AppearanceProvider>,
+	));
+	try {
+		await render();
+		await toggle(0);
+		assert.deepEqual(openStates(), [false, true]);
+		await render("**ZSF-Referenzen**\nR1", true);
+		assert.deepEqual(openStates(), [false, false, true]);
+		await render(text);
+		assert.deepEqual(openStates(), [false, false, true]);
+		await toggle(1);
+		assert.deepEqual(openStates(), [false, true, true]);
+		await render(undefined, false, false);
+		await render();
+		assert.deepEqual(openStates(), [true, true]);
+	} finally {
+		await act(async () => root.unmount());
+	}
 });
 
 test("the detailed example keeps two entries together and repeated local formulas visible when folded", () => {

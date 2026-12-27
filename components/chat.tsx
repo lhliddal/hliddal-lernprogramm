@@ -1993,7 +1993,7 @@ export function Chat({
 					<div id={jumpId ? messageAnchorId(jumpId) : undefined} data-source-message-id={sourceId ?? undefined} className="lh-source-passage" data-transcript-anchor={blank ? "" : undefined}
 						ref={!blank && sourceId && visibleAnswer?.sourceIds.has(sourceId) ? observeAnswerPassage : undefined}
 						data-transcript-entry-text={blank ? undefined : ""}>
-						{!blank && <AnswerText streaming={streaming} text={part.text!} />}
+						{!blank && <AnswerText chatId={chatId} streaming={streaming} text={part.text!} />}
 					</div>, blank ? "anchor" : "prose", blank ? undefined : "message",
 				);
 			}
