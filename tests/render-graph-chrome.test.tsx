@@ -42,7 +42,7 @@ it("the node card explains an inferred special case from both ends without imply
 	const visible = new Set(nodes.map(n => n.id));
 	for (const node of nodes) {
 		const html = renderToStaticMarkup(createElement(NodeCardDetails, { node, snapshot, visible, sourceIds: [], onSelect() {}, onClose() {} }));
-		const label = node.id === "0" ? "Spezialfall von" : "Spezialfall";
+		const label = "Verwandt mit";
 		const targetSubject = node.id === "0" ? "Analysis I" : "Analysis II";
 		const section = parseHTML(html).document.querySelector("section")!;
 		assert.equal(section.querySelector("h3")?.textContent, label);
@@ -52,6 +52,32 @@ it("the node card explains an inferred special case from both ends without imply
 		assert.ok(row.textContent?.includes(reason));
 		assert.ok(row.textContent?.includes("Aus Aussagen erschlossen"));
 		assert.doesNotMatch(html, /Baut auf|Daraus folgt/);
+	}
+});
+
+it("combines joint derivations and prerequisites in both directions and keeps contextual reasons", () => {
+	const nodes = ["Basis", "Zusatz", "Folge"].map(name => ({
+		id: name, name, statement: "", aliases: [], provenance: [], createdAt: "",
+	}));
+	const snapshot: GraphSnapshot = {
+		nodes, propositions: nodes, logicalEdges: [], impLinks: [], clusters: [],
+		sessions: {}, fileSources: {}, nodeSessions: {},
+		chains: [{ id: "arg_1", premises: ["Basis", "Zusatz"], conclusion: "Folge", provenance: [], createdAt: "" }],
+		edges: [
+			{ from: "Basis", to: "Folge", relation: "Voraussetzung für", reason: "Die Definition wird benötigt." },
+			{ from: "Folge", to: "Basis", relation: "Verwandt mit", reason: "Beide verwenden dieselbe Formel." },
+		],
+	};
+	for (const node of [nodes[0]!, nodes[2]!]) {
+		const html = renderToStaticMarkup(createElement(NodeCardDetails, {
+			node, snapshot, visible: new Set(nodes.map(n => n.id)), sourceIds: [], onSelect() {}, onClose() {},
+		}));
+		const doc = parseHTML(html).document;
+		assert.deepEqual([...doc.querySelectorAll("h3")].map(h => h.textContent), [node.id === "Basis" ? "Grundlage für" : "Baut auf"]);
+		assert.equal(doc.querySelectorAll("section button").length, node.id === "Basis" ? 1 : 2);
+		assert.match(html, /Zusammen mit Zusatz/);
+		assert.match(html, /Die Definition wird benötigt/);
+		assert.match(html, /Beide verwenden dieselbe Formel/);
 	}
 });
 

@@ -3,6 +3,7 @@ import type { Cluster, GraphEdge } from "./contracts/graph.ts";
 import { graphHierarchy, type GraphCombo } from "./graph-hierarchy.ts";
 import { graphConnections, type GraphUnit } from "./graph-connections.ts";
 
+export { learningConnections } from "./graph-connections.ts";
 export type { MapLink } from "./graph-connections.ts";
 export type GraphMap = ReturnType<typeof graphMap>;
 export type MapNode = GraphMap["nodes"][number];
@@ -19,16 +20,15 @@ type MapInput = {
 function dependencies(units: GraphUnit[], topics: Map<string, string[]>) {
 	const uses = new Map<string, Set<string>>();
 	const fanIn = new Map<string, number>();
-	const candidates: { from: string; to: string; priority: number }[] = [];
-	for (const { sources, target, relation, visible } of units) {
-		const priority = relation === "Spezialfall von" ? 2 : relation === "Anwendung von" ? 1 : 0;
-		if (!priority && relation && relation !== "Voraussetzung für") continue;
-		for (const source of sources) {
-			const [from, to] = priority ? [target, source] : [source, target];
+	const candidates: { from: string; to: string }[] = [];
+	for (const { sources, target, related, visible } of units) {
+		if (related) continue;
+		for (const from of sources) {
+			const to = target;
 			if (from === to) continue;
 			// Filtering changes which statements can fold together, never their weights.
 			if (visible && topics.get(from)?.some(t => topics.get(to)?.includes(t))) {
-				candidates.push({ from, to, priority });
+				candidates.push({ from, to });
 			}
 			if (uses.get(from)?.has(to)) continue;
 			if (!uses.has(from)) uses.set(from, new Set());
@@ -49,11 +49,10 @@ function dependencies(units: GraphUnit[], topics: Map<string, string[]>) {
 	}
 	for (const [id, value] of scores) scores.set(id, value / (value + 3));
 
-	// An explicit general case takes precedence over a frequently used premise.
 	const bases = new Map<string, string>();
 	const best = new Map(scores);
-	for (const { from, to, priority } of candidates) {
-		const rank = priority + scores.get(from)!;
+	for (const { from, to } of candidates) {
+		const rank = scores.get(from)!;
 		if (rank <= (best.get(to) ?? 0)) continue;
 		best.set(to, rank);
 		bases.set(to, from);

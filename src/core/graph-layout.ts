@@ -27,7 +27,11 @@ function layoutMap(graph: LayoutInput) {
 function orderedLinks(nodes: Iterable<string>, links: GraphMap["edges"]) {
 	const order = new Map(Array.from(nodes, (id, i) => [id, i]));
 	const rank = (id: string) => order.get(id)!;
-	return links.map(({ from, to, count }) => rank(from) < rank(to) ? { from, to, count } : { from: to, to: from, count })
+	// Only the solver discounts related concepts. Roads still show actual counts.
+	return links.map(({ from, to, count, related = 0 }) => {
+		if (rank(from) > rank(to)) [from, to] = [to, from];
+		return { from, to, count: count - 0.5 * related };
+	})
 		.sort((a, b) => rank(a.from) - rank(b.from) || rank(a.to) - rank(b.to));
 }
 

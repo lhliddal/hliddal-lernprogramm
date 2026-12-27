@@ -1,3 +1,4 @@
+import { isRelatedConcept } from "./contracts/graph.ts";
 import type { Cluster, GraphNode, GraphRelation, ExtractedChain } from "./contracts/graph.ts";
 import { relationKey, chainKey, type DerivedGraph } from "./graph-ledgers.ts";
 import { partId, topicParents, type ReviewOperation, type ReviewRun, type ReviewSuggestion } from "./graph-review-types.ts";
@@ -64,10 +65,16 @@ export function connectionDecisions(runs: readonly ReviewRun[], nodes: readonly 
 	const removed = new Set<string>();
 	for (const run of runs) for (const op of run.operations) {
 		if (!("relation" in op || "premises" in op)) continue;
-		const id = key(op);
-		if (op.decidedBy !== "automatic") protectedKeys.add(id);
-		if (op.kind === "unlink" || op.kind === "remove") removed.add(id);
-		else removed.delete(id);
+		// A renamed relation must not resurrect a previously rejected link.
+		const keys = [key(op)];
+		if ("relation" in op && isRelatedConcept(op.relation) && op.relation !== "Verwandt mit") {
+			keys.push(key({ from: op.from, to: op.to, relation: "Verwandt mit" }));
+		}
+		for (const id of keys) {
+			if (op.decidedBy !== "automatic") protectedKeys.add(id);
+			if (op.kind === "unlink" || op.kind === "remove") removed.add(id);
+			else removed.delete(id);
+		}
 	}
 	return { resolve, key, protectedKeys, removed };
 }

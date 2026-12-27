@@ -6,9 +6,18 @@ import { parseComposerTokens } from "../composer-tokens.ts";
 import { filePathLabel } from "../file-paths.ts";
 
 /** Associations never imply entailment. Directed labels read from → to. */
-export const KNOWLEDGE_RELATIONS = ["Voraussetzung für", "Anwendung von", "Spezialfall von", "Analogie zu", "Gegensatz zu"] as const;
+export const KNOWLEDGE_RELATIONS = ["Voraussetzung für", "Verwandt mit"] as const;
 // Map placement is reviewed separately from the evidence behind an assertion.
-export const RELATIONS = [...KNOWLEDGE_RELATIONS, "Detail von", "Inhalt von"] as const;
+export const REVIEW_RELATIONS = [...KNOWLEDGE_RELATIONS, "Detail von", "Inhalt von"] as const;
+// Historical assertions and review decisions retain their original identity.
+export const RELATIONS = [...REVIEW_RELATIONS, "Anwendung von", "Spezialfall von", "Analogie zu", "Gegensatz zu"] as const;
+export function isRelatedConcept(relation: GraphRelation["relation"]) {
+	return relation !== "Voraussetzung für" && relation !== "Detail von" && relation !== "Inhalt von";
+}
+
+export function symmetricRelation(relation: GraphRelation["relation"]) {
+	return relation === "Verwandt mit" || relation === "Analogie zu" || relation === "Gegensatz zu";
+}
 export type GraphRelation = { from: string; to: string; relation: typeof RELATIONS[number] };
 
 export type ExtractedRelation = GraphRelation & { reason: string };

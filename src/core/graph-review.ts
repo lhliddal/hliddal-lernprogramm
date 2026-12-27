@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { MIN_CLUSTER_SIZE } from "./clusters.ts";
-import { RELATIONS, type Cluster, type GraphChain } from "./contracts/graph.ts";
+import { RELATIONS, symmetricRelation, type Cluster, type GraphChain } from "./contracts/graph.ts";
 import { canonicalRelation, chainKey, getGraph, simplifyChains, type DerivedGraph, type ProjectedRelation } from "./graph-ledgers.ts";
 import { cleanName, nodeSubjects, topicId, topicPath } from "./graph-topics.ts";
 import { partId, type ReviewOperation, type ReviewRun, type ReviewSuggestion } from "./graph-review-types.ts";
@@ -251,7 +251,7 @@ export function validSuggestions(
 	const order = (op: ReviewSuggestion) => op?.kind === "remove" || op?.kind === "unlink" ? 0 : op?.kind === "merge" ? 1 : 2;
 	// Two batches may have reviewed the same pair from opposite sides.
 	const directional = new Set(suggestions.flatMap(op =>
-		op.kind === "link" && op.relation !== "Analogie zu" && op.relation !== "Gegensatz zu"
+		op.kind === "link" && !symmetricRelation(op.relation)
 			? [JSON.stringify([op.from, op.relation, op.to])] : []));
 	const ordered = [...suggestions].sort((a, b) => order(a) - order(b));
 	for (const op of ordered) {

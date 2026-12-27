@@ -245,15 +245,16 @@ it("applies clear decisions immediately and undoes the mixed run together withou
 	const label = { kind: "rename", id: "n_d", name: "Dynamik", reason: "Mehrdeutig" } as const;
 	await graphReviewRequest(request({ action: "start", level: "normal" }), async () => [
 		{ kind: "remove", premises: ["n_a"], conclusion: "n_c", reason: "Keine Folgerung", clear: true },
-		{ kind: "link", relation: "Analogie zu", from: "n_c", to: "n_a", reason: "Gemeinsame Struktur", clear: true },
+		{ kind: "link", relation: "Verwandt mit", from: "n_c", to: "n_a", reason: "Gemeinsame Struktur", clear: true },
 		label,
 	]);
 	const job = await finishedReview();
 	assert.equal(job.applied?.length, 2);
 	const settled = graphStore.readPositions();
-	assert.deepEqual(settled, saved, "replacing a direct argument by the same geometric pair does not move the map");
+	assert.notDeepEqual(settled, saved, "a weaker related concept must invalidate the previous dependency layout");
+	assert.deepEqual(Object.keys(settled).sort(), Object.keys(saved));
 	assert.deepEqual(job.suggestions, [label]);
-	assert.deepEqual(graphView().edges, [{ from: "n_a", to: "n_c", relation: "Analogie zu" }]);
+	assert.deepEqual(graphView().edges, [{ from: "n_a", to: "n_c", relation: "Verwandt mit" }]);
 	assert.deepEqual(graphView().logicalEdges, []);
 	assert.equal(graphView().chains.length, 0);
 	assert.deepEqual(graphStore.readChains(), [chain]);

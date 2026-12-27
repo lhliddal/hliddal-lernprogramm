@@ -54,7 +54,7 @@ test("prerequisites receive downstream credit independently of filters, comparis
 		nodes: nodes("a", "b", "c", "d", "e", "f"),
 		edges: [
 			{ from: "a", to: "b" },
-			{ from: "c", to: "b", relation: "Anwendung von" },
+			{ from: "b", to: "c", relation: "Voraussetzung für" },
 			{ from: "a", to: "b", relation: "Voraussetzung für" },
 			{ from: "c", to: "a", relation: "Analogie zu" },
 			{ from: "e", to: "f" }, { from: "f", to: "e" },
@@ -91,11 +91,11 @@ test("roads reveal local detail before close-up points, including coincident poi
 	assert.equal(near.labelOpacity(data), 1);
 });
 
-test("folding prefers the named general case, requires the same leaf and resolves parents before children", () => {
+test("folding follows a prerequisite, requires the same leaf and resolves parents before children", () => {
 	const map = graphMap({
 		nodes: nodes("a", "b", "c", "d", "e", "f"),
 		edges: [
-			{ from: "a", to: "b", relation: "Spezialfall von" },
+			{ from: "b", to: "a", relation: "Voraussetzung für" },
 			{ from: "a", to: "c", relation: "Anwendung von" },
 			{ from: "a", to: "d", relation: "Analogie zu" },
 			{ from: "a", to: "e" }, { from: "f", to: "d" },

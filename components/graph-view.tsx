@@ -13,7 +13,7 @@ import Link from "next/link";
 import { BrandWordmark } from "@/components/brand-wordmark";
 import { ArrowLeftIcon, ArrowUpRightIcon, ChevronRightIcon, FileTextIcon, ListTreeIcon, Loader2Icon, MaximizeIcon, MessageSquareIcon, SearchIcon, XIcon } from "lucide-react";
 import {
-	filePathLabel, graphFolderIds, graphFolderVisibleIds, graphHierarchy, propositionSessionHref,
+	filePathLabel, graphFolderIds, graphFolderVisibleIds, graphHierarchy, learningConnections, propositionSessionHref,
 	type GraphCostSummary, type GraphNode, type GraphSnapshot, type SourceOrganization,
 } from "@/src/core";
 import { planCostLabel } from "@/components/usage-format";
@@ -460,11 +460,6 @@ export function NodeCardText({ name, statement }: Pick<GraphNode, "name" | "stat
 const RELATION_LABELS = {
 	"Detail von": ["Detail von", "Details"],
 	"Inhalt von": ["Inhalt von", "Im Überblick"],
-	"Voraussetzung für": ["Voraussetzung für", "Setzt voraus"],
-	"Anwendung von": ["Anwendung von", "Angewendet in"],
-	"Spezialfall von": ["Spezialfall von", "Spezialfall"],
-	"Analogie zu": ["Analog zu", "Analog zu"],
-	"Gegensatz zu": ["Im Gegensatz zu", "Im Gegensatz zu"],
 } as const;
 
 export function NodeCardDetails({ node, sourceIds, snapshot, visible, onSelect, onBack, onClose }: {
@@ -507,43 +502,44 @@ export function NodeCardDetails({ node, sourceIds, snapshot, visible, onSelect, 
 		) : <div className="px-2 py-2">{content}</div>;
 	}
 
-	function jointPremises(ids: string[], label: string) {
-		return <div className="ml-2 border-l pl-1.5">
-			<p className="px-2 pt-1 text-xs text-muted-foreground">{label}</p>
-			<ul>{ids.map(id => <li key={id}>{target(id)}</li>)}</ul>
-		</div>;
-	}
-
 	const groups = new Map<string, Map<string, React.ReactNode>>([
 		["Baut auf", new Map()],
-		["Setzt voraus", new Map()],
-		["Daraus folgt", new Map()],
-		["Voraussetzung für", new Map()],
+		["Grundlage für", new Map()],
+		["Verwandt mit", new Map()],
 	]);
-	function add(group: string, key: unknown, row: React.ReactNode) {
+	function add(group: string, id: string, row: React.ReactNode) {
 		if (!groups.has(group)) groups.set(group, new Map());
-		groups.get(group)!.set(JSON.stringify(key), row);
+		groups.get(group)!.set(id, row);
 	}
-	for (const { premises, conclusion } of snapshot.chains) {
+	const { units, evidence } = learningConnections(snapshot.edges, snapshot.chains.map(c => ({
+		sources: c.premises, target: c.conclusion, visible: true,
+	})));
+	function neighbour(label: string, id: string, others: string[]) {
+		const rows = groups.get(label)!;
+		const facts = evidence(node.id, id);
+		const reasons = [...new Set(facts.map(f => f.reason).filter(Boolean))].join(" ");
+		const entry = rows.get(id) ?? target(id, reasons, facts.length > 0 && facts.every(f => f.inferred));
+		if (!others.length) return add(label, id, entry);
+		add(label, id, <>
+			{entry}
+			<p className="px-2 pb-1 text-xs text-muted-foreground">
+				Zusammen mit {others.map(i => nodes.get(i)?.name ?? i).join(", ")}
+			</p>
+		</>);
+	}
+	for (const { sources, target: conclusion, related } of units) {
 		if (conclusion === node.id) {
-			add("Baut auf", [...premises].sort(), premises.length > 1
-				? jointPremises(premises, "Gemeinsam nötig")
-				: premises.map(id => <div key={id}>{target(id)}</div>));
-		} else if (premises.includes(node.id)) {
-			const others = premises.filter(id => id !== node.id);
-			add("Daraus folgt", [conclusion, ...[...others].sort()], <>
-				{target(conclusion)}
-				{others.length > 0 && jointPremises(others, "Zusammen mit")}
-			</>);
+			for (const id of sources) neighbour(related ? "Verwandt mit" : "Baut auf", id, sources.filter(i => i !== id));
+		} else if (sources.includes(node.id)) {
+			neighbour(related ? "Verwandt mit" : "Grundlage für", conclusion, sources.filter(i => i !== node.id));
 		}
 	}
 	for (const { from, to, relation, reason, inferred } of snapshot.edges) {
-		if (!relation || (from !== node.id && to !== node.id)) continue;
-		if (relation === "Inhalt von" && to === node.id) continue;
+		if (relation !== "Detail von" && relation !== "Inhalt von") continue;
+		if (from !== node.id && to !== node.id || relation === "Inhalt von" && to === node.id) continue;
 		const outgoing = from === node.id;
 		const id = outgoing ? to : from;
-		const label = RELATION_LABELS[relation][outgoing ? 0 : 1];
-		add(label, id, target(id, reason, inferred));
+		add(RELATION_LABELS[relation][outgoing ? 0 : 1], id, target(id, reason, inferred));
 	}
 
 	return (

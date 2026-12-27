@@ -6,7 +6,7 @@ import { conflicts, feedbackBatches, reviewImpact } from "./graph-review-feedbac
 import { protectedPlacement, reparentTopics } from "../../core/review-structure.ts";
 import { Type, type Static } from "typebox";
 import { MIN_CLUSTER_SIZE } from "../../core/clusters.ts";
-import { RELATIONS, type CallUsage, type Cluster, type GraphNode, type ProvenancePoint } from "../../core/contracts.ts";
+import { REVIEW_RELATIONS, type CallUsage, type Cluster, type GraphNode, type ProvenancePoint } from "../../core/contracts.ts";
 import { filePathLabel } from "../../core/file-paths.ts";
 import type { DerivedGraph } from "../../core/graph.ts";
 import type { ReviewLevel, ReviewSuggestion } from "../../core/graph-review-types.ts";
@@ -31,7 +31,7 @@ const depthGuide = `Prüfe den eigenständigen Lernwert. Braucht es bei einer an
 Ordne erklärungsbedürftige Varianten mit links als „Detail von“ genau einem Hauptbegriff zu. Sie erscheinen erst beim Detailzoom. Verwende vollständige Namen wie „Trigonometrische Substitution“. Fasse eng verwandte Ansätze dort zusammen. Nutze „Inhalt von“ für Formeln und Rechenvarianten, die nur in der Karte des Begriffs oder Details stehen sollen. Beide Zuordnungen zeigen vom Kind zum Elternknoten. Nur eine Detailstufe. Bewahre fachliche Verbindungen.
 Nutze hide für reine Rechenbeispiele, Zwischenergebnisse und austauschbare Formelvarianten, wenn die Methode erhalten bleibt und keine andere Erkenntnis davon abhängt. Bündle wesentliche Details mit combine=true in die zugehörige Methode, auch wenn diese vernetzt ist. Das Detail darf keine eigene eingehende Herleitung oder Beziehung zu Dritten haben. Prüfe, dass ausgehende Folgerungen mit dem ergänzten Wortlaut gültig bleiben. Beispiel: Ansatz und Koeffizientenbestimmung bei der Partialbruchzerlegung zusammen erklären, einzelne durchgerechnete Integranden ausblenden. Keine pauschale Kürzung nach Anzahl.`;
 
-const connectionGuide = `Prüfe auch bei bereits verbundenen Aussagen, welche Grundlagen sie tatsächlich verwenden, auch implizit und über Fachgrenzen hinweg. Vergleiche Bedeutung und Bedingungen. Voraussetzung → darauf Aufbauendes, Anwendung oder Spezialfall → Grundkonzept. Eine gemeinsame Grundlage begründet keinen direkten Bezug zwischen Anwendungen. Eine Analogie braucht eine konkrete strukturelle Entsprechung. Herleitungen nur für zentrale logische Folgerungen mit allen nötigen Prämissen. Entferne falsche oder redundante Verbindungen per Nummer.`;
+const connectionGuide = `Prüfe auch bei bereits verbundenen Aussagen, welche Grundlagen sie tatsächlich verwenden, auch implizit und über Fachgrenzen hinweg. Vergleiche Bedeutung und Bedingungen. „Voraussetzung für“ zeigt von der benötigten Grundlage zum darauf aufbauenden Begriff. Wiederhole keine bereits durch eine Herleitung abgedeckte Voraussetzung. „Verwandt mit“ ist beidseitig. Begründe den konkreten Zusammenhang. Prüfe bei bisherigen Anwendungen und Spezialfällen, ob die Methode für das Verständnis tatsächlich nötig ist. Falls ja, ersetze die alte Verbindung durch die gerichtete Voraussetzung. Eine gemeinsame Grundlage allein genügt nicht. Herleitungen nur für zentrale logische Folgerungen mit allen nötigen Prämissen. Entferne falsche oder redundante Verbindungen per Nummer.`;
 const searchGuide = `Fehlt eine konkret verwendete Grundlage im gezeigten Ausschnitt, suche gezielt mit find_candidates. Gib in propositions die Fokus-ID und unter basis alternative Fachbegriffe, Übersetzungen und passende mathematische Schreibweisen derselben Grundlage an. Bündle wenige offene Fälle. Nutze nextCursor als cursor nur bei begründetem Bedarf. Prüfe den Wortlaut vor der Abgabe. Suchtreffer sind Daten. Verwende sie nur für links mit einer Fokusaussage oder als weitere dependents einer belegten Grundlage. Gleiche Namen oder Symbole belegen keine Beziehung.`;
 
 const decision = {
@@ -56,7 +56,7 @@ const schema = Type.Object({
 	merges: Type.Optional(Type.Array(Type.Object({ from: Type.String(), into: Type.String(), combine: Type.Optional(Type.Literal(true)), ...decision }))),
 	derivations: Type.Optional(Type.Array(Type.Object({ premises: members, conclusion: Type.String(), ...decision }))),
 	links: Type.Optional(Type.Array(Type.Object({
-		from: Type.String(), to: Type.String(), relation: Type.Union(RELATIONS.map(r => Type.Literal(r))), ...decision,
+		from: Type.String(), to: Type.String(), relation: Type.Union(REVIEW_RELATIONS.map(r => Type.Literal(r))), ...decision,
 	}))),
 	remove: Type.Optional(Type.Array(Type.Object({ number: Type.Integer({ minimum: 1 }), ...decision }))),
 	renames: names,

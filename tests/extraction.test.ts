@@ -1551,9 +1551,8 @@ describe("the extractor redesign (owner, 2026-09-30): chains are the deliverable
 	it("both source types ask for directed, conditional connections without a density target", () => {
 		for (const prompt of [EXTRACTOR_INSTRUCTIONS, NOTES_EXTRACTOR_INSTRUCTIONS]) {
 			assert.match(prompt, /Voraussetzung für: genuinely required concept → what depends on it/);
-			assert.match(prompt, /Spezialfall von: restricted case → general rule/);
-			assert.match(prompt, /Anwendung von: concrete use → method actually used/);
-			assert.match(prompt, /Analogie zu.*structural correspondence/);
+			assert.match(prompt, /Verwandt mit: a useful symmetric connection/);
+			assert.doesNotMatch(prompt, /Spezialfall von|Anwendung von|Gegensatz zu|Analogie zu/);
 			assert.match(prompt, /ALL necessary premises together/);
 			assert.match(prompt, /Leave uncertain ideas isolated/);
 		}
@@ -2526,7 +2525,7 @@ describe("subject connections during extraction", () => {
 		statement: "Bei stetigem Integranden setzt man zum Beispiel x = sin(t) und dx = cos(t) dt.",
 	};
 	const link = {
-		from: special.id, to: rule.id, relation: "Spezialfall von",
+		from: special.id, to: rule.id, relation: "Verwandt mit",
 		reason: "Die Wahl g(t) = sin(t) ist stetig differenzierbar und liefert dx = cos(t) dt.",
 	} as const;
 
@@ -2625,7 +2624,8 @@ describe("subject connections during extraction", () => {
 		});
 		assert.deepEqual(await next.importNotes({ ...input, continueAt: source.importedAt }), { nodes: 1, chains: 0, relations: 1 });
 		assert.deepEqual(graphStore.readCheckpoints().map(c => c.notesPart), [1, 2]);
-		assert.deepEqual(graphStore.readRelations(), [{ ...link, sourceId: source.id, from: graphStore.readNodes()[1]!.id, to: previous.id }]);
+		const [from, to] = [graphStore.readNodes()[1]!.id, previous.id].sort();
+		assert.deepEqual(graphStore.readRelations(), [{ ...link, sourceId: source.id, from, to }]);
 	});
 
 	it("a relation-only stretch needs no audit and can strengthen a comparison once, without changing node sources", async () => {
@@ -2665,9 +2665,9 @@ describe("subject connections during extraction", () => {
 		chatStore.saveMessages(chat.id, propositions.flatMap(p => assistant(p.messageId, [{ type: "text", text: p.statement }])));
 		const relations = [
 			{ from: "p0", to: "p1", relation: "Voraussetzung für", reason: "Die Regel setzt den Begriff der Ableitung voraus." },
-			{ from: "p2", to: "p1", relation: "Anwendung von", reason: "Äussere Funktion Sinus und innere Funktion x ↦ 2x." },
-			{ from: "p1", to: "p3", relation: "Analogie zu", reason: "Beide verwenden den inneren Ableitungsfaktor." },
-			{ from: "p3", to: "p1", relation: "Analogie zu", reason: "Dieselbe Faktorstruktur." },
+			{ from: "p1", to: "p2", relation: "Voraussetzung für", reason: "Äussere Funktion Sinus und innere Funktion x ↦ 2x." },
+			{ from: "p1", to: "p3", relation: "Verwandt mit", reason: "Beide verwenden den inneren Ableitungsfaktor." },
+			{ from: "p3", to: "p1", relation: "Verwandt mit", reason: "Dieselbe Faktorstruktur." },
 		];
 		const pipeline = createExtractionPipeline({
 			chatStore, graphStore, extractor: submitModel("submit_findings", { propositions, chains: [], relations }),
@@ -2678,8 +2678,8 @@ describe("subject connections during extraction", () => {
 		assert.deepEqual(view.logicalEdges, []);
 		assert.deepEqual(view.propositions.map(n => n.provenance[0]!.messageId), propositions.map(p => p.messageId));
 		const ids = view.propositions.map(n => n.id);
-		assert.deepEqual(view.edges.slice(0, 2).map(e => [e.from, e.to]), [[ids[0], ids[1]], [ids[2], ids[1]]]);
-		assert.equal(view.edges.filter(e => e.relation === "Analogie zu").length, 1);
+		assert.deepEqual(view.edges.slice(0, 2).map(e => [e.from, e.to]), [[ids[0], ids[1]], [ids[1], ids[2]]]);
+		assert.equal(view.edges.filter(e => e.relation === "Verwandt mit").length, 1);
 		assert.ok(view.edges.every(e => e.from !== ids[4] && e.to !== ids[4]));
 		assert.deepEqual(await pipeline.runExtraction(chat.id), { nodes: 0, chains: 0 });
 	});

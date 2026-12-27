@@ -1,4 +1,5 @@
 /** Shared folding of source records and projected review rows. */
+import { symmetricRelation } from "./contracts/graph.ts";
 import type { GraphChain, GraphEdge, GraphNode, GraphRelation, ProvenancePoint } from "./contracts.ts";
 import type { GraphStore } from "./ports.ts";
 
@@ -10,7 +11,7 @@ export function chainKey(premises: ReadonlyArray<string>, conclusion: string): s
 
 /** Reversing a symmetric relation leaves the same reviewed decision. */
 export function canonicalRelation({ from, relation, to }: GraphRelation) {
-	if ((relation === "Analogie zu" || relation === "Gegensatz zu") && to < from) [from, to] = [to, from];
+	if (symmetricRelation(relation) && to < from) [from, to] = [to, from];
 	return [from, relation, to] as const;
 }
 

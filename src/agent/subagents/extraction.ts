@@ -273,11 +273,11 @@ export const NOTES_PREAMBLE =
 
 const RELATION_RULES = `Look for substantive connections even without a proof. Read from → relation → to:
 • Voraussetzung für: genuinely required concept → what depends on it.
-• Spezialfall von: restricted case → general rule. Identify the restriction and check its hypotheses.
-• Anwendung von: concrete use → method actually used.
-• Analogie zu / Gegensatz zu: give the specific structural correspondence or contrast. These are symmetric.
-Check both statements, direction and conditions. Give one short reason grounded in them. Prefer the most
-specific useful connection. Shared vocabulary, subject, proximity or order alone prove nothing.
+Do not repeat a premise → conclusion already covered by a chain.
+• Verwandt mit: a useful symmetric connection. Explain the specific application, special case,
+structural correspondence or contrast. If understanding one requires the other, use Voraussetzung für instead.
+Give one short reason grounded in both statements and their conditions.
+Shared vocabulary, subject, proximity or order alone prove nothing.
 Leave uncertain ideas isolated. There is no quota.`;
 
 export const EXTRACTION_CORE = {

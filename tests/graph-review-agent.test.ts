@@ -101,7 +101,7 @@ it("looks up an implicit prerequisite across languages and verifies both sources
 		{ ...node(2), name: "Stromstärke", statement: "Die Stromstärke ist die zeitliche Ableitung der Ladung." },
 		{ ...node(46), name: "Derivative", statement: "A derivative is the limit of difference quotients." },
 	];
-	const links = [{ from: "n_1", to: "n_46", relation: "Anwendung von", reason: "Ableitung des Orts" }];
+	const links = [{ from: "n_46", to: "n_1", relation: "Voraussetzung für", reason: "Ableitung des Orts" }];
 	const originals: string[] = [];
 	const options = {
 		graph: { nodes, chains: [], relations: [{ from: "n_1", to: "n_2", relation: "Analogie zu" as const }] },
@@ -121,12 +121,12 @@ it("looks up an implicit prerequisite across languages and verifies both sources
 			assert.ok(results.some(m => m.toolName === "find_candidates" && JSON.stringify(m.content).includes(nodes[2]!.statement)));
 			// A retrieved candidate is never in focus or available as a proof premise.
 			return submit([], [{ premises: ["n_46"], conclusion: "n_1", reason: "Unbelegt" }]);
-		}, () => submit([], [], { links: [{ ...links[0], from: "n_2" }] }),
+		}, () => submit([], [], { links: [{ ...links[0], to: "n_2" }] }),
 		() => submit([], [], { links: [{ ...links[0], clear: true }] }),
 		context => {
 			const { cases, statements } = prompt(context);
 			assert.equal(cases.length, 1);
-			assert.deepEqual(statements.map((s: { excerpt: string }) => s.excerpt), ["Original n_1", "Original n_46"]);
+			assert.deepEqual(statements.map((s: { excerpt: string }) => s.excerpt), ["Original n_46", "Original n_1"]);
 			return fauxAssistantMessage([fauxToolCall("verify_review", { results: [
 				{ number: 1, decision: "apply", reason: "Aus beiden Aussagen belegt" },
 			] })], { stopReason: "toolUse" });
@@ -137,7 +137,7 @@ it("looks up an implicit prerequisite across languages and verifies both sources
 	assert.deepEqual(await reviewGraph(options), proposals);
 	assert.deepEqual(originals, []);
 	const result = await verifyReview(options, [...proposals, ...proposals], new Set());
-	assert.deepEqual(originals, ["n_1", "n_46"]);
+	assert.deepEqual(originals, ["n_46", "n_1"]);
 	assert.deepEqual(result, [{ ...links[0], kind: "link", clear: true, reason: "Aus beiden Aussagen belegt" }]);
 });
 
@@ -231,7 +231,7 @@ it("reviews a large topic once, resolves only visible connection numbers and kee
 		assert.equal(batch.chains[0].number, 2);
 		return submit([], [], {
 			remove: [{ number: 1, reason, clear: true }],
-			links: [{ from: "n_0", to: "n_1", relation: "Spezialfall von", reason }],
+			links: [{ from: "n_0", to: "n_1", relation: "Verwandt mit", reason }],
 			groups: [{ name: "Dynamik", members: ["topic_a"], reason, clear: true }],
 		});
 	};
@@ -244,7 +244,7 @@ it("reviews a large topic once, resolves only visible connection numbers and kee
 	});
 	assert.deepEqual(proposals, [
 		{ kind: "unlink", from: "n_0", to: "n_1", relation: "Analogie zu", reason, clear: true },
-		{ kind: "link", from: "n_0", to: "n_1", relation: "Spezialfall von", reason },
+		{ kind: "link", from: "n_0", to: "n_1", relation: "Verwandt mit", reason },
 		{ kind: "group", name: "Dynamik", members, reason, clear: true },
 	]);
 });
