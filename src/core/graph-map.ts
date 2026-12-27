@@ -145,7 +145,7 @@ export function smooth(t: number) {
 	return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
 }
 
-export const MAP_ZOOM = { min: 0.65, topics: 2, focus: 3.2, statements: 5, details: 14, max: 128 };
+export const MAP_ZOOM = { min: 0.65, topics: 2, focus: 3.2, statements: 5, detailStart: 7, details: 14, max: 128 };
 export const SPLIT_OWNER = 0.25;
 
 /** One fit-relative scale per frame. Screen distance controls separation;
@@ -180,8 +180,8 @@ export function mapScale(zoom: number, settings = DEFAULT_RENDER_SETTINGS) {
 		},
 		split({ weight, detail: child, inline }: MapNode["data"], distance: number) {
 			if (inline) return 0;
-			// Details use only the room gained beyond the knowledge view.
-			const room = child ? distance * Math.max(0, 1 - MAP_ZOOM.statements / zoom) : distance;
+			// Leave room to explore knowledge points before details start separating.
+			const room = child ? distance * Math.max(0, 1 - MAP_ZOOM.detailStart / zoom) : distance;
 			const spacing = child ? 3.8 - 1.5 * weight : 1.6 - 0.9 * weight;
 			return smooth((Math.max(room / spacing, 27 * zoom / MAP_ZOOM.max) - 12) / 15);
 		},
